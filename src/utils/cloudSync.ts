@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from './version';
 import {
   collection,
   doc,
@@ -265,7 +266,7 @@ export function getCloudSyncDiagnostics(data: AppData): CloudSyncDiagnostics {
       license: data.license || null,
       userProfiles: sanitizeUserProfiles(data.userProfiles),
       gstPortalData: data.gstPortalData || {},
-      softwareVersion: data.softwareVersion || 'v2.4.2',
+      softwareVersion: data.softwareVersion || APP_VERSION_TAG,
     };
     const rootHeaderBytes = utf8ByteLength(JSON.stringify(headerSample));
 
@@ -342,7 +343,7 @@ function assembleAppDataFromShardsAndHeader(
       userProfiles: headerData.userProfiles || undefined,
       pinRequired: Boolean(headerData.pinRequired),
       securityPin: headerData.securityPin ?? '',
-      softwareVersion: headerData.softwareVersion || 'v2.4.2',
+      softwareVersion: headerData.softwareVersion || APP_VERSION_TAG,
       standardLedgersSeeded: headerData.standardLedgersSeeded,
       syncSchemaVersion: 1,
     };
@@ -410,7 +411,7 @@ function assembleAppDataFromShardsAndHeader(
     userProfiles: headerData.userProfiles || undefined,
     pinRequired: Boolean(headerData.pinRequired),
     securityPin: headerData.securityPin ?? '',
-    softwareVersion: headerData.softwareVersion || 'v2.4.2',
+    softwareVersion: headerData.softwareVersion || APP_VERSION_TAG,
     standardLedgersSeeded: headerData.standardLedgersSeeded,
     syncSchemaVersion: 2,
   };
@@ -427,7 +428,7 @@ function buildStableHeaderSignature(data: AppData, companyId: string, manifest: 
       gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
       pinRequired: Boolean(data.pinRequired),
       securityPin: String(data.securityPin || '').slice(0, 20),
-      softwareVersion: String(data.softwareVersion || 'v2.4.2').slice(0, 30),
+      softwareVersion: String(data.softwareVersion || APP_VERSION_TAG).slice(0, 30),
       standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
     })
   );
@@ -596,7 +597,7 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
         gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
         pinRequired: Boolean(data.pinRequired),
         securityPin: String(data.securityPin || '').slice(0, 20),
-        softwareVersion: String(data.softwareVersion || 'v2.4.2').slice(0, 30),
+        softwareVersion: String(data.softwareVersion || APP_VERSION_TAG).slice(0, 30),
         standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
         updatedAtMs: now,
         updatedAtIso: nowIso,

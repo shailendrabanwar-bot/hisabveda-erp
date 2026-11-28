@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
@@ -128,7 +129,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
   // Configurable Windows Desktop (.exe) installer state
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
-  const [githubVersion, setGithubVersion] = useState<string>('2.4.6');
+  const [githubVersion, setGithubVersion] = useState<string>(APP_VERSION);
   const [githubExeUrl, setGithubExeUrl] = useState<string>('');
 
   useEffect(() => {
@@ -175,7 +176,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
       ? String((import.meta as any).env.VITE_WINDOWS_INSTALLER_URL).trim()
       : '';
   const resolvedExeUrl = resolveWindowsInstallerUrl(appConfig.windowsExeDownloadUrl || envInstallerUrl);
-  const windowsExeVersion = githubVersion || (appConfig.windowsExeVersion || '2.4.6').trim() || '2.4.6';
+  const windowsExeVersion = githubVersion || (appConfig.windowsExeVersion || APP_VERSION).trim() || APP_VERSION;
   const directInstallerDownloadUrl = githubExeUrl || resolvedExeUrl || DEFAULT_WINDOWS_INSTALLER_URL;
 
   // Form states for sales inquiry / checkout

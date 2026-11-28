@@ -2,7 +2,7 @@
   "name": "hisabveda-erp-software",
   "productName": "HisabVeda ERP",
   "private": true,
-  "version": "2.4.6",
+  "version": "2.4.7",
   "main": "electron/main.js",
   "repository": {
     "type": "git",

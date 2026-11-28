@@ -1,3 +1,4 @@
+import { APP_VERSION } from './version';
 export interface AppConfiguration {
   // General & Accounting
   negativeCashWarning: boolean;
@@ -167,7 +168,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   posAutoPromptNewBarcode: true,
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
-  windowsExeVersion: '2.0.0',
+  windowsExeVersion: APP_VERSION,
 };
 
 const CONFIG_STORAGE_KEY = 'sna_app_configuration_v1';

@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle } from 'lucide-react';
 import { AppData } from '../../types';
@@ -43,7 +44,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const desktopVersionRaw = isDesktop ? window.hisabvedaDesktop?.getAppVersion?.() : undefined;
   const currentVersion = desktopVersionRaw
     ? (desktopVersionRaw.startsWith('v') ? desktopVersionRaw : `v${desktopVersionRaw}`)
-    : (data.softwareVersion || 'v2.4.2');
+    : (data.softwareVersion || APP_VERSION_TAG);
 
   const ownerName = data.license?.registeredOwner || data.company.name;
   const licenseKey = data.license?.licenseKey || 'HV-PRO-2026-SUBSCRIPTION-ACTIVE';

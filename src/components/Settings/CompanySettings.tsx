@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import { 
   Settings, 
@@ -214,7 +215,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const rawDesktopVersion = window.hisabvedaDesktop?.getAppVersion?.();
   const appVersionLabel = rawDesktopVersion
     ? (rawDesktopVersion.startsWith('v') ? rawDesktopVersion : `v${rawDesktopVersion}`)
-    : (data.softwareVersion || 'v2.4.2');
+    : (data.softwareVersion || APP_VERSION_TAG);
   const whatsappLicenseHref = `https://wa.me/917489655303?text=${encodeURIComponent(
     `Hello HisabVeda Team, please issue my Signed License Certificate (HV-LIC-V3) & Unique Activation Code.\n\nHardware Machine ID: ${machineId}`
   )}`;
