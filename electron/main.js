@@ -1196,8 +1196,10 @@ function createWindow() {
 
   if (process.env.ELECTRON_START_URL) {
     mainWindow.loadURL(process.env.ELECTRON_START_URL);
+  } else if (app.isPackaged) {
+    mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
   } else {
-    mainWindow.loadURL('app://hisabveda/index.html');
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
   // Runtime DevTools, Inspect-Element, Navigation Lockdown & Zoom Shortcuts

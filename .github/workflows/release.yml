@@ -2,11 +2,11 @@ name: Build & Publish Windows Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release-windows:
@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout Private Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -23,6 +25,16 @@ jobs:
 
       - name: Install Dependencies
         run: npm install
+
+      - name: Bump Version & Create Tag
+        shell: pwsh
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          npm version patch -m "Auto release %s [skip ci]"
+          git push origin main --tags
+          $tag = (git describe --tags --abbrev=0)
+          echo "TAG_NAME=$tag" >> $env:GITHUB_ENV
 
       - name: Build React & Electron Windows Installer
         shell: pwsh
@@ -39,8 +51,8 @@ jobs:
           repository: shailendrabanwar-bot/hisabveda-erp-releases
           target_commitish: main
           token: ${{ secrets.RELEASE_TOKEN }}
-          tag_name: ${{ github.ref_name }}
-          name: HisabVeda ERP ${{ github.ref_name }}
+          tag_name: ${{ env.TAG_NAME }}
+          name: HisabVeda ERP ${{ env.TAG_NAME }}
           draft: false
           prerelease: false
           generate_release_notes: true
