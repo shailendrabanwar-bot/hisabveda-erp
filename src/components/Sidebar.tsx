@@ -601,7 +601,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenAdminLicenseGenerator ? 'cursor-pointer select-none hover:border-indigo-400' : ''
                 }`}
               >
-                {softwareVersion || 'v2.4.2'}
+                {softwareVersion || 'v2.4.6'}
               </span>
             </p>
             <div className="flex items-center justify-center">

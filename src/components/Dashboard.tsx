@@ -544,7 +544,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </p>
 
             <div className="space-y-3">
-              <div className="bg-[var(--bg-elevated)] rounded-xl p-3 border border-[var(--border-subtle)]">
+              <div
+                onClick={() => onNavigateTab('invoices')}
+                className="bg-[var(--bg-elevated)] hover:border-emerald-500 cursor-pointer rounded-xl p-3 border border-[var(--border-subtle)] transition"
+              >
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[var(--text-secondary)] font-medium">{isHindi ? 'कुल प्राप्त राशि (Collected)' : 'Total Collected Revenue'}</span>
                   <span className="text-emerald-500 font-bold tabular-nums">{formatCurrency(summary.totalCollected, currency)}</span>
@@ -557,7 +560,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[var(--bg-elevated)] rounded-xl p-3 border border-[var(--border-subtle)]">
+              <div
+                onClick={() => onNavigateTab('invoices')}
+                className="bg-[var(--bg-elevated)] hover:border-amber-500 cursor-pointer rounded-xl p-3 border border-[var(--border-subtle)] transition"
+              >
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[var(--text-secondary)] font-medium">{isHindi ? 'बकाया लेनदारी (Outstanding)' : 'Customer Outstanding'}</span>
                   <span className="text-amber-500 font-bold tabular-nums">{formatCurrency(summary.totalReceivables, currency)}</span>

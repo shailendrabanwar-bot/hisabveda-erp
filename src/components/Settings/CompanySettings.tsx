@@ -281,7 +281,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
       // 1. README Setup Instructions
       const targetAppUrl = resolvePublicAppUrl();
       const readmeText = `================================================================================
-           HISABVEDA ERP SOFTWARE v2.0 - COMPLETE SETUP & INSTALLATION PACKAGE
+           HISABVEDA ERP SOFTWARE v2.4.6 - COMPLETE SETUP & INSTALLATION PACKAGE
 ================================================================================
 
 This ZIP folder contains all required setup scripts, desktop shortcut creator
@@ -1611,7 +1611,7 @@ FOLDER CONTENTS:
               </p>
             </div>
             <span className="text-[10px] font-mono hv-pill-amber border px-2.5 py-1 rounded-full font-bold shrink-0 self-start sm:self-center">
-              Hisabveda ERP v2.0
+              Hisabveda ERP v2.4.6
             </span>
           </div>
 
@@ -1792,7 +1792,7 @@ FOLDER CONTENTS:
               onClick={() => {
                 const setupBundle = {
                   softwareName: "Hisabveda ERP Software",
-                  version: "2.0.0",
+                  version: "2.4.6",
                   releaseDate: new Date().toISOString(),
                   company: data.company,
                   accountsMaster: data.accounts,

@@ -128,6 +128,34 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
   // Configurable Windows Desktop (.exe) installer state
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
+  const [githubVersion, setGithubVersion] = useState<string>('2.4.6');
+  const [githubExeUrl, setGithubExeUrl] = useState<string>('');
+
+  useEffect(() => {
+    fetch('https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest', {
+      headers: { Accept: 'application/vnd.github.v3+json' }
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.tag_name) {
+          const cleanTag = String(data.tag_name).replace(/^v/i, '').trim();
+          if (cleanTag) setGithubVersion(cleanTag);
+          if (Array.isArray(data.assets)) {
+            const setupAsset = data.assets.find((a: any) => 
+              a && typeof a.name === 'string' && 
+              (a.name.toLowerCase().includes('setup') || a.name.toLowerCase().endsWith('.exe')) &&
+              a.browser_download_url
+            );
+            if (setupAsset && setupAsset.browser_download_url) {
+              setGithubExeUrl(setupAsset.browser_download_url);
+            }
+          }
+        }
+      })
+      .catch(() => {
+        // Fallback if offline or rate-limited
+      });
+  }, []);
 
   const whatsappHelpUrl =
     'https://wa.me/917489655303?text=Hello%20HisabVeda%20Team%2C%20I%20would%20like%20help%20with%20HisabVeda%20ERP.';
@@ -147,8 +175,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
       ? String((import.meta as any).env.VITE_WINDOWS_INSTALLER_URL).trim()
       : '';
   const resolvedExeUrl = resolveWindowsInstallerUrl(appConfig.windowsExeDownloadUrl || envInstallerUrl);
-  const windowsExeVersion = (appConfig.windowsExeVersion || '2.0.0').trim() || '2.0.0';
-  const directInstallerDownloadUrl = resolvedExeUrl || DEFAULT_WINDOWS_INSTALLER_URL;
+  const windowsExeVersion = githubVersion || (appConfig.windowsExeVersion || '2.4.6').trim() || '2.4.6';
+  const directInstallerDownloadUrl = githubExeUrl || resolvedExeUrl || DEFAULT_WINDOWS_INSTALLER_URL;
 
   // Form states for sales inquiry / checkout
   const [buyerName, setBuyerName] = useState('');
