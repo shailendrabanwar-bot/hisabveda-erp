@@ -1294,29 +1294,35 @@ function getMimeTypeForExt(filePath) {
 }
 
 function registerDistProtocol() {
-  const distDir = path.resolve(__dirname, '../dist');
+  const distDir = app.isPackaged
+    ? path.join(app.getAppPath(), 'dist')
+    : path.resolve(__dirname, '../dist');
+
   protocol.handle('app', async (request) => {
     try {
       const reqUrl = new URL(request.url);
       let relPath = decodeURIComponent(reqUrl.pathname || '/');
       relPath = relPath.replace(/^\/+/, '');
-      if (!relPath || relPath === '/') {
+      if (!relPath || relPath === '' || relPath === '/') {
         relPath = 'index.html';
       }
 
-      const candidate = path.resolve(distDir, relPath);
-      const relFromDist = path.relative(distDir, candidate);
+      let targetFile = path.resolve(distDir, relPath);
+      const relFromDist = path.relative(distDir, targetFile);
       if (relFromDist.startsWith('..') || path.isAbsolute(relFromDist)) {
         return new Response('Forbidden', { status: 403 });
       }
 
-      let targetFile = candidate;
-      if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
-        if (!path.extname(relPath)) {
-          targetFile = path.join(distDir, 'index.html');
-        } else {
-          return new Response('Not Found', { status: 404 });
-        }
+      if (!fs.existsSync(targetFile)) {
+        targetFile = path.join(distDir, 'index.html');
+      }
+
+      if (fs.existsSync(targetFile) && fs.statSync(targetFile).isDirectory()) {
+        targetFile = path.join(targetFile, 'index.html');
+      }
+
+      if (!fs.existsSync(targetFile)) {
+        return new Response('Not Found', { status: 404 });
       }
 
       const data = await fs.promises.readFile(targetFile);
