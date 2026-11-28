@@ -37,6 +37,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           repository: shailendrabanwar-bot/hisabveda-erp-releases
+          target_commitish: main
           token: ${{ secrets.RELEASE_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: HisabVeda ERP ${{ github.ref_name }}
