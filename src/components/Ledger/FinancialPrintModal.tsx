@@ -36,7 +36,7 @@ import {
 } from '../../utils/accounting';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
-import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { getFinancialYearRange } from '../../utils/fiscalYear';
 import { PrintConfigPanel, getPaperWidthClass } from '../Common/PrintConfigPanel';
 
@@ -86,6 +86,12 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   const handlePrintConfigChange = (nextCfg: AppConfiguration) => {
     setPrintConfig(nextCfg);
     setOrientation(nextCfg.printOrientation);
+  };
+
+  const handlePaperSizeQuickChange = (nextPaperSize: AppConfiguration['defaultPaperSize']) => {
+    const updated = { ...printConfig, defaultPaperSize: nextPaperSize };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
   };
 
   const balancesMap = calculateAccountBalances(data);
@@ -719,7 +725,30 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
 
           {/* Right: Page Controls & Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
-            
+            {/* Quick Paper Size Toggle */}
+            <div className="flex items-center hv-canvas p-1 rounded-xl border text-[11px]">
+              {(
+                [
+                  { id: 'A4', label: 'A4' },
+                  { id: 'A5', label: 'A5' },
+                  { id: 'Letter', label: 'Letter' },
+                ] as const
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => handlePaperSizeQuickChange(fmt.id)}
+                  className={`px-2 py-1 rounded-lg font-bold transition cursor-pointer whitespace-nowrap ${
+                    printConfig.defaultPaperSize === fmt.id
+                      ? 'bg-indigo-600 text-white hv-keep-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+
             {/* Orientation Toggle */}
             <div className="flex items-center hv-canvas p-1 rounded-xl border text-[11px]">
               <button
@@ -728,7 +757,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                 className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
                   orientation === 'portrait' ? 'hv-pill-amber border' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
-                title="A4 Portrait (210mm x 297mm)"
+                title="Portrait"
               >
                 <span>📄 {isHindi ? 'पोर्ट्रेट' : 'Portrait'}</span>
               </button>
@@ -738,7 +767,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                 className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
                   orientation === 'landscape' ? 'hv-pill-amber border' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
-                title="A4 Landscape (297mm x 210mm)"
+                title="Landscape"
               >
                 <span>📃 {isHindi ? 'लैंडस्केप' : 'Landscape'}</span>
               </button>
@@ -873,15 +902,15 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
           </div>
         )}
 
-        {/* Paper Canvas Work Area - Authentic Physical A4 Sheet */}
-        <div className="a4-sheet-container flex-1 overflow-auto bg-[var(--bg-canvas)] p-4 sm:p-8 flex justify-center items-start">
+        {/* Paper Canvas Work Area - Authentic Physical Sheet */}
+        <div className="a4-sheet-container flex-1 overflow-auto bg-[var(--bg-canvas)] p-2 sm:p-8 flex justify-center items-start">
           
           <div 
             style={{ 
               transform: zoomScale !== 100 ? `scale(${zoomScale / 100})` : undefined,
               transformOrigin: 'top center'
             }}
-            className="transition-transform duration-200"
+            className="transition-transform duration-200 max-w-full"
           >
             {/* The Authentic Physical Sheet */}
             <div 
@@ -891,7 +920,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                 fontSize: printConfig.printFontScale === 'compact' ? '92%' : printConfig.printFontScale === 'large' ? '108%' : undefined,
                 padding: printConfig.printMargins === 'compact' ? '8mm' : printConfig.printMargins === 'wide' ? '18mm' : undefined
               }}
-              className={`a4-sheet-paper ${orientation} ${printConfig.defaultPaperSize === 'A5' ? getPaperWidthClass('A5', orientation) : ''} printable-area rounded-sm text-slate-900 font-sans space-y-5`}
+              className={`a4-sheet-paper ${orientation} ${getPaperWidthClass(printConfig.defaultPaperSize, orientation)} printable-area rounded-sm text-slate-900 font-sans space-y-5`}
             >
               
               {/* 1. Official Letterhead / Corporate Header */}

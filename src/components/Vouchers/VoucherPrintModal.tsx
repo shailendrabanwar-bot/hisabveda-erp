@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, X, Building2, CheckCircle2, Download, Sliders, Loader2 } from 'lucide-react';
 import { AppData, Voucher } from '../../types';
 import { formatCurrency } from '../../utils/storage';
-import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import {
@@ -48,6 +48,14 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
   };
 
   const copyBadge = getPrintCopyBadgeText(printConfig.printCopyLabel);
+  const isThermal =
+    printConfig.defaultPaperSize === 'Thermal-3inch' ||
+    printConfig.defaultPaperSize === 'Thermal-58mm';
+  const handlePaperSizeQuickChange = (nextPaperSize: AppConfiguration['defaultPaperSize']) => {
+    const updated = { ...printConfig, defaultPaperSize: nextPaperSize };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
+  };
   const fontScaleStyle =
     printConfig.printFontScale === 'compact'
       ? { fontSize: '92%' }
@@ -138,12 +146,46 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
           </div>
         </div>
 
+        {/* Quick Page Format Bar */}
+        <div className="px-3 sm:px-4 py-2 hv-surface border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 no-print">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mr-1">
+              {isHindi ? 'पेज फॉर्मेट:' : 'Page Format:'}
+            </span>
+            {(
+              [
+                { id: 'A4', label: 'A4' },
+                { id: 'A5', label: 'A5' },
+                { id: 'Letter', label: 'US Letter' },
+                { id: 'Thermal-3inch', label: 'POS 80mm' },
+                { id: 'Thermal-58mm', label: 'POS 58mm' },
+              ] as const
+            ).map((fmt) => (
+              <button
+                key={fmt.id}
+                type="button"
+                onClick={() => handlePaperSizeQuickChange(fmt.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
+                  printConfig.defaultPaperSize === fmt.id
+                    ? fmt.id.startsWith('Thermal')
+                      ? 'bg-cyan-600 text-white hv-keep-white border-cyan-500'
+                      : 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                    : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {fmt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {showConfigPanel && (
           <PrintConfigPanel
             config={printConfig}
             onChange={setPrintConfig}
             isHindi={isHindi}
             docKind="voucher"
+            allowThermal={true}
           />
         )}
 
@@ -155,13 +197,15 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
         )}
 
         {/* Printable Paper Canvas */}
-        <div className="overflow-y-auto flex-1 bg-[var(--bg-canvas)] py-3">
+        <div className="overflow-y-auto overflow-x-auto flex-1 bg-[var(--bg-canvas)] py-3 px-2 sm:px-4">
           <div
-            className={`bg-white text-slate-900 font-sans print:p-0 print:m-0 ${getPaperPaddingClass(printConfig.printMargins)} ${getPaperWidthClass(printConfig.defaultPaperSize, printConfig.printOrientation)}`}
+            className={`mx-auto bg-white text-slate-900 font-sans print:p-0 print:m-0 ${
+              isThermal ? 'p-3 text-xs' : getPaperPaddingClass(printConfig.printMargins)
+            } ${getPaperWidthClass(printConfig.defaultPaperSize, printConfig.printOrientation)}`}
             style={fontScaleStyle}
             id="printable-voucher"
           >
-            {copyBadge && (
+            {copyBadge && !isThermal && (
               <div className="flex justify-end mb-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 border border-slate-300 px-2 py-0.5 rounded">
                   {copyBadge}
@@ -170,8 +214,8 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
             )}
 
             {/* Company Header */}
-            <div className="flex justify-between items-start border-b-2 border-slate-800 pb-4 mb-6 gap-4">
-              <div className="flex items-center gap-3">
+            <div className={`flex ${isThermal ? 'flex-col items-center text-center border-b border-dashed border-slate-400 pb-3 mb-3' : 'flex-col sm:flex-row justify-between items-start border-b-2 border-slate-800 pb-4 mb-6'} gap-3 sm:gap-4`}>
+              <div className={`flex ${isThermal ? 'flex-col items-center' : 'items-center'} gap-3`}>
                 {printConfig.showCompanyLogoOnPrint && (
                   data.company.logoUrl ? (
                     <img
@@ -179,19 +223,19 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                       alt={data.company.name}
                       className="max-h-14 max-w-[150px] object-contain rounded"
                     />
-                  ) : (
+                  ) : !isThermal ? (
                     <Building2 className="w-8 h-8 text-indigo-700 shrink-0" />
-                  )
+                  ) : null
                 )}
                 <div>
-                  <h1 className="text-xl font-extrabold text-slate-900">{data.company.name}</h1>
+                  <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900`}>{data.company.name}</h1>
                   <p className="text-xs text-slate-600 mt-1">{data.company.address}</p>
                   <p className="text-xs text-slate-600">
                     GSTIN: <span className="font-semibold">{data.company.gstin}</span> | Phone: {data.company.phone}
                   </p>
                 </div>
               </div>
-              <div className="text-right shrink-0">
+              <div className={`${isThermal ? 'w-full text-center border-t border-dashed border-slate-300 pt-2' : 'text-left sm:text-right shrink-0'}`}>
                 <span className="inline-block bg-slate-900 text-white font-black text-xs px-3 py-1 rounded tracking-wider uppercase">
                   {getVoucherTitle(voucher.type)}
                 </span>
@@ -203,7 +247,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
             </div>
 
             {/* Party & Reference Details */}
-            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs mb-6">
+            <div className={`grid ${isThermal ? 'grid-cols-1 gap-2 p-2.5 mb-3' : 'grid-cols-1 sm:grid-cols-2 gap-4 p-4 mb-6'} bg-slate-50 rounded-xl border border-slate-200 text-xs`}>
               <div>
                 <p className="text-slate-500 uppercase text-[10px] font-bold">Paid To / Received From Party:</p>
                 <p className="text-sm font-extrabold text-slate-900">{voucher.partyName || 'N/A General Entry'}</p>
@@ -211,11 +255,11 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                   <p className="text-slate-600 mt-1">Payment Mode: <span className="font-semibold">{voucher.paymentMode}</span></p>
                 )}
               </div>
-              <div className="text-right">
+              <div className={isThermal ? 'text-left border-t border-dashed border-slate-300 pt-1.5' : 'text-left sm:text-right'}>
                 <p className="text-slate-500 uppercase text-[10px] font-bold">Reference / Cheque / UTR No:</p>
                 <p className="text-sm font-mono font-bold text-slate-800">{voucher.referenceNo || 'N/A'}</p>
                 {voucher.reconciledDate && (
-                  <p className="text-emerald-700 font-semibold mt-1 flex items-center justify-end gap-1">
+                  <p className="text-emerald-700 font-semibold mt-1 flex items-center sm:justify-end gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Reconciled on {voucher.reconciledDate}
                   </p>
                 )}
@@ -223,7 +267,8 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
             </div>
 
             {/* Double Entry Table */}
-            <table className="w-full text-xs text-left border-collapse border border-slate-300 mb-6">
+            <div className="overflow-x-auto mb-6">
+              <table className={`w-full text-left border-collapse border border-slate-300 ${isThermal ? 'text-[10px]' : 'text-xs'}`}>
               <thead>
                 <tr className="bg-slate-800 text-white font-bold text-[11px] uppercase">
                   <th className="border border-slate-300 p-2.5">Code</th>
@@ -258,6 +303,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                 </tr>
               </tfoot>
             </table>
+            </div>
 
             {/* Narration */}
             <div className="border border-slate-200 p-3 rounded-lg text-xs bg-slate-50 mb-8">
@@ -266,7 +312,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
             </div>
 
             {/* Signatures */}
-            {printConfig.showAuthorizedSignatory && (
+            {printConfig.showAuthorizedSignatory && !isThermal && (
               <div className="grid grid-cols-3 gap-4 pt-12 text-center text-xs font-bold text-slate-700 border-t border-slate-300 footer">
                 <div>
                   <p className="border-t border-dashed border-slate-400 pt-2">Prepared By</p>

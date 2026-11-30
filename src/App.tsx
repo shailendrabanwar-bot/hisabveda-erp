@@ -4416,7 +4416,10 @@ export default function App() {
             setEditingInvoice(null);
             setShowInvoiceModal(true);
           } else if (type === 'credit_note' || type === 'debit_note') {
-            if (!requirePermission(rbac.canCreateEditVouchers, 'नया डेबिट/क्रेडिट नोट बनाना', 'create Debit/Credit Notes')) return;
+            const hasAccess = type === 'credit_note'
+              ? (rbac.canCreateEditTransactions || rbac.canCreateEditVouchers)
+              : rbac.canCreateEditVouchers;
+            if (!requirePermission(hasAccess, 'नया डेबिट/क्रेडिट नोट बनाना', 'create Debit/Credit Notes')) return;
             setEditingDebitCreditNote(null);
             setPrefillNoteInvoice(null);
             setPrefillNotePurchaseBill(null);
@@ -4740,7 +4743,7 @@ export default function App() {
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           {activeTab !== 'dashboard' && (
-            <div className="bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-primary)] px-4 py-2 flex items-center justify-between sticky top-0 z-20 shadow-sm shrink-0">
+            <div className="bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-primary)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sticky top-0 z-20 shadow-sm shrink-0">
               <button
                 onClick={() => {
                   if (selectedLedgerAccountId) {
@@ -4749,19 +4752,19 @@ export default function App() {
                     setActiveTab('dashboard');
                   }
                 }}
-                className="hv-pill-indigo border flex items-center gap-2 px-3 py-1.5 rounded-xl font-bold text-xs transition shadow-sm shrink-0 cursor-pointer"
+                className="hv-pill-indigo border flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs transition shadow-sm shrink-0 cursor-pointer whitespace-nowrap"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>{isHindi ? '❮ मुख्य डैशबोर्ड पर वापस जाएं (Back)' : '❮ Back to Dashboard'}</span>
+                <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>{isHindi ? 'डैशबोर्ड पर वापस' : 'Back to Dashboard'}</span>
               </button>
 
-              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
-                <span className="hv-pill-amber px-2.5 py-1 rounded-lg border font-bold uppercase">
+              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono min-w-0">
+                <span className="hv-pill-amber px-2.5 py-1 rounded-lg border font-bold uppercase shrink-0">
                   {activeTab}
                 </span>
                 {selectedLedgerAccountId && (
-                  <span className="text-[var(--text-secondary)] font-sans">
-                    / Account Ledger: <strong className="text-[var(--text-primary)]">{data.accounts.find(a => a.id === selectedLedgerAccountId)?.name}</strong>
+                  <span className="text-[var(--text-secondary)] font-sans truncate">
+                    / <strong className="text-[var(--text-primary)]">{data.accounts.find(a => a.id === selectedLedgerAccountId)?.name}</strong>
                   </span>
                 )}
               </div>

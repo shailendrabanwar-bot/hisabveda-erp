@@ -684,7 +684,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-    <header className="hv-header sticky top-0 z-50 bg-[var(--bg-header)] backdrop-blur-xl border-b border-[var(--border-primary)] text-[var(--text-primary)] shadow-md px-3 sm:px-4 py-2 shrink-0 w-full max-w-full">
+    <header className="hv-header sticky top-0 z-50 bg-[var(--bg-header)] backdrop-blur-xl border-b border-[var(--border-primary)] text-[var(--text-primary)] shadow-md px-2.5 sm:px-4 py-2 shrink-0 w-full max-w-full">
       
       {/* ============================================================
           1. MOBILE TOP TASKBAR (For small phone screens < md)
@@ -692,14 +692,16 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex md:hidden items-center justify-between w-full gap-1.5 min-w-0">
         {/* Left: SnaLogo + Company Switcher + Mobile FY Switcher */}
         <div className="flex items-center gap-1 min-w-0 flex-1">
-          <SnaLogo size="sm" showText={false} />
+          <div className="shrink-0 scale-90 sm:scale-100 origin-left">
+            <SnaLogo size="sm" showText={false} />
+          </div>
           <button
             type="button"
             onClick={() => {
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`flex items-center gap-1 px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate max-w-[92px] sm:max-w-[140px] shadow-sm min-w-0 ${
+            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[115px] sm:max-w-[160px] shadow-sm ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
@@ -719,7 +721,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowFyMenu(prev => !prev);
                 setShowMoreMenu(false);
               }}
-              className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-mono font-extrabold cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-xl border text-[10.5px] sm:text-[11px] font-mono font-extrabold cursor-pointer whitespace-nowrap ${
                 isCustomPeriodSelected || isAllYearsSelected
                   ? 'hv-pill-emerald'
                   : currentFyObj && currentFyObj.fyStart !== activeFyRange.fyStart
@@ -728,13 +730,13 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
               title={isHindi ? 'वित्तीय वर्ष या कस्टम पीरियड चुनें' : 'Select Financial Year or Custom Period'}
             >
-              <Calendar className="w-3 h-3 shrink-0" />
-              <span className="truncate max-w-[78px] sm:max-w-[115px]">{activeFyRange.shortLabel}</span>
+              <Calendar className="w-3 h-3 shrink-0 hidden min-[400px]:inline-block" />
+              <span className="truncate max-w-[66px] sm:max-w-[115px]">{activeFyRange.shortLabel}</span>
               <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
 
             {showFyMenu && (
-              <div className="absolute left-0 mt-2 w-[310px] max-h-[430px] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl z-50 p-2.5 space-y-2 animate-fadeIn">
+              <div className="fixed left-2.5 right-2.5 top-[54px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-2 sm:w-[320px] max-h-[75dvh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl z-50 p-2.5 space-y-2 animate-fadeIn">
                 <div className="px-2 py-1 border-b border-[var(--border-primary)] flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[var(--text-primary)]">
                     {isHindi ? 'वित्तीय वर्ष / अवधि चुनें' : 'Select FY / Custom Period'}
@@ -911,10 +913,11 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => setShowMobileTxSheet(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 text-white hv-keep-white font-extrabold text-xs rounded-xl shadow-md shadow-indigo-600/30 border border-indigo-400/40 cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 text-white hv-keep-white font-extrabold text-[11px] sm:text-xs rounded-xl shadow-md shadow-indigo-600/30 border border-indigo-400/40 cursor-pointer whitespace-nowrap"
+              title={isHindi ? 'नया लेन-देन दर्ज करें' : 'Create New Transaction'}
             >
               <Plus className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-              <span>{isHindi ? '+ नया' : '+ New'}</span>
+              <span>{isHindi ? 'नया' : 'New'}</span>
             </button>
           )}
 
@@ -932,7 +935,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setIsSearchFocused(false);
               }
             }}
-            className={`p-2 rounded-xl border transition cursor-pointer ${
+            className={`p-1.5 sm:p-2 rounded-xl border transition cursor-pointer ${
               showMobileSearch ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500' : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
             }`}
             title={isHindi ? 'खोजें' : 'Search'}
@@ -969,7 +972,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onToggleHindi}
-            className="px-2 py-1.5 hv-pill-indigo rounded-xl border text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="px-1.5 sm:px-2 py-1.5 hv-pill-indigo rounded-xl border text-[10.5px] sm:text-[11px] font-bold cursor-pointer whitespace-nowrap"
           >
             {isHindi ? 'Eng' : 'हिंदी'}
           </button>
@@ -985,7 +988,7 @@ export const Header: React.FC<HeaderProps> = ({
               setShowMobileSearch(false);
               setShowMobileTxSheet(false);
             }}
-            className={`relative p-2 rounded-xl border transition cursor-pointer ${
+            className={`relative p-1.5 sm:p-2 rounded-xl border transition cursor-pointer ${
               showMoreMenu
                 ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500 shadow-md shadow-indigo-600/30'
                 : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border-[var(--border-subtle)]'
@@ -1373,6 +1376,11 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                       </button>
 
+                    </>
+                  )}
+
+                  {(rbac.canCreateEditTransactions || rbac.canCreateEditVouchers) && (
+                    <>
                       <div className="my-1 border-t border-[var(--border-primary)]" />
 
                       <button
@@ -1388,21 +1396,23 @@ export const Header: React.FC<HeaderProps> = ({
                           <div className="text-xs text-[var(--text-muted)] font-normal">{isHindi ? 'बिक्री वापसी व टैक्स समायोजन' : 'Sales Return / Cr. Note'}</div>
                         </div>
                       </button>
-
-                      <button
-                        onClick={() => {
-                          onOpenQuickModal('debit_note');
-                          setShowTxMenu(false);
-                        }}
-                        className="w-full text-left px-3 py-2 hover:bg-[var(--hover-surface)] rounded-xl flex items-center gap-3 text-sm text-[var(--text-primary)] font-semibold transition cursor-pointer"
-                      >
-                        <RotateCcw className="w-4 h-4 text-rose-500 shrink-0" />
-                        <div>
-                          <div className="font-bold">{isHindi ? 'डेबिट नोट (Dr. Note)' : 'Debit Note (Purchase Return)'}</div>
-                          <div className="text-xs text-[var(--text-muted)] font-normal">{isHindi ? 'खरीद वापसी व टैक्स समायोजन' : 'Purchase Return / Dr. Note'}</div>
-                        </div>
-                      </button>
                     </>
+                  )}
+
+                  {rbac.canCreateEditVouchers && (
+                    <button
+                      onClick={() => {
+                        onOpenQuickModal('debit_note');
+                        setShowTxMenu(false);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-[var(--hover-surface)] rounded-xl flex items-center gap-3 text-sm text-[var(--text-primary)] font-semibold transition cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4 text-rose-500 shrink-0" />
+                      <div>
+                        <div className="font-bold">{isHindi ? 'डेबिट नोट (Dr. Note)' : 'Debit Note (Purchase Return)'}</div>
+                        <div className="text-xs text-[var(--text-muted)] font-normal">{isHindi ? 'खरीद वापसी व टैक्स समायोजन' : 'Purchase Return / Dr. Note'}</div>
+                      </div>
+                    </button>
                   )}
                 </div>
               )}
@@ -1582,7 +1592,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* Quick Mobile Actions Strip inside More Menu (< sm) */}
-                <div className="grid grid-cols-3 gap-2 sm:hidden pb-1">
+                <div className="flex flex-wrap gap-2 sm:hidden pb-1">
                   {canOpenConfig && (
                     <button
                       type="button"
@@ -1590,7 +1600,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenConfigureModal?.();
                         setShowMoreMenu(false);
                       }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] text-[11px] font-bold text-amber-500 cursor-pointer"
+                      className="flex-1 min-w-[92px] flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] text-[11px] font-bold text-amber-500 cursor-pointer"
                     >
                       <Settings className="w-4 h-4" />
                       <span>{isHindi ? 'सेटिंग्स (F12)' : 'Configure'}</span>
@@ -1603,7 +1613,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenUserManual();
                         setShowMoreMenu(false);
                       }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] text-[11px] font-bold text-sky-500 cursor-pointer"
+                      className="flex-1 min-w-[92px] flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] text-[11px] font-bold text-sky-500 cursor-pointer"
                     >
                       <HelpCircle className="w-4 h-4" />
                       <span>{isHindi ? 'मदद गाइड' : 'Help Guide'}</span>
@@ -1616,7 +1626,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenLicenseModal();
                         setShowMoreMenu(false);
                       }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl hv-pill-amber border text-[11px] font-bold cursor-pointer"
+                      className="flex-1 min-w-[92px] flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl hv-pill-amber border text-[11px] font-bold cursor-pointer"
                     >
                       <KeyRound className="w-4 h-4" />
                       <span>{trialStatus.isTrialExpired ? (isHindi ? 'लाइसेंस' : 'Activate') : `Trial ${trialStatus.daysRemaining}d`}</span>
@@ -2129,22 +2139,24 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
 
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenQuickModal('credit_note');
-                        setShowMobileTxSheet(false);
-                      }}
-                      className="flex items-center gap-2 p-3 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-left transition cursor-pointer"
-                    >
-                      <div className="p-2 rounded-xl hv-pill-emerald border shrink-0">
-                        <RotateCcw className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-xs text-[var(--text-primary)] truncate">{isHindi ? 'क्रेडिट नोट' : 'Credit Note'}</div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">{isHindi ? 'बिक्री वापसी' : 'Sales Return'}</div>
-                      </div>
-                    </button>
+                    {(rbac.canCreateEditTransactions || rbac.canCreateEditVouchers) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenQuickModal('credit_note');
+                          setShowMobileTxSheet(false);
+                        }}
+                        className="flex items-center gap-2 p-3 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-left transition cursor-pointer"
+                      >
+                        <div className="p-2 rounded-xl hv-pill-emerald border shrink-0">
+                          <RotateCcw className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs text-[var(--text-primary)] truncate">{isHindi ? 'क्रेडिट नोट' : 'Credit Note'}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">{isHindi ? 'बिक्री वापसी' : 'Sales Return'}</div>
+                        </div>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -2164,6 +2176,24 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   </div>
                 </>
+              )}
+              {!rbac.canCreateEditVouchers && rbac.canCreateEditTransactions && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenQuickModal('credit_note');
+                    setShowMobileTxSheet(false);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-left transition cursor-pointer"
+                >
+                  <div className="p-2.5 rounded-xl hv-pill-emerald border shrink-0">
+                    <RotateCcw className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-[var(--text-primary)]">{isHindi ? 'क्रेडिट नोट (Credit Note)' : 'Credit Note (Sales Return)'}</div>
+                    <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'बिक्री वापसी व जीएसटी समायोजन' : 'Sales Return & GST Credit Note'}</div>
+                  </div>
+                </button>
               )}
             </div>
 

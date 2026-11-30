@@ -940,18 +940,13 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         onClick={async () => {
                           const ok = await exportElementToPdf('printable-eway-slip', {
                             filename: `EWayBill_Slips_${new Date().toISOString().split('T')[0]}`,
-                            paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+                            paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : ewbPrintConfig.defaultPaperSize === 'Letter' ? 'Letter' : 'A4',
                             orientation: ewbPrintConfig.printOrientation,
                             marginMode: ewbPrintConfig.printMargins,
                             scale: 2
                           });
                           if (!ok) {
-                            printDomElement('printable-eway-slip', {
-                              paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
-                              orientation: ewbPrintConfig.printOrientation,
-                              marginMode: ewbPrintConfig.printMargins,
-                              title: 'GST e-Way Bill Slips'
-                            });
+                            console.error('Could not generate E-Way Bill PDF');
                           }
                         }}
                         className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer"

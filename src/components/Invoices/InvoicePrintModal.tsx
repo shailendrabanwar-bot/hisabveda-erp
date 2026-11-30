@@ -3,7 +3,7 @@ import { Printer, X, Download, Building2, Mail, Smartphone, Sliders, Loader2, Ch
 import { QRCodeSVG } from 'qrcode.react';
 import { SalesInvoice, CompanyDetails, Currency, AppData } from '../../types';
 import { formatCurrency } from '../../utils/storage';
-import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import {
@@ -296,22 +296,20 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           </div>
         </div>
 
-        {/* 1-Click 4-Format Print Switcher */}
-        <div className="px-4 py-2 hv-surface border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 no-print">
+        {/* 1-Click Page Size & Format Switcher */}
+        <div className="px-3 sm:px-4 py-2 hv-surface border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 no-print">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mr-1">
-              {isHindi ? 'प्रिंट लेआउट:' : 'Print Format:'}
+              {isHindi ? 'प्रिंट लेआउट:' : 'Page Size / Format:'}
             </span>
             <button
               type="button"
-              onClick={() =>
-                setPrintConfig(prev => ({
-                  ...prev,
-                  defaultPaperSize: 'A4',
-                  invoicePrintTheme: 'GST_STANDARD',
-                }))
-              }
-              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+              onClick={() => {
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'A4', invoicePrintTheme: 'GST_STANDARD' };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
                 printConfig.defaultPaperSize === 'A4' && (printConfig.invoicePrintTheme || 'GST_STANDARD') === 'GST_STANDARD'
                   ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
                   : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -321,14 +319,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPrintConfig(prev => ({
-                  ...prev,
-                  defaultPaperSize: 'A4',
-                  invoicePrintTheme: 'MODERN',
-                }))
-              }
-              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+              onClick={() => {
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'A4', invoicePrintTheme: 'MODERN' };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
                 printConfig.defaultPaperSize === 'A4' && printConfig.invoicePrintTheme === 'MODERN'
                   ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
                   : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -338,13 +334,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPrintConfig(prev => ({
-                  ...prev,
-                  defaultPaperSize: 'A5',
-                }))
-              }
-              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+              onClick={() => {
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'A5' };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
                 printConfig.defaultPaperSize === 'A5'
                   ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
                   : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -354,13 +349,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPrintConfig(prev => ({
-                  ...prev,
-                  defaultPaperSize: 'Letter',
-                }))
-              }
-              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+              onClick={() => {
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'Letter' };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
                 printConfig.defaultPaperSize === 'Letter'
                   ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
                   : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -370,13 +364,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPrintConfig(prev => ({
-                  ...prev,
-                  defaultPaperSize: prev.defaultPaperSize === 'Thermal-58mm' ? 'Thermal-58mm' : 'Thermal-3inch',
-                }))
-              }
-              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+              onClick={() => {
+                const nextSize: AppConfiguration['defaultPaperSize'] =
+                  printConfig.defaultPaperSize === 'Thermal-58mm' ? 'Thermal-58mm' : 'Thermal-3inch';
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: nextSize };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
                 isThermal
                   ? 'bg-cyan-600 text-white hv-keep-white border-cyan-500 font-extrabold'
                   : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -390,7 +385,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             <div className="inline-flex items-center hv-canvas border rounded-lg p-0.5 text-[11px] font-bold">
               <button
                 type="button"
-                onClick={() => setPrintConfig(prev => ({ ...prev, defaultPaperSize: 'Thermal-3inch' }))}
+                onClick={() => {
+                  const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'Thermal-3inch' };
+                  saveAppConfig(updated);
+                  setPrintConfig(updated);
+                }}
                 className={`px-2 py-0.5 rounded cursor-pointer ${
                   printConfig.defaultPaperSize === 'Thermal-3inch'
                     ? 'bg-cyan-600 text-white hv-keep-white'
@@ -401,7 +400,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setPrintConfig(prev => ({ ...prev, defaultPaperSize: 'Thermal-58mm' }))}
+                onClick={() => {
+                  const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'Thermal-58mm' };
+                  saveAppConfig(updated);
+                  setPrintConfig(updated);
+                }}
                 className={`px-2 py-0.5 rounded cursor-pointer ${
                   printConfig.defaultPaperSize === 'Thermal-58mm'
                     ? 'bg-cyan-600 text-white hv-keep-white'
@@ -615,22 +618,22 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
             {/* Invoice Items Table */}
             <div className={`overflow-x-auto ${isThermal ? 'my-2.5' : isA5 ? 'my-3' : 'my-6'}`}>
-              <table className={`w-full text-left text-xs border-collapse ${isThermal ? 'border-b border-dashed border-slate-400' : 'border border-slate-300'}`}>
+              <table className={`w-full text-left border-collapse ${isThermal ? 'text-[10px] border-b border-dashed border-slate-400' : 'text-xs border border-slate-300'}`}>
                 <thead className={`${
                   isThermal
-                    ? 'bg-slate-100 text-slate-900 border-y border-dashed border-slate-400'
+                    ? 'bg-slate-100 text-slate-900 border-y border-dashed border-slate-400 text-[9.5px]'
                     : isModernTheme
-                    ? 'bg-indigo-900 text-white'
-                    : 'bg-slate-800 text-white'
-                } font-bold text-[11px] uppercase`}>
+                    ? 'bg-indigo-900 text-white text-[11px]'
+                    : 'bg-slate-800 text-white text-[11px]'
+                } font-bold uppercase`}>
                   <tr>
-                    <th className="p-2 border border-slate-300 text-center w-8">#</th>
-                    <th className="p-2 border border-slate-300">Item Description</th>
+                    <th className={`${isThermal ? 'p-1 w-5' : 'p-2 w-8'} border border-slate-300 text-center`}>#</th>
+                    <th className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300`}>Item Description</th>
                     {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && !isThermal && (
                       <th className="p-2 border border-slate-300 text-center">HSN/SAC</th>
                     )}
-                    <th className="p-2 border border-slate-300 text-center">Qty</th>
-                    <th className="p-2 border border-slate-300 text-right">Rate</th>
+                    <th className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-center`}>Qty</th>
+                    <th className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-right`}>Rate</th>
                     {hasLineDiscounts && !isThermal && (
                       <th className="p-2 border border-slate-300 text-center">Disc %</th>
                     )}
@@ -643,14 +646,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                         <th className="p-2 border border-slate-300 text-right">Tax Amount</th>
                       </>
                     )}
-                    <th className="p-2 border border-slate-300 text-right">Total ({currency})</th>
+                    <th className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-right`}>Total ({currency})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-300">
                   {invoice.items.map((item, idx) => (
                     <tr key={item.id} className="text-slate-800 hover:bg-slate-50">
-                      <td className="p-2 border border-slate-300 text-center font-medium">{idx + 1}</td>
-                      <td className="p-2 border border-slate-300 font-semibold">
+                      <td className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-center font-medium`}>{idx + 1}</td>
+                      <td className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 font-semibold`}>
                         <div>{item.itemName}</div>
                         {(item.batchNumber || item.expiryDate) && (
                           <div className="text-[10px] font-normal font-mono text-slate-600 mt-0.5">
@@ -663,8 +666,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                       {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && !isThermal && (
                         <td className="p-2 border border-slate-300 text-center font-mono">{item.hsnSacCode}</td>
                       )}
-                      <td className="p-2 border border-slate-300 text-center">{item.quantity} {item.unit}</td>
-                      <td className="p-2 border border-slate-300 text-right font-mono">{formatCurrency(item.rate, currency)}</td>
+                      <td className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-center`}>{item.quantity} {item.unit}</td>
+                      <td className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-right font-mono`}>{formatCurrency(item.rate, currency)}</td>
                       {hasLineDiscounts && !isThermal && (
                         <td className="p-2 border border-slate-300 text-center font-mono text-emerald-700">
                           {(item.discountPercent || 0) > 0 ? `${item.discountPercent}%` : '-'}
@@ -681,7 +684,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                           <td className="p-2 border border-slate-300 text-right font-mono">{formatCurrency(item.taxAmount, currency)}</td>
                         </>
                       )}
-                      <td className="p-2 border border-slate-300 text-right font-mono font-bold">{formatCurrency(item.totalAmount, currency)}</td>
+                      <td className={`${isThermal ? 'p-1' : 'p-2'} border border-slate-300 text-right font-mono font-bold`}>{formatCurrency(item.totalAmount, currency)}</td>
                     </tr>
                   ))}
                 </tbody>

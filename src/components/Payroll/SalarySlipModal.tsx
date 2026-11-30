@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Printer, Download, Building2, FileCheck, Calendar, Sliders, Loader2, CheckCircle2 } from 'lucide-react';
 import { CompanyDetails, Employee, PayrollRecord } from '../../types';
 import { numberToIndianWords } from '../../utils/numberToWords';
-import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import {
@@ -72,6 +72,11 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
     (payroll.pfDeduction + payroll.esiDeduction + professionalTax + payroll.tdsDeduction + effectiveAdvanceAndOther);
   const netPay = payroll.netSalary || (grossEarnings - totalDeductions);
 
+  const handlePaperSizeQuickChange = (nextPaperSize: AppConfiguration['defaultPaperSize']) => {
+    const updated = { ...printConfig, defaultPaperSize: nextPaperSize };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
+  };
   const fontScaleStyle =
     printConfig.printFontScale === 'compact'
       ? { fontSize: '92%' }
@@ -164,6 +169,33 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
           </div>
         </div>
 
+        {/* Quick Page Format Bar */}
+        <div className="px-3 sm:px-6 py-2 hv-surface border-b flex flex-wrap items-center gap-1.5 text-xs shrink-0 no-print">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mr-1">
+            {isHindi ? 'पेज फॉर्मेट:' : 'Page Format:'}
+          </span>
+          {(
+            [
+              { id: 'A4', label: 'A4 Standard' },
+              { id: 'A5', label: 'A5 Half-Page' },
+              { id: 'Letter', label: 'US Letter' },
+            ] as const
+          ).map((fmt) => (
+            <button
+              key={fmt.id}
+              type="button"
+              onClick={() => handlePaperSizeQuickChange(fmt.id)}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
+                printConfig.defaultPaperSize === fmt.id
+                  ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                  : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {fmt.label}
+            </button>
+          ))}
+        </div>
+
         {showConfigPanel && (
           <PrintConfigPanel
             config={printConfig}
@@ -181,14 +213,14 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
         )}
 
         {/* Printable Salary Slip Document Container */}
-        <div className="overflow-y-auto flex-1 bg-[var(--bg-canvas)] p-3 sm:p-5">
+        <div className="overflow-y-auto overflow-x-auto flex-1 bg-[var(--bg-canvas)] p-2 sm:p-5">
           <div
-            className={`bg-white text-slate-900 font-sans text-xs space-y-6 print:p-0 print:m-0 ${getPaperPaddingClass(printConfig.printMargins)} ${getPaperWidthClass(printConfig.defaultPaperSize, printConfig.printOrientation)}`}
+            className={`mx-auto bg-white text-slate-900 font-sans text-xs space-y-6 print:p-0 print:m-0 ${getPaperPaddingClass(printConfig.printMargins)} ${getPaperWidthClass(printConfig.defaultPaperSize, printConfig.printOrientation)}`}
             style={fontScaleStyle}
             id="salary-slip-document"
           >
             {/* Company Branding & Slip Title */}
-            <div className="border-b-2 border-indigo-900 pb-4 flex justify-between items-start gap-4">
+            <div className="border-b-2 border-indigo-900 pb-4 flex flex-col sm:flex-row justify-between items-start gap-3 sm:gap-4">
               <div className="flex items-center gap-3">
                 {printConfig.showCompanyLogoOnPrint && (
                   company.logoUrl ? (
