@@ -16,7 +16,11 @@ export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_RE
 export const GITHUB_RELEASES_LATEST_PAGE_URL = `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`;
 
 export function normalizeVersionTag(raw?: string | null): string {
-  const clean = String(raw || '').trim().replace(/^v/i, '');
+  const clean = String(raw || '')
+    .trim()
+    .replace(/^v+/i, '')
+    .replace(/\.+/g, '.')
+    .replace(/^\.+|\.+$/g, '');
   return clean ? `v${clean}` : APP_VERSION_TAG;
 }
 

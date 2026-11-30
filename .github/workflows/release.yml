@@ -24,17 +24,29 @@ jobs:
           cache: 'npm'
 
       - name: Install Dependencies
-        run: npm install
+        shell: bash
+        run: |
+          set -e
+          npm install --legacy-peer-deps && npm install --no-save @rollup/rollup-win32-x64-msvc
 
       - name: Bump Version & Create Tag
-        shell: pwsh
+        shell: bash
         run: |
+          set -e
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          npm version patch -m "Auto release %s [skip ci]"
-          git push origin main --tags
-          $tag = (git describe --tags --abbrev=0)
-          echo "TAG_NAME=$tag" >> $env:GITHUB_ENV
+          npm version patch --no-git-tag-version
+          VERSION=$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')
+          TAG_NAME="v${VERSION}"
+          git add package.json
+          if [ -f package-lock.json ]; then
+            git add package-lock.json
+          fi
+          git diff --cached --quiet || git commit -m "Auto release ${TAG_NAME} [skip ci]"
+          git tag -f "${TAG_NAME}"
+          git push origin main "${TAG_NAME}"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "Resolved release tag: ${TAG_NAME}"
 
       - name: Build React & Electron Windows Installer
         shell: pwsh

@@ -2,12 +2,14 @@ name: Build Windows Desktop Installer (.exe)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Release tag name when triggered manually (defaults to v<package.json version>, e.g. v2.0.0)'
+        description: 'Release tag name when triggered manually (defaults to v<package.json version>, e.g. v2.4.7)'
         required: false
         default: ''
 
@@ -32,19 +34,21 @@ jobs:
 
       - name: Resolve release tag
         id: meta
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = "Stop"
-          if ("${{ github.ref_type }}" -eq "tag") {
-            $tag = "${{ github.ref_name }}"
-          } elseif ("${{ inputs.version_tag }}".Trim() -ne "") {
-            $tag = "${{ inputs.version_tag }}".Trim()
-          } else {
-            $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
-            $tag = "v$($pkg.version)"
-          }
-          "release_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Resolved release tag: $tag"
+          set -e
+          RAW_TAG=""
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            RAW_TAG="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.version_tag }}" ]; then
+            RAW_TAG="${{ inputs.version_tag }}"
+          else
+            RAW_TAG=$(node -p "require('./package.json').version" | tr -d '\r\n')
+          fi
+          VERSION=$(node -p "const s = String(process.argv[1] || '').trim().replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, ''); s || String(require('./package.json').version).trim().replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" "$RAW_TAG" | tr -d '\r\n')
+          TAG="v${VERSION}"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG}"
 
       - name: Install dependencies
         shell: bash
