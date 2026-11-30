@@ -136,10 +136,53 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+  // Synchronize server version/buildId with built dist/version.json (prod) or shared Vite dev env
+  const resolveServerVersionPayload = () => {
+    const distVersionPath = path.join(process.cwd(), 'dist', 'version.json');
+    if (process.env.NODE_ENV === 'production' && fs.existsSync(distVersionPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(distVersionPath, 'utf8'));
+        if (parsed?.version && parsed?.buildId) return parsed;
+      } catch {
+        // fallback below
+      }
+    }
+    let pkgVersion = '2.4.7';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+      if (pkg?.version) pkgVersion = String(pkg.version).trim();
+    } catch {
+      // fallback
+    }
+    if (!process.env.HISABVEDA_BUILD_ID) {
+      process.env.HISABVEDA_BUILD_ID = String(Date.now());
+    }
+    const buildId = process.env.HISABVEDA_BUILD_ID;
+    return {
+      version: pkgVersion,
+      buildId,
+      builtAt: new Date(Number(buildId) || Date.now()).toISOString(),
+    };
+  };
+
+  if (process.env.NODE_ENV !== 'production' && !process.env.HISABVEDA_BUILD_ID) {
+    process.env.HISABVEDA_BUILD_ID = String(Date.now());
+  }
+
   // API Route: Health Check
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
   });
+
+  // Live App Version & Build Manifest (never cached by browser/CDN/SW)
+  const sendVersionManifest = (_req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.json(resolveServerVersionPayload());
+  };
+  app.get('/version.json', sendVersionManifest);
+  app.get('/api/version', sendVersionManifest);
 
   // Smart Gemini model selector: uses AI Studio's active models first, supports optional GEMINI_MODEL override for external hosts (Render/Cloud Run),
   // and caches 404 NOT_FOUND models for 6 hours so subsequent requests skip directly to the working model with zero extra latency.
@@ -1980,8 +2023,17 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (/(?:index\.html|sw\.js|workbox-[^/\\]+\.js|version\.json)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.get("*", (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

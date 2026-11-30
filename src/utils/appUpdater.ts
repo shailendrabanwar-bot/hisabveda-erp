@@ -1,0 +1,209 @@
+import { APP_BUILD_ID, APP_VERSION, APP_VERSION_TAG, compareSemver, normalizeVersionTag } from './version';
+
+export interface ServerVersionManifest {
+  version: string;
+  buildId: string;
+  builtAt?: string;
+}
+
+export interface UpdateCheckResult {
+  hasUpdate: boolean;
+  reason: 'none' | 'service_worker' | 'version_mismatch' | 'build_mismatch';
+  latestVersion: string;
+  serverBuildId: string | null;
+}
+
+export function isWebPwaRuntimeSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return false;
+  if (Boolean(window.hisabvedaDesktop?.isDesktopApp) || Boolean(window.snaNativeAPI?.isDesktopApp)) {
+    return false;
+  }
+  return true;
+}
+
+export function isServiceWorkerSupported(): boolean {
+  return isWebPwaRuntimeSupported() && 'serviceWorker' in navigator;
+}
+
+/**
+ * Registers the PWA Service Worker in production with prompt-mode update detection
+ * and unregisters stale dev service workers when running in Vite dev mode.
+ */
+export async function registerPwaUpdaterServiceWorker(
+  onWaitingUpdate: (reg: ServiceWorkerRegistration) => void
+): Promise<ServiceWorkerRegistration | null> {
+  if (!isServiceWorkerSupported()) return null;
+
+  const isProd = Boolean((import.meta as any)?.env?.PROD);
+  if (!isProd) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    } catch {
+      // ignore in dev
+    }
+    return null;
+  }
+
+  try {
+    const registration = await navigator.serviceWorker.register('./sw.js', {
+      scope: './',
+      updateViaCache: 'none',
+    });
+
+    if (registration.waiting) {
+      onWaitingUpdate(registration);
+    }
+
+    registration.addEventListener('updatefound', () => {
+      const installingWorker = registration.installing;
+      if (!installingWorker) return;
+      installingWorker.addEventListener('statechange', () => {
+        if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+          onWaitingUpdate(registration);
+        }
+      });
+    });
+
+    return registration;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches live `/version.json` bypassing browser & service-worker caches and triggers `swRegistration.update()`.
+ */
+export async function checkForServerBuildUpdate(
+  swRegistration?: ServiceWorkerRegistration | null
+): Promise<UpdateCheckResult> {
+  const defaultResult: UpdateCheckResult = {
+    hasUpdate: false,
+    reason: 'none',
+    latestVersion: APP_VERSION_TAG,
+    serverBuildId: APP_BUILD_ID,
+  };
+
+  if (!isWebPwaRuntimeSupported()) return defaultResult;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return defaultResult;
+
+  // 1. Trigger browser service worker script check if registered
+  if (swRegistration) {
+    try {
+      await swRegistration.update();
+      if (swRegistration.waiting) {
+        return {
+          hasUpdate: true,
+          reason: 'service_worker',
+          latestVersion: APP_VERSION_TAG,
+          serverBuildId: APP_BUILD_ID,
+        };
+      }
+    } catch {
+      // Non-fatal if offline or transient proxy error
+    }
+  }
+
+  // 2. Poll uncached ./version.json?t=... to compare server version and build timestamp
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return defaultResult;
+    }
+
+    const payload = (await res.json()) as Partial<ServerVersionManifest>;
+    if (!payload || (!payload.version && !payload.buildId)) {
+      return defaultResult;
+    }
+
+    const latestVersionTag = payload.version ? normalizeVersionTag(payload.version) : APP_VERSION_TAG;
+    const serverBuildId = payload.buildId ? String(payload.buildId).trim() : null;
+
+    const versionChanged =
+      Boolean(payload.version) &&
+      (compareSemver(payload.version!, APP_VERSION) > 0 || latestVersionTag !== APP_VERSION_TAG);
+
+    const buildChanged =
+      Boolean(serverBuildId) &&
+      APP_BUILD_ID !== 'dev' &&
+      serverBuildId !== APP_BUILD_ID;
+
+    if (versionChanged) {
+      return {
+        hasUpdate: true,
+        reason: 'version_mismatch',
+        latestVersion: latestVersionTag,
+        serverBuildId,
+      };
+    }
+
+    if (buildChanged) {
+      return {
+        hasUpdate: true,
+        reason: 'build_mismatch',
+        latestVersion: latestVersionTag,
+        serverBuildId,
+      };
+    }
+
+    return {
+      hasUpdate: false,
+      reason: 'none',
+      latestVersion: latestVersionTag,
+      serverBuildId,
+    };
+  } catch {
+    return defaultResult;
+  }
+}
+
+/**
+ * Safely unregisters old service workers and deletes HTTP asset caches (CacheStorage),
+ * strictly preserving all LocalStorage and IndexedDB user accounting data, then reloads cleanly.
+ */
+export async function applyUpdateAndClearBrowserCaches(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        regs.map(async (reg) => {
+          try {
+            if (reg.waiting) {
+              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+          } catch {
+            // ignore
+          }
+          try {
+            await reg.unregister();
+          } catch {
+            // ignore
+          }
+        })
+      );
+    }
+  } catch {
+    // ignore service worker cleanup errors
+  }
+
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window && window.caches?.keys) {
+      const cacheKeys = await window.caches.keys();
+      await Promise.all(cacheKeys.map((key) => window.caches.delete(key).catch(() => false)));
+    }
+  } catch {
+    // ignore CacheStorage cleanup errors
+  }
+
+  if (typeof window !== 'undefined') {
+    window.location.reload();
+  }
+}

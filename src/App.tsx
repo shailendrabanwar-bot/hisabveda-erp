@@ -73,6 +73,8 @@ import type { NavTab } from './components/Sidebar';
 import type { PayrollBatchSaveOptions } from './components/Payroll/PayrollManagement';
 import type { ConfigureSection } from './components/Settings/ConfigureSettingsModal';
 import type { DesktopUpdateState } from './components/Settings/SoftwareUpdateModal';
+import { useAppUpdater } from './hooks/useAppUpdater';
+import { AppUpdateBanner } from './components/Common/AppUpdateBanner';
 
 // Queue & retry dynamic imports to prevent Cloud Run / dev-proxy burst throttling
 // and automatically recover from transient "Failed to fetch dynamically imported module" errors.
@@ -348,6 +350,7 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(() => !data.pinRequired || !data.securityPin);
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
+  const pwaUpdater = useAppUpdater();
 
   useEffect(() => {
     const syncAppConfig = () => {
@@ -4403,6 +4406,16 @@ export default function App() {
       </React.Suspense>
     ) : null;
 
+  const renderPwaUpdateBanner = () => (
+    <AppUpdateBanner
+      visible={pwaUpdater.showBanner}
+      latestVersion={pwaUpdater.latestVersion}
+      isUpdating={pwaUpdater.isUpdating}
+      onUpdateNow={() => void pwaUpdater.applyUpdateNow()}
+      onDismiss={pwaUpdater.dismissUpdate}
+    />
+  );
+
   // Public Website Page (Web Browser Only — strictly skipped inside Electron Desktop .exe)
   if ((!sessionUser || !firebaseUser) && !isDesktopRuntime && !showWebAuthScreen) {
     return (
@@ -4415,6 +4428,7 @@ export default function App() {
           />
         </React.Suspense>
         {renderAdminLicenseGeneratorModal()}
+        {renderPwaUpdateBanner()}
       </>
     );
   }
@@ -4435,6 +4449,7 @@ export default function App() {
           />
         </React.Suspense>
         {renderAdminLicenseGeneratorModal()}
+        {renderPwaUpdateBanner()}
       </>
     );
   }
@@ -4442,19 +4457,22 @@ export default function App() {
   // Security PIN Overlay Lock
   if (!isUnlocked && data.pinRequired && data.securityPin) {
     return (
-      <React.Suspense fallback={routeSuspenseFallback}>
-        <PinLockOverlay
-          storedPin={data.securityPin}
-          userEmail={firebaseUser?.email || sessionUser?.email}
-          onUnlock={() => setIsUnlocked(true)}
-          onVerifiedResetPin={(newPin: string) => {
-            handleUpdateSecurityPinAndPass(newPin, true);
-            setIsUnlocked(true);
-          }}
-          onLogout={handleLogout}
-          isHindi={isHindi}
-        />
-      </React.Suspense>
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <PinLockOverlay
+            storedPin={data.securityPin}
+            userEmail={firebaseUser?.email || sessionUser?.email}
+            onUnlock={() => setIsUnlocked(true)}
+            onVerifiedResetPin={(newPin: string) => {
+              handleUpdateSecurityPinAndPass(newPin, true);
+              setIsUnlocked(true);
+            }}
+            onLogout={handleLogout}
+            isHindi={isHindi}
+          />
+        </React.Suspense>
+        {renderPwaUpdateBanner()}
+      </>
     );
   }
 
@@ -5704,6 +5722,7 @@ export default function App() {
           )}
         </button>
       </nav>
+      {renderPwaUpdateBanner()}
     </div>
     </React.Suspense>
   );

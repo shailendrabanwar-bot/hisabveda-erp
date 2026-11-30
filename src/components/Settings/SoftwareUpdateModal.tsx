@@ -6,6 +6,10 @@ import {
   compareSemver,
   normalizeVersionTag,
 } from '../../utils/version';
+import {
+  applyUpdateAndClearBrowserCaches,
+  checkForServerBuildUpdate,
+} from '../../utils/appUpdater';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle } from 'lucide-react';
 import { AppData } from '../../types';
@@ -62,6 +66,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [updateDownloaded, setUpdateDownloaded] = useState(Boolean(desktopUpdateState?.downloaded));
   const [statusMessage, setStatusMessage] = useState<string | null>(desktopUpdateState?.error || null);
   const [isUpToDate, setIsUpToDate] = useState(false);
+  const [webUpdateReady, setWebUpdateReady] = useState(false);
+  const [isApplyingWebUpdate, setIsApplyingWebUpdate] = useState(false);
 
   useEffect(() => {
     if (!desktopUpdateState) return;
@@ -137,6 +143,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
     if (!isDesktop) {
       try {
+        const webCheck = await checkForServerBuildUpdate();
+        if (webCheck.hasUpdate) {
+          setWebUpdateReady(true);
+          setNewVersion(webCheck.latestVersion);
+          setStatusMessage(
+            isHindi
+              ? `नया वेब/PWA अपडेट (${webCheck.latestVersion}) उपलब्ध है! नवीनतम फीचर्स लोड करने के लिए 'अभी अपडेट करें' पर क्लिक करें।`
+              : `New Update Available (${webCheck.latestVersion})! Click 'Update Now' to load the latest features and fixes.`
+          );
+          return;
+        }
+
         const res = await fetch(GITHUB_RELEASES_API_URL, {
           headers: { Accept: 'application/vnd.github.v3+json' },
         });
@@ -297,18 +315,34 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
           {statusMessage && !updateAvailable && !updateDownloaded && (
             <div
-              className={`p-3 rounded-lg text-xs flex items-center gap-2 border ${
+              className={`p-3 rounded-lg text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border ${
                 isUpToDate
                   ? 'hv-pill-emerald'
                   : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)]'
               }`}
             >
-              {isUpToDate ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                {isUpToDate ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+                <span>{statusMessage}</span>
+              </div>
+              {webUpdateReady && (
+                <button
+                  type="button"
+                  disabled={isApplyingWebUpdate}
+                  onClick={async () => {
+                    setIsApplyingWebUpdate(true);
+                    await applyUpdateAndClearBrowserCaches();
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isApplyingWebUpdate ? 'animate-spin' : ''}`} />
+                  <span>{isHindi ? 'अभी अपडेट करें' : 'Update Now'}</span>
+                </button>
               )}
-              <span>{statusMessage}</span>
             </div>
           )}
 

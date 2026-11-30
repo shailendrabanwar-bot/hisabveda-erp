@@ -1,17 +1,50 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   const isElectronBuild = process.env.VITE_ELECTRON_BUILD === 'true';
+  let pkgVersion = '2.4.7';
+  try {
+    const pkgRaw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
+    const parsedPkg = JSON.parse(pkgRaw);
+    if (parsedPkg?.version) pkgVersion = String(parsedPkg.version).trim();
+  } catch {
+    // fallback to default version
+  }
+  const buildTimestamp = process.env.HISABVEDA_BUILD_ID || String(Date.now());
+  const builtAtIso = new Date(Number(buildTimestamp) || Date.now()).toISOString();
+
   return {
     base: './',
     define: {
       __HISABVEDA_DESKTOP_BUILD__: JSON.stringify(isElectronBuild),
+      __HISABVEDA_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
+      __HISABVEDA_PKG_VERSION__: JSON.stringify(pkgVersion),
     },
     plugins: [
+      {
+        name: 'hisabveda-version-manifest',
+        apply: 'build',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: JSON.stringify(
+              {
+                version: pkgVersion,
+                buildId: buildTimestamp,
+                builtAt: builtAtIso,
+              },
+              null,
+              2
+            ),
+          });
+        },
+      },
       ...(isElectronBuild
         ? [
             {
@@ -50,7 +83,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         injectRegister: null,
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'hv-icon.ico',
           'hv-apple-touch-180.png',
@@ -92,12 +125,18 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
+          globIgnores: ['**/version.json'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/],
+          runtimeCaching: [
+            {
+              urlPattern: /\/version\.json/i,
+              handler: 'NetworkOnly',
+            },
+          ],
         },
         devOptions: {
           enabled: false,
