@@ -229,18 +229,25 @@ const SAFE_COLOR_PROPS = [
 ] as const;
 
 /**
- * Collects all document CSS rules, rewrites unsupported Tailwind v4 color functions (oklch/oklab/color-mix/color)
- * into standard sRGB inside the html2canvas cloned document, and inlines computed sRGB values onto all HTML & SVG nodes.
+ * Collects all document CSS rules, preserves Tailwind v4 @property defaults (such as --tw-border-style: solid),
+ * rewrites unsupported color functions (oklch/oklab/color-mix/color) into standard sRGB inside the html2canvas cloned document,
+ * enforces crisp table borders & layout safety rules, and inlines computed sRGB colors/borders onto HTML & SVG nodes.
  */
 function sanitizeClonedDocumentStyles(
   clonedDoc: Document,
   origElement: HTMLElement,
-  clonedElement: HTMLElement
+  clonedElement: HTMLElement,
+  isThermal: boolean
 ): void {
   const rootStyles = typeof window !== 'undefined' ? window.getComputedStyle(document.documentElement) : null;
 
-  // 1. Collect all active stylesheet rules from the live document and sanitize modern CSS color functions
+  // 1. Collect all active stylesheet rules from the live document and extract @property initial-values
   const collectedCssChunks: string[] = [];
+  const propertyDefaults = new Map<string, string>([
+    ['--tw-border-style', 'solid'],
+    ['--tw-outline-style', 'solid'],
+  ]);
+
   try {
     for (const sheet of Array.from(document.styleSheets)) {
       try {
@@ -248,8 +255,19 @@ function sanitizeClonedDocumentStyles(
         if (!rules) continue;
         for (const rule of Array.from(rules)) {
           const ruleText = rule.cssText || '';
-          // Skip @property rules that can confuse html2canvas CSS parser
-          if (ruleText.startsWith('@property')) continue;
+          if (ruleText.startsWith('@property')) {
+            const propMatch = ruleText.match(
+              /@property\s+(--[a-zA-Z0-9_-]+)\s*\{[^}]*initial-value\s*:\s*([^;\}]+)/i
+            );
+            if (propMatch && propMatch[1] && propMatch[2]) {
+              const propName = propMatch[1].trim();
+              const propVal = propMatch[2].trim();
+              if (propVal && !UNSUPPORTED_COLOR_REGEX.test(propVal)) {
+                propertyDefaults.set(propName, propVal);
+              }
+            }
+            continue;
+          }
           collectedCssChunks.push(ruleText);
         }
       } catch {
@@ -260,6 +278,51 @@ function sanitizeClonedDocumentStyles(
     // Ignore stylesheet enumeration error
   }
 
+  const propertyVarsCss = Array.from(propertyDefaults.entries())
+    .map(([k, v]) => `${k}: ${v};`)
+    .join(' ');
+
+  const pdfExportFixCss = `
+:root, *, ::before, ::after {
+  ${propertyVarsCss}
+}
+.hv-pdf-capture-root,
+.hv-pdf-capture-root *,
+.hv-pdf-capture-root *::before,
+.hv-pdf-capture-root *::after {
+  --tw-border-style: solid !important;
+  box-sizing: border-box !important;
+  min-width: 0;
+}
+.hv-pdf-capture-root .overflow-x-auto,
+.hv-pdf-capture-root .overflow-auto,
+.hv-pdf-capture-root .overflow-hidden {
+  overflow: visible !important;
+  max-width: 100% !important;
+}
+.hv-pdf-capture-root table {
+  border-collapse: collapse !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+.hv-pdf-capture-root th,
+.hv-pdf-capture-root td {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+${isThermal ? '' : `
+.hv-pdf-capture-root table {
+  border: 1px solid #cbd5e1 !important;
+}
+.hv-pdf-capture-root table th,
+.hv-pdf-capture-root table td {
+  border: 1px solid #cbd5e1 !important;
+}
+.hv-pdf-capture-root table thead th {
+  border: 1px solid #94a3b8 !important;
+}
+`}`.trim();
+
   if (collectedCssChunks.length > 0) {
     // Remove existing <style> and stylesheet <link> in clonedDoc so html2canvas never parses raw oklch() rules
     clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
@@ -268,7 +331,7 @@ function sanitizeClonedDocumentStyles(
 
     const sanitizedCss = sanitizeCssColorFunctions(collectedCssChunks.join('\n'), rootStyles, null);
     const safeStyleEl = clonedDoc.createElement('style');
-    safeStyleEl.textContent = sanitizedCss;
+    safeStyleEl.textContent = `${sanitizedCss}\n${pdfExportFixCss}`;
     clonedDoc.head.appendChild(safeStyleEl);
   } else {
     clonedDoc.querySelectorAll('style').forEach((styleEl) => {
@@ -276,6 +339,9 @@ function sanitizeClonedDocumentStyles(
         styleEl.textContent = sanitizeCssColorFunctions(styleEl.textContent, rootStyles, null);
       }
     });
+    const safeStyleEl = clonedDoc.createElement('style');
+    safeStyleEl.textContent = pdfExportFixCss;
+    clonedDoc.head.appendChild(safeStyleEl);
   }
 
   // 2. Sanitize CSS custom properties (--*) declared on :root / body so var() resolution inside clonedDoc never produces oklch()
@@ -291,12 +357,13 @@ function sanitizeClonedDocumentStyles(
           }
         }
       }
+      rootTarget.style.setProperty('--tw-border-style', 'solid');
     }
   } catch {
     // Non-fatal
   }
 
-  // 3. Inline resolved sRGB colors directly on EVERY HTML & SVG node inside the printable target
+  // 3. Inline resolved sRGB colors & active borders directly on EVERY HTML & SVG node inside the printable target
   try {
     const origNodes: Element[] = [origElement, ...Array.from(origElement.querySelectorAll('*'))];
     const clonedNodes: Element[] = [clonedElement, ...Array.from(clonedElement.querySelectorAll('*'))];
@@ -350,6 +417,31 @@ function sanitizeClonedDocumentStyles(
         }
       }
 
+      // Explicitly preserve active borders (Tailwind v4 relies on @property --tw-border-style)
+      const borderSides = [
+        ['borderTopWidth', 'borderTopStyle', 'borderTopColor'],
+        ['borderRightWidth', 'borderRightStyle', 'borderRightColor'],
+        ['borderBottomWidth', 'borderBottomStyle', 'borderBottomColor'],
+        ['borderLeftWidth', 'borderLeftStyle', 'borderLeftColor'],
+      ] as const;
+
+      for (const [wProp, sProp, cProp] of borderSides) {
+        const wVal = cs[wProp];
+        const sVal = cs[sProp];
+        if (wVal && wVal !== '0px' && sVal && sVal !== 'none') {
+          cloneNode.style[wProp] = wVal;
+          cloneNode.style[sProp] = sVal;
+          const rawColor = cs[cProp];
+          cloneNode.style[cProp] = UNSUPPORTED_COLOR_REGEX.test(rawColor)
+            ? resolveColorExpressionToRgb(rawColor, 'rgb(203, 213, 225)', rootStyles, cs)
+            : rawColor || 'rgb(203, 213, 225)';
+        }
+      }
+
+      if (cloneNode.tagName === 'TABLE') {
+        cloneNode.style.borderCollapse = 'collapse';
+      }
+
       if (cs.boxShadow && UNSUPPORTED_COLOR_REGEX.test(cs.boxShadow)) {
         cloneNode.style.boxShadow = sanitizeCssColorFunctions(cs.boxShadow, rootStyles, cs);
         if (UNSUPPORTED_COLOR_REGEX.test(cloneNode.style.boxShadow)) {
@@ -371,9 +463,17 @@ function sanitizeClonedDocumentStyles(
   }
 }
 
+function getTargetCaptureWidthPx(paperSize: PdfPaperSize, isLandscape: boolean): number {
+  if (paperSize === 'Thermal-3inch') return 340;
+  if (paperSize === 'Thermal-58mm') return 250;
+  if (paperSize === 'A5') return isLandscape ? 794 : 559;
+  if (paperSize === 'Letter') return isLandscape ? 1056 : 816;
+  return isLandscape ? 1123 : 794;
+}
+
 /**
  * Exports any DOM element directly into a real, high-resolution PDF document file.
- * Supports A4, A5, US Letter, and 80mm / 58mm Thermal POS slips, with Tailwind v4 color safety.
+ * Supports A4, A5, US Letter, and 80mm / 58mm Thermal POS slips, with Tailwind v4 color & border safety.
  */
 export async function exportElementToPdf(
   elementIdOrEl: string | HTMLElement,
@@ -393,14 +493,16 @@ export async function exportElementToPdf(
     const orientation = options.orientation || 'portrait';
     const isLandscape = orientation === 'landscape';
     const marginMode = options.marginMode || 'standard';
-    const marginMm =
-      paperSize === 'Thermal-3inch' || paperSize === 'Thermal-58mm'
-        ? 2
-        : marginMode === 'compact'
-        ? 4
-        : marginMode === 'wide'
-        ? 12
-        : 6;
+    const isThermal = paperSize === 'Thermal-3inch' || paperSize === 'Thermal-58mm';
+    const captureWidthPx = getTargetCaptureWidthPx(paperSize, isLandscape);
+
+    const marginMm = isThermal
+      ? 2
+      : marginMode === 'compact'
+      ? 7
+      : marginMode === 'wide'
+      ? 14
+      : 10;
 
     const canvas = await html2canvas(element, {
       scale: options.scale || 2,
@@ -408,31 +510,95 @@ export async function exportElementToPdf(
       allowTaint: true,
       logging: false,
       backgroundColor: '#ffffff',
+      width: captureWidthPx,
+      windowWidth: captureWidthPx,
+      windowHeight: Math.max(element.scrollHeight, element.offsetHeight, 900),
+      x: 0,
+      y: 0,
       scrollX: 0,
       scrollY: 0,
-      windowWidth: Math.max(element.scrollWidth, element.offsetWidth, 794),
-      windowHeight: Math.max(element.scrollHeight, element.offsetHeight, 600),
-      onclone: (clonedDoc) => {
-        const clonedTarget = typeof elementIdOrEl === 'string'
-          ? clonedDoc.getElementById(elementIdOrEl)
-          : (element.id ? clonedDoc.getElementById(element.id) : null);
+      onclone: (clonedDoc, clonedEl) => {
+        const clonedTarget = (clonedEl as HTMLElement | null) || (
+          typeof elementIdOrEl === 'string'
+            ? clonedDoc.getElementById(elementIdOrEl)
+            : (element.id ? clonedDoc.getElementById(element.id) : null)
+        );
 
         const targetEl = clonedTarget || clonedDoc.body;
         if (targetEl) {
+          // Configure cloned root viewport to exact target paper width with zero page offsets
+          clonedDoc.documentElement.style.margin = '0';
+          clonedDoc.documentElement.style.padding = '0';
+          clonedDoc.documentElement.style.width = `${captureWidthPx}px`;
+          clonedDoc.documentElement.style.maxWidth = `${captureWidthPx}px`;
+          clonedDoc.documentElement.style.overflow = 'visible';
+          clonedDoc.documentElement.style.background = '#ffffff';
+
+          clonedDoc.body.style.margin = '0';
+          clonedDoc.body.style.padding = '0';
+          clonedDoc.body.style.width = `${captureWidthPx}px`;
+          clonedDoc.body.style.maxWidth = `${captureWidthPx}px`;
+          clonedDoc.body.style.minWidth = `${captureWidthPx}px`;
+          clonedDoc.body.style.overflow = 'visible';
+          clonedDoc.body.style.background = '#ffffff';
+
+          // Unwrap every modal/scroll/flex ancestor so targetEl renders cleanly at (0,0) with full captureWidthPx
+          let currentNode: HTMLElement | null = targetEl;
+          while (currentNode && currentNode.parentElement && currentNode !== clonedDoc.body) {
+            const parent = currentNode.parentElement;
+            Array.from(parent.children).forEach((sibling) => {
+              if (sibling !== currentNode && (sibling as HTMLElement).style) {
+                (sibling as HTMLElement).style.display = 'none';
+              }
+            });
+            if (parent !== clonedDoc.body) {
+              parent.style.position = 'static';
+              parent.style.display = 'block';
+              parent.style.width = '100%';
+              parent.style.maxWidth = 'none';
+              parent.style.minWidth = '0';
+              parent.style.height = 'auto';
+              parent.style.maxHeight = 'none';
+              parent.style.overflow = 'visible';
+              parent.style.padding = '0';
+              parent.style.margin = '0';
+              parent.style.border = 'none';
+              parent.style.borderRadius = '0';
+              parent.style.boxShadow = 'none';
+              parent.style.transform = 'none';
+              parent.style.background = 'transparent';
+            }
+            currentNode = parent;
+          }
+
+          targetEl.querySelectorAll('.no-print, .print\\:hidden').forEach((el) => {
+            (el as HTMLElement).style.display = 'none';
+          });
+
+          sanitizeClonedDocumentStyles(clonedDoc, element, targetEl, isThermal);
+
+          // Apply final crisp capture frame styling on targetEl AFTER computed-style pass
+          targetEl.classList.add('hv-pdf-capture-root');
+          if (isThermal) targetEl.classList.add('hv-pdf-thermal');
+          targetEl.style.position = 'relative';
+          targetEl.style.width = `${captureWidthPx}px`;
+          targetEl.style.maxWidth = `${captureWidthPx}px`;
+          targetEl.style.minWidth = `${captureWidthPx}px`;
+          targetEl.style.boxSizing = 'border-box';
+          targetEl.style.margin = '0';
+          targetEl.style.padding = isThermal
+            ? '10px 12px'
+            : marginMode === 'compact'
+            ? '16px 18px'
+            : marginMode === 'wide'
+            ? '24px 28px'
+            : '20px 24px';
           targetEl.style.transform = 'none';
           targetEl.style.maxHeight = 'none';
           targetEl.style.height = 'auto';
           targetEl.style.overflow = 'visible';
           targetEl.style.boxShadow = 'none';
-          if (targetEl.parentElement) {
-            targetEl.parentElement.style.transform = 'none';
-            targetEl.parentElement.style.maxHeight = 'none';
-            targetEl.parentElement.style.overflow = 'visible';
-          }
-          targetEl.querySelectorAll('.no-print, .print\\:hidden').forEach((el) => {
-            (el as HTMLElement).style.display = 'none';
-          });
-          sanitizeClonedDocumentStyles(clonedDoc, element, targetEl);
+          targetEl.style.backgroundColor = '#ffffff';
         }
       }
     });

@@ -12,6 +12,13 @@ interface State {
   confirmReset: boolean;
 }
 
+const isDynamicImportError = (err: Error | null): boolean => {
+  const msg = String(err?.message || err || '');
+  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|chunkloaderror|loading chunk/i.test(
+    msg
+  );
+};
+
 export class ErrorBoundary extends (React.Component as any) {
   constructor(props: Props) {
     super(props);
@@ -28,6 +35,33 @@ export class ErrorBoundary extends (React.Component as any) {
 
   public componentDidCatch(error: Error, errorInfo: any) {
     console.error('Uncaught error in React Component Tree:', error, errorInfo);
+    if (isDynamicImportError(error) && typeof window !== 'undefined') {
+      try {
+        const lastReload = Number(sessionStorage.getItem('hv_eb_chunk_reload_at') || '0');
+        if (Date.now() - lastReload > 15_000) {
+          sessionStorage.setItem('hv_eb_chunk_reload_at', String(Date.now()));
+          const waitAndReload = async () => {
+            if (window.location.protocol !== 'file:' && !(window as any).hisabvedaDesktop) {
+              const deadline = Date.now() + 15_000;
+              while (Date.now() < deadline) {
+                try {
+                  const res = await fetch('/api/health', { cache: 'no-store' });
+                  const ct = res.headers.get('content-type') || '';
+                  if (res.ok && ct.includes('application/json')) break;
+                } catch {
+                  // still booting
+                }
+                await new Promise((r) => setTimeout(r, 1000));
+              }
+            }
+            window.location.reload();
+          };
+          void waitAndReload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   private handleReload = () => {
@@ -52,6 +86,7 @@ export class ErrorBoundary extends (React.Component as any) {
   public render() {
     const state = (this as any).state as State;
     if (state.hasError) {
+      const chunkError = isDynamicImportError(state.error);
       return (
         <div className="min-h-screen hv-canvas flex items-center justify-center p-4 text-[var(--text-primary)] font-sans">
           <div className="max-w-md w-full hv-surface border rounded-2xl p-6 shadow-2xl text-center space-y-4">
@@ -60,9 +95,13 @@ export class ErrorBoundary extends (React.Component as any) {
             </div>
 
             <div className="space-y-1">
-              <h2 className="text-lg font-bold text-[var(--text-primary)]">सिस्टम सुरक्षा पुनर्प्राप्ति (Recovery Mode)</h2>
+              <h2 className="text-lg font-bold text-[var(--text-primary)]">
+                {chunkError ? 'ऐप मॉड्यूल रीफ़्रेश आवश्यक (Module Update / Refresh)' : 'सिस्टम सुरक्षा पुनर्प्राप्ति (Recovery Mode)'}
+              </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                एक अप्रत्याशित समस्या के कारण स्क्रीन क्रैश होने से रोक दी गई है।
+                {chunkError
+                  ? 'सर्वर रीस्टार्ट या नए अपडेट के कारण स्क्रीन को पुनः लोड किया जा रहा है। यदि स्वतः रीलोड न हो तो नीचे क्लिक करें।'
+                  : 'एक अप्रत्याशित समस्या के कारण स्क्रीन क्रैश होने से रोक दी गई है।'}
               </p>
             </div>
 

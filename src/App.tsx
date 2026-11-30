@@ -79,6 +79,47 @@ import type { DesktopUpdateState } from './components/Settings/SoftwareUpdateMod
 const MAX_CONCURRENT_LAZY_LOADS = 3;
 let activeLazyLoads = 0;
 const lazyLoadQueue: Array<() => void> = [];
+let lastServerReadyAt = 0;
+let inFlightServerProbe: Promise<void> | null = null;
+let activeTabForReloadRecovery = 'dashboard';
+
+const isDynamicImportError = (err: unknown): boolean => {
+  const msg = String((err as any)?.message || err || '');
+  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|chunkloaderror|loading chunk/i.test(
+    msg
+  );
+};
+
+const ensureDevServerAwake = async (forceProbe = false): Promise<void> => {
+  if (typeof window === 'undefined') return;
+  if (window.location.protocol === 'file:' || Boolean((window as any).hisabvedaDesktop)) return;
+  if (!forceProbe && Date.now() - lastServerReadyAt < 10_000) return;
+
+  if (inFlightServerProbe) {
+    return inFlightServerProbe;
+  }
+
+  inFlightServerProbe = (async () => {
+    const deadline = Date.now() + 24_000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          lastServerReadyAt = Date.now();
+          return;
+        }
+      } catch {
+        // Server still booting or temporarily unreachable; retry shortly
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  })().finally(() => {
+    inFlightServerProbe = null;
+  });
+
+  return inFlightServerProbe;
+};
 
 const runQueuedLazyLoad = <T,>(fn: () => Promise<T>): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -101,15 +142,34 @@ const runQueuedLazyLoad = <T,>(fn: () => Promise<T>): Promise<T> =>
 
 const loadWithRetry = async (
   loader: () => Promise<Record<string, any>>,
-  retries = 4
+  retries = 3
 ): Promise<Record<string, any>> => {
-  const backoffMs = [350, 800, 1500, 2500];
+  await ensureDevServerAwake(false);
+  const backoffMs = [400, 900, 1800];
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
       return await runQueuedLazyLoad(loader);
     } catch (err) {
       lastErr = err;
+      if (isDynamicImportError(err)) {
+        // Wait until backend/Vite responds with JSON (not nginx "Starting Server..." HTML),
+        // then perform a loop-guarded reload so Chromium clears its cached failed module-map entry.
+        await ensureDevServerAwake(true);
+        try {
+          const lastReload = Number(sessionStorage.getItem('hv_chunk_reload_at') || '0');
+          if (Date.now() - lastReload > 15_000) {
+            sessionStorage.setItem('hv_chunk_reload_at', String(Date.now()));
+            if (activeTabForReloadRecovery && activeTabForReloadRecovery !== 'dashboard') {
+              sessionStorage.setItem('hv_restore_tab_once', activeTabForReloadRecovery);
+            }
+            window.location.reload();
+            return new Promise<Record<string, any>>(() => {});
+          }
+        } catch {
+          // ignore sessionStorage failures
+        }
+      }
       if (attempt < retries) {
         const delay = backoffMs[Math.min(attempt, backoffMs.length - 1)];
         await new Promise((r) => setTimeout(r, delay));
@@ -268,7 +328,21 @@ export default function App() {
   useEffect(() => {
     effectiveRoleRef.current = effectiveRole;
   }, [effectiveRole]);
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    try {
+      const restored = sessionStorage.getItem('hv_restore_tab_once');
+      if (restored) {
+        sessionStorage.removeItem('hv_restore_tab_once');
+        return restored as NavTab;
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+    return 'dashboard';
+  });
+  useEffect(() => {
+    activeTabForReloadRecovery = activeTab;
+  }, [activeTab]);
   const [isHindi, setIsHindi] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isUnlocked, setIsUnlocked] = useState(() => !data.pinRequired || !data.securityPin);
