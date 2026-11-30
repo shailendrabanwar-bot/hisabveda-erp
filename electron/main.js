@@ -329,9 +329,6 @@ autoUpdater.on('update-available', (info) => {
       fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
     });
   }
-  if (app.isPackaged && !isBinaryDownloadActive) {
-    startStallGuardedBinaryDownload().catch(() => {});
-  }
 });
 
 autoUpdater.on('download-progress', (progressObj) => {

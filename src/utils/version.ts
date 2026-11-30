@@ -11,7 +11,7 @@ export const APP_BUILD_ID =
     ? String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
     : 'dev';
 
-export const GITHUB_RELEASES_REPO = 'shailendrabanwar-bot/hisabveda-erp-releases';
+export const GITHUB_RELEASES_REPO = 'shailendrabanwar-bot/hisabveda-erp';
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_RELEASES_REPO}/releases/latest`;
 export const GITHUB_RELEASES_LATEST_PAGE_URL = `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`;
 

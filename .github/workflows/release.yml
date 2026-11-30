@@ -60,7 +60,7 @@ jobs:
       - name: Publish Binaries & Auto-Update Metadata to Public Releases Repo
         uses: softprops/action-gh-release@v2
         with:
-          repository: shailendrabanwar-bot/hisabveda-erp-releases
+          repository: shailendrabanwar-bot/hisabveda-erp
           target_commitish: main
           token: ${{ secrets.RELEASE_TOKEN }}
           tag_name: ${{ env.TAG_NAME }}

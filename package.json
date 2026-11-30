@@ -15,7 +15,7 @@
     "publish": {
       "provider": "github",
       "owner": "shailendrabanwar-bot",
-      "repo": "hisabveda-erp-releases"
+      "repo": "hisabveda-erp"
     },
     "files": [
       "dist/**/*",
