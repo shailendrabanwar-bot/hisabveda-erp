@@ -249,8 +249,8 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, CloudSyncStatus } from './utils/cloudSync';
-import { getTrialStatus, syncServerClockFromApi } from './utils/license';
+import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, CloudSyncStatus } from './utils/cloudSync';
+import { getTrialStatus, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers } from './utils/license';
 import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
 import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -574,6 +574,44 @@ export default function App() {
       unsubAuth();
     };
   }, []);
+
+  // Multi-layer license sync: restores activated HV-LIC-V3 license from Electron userData, localStorage backup/vault, or Firebase cloud
+  useEffect(() => {
+    let cancelled = false;
+    syncLicenseAcrossAllLayers(data.license, {
+      fetchCloudLicense:
+        firebaseUser && isEmailVerified
+          ? () => fetchActiveCloudLicenseForUser()
+          : undefined,
+    })
+      .then((res) => {
+        if (cancelled || !res.license) return;
+        const recovered = res.license;
+        setData((prev) => {
+          const alreadySameValid =
+            prev.license?.isLicensed &&
+            recovered.isLicensed &&
+            prev.license.licenseKey === recovered.licenseKey &&
+            !prev.license.vaultTampered;
+          if (alreadySameValid) return prev;
+          if (prev.license?.isLicensed && !recovered.isLicensed) return prev;
+          const nextData: AppData = {
+            ...prev,
+            license: recovered,
+          };
+          const uid = sessionUserRef.current?.id || null;
+          if (uid) {
+            saveAppData(nextData, uid, { immediate: true, suppressCloudEvent: true });
+          }
+          return nextData;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid, isEmailVerified, sessionUser?.id]);
 
   // Enforce strict RBAC, customer-view & feature-flag tab restrictions
   useEffect(() => {
@@ -1467,9 +1505,8 @@ export default function App() {
 
   const handleSaveLicense = (license: LicenseInfo) => {
     if (!requirePermission(rbac.canManageUsersAndPin, 'लाइसेंस सक्रिय करना', 'manage software license')) return;
-    if (typeof window !== 'undefined' && window.hisabvedaDesktop?.saveLicenseState) {
-      window.hisabvedaDesktop.saveLicenseState(license).catch(() => {});
-    }
+    persistLicenseToAllLocalLayers(license, license.machineId);
+    saveLicenseToDesktopPersistence(license).catch(() => {});
     const shouldPrefillCompanyFromTrial =
       !license.isLicensed &&
       license.trialActivated &&
@@ -1490,7 +1527,7 @@ export default function App() {
         : `7-Day Free Trial started for ${license.registeredOwner || 'Customer'} (${license.trialMobile || ''}) on ${license.machineId}`
     );
     setData(updated);
-    saveAppData(updated, sessionUser?.id);
+    saveAppData(updated, sessionUser?.id, { immediate: true });
     if (!license.isLicensed && license.trialActivated) {
       setShowLicenseModal(false);
       setToastMessage(
@@ -5576,7 +5613,7 @@ export default function App() {
               softwareVersion: APP_VERSION_TAG
             };
             setData(updated);
-            saveAppData(updated);
+            saveAppData(updated, sessionUser?.id, { immediate: true });
             const msg = isHindi
               ? `🎉 सॉफ़्टवेयर सफलतापूर्वक ${APP_VERSION_TAG} में अपडेट हो चुका है! सभी नए फीचर्स सक्रिय हैं।`
               : `🎉 Software updated to ${APP_VERSION_TAG} successfully! All latest features are active.`;

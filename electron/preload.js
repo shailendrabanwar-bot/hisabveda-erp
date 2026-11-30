@@ -2,8 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 let cachedBootstrap = null;
 
-function readBootstrapState() {
-  if (!cachedBootstrap) {
+function invalidateBootstrapCache() {
+  cachedBootstrap = null;
+}
+
+function readBootstrapState(forceRefresh = false) {
+  if (!cachedBootstrap || forceRefresh) {
     cachedBootstrap = ipcRenderer.sendSync('hv:bootstrap-sync');
   }
   return cachedBootstrap;
@@ -13,18 +17,39 @@ const desktopBridge = {
   isDesktopApp: true,
   platform: process.platform,
   onNavigate: (callback) => ipcRenderer.on('nav', (_event, tab) => callback(tab)),
-  getBootstrapState: () => readBootstrapState(),
+  getBootstrapState: (forceRefresh = false) => readBootstrapState(Boolean(forceRefresh)),
   getMachineId: () => ipcRenderer.sendSync('hv:get-machine-id'),
   getHardwareSummary: () => ipcRenderer.sendSync('hv:get-hardware-summary'),
   checkClockSync: (nowMs) => ipcRenderer.sendSync('hv:clock-check', nowMs),
-  saveWorkspace: (storageKey, data) => ipcRenderer.invoke('hv:save-workspace', storageKey, data),
-  saveSettings: (config) => ipcRenderer.invoke('hv:save-settings', config),
-  saveSnapshot: (snapshotKey, snapshot) => ipcRenderer.invoke('hv:save-snapshot', snapshotKey, snapshot),
-  saveLicenseState: (license) => ipcRenderer.invoke('hv:save-license', license),
+  saveWorkspace: (storageKey, data) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.invoke('hv:save-workspace', storageKey, data);
+  },
+  saveSettings: (config) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.invoke('hv:save-settings', config);
+  },
+  saveSnapshot: (snapshotKey, snapshot) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.invoke('hv:save-snapshot', snapshotKey, snapshot);
+  },
+  saveLicenseState: (license) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.invoke('hv:save-license', license);
+  },
+  saveLicense: (license) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.invoke('save-license', license);
+  },
+  loadLicense: () => ipcRenderer.invoke('load-license'),
+  loadLicenseSync: () => ipcRenderer.sendSync('hv:load-license-sync'),
   createBackupNow: () => ipcRenderer.invoke('hv:create-backup-now'),
   getStorageInfo: () => ipcRenderer.invoke('hv:get-storage-info'),
   openExternalUrl: (url) => ipcRenderer.invoke('hv:open-external', url),
-  flushSync: (payload) => ipcRenderer.sendSync('hv:flush-sync', payload),
+  flushSync: (payload) => {
+    invalidateBootstrapCache();
+    return ipcRenderer.sendSync('hv:flush-sync', payload);
+  },
   getAppVersion: () => ipcRenderer.sendSync('hv:get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('hv:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('hv:download-update'),

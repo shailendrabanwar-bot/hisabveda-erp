@@ -523,6 +523,7 @@ function getStoragePaths() {
     backupsDir,
     dbFile: path.join(dataDir, 'hisabveda-db.json'),
     vaultFile: path.join(dataDir, '.hv-security-vault.json'),
+    licenseFile: path.join(dataDir, 'hisabveda-license.json'),
   };
 }
 
@@ -822,15 +823,124 @@ function readEncryptedVaultFile(vaultFilePath) {
   }
 }
 
+function readPermanentLicenseFile() {
+  try {
+    const { licenseFile } = getStoragePaths();
+    const record = readJsonSafe(licenseFile);
+    if (!record || typeof record !== 'object') return null;
+
+    const liveMachineId = computeHardwareMachineId();
+    const nowMs = Date.now();
+    if (record.isLicensed && record.licenseKey) {
+      const check = verifySignedLicenseInMain(record.licenseKey, liveMachineId, nowMs);
+      if (!check.valid && check.reason !== 'EXPIRED' && check.reason !== 'MACHINE_MISMATCH') {
+        return null;
+      }
+      if (check.payload) {
+        const signedPayload = check.payload;
+        const boundHwid = signedPayload.hwid === 'ANY_HARDWARE_ID' ? liveMachineId : signedPayload.hwid;
+        return {
+          ...record,
+          isLicensed: true,
+          licenseKey: String(record.licenseKey).trim(),
+          licenseSerial: record.licenseSerial || signedPayload.licenseId,
+          machineId: boundHwid,
+          registeredOwner: signedPayload.clientName,
+          licenseType: signedPayload.plan,
+          licenseMode: signedPayload.mode,
+          maxSeats: signedPayload.maxSeats,
+          expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),
+          expiryDate: new Date(signedPayload.expiresAtMs).toISOString().split('T')[0],
+          trialActivated: true,
+          vaultTampered: false,
+        };
+      }
+    }
+
+    if (record.trialActivated || record.trialStartDate) {
+      return {
+        ...record,
+        isLicensed: false,
+        machineId: record.machineId || liveMachineId,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writePermanentLicenseFile(license) {
+  if (!license || typeof license !== 'object') return false;
+  try {
+    const { licenseFile } = getStoragePaths();
+    const liveMachineId = computeHardwareMachineId();
+    const existing = readPermanentLicenseFile();
+
+    if (license.isLicensed && license.licenseKey) {
+      const verified = verifySignedLicenseInMain(license.licenseKey, liveMachineId, Date.now());
+      if (!verified.valid && verified.reason !== 'EXPIRED') {
+        return false;
+      }
+      const signedPayload = verified.payload;
+      const boundHwid = signedPayload
+        ? (signedPayload.hwid === 'ANY_HARDWARE_ID' ? liveMachineId : signedPayload.hwid)
+        : liveMachineId;
+      const payloadToWrite = {
+        version: 1,
+        ...license,
+        isLicensed: true,
+        licenseKey: String(license.licenseKey).trim(),
+        licenseSerial: license.licenseSerial || signedPayload?.licenseId || '',
+        machineId: boundHwid,
+        registeredOwner: signedPayload?.clientName || license.registeredOwner || 'CLIENT',
+        licenseType: signedPayload?.plan || license.licenseType || 'STANDARD_ANNUAL',
+        licenseMode: signedPayload?.mode || license.licenseMode || 'SINGLE_USER',
+        maxSeats: signedPayload?.maxSeats || license.maxSeats || 1,
+        expiresAtIso: signedPayload ? new Date(signedPayload.expiresAtMs).toISOString() : license.expiresAtIso,
+        expiryDate: signedPayload ? new Date(signedPayload.expiresAtMs).toISOString().split('T')[0] : license.expiryDate,
+        trialActivated: true,
+        vaultTampered: false,
+        savedAtIso: new Date().toISOString(),
+      };
+      writeJsonAtomic(licenseFile, payloadToWrite);
+      return true;
+    }
+
+    // Never downgrade an already commercially licensed hisabveda-license.json back to trial
+    if (existing?.isLicensed) {
+      return true;
+    }
+
+    const trialPayload = {
+      version: 1,
+      ...license,
+      isLicensed: false,
+      trialActivated: Boolean(existing?.trialActivated || license.trialActivated),
+      trialStartDate: existing?.trialStartDate || license.trialStartDate || new Date().toISOString(),
+      registeredOwner: license.registeredOwner || existing?.registeredOwner || '',
+      trialMobile: license.trialMobile || existing?.trialMobile || '',
+      machineId: liveMachineId,
+      savedAtIso: new Date().toISOString(),
+    };
+    writeJsonAtomic(licenseFile, trialPayload);
+    return true;
+  } catch (err) {
+    console.error('Failed to persist permanent license file:', err);
+    return false;
+  }
+}
+
 function loadOrInitVault() {
   if (cachedVault) return cachedVault;
   const { vaultFile } = getStoragePaths();
   const { vault: existing, tampered } = readEncryptedVaultFile(vaultFile);
   const nowMs = Date.now();
   const liveMachineId = computeHardwareMachineId();
+  const permanentLicense = readPermanentLicenseFile();
   const existingBoundId = (existing && (existing.boundMachineId || existing.machineId || existing.license?.machineId))
     ? String(existing.boundMachineId || existing.machineId || existing.license?.machineId).trim().toUpperCase()
-    : liveMachineId;
+    : (permanentLicense?.machineId ? String(permanentLicense.machineId).trim().toUpperCase() : liveMachineId);
 
   let storedLicense = existing?.license || null;
   let signatureTampered = false;
@@ -842,19 +952,47 @@ function loadOrInitVault() {
     }
   }
 
+  // Self-heal vault license from permanent hisabveda-license.json (survives .exe updates & cache clears)
+  if (!storedLicense?.isLicensed && permanentLicense?.isLicensed) {
+    storedLicense = permanentLicense;
+    signatureTampered = false;
+  } else if (storedLicense?.isLicensed && !permanentLicense?.isLicensed) {
+    writePermanentLicenseFile(storedLicense);
+  }
+
   const vault = {
     version: 3,
     machineId: liveMachineId,
-    boundMachineId: existingBoundId,
-    trialStartDate: (existing && existing.trialStartDate) || new Date(nowMs).toISOString(),
-    trialActivated: Boolean(existing?.trialActivated || storedLicense?.isLicensed || storedLicense?.trialActivated || !existing),
-    trialBusinessName: String(existing?.trialBusinessName || storedLicense?.registeredOwner || ''),
-    trialMobile: String(existing?.trialMobile || storedLicense?.trialMobile || ''),
+    boundMachineId: storedLicense?.machineId || existingBoundId,
+    trialStartDate:
+      (existing && existing.trialStartDate) ||
+      permanentLicense?.trialStartDate ||
+      storedLicense?.trialStartDate ||
+      new Date(nowMs).toISOString(),
+    trialActivated: Boolean(
+      existing?.trialActivated ||
+      permanentLicense?.trialActivated ||
+      storedLicense?.isLicensed ||
+      storedLicense?.trialActivated ||
+      !existing
+    ),
+    trialBusinessName: String(
+      existing?.trialBusinessName ||
+      storedLicense?.registeredOwner ||
+      permanentLicense?.registeredOwner ||
+      ''
+    ),
+    trialMobile: String(
+      existing?.trialMobile ||
+      storedLicense?.trialMobile ||
+      permanentLicense?.trialMobile ||
+      ''
+    ),
     maxObservedTimeMs: Math.max(Number(existing?.maxObservedTimeMs || 0), 0),
     lastCheckTimeMs: Number(existing?.lastCheckTimeMs || nowMs),
     clockTamperLocked: Boolean(existing?.clockTamperLocked),
     clockTamperDetectedAt: existing?.clockTamperDetectedAt || null,
-    vaultTampered: Boolean(tampered || existing?.vaultTampered || signatureTampered),
+    vaultTampered: storedLicense?.isLicensed ? false : Boolean(tampered || existing?.vaultTampered || signatureTampered),
     consumedSerials: Array.isArray(existing?.consumedSerials) ? existing.consumedSerials : [],
     license: storedLicense,
   };
@@ -963,10 +1101,17 @@ function loadOrRecoverDb() {
   db.workspaces = db.workspaces && typeof db.workspaces === 'object' ? db.workspaces : {};
   db.snapshots = db.snapshots && typeof db.snapshots === 'object' ? db.snapshots : {};
 
-  // Cross-heal license state between encrypted vault and JSON DB
+  // Cross-heal license state across permanent license file, encrypted vault, and JSON DB
   const vault = loadOrInitVault();
-  if (vault.license?.isLicensed) {
+  const permanent = readPermanentLicenseFile();
+  if (permanent?.isLicensed) {
+    if (!vault.license?.isLicensed) {
+      syncLicenseToVault(permanent);
+    }
+    db.license = loadOrInitVault().license || permanent;
+  } else if (vault.license?.isLicensed) {
     db.license = vault.license;
+    writePermanentLicenseFile(vault.license);
   } else if (db.license?.isLicensed) {
     if (syncLicenseToVault(db.license)) {
       db.license = loadOrInitVault().license;
@@ -1099,6 +1244,7 @@ function syncLicenseToVault(license) {
       trialStartDate: vault.trialStartDate,
     };
     saveVault(vault);
+    writePermanentLicenseFile(vault.license);
     return true;
   }
 
@@ -1125,6 +1271,75 @@ function syncLicenseToVault(license) {
     };
   }
   saveVault(vault);
+  writePermanentLicenseFile(vault.license);
+  return true;
+}
+
+function loadAuthoritativeLicenseFromMain() {
+  const permanent = readPermanentLicenseFile();
+  const vault = loadOrInitVault();
+  const db = loadOrRecoverDb();
+  const workspaceLic = Object.values(db.workspaces || {})
+    .map((w) => w && w.data && w.data.license)
+    .find((lic) => lic && lic.isLicensed) || null;
+
+  const candidates = [permanent, vault.license, db.license, workspaceLic].filter(Boolean);
+  const liveMachineId = computeHardwareMachineId();
+  const nowMs = Date.now();
+
+  let bestValid = null;
+  let bestFallback = null;
+  for (const cand of candidates) {
+    if (!cand || !cand.isLicensed || !cand.licenseKey) continue;
+    const check = verifySignedLicenseInMain(cand.licenseKey, liveMachineId, nowMs);
+    if (check.valid) {
+      bestValid = cand;
+      break;
+    }
+    if ((check.reason === 'EXPIRED' || check.reason === 'MACHINE_MISMATCH') && !bestFallback) {
+      bestFallback = cand;
+    }
+  }
+
+  const chosen = bestValid || bestFallback;
+  if (chosen) {
+    if (!vault.license?.isLicensed) {
+      syncLicenseToVault(chosen);
+    }
+    if (!permanent?.isLicensed) {
+      writePermanentLicenseFile(chosen);
+    }
+    return loadOrInitVault().license || chosen;
+  }
+
+  return permanent || vault.license || db.license || null;
+}
+
+function persistLicenseEverywhere(license) {
+  if (!license || typeof license !== 'object') return false;
+  const accepted = syncLicenseToVault(license);
+  if (!accepted) return false;
+  const db = loadOrRecoverDb();
+  const verifiedVaultLicense = loadOrInitVault().license;
+  if (verifiedVaultLicense) {
+    writePermanentLicenseFile(verifiedVaultLicense);
+  }
+  db.license = verifiedVaultLicense;
+  // Propagate verified commercial license across every persisted workspace in hisabveda-db.json
+  if (verifiedVaultLicense?.isLicensed && db.workspaces && typeof db.workspaces === 'object') {
+    for (const key of Object.keys(db.workspaces)) {
+      const entry = db.workspaces[key];
+      if (entry && entry.data && typeof entry.data === 'object') {
+        entry.data = {
+          ...entry.data,
+          license: verifiedVaultLicense,
+        };
+        entry.savedAtMs = Date.now();
+        entry.savedAt = new Date().toISOString();
+      }
+    }
+  }
+  saveDb(true);
   return true;
 }
 
@@ -1137,9 +1352,11 @@ function buildBootstrapPayload() {
   const hardwareSummary = getLiveHardwareSummary();
   const liveMachineId = hardwareSummary.machineId;
 
-  // Recover licensed state from db.license or workspace copies if vault was not yet updated
+  // Recover licensed state from permanent license file, db.license, or workspace copies if vault was not yet updated
   if (!vault.license?.isLicensed) {
+    const permanent = readPermanentLicenseFile();
     const candidateLicense =
+      (permanent?.isLicensed ? permanent : null) ||
       (db.license?.isLicensed ? db.license : null) ||
       Object.values(db.workspaces || {})
         .map((w) => w && w.data && w.data.license)
@@ -1334,28 +1551,27 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('hv:save-license', async (_event, license) => {
-    if (!license) return false;
-    const accepted = syncLicenseToVault(license);
-    if (!accepted) return false;
-    const db = loadOrRecoverDb();
-    const verifiedVaultLicense = loadOrInitVault().license;
-    db.license = verifiedVaultLicense;
-    // Propagate verified commercial license across every persisted workspace in hisabveda-db.json
-    if (verifiedVaultLicense?.isLicensed && db.workspaces && typeof db.workspaces === 'object') {
-      for (const key of Object.keys(db.workspaces)) {
-        const entry = db.workspaces[key];
-        if (entry && entry.data && typeof entry.data === 'object') {
-          entry.data = {
-            ...entry.data,
-            license: verifiedVaultLicense,
-          };
-          entry.savedAtMs = Date.now();
-          entry.savedAt = new Date().toISOString();
-        }
-      }
+    return persistLicenseEverywhere(license);
+  });
+
+  ipcMain.handle('save-license', async (_event, license) => {
+    return persistLicenseEverywhere(license);
+  });
+
+  ipcMain.handle('hv:load-license', async () => {
+    return loadAuthoritativeLicenseFromMain();
+  });
+
+  ipcMain.handle('load-license', async () => {
+    return loadAuthoritativeLicenseFromMain();
+  });
+
+  ipcMain.on('hv:load-license-sync', (event) => {
+    try {
+      event.returnValue = loadAuthoritativeLicenseFromMain();
+    } catch {
+      event.returnValue = null;
     }
-    saveDb(true);
-    return true;
   });
 
   ipcMain.handle('hv:create-backup-now', async () => {

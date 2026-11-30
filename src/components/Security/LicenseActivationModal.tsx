@@ -30,7 +30,9 @@ import {
   normalizeActivationCode,
   syncServerClockFromApi,
   computeDataIntegrityHash,
-  isDesktopAppRuntime
+  isDesktopAppRuntime,
+  persistLicenseToAllLocalLayers,
+  saveLicenseToDesktopPersistence
 } from '../../utils/license';
 import { resolveApiUrl } from '../../utils/apiBase';
 
@@ -135,9 +137,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
         return;
       }
 
-      if (typeof window !== 'undefined' && window.hisabvedaDesktop?.saveLicenseState) {
-        await window.hisabvedaDesktop.saveLicenseState(result.license).catch(() => false);
-      }
+      persistLicenseToAllLocalLayers(result.license, machineId);
+      await saveLicenseToDesktopPersistence(result.license).catch(() => false);
 
       onSaveLicense(result.license);
       if (onClose) {
@@ -273,9 +274,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
       if (activation.success && activation.license) {
         const updatedLicense = activation.license;
 
-        if (typeof window !== 'undefined' && window.hisabvedaDesktop?.saveLicenseState) {
-          await window.hisabvedaDesktop.saveLicenseState(updatedLicense).catch(() => false);
-        }
+        persistLicenseToAllLocalLayers(updatedLicense, machineId);
+        await saveLicenseToDesktopPersistence(updatedLicense).catch(() => false);
 
         onSaveLicense(updatedLicense);
         const validitySummary =

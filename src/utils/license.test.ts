@@ -18,6 +18,11 @@ import {
   getOrGenerateMachineId,
   sealLicenseCacheEnvelope,
   readSealedLicenseCacheEnvelope,
+  LICENSE_BACKUP_STORAGE_KEY,
+  saveVerifiedLicenseBackupToLocalStorage,
+  readVerifiedLicenseBackupFromLocalStorage,
+  readPersistedLicenseMultiLayer,
+  syncLicenseAcrossAllLayers,
   MAX_TRIAL_DAYS,
   MAX_TRIAL_VOUCHERS,
 } from './license.ts';
@@ -713,10 +718,111 @@ test('First-launch automatic 7-day free trial starts unlocked, seals start times
 
 test('Electron main.js persists consumedSerials in vault and supports external WhatsApp/mailto links', () => {
   const mainJs = fs.readFileSync(path.join(process.cwd(), 'electron/main.js'), 'utf8');
+  const preloadJs = fs.readFileSync(path.join(process.cwd(), 'electron/preload.js'), 'utf8');
   assert.ok(mainJs.includes('consumedSerials'));
+  assert.ok(mainJs.includes('hisabveda-license.json'));
+  assert.ok(mainJs.includes("ipcMain.handle('save-license'"));
+  assert.ok(mainJs.includes("ipcMain.handle('load-license'"));
+  assert.ok(mainJs.includes("ipcMain.on('hv:load-license-sync'"));
   assert.ok(mainJs.includes('setWindowOpenHandler'));
   assert.ok(mainJs.includes("ipcMain.handle('hv:open-external'"));
+  assert.ok(preloadJs.includes('invalidateBootstrapCache'));
+  assert.ok(preloadJs.includes("ipcRenderer.invoke('save-license'"));
+  assert.ok(preloadJs.includes("ipcRenderer.invoke('load-license'"));
+  assert.ok(preloadJs.includes("ipcRenderer.sendSync('hv:load-license-sync'"));
 });
+
+test('Multi-layer license sync restores verified HV-LIC-V3 license after origin/workspace wipe and rejects forged backups', async () => {
+  const { kp, publicKeyB64 } = createTestKeyPair();
+  const machineId = getOrGenerateMachineId();
+  const nowMs = Date.now();
+  const issued = issueSignedLicenseV3(kp, {
+    clientName: 'Persist Enterprises',
+    hwid: machineId,
+    plan: 'STANDARD_ANNUAL',
+    mode: 'SINGLE_USER',
+    validityDays: 365,
+    nowMs,
+  });
+  const activationCode = deriveActivationCode(issued.certificate, machineId);
+
+  let recoveredFromBackup: ReturnType<typeof readVerifiedLicenseBackupFromLocalStorage> = null;
+  let restoredSync: Awaited<ReturnType<typeof syncLicenseAcrossAllLayers>> | null = null;
+  let rejectedForged: ReturnType<typeof readPersistedLicenseMultiLayer> | null = null;
+
+  withMockLocalStorage((store) => {
+    const activation = activateLicenseOnMachine({
+      inputKey: issued.certificate,
+      activationCode,
+      registeredOwner: 'Persist Enterprises',
+      currentMachineId: machineId,
+      nowMs,
+      publicKeyB64,
+    });
+    assert.equal(activation.success, true);
+    assert.ok(activation.license);
+
+    assert.equal(saveVerifiedLicenseBackupToLocalStorage(activation.license, machineId, publicKeyB64), true);
+    assert.ok(store.get(LICENSE_BACKUP_STORAGE_KEY));
+
+    // Simulate origin switch / workspace clear where sealed envelope was reset but backup or cloud exists
+    store.delete(LICENSE_ENVELOPE_STORAGE_KEY);
+    recoveredFromBackup = readVerifiedLicenseBackupFromLocalStorage(machineId, publicKeyB64);
+    assert.ok(recoveredFromBackup?.isLicensed);
+    assert.equal(recoveredFromBackup?.licenseKey, issued.certificate);
+
+    const multi = readPersistedLicenseMultiLayer(null, { publicKeyB64 });
+    assert.ok(multi.license?.isLicensed);
+    assert.equal(multi.source, 'local-backup');
+
+    // Forged unverified license object must never be accepted by multi-layer reader
+    store.clear();
+    rejectedForged = readPersistedLicenseMultiLayer(
+      {
+        trialStartDate: new Date(nowMs).toISOString(),
+        isLicensed: true,
+        licenseKey: 'HV-LIC-V3.FORGED.SIG',
+        registeredOwner: 'Spoofer',
+        machineId,
+        licenseType: 'PRO_PERPETUAL',
+        lastKnownTimestamp: new Date(nowMs).toISOString(),
+        clockTamperDetected: false,
+      },
+      { publicKeyB64 }
+    );
+  });
+
+  assert.equal(rejectedForged?.license, null);
+
+  // Async cloud layer fallback recovery
+  await new Promise<void>((resolve) => {
+    withMockLocalStorage(() => {
+      syncLicenseAcrossAllLayers(null, {
+        publicKeyB64,
+        fetchCloudLicense: async () => ({
+          trialStartDate: new Date(nowMs).toISOString(),
+          trialActivated: true,
+          isLicensed: true,
+          licenseKey: issued.certificate,
+          registeredOwner: 'Persist Enterprises',
+          machineId,
+          licenseType: 'STANDARD_ANNUAL',
+          lastKnownTimestamp: new Date(nowMs).toISOString(),
+          clockTamperDetected: false,
+        }),
+      })
+        .then((res) => {
+          restoredSync = res;
+          resolve();
+        })
+        .catch(() => resolve());
+    });
+  });
+
+  assert.equal(restoredSync?.license?.isLicensed, true);
+  assert.equal(restoredSync?.restoredFrom, 'firebase-cloud');
+});
+
 
 
 

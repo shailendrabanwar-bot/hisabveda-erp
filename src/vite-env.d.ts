@@ -70,7 +70,7 @@ export interface HisabVedaDesktopBridge {
   isDesktopApp: boolean;
   platform: string;
   onNavigate: (callback: (tab: string) => void) => void;
-  getBootstrapState: () => DesktopBootstrapState | null;
+  getBootstrapState: (forceRefresh?: boolean) => DesktopBootstrapState | null;
   getMachineId: () => string;
   getHardwareSummary?: () => DesktopHardwareSummary | null;
   checkClockSync: (nowMs?: number) => DesktopClockState;
@@ -78,6 +78,9 @@ export interface HisabVedaDesktopBridge {
   saveSettings: (config: any) => Promise<boolean>;
   saveSnapshot: (snapshotKey: string, snapshot: any) => Promise<boolean>;
   saveLicenseState: (license: any) => Promise<boolean>;
+  saveLicense?: (license: any) => Promise<boolean>;
+  loadLicense?: () => Promise<any>;
+  loadLicenseSync?: () => any;
   createBackupNow: () => Promise<{ backupCount: number; latestBackupFile: string }>;
   getStorageInfo: () => Promise<{
     dataDir: string;

@@ -7,7 +7,11 @@ import {
   getOrGenerateMachineId,
   parseAndVerifySignedLicense,
   readConsumedActivationsRegistry,
+  readPersistedLicenseMultiLayer,
   readSealedLicenseCacheEnvelope,
+  readVerifiedLicenseBackupFromLocalStorage,
+  saveLicenseToDesktopPersistence,
+  saveVerifiedLicenseBackupToLocalStorage,
   sealLicenseCacheEnvelope,
   writeConsumedActivationsRegistry,
 } from './license';
@@ -60,6 +64,9 @@ function executeSaveToStorageNow(
   localStorage.setItem(storageKey, JSON.stringify(stampedData));
   if (stampedData.license && !stampedData.license.vaultTampered) {
     const liveHwid = getOrGenerateMachineId();
+    if (stampedData.license.isLicensed) {
+      saveVerifiedLicenseBackupToLocalStorage(stampedData.license, liveHwid);
+    }
     const existingEnv = readSealedLicenseCacheEnvelope(liveHwid);
     if (!existingEnv.tampered) {
       const nowMs = Date.now();
@@ -180,10 +187,33 @@ export function hydrateLocalStorageFromDesktop(): void {
       }
     }
 
+    const diskLicenseSync =
+      typeof bridge.loadLicenseSync === 'function' ? (bridge.loadLicenseSync() as LicenseInfo | null) : null;
+    const rawDesktopLicense =
+      (diskLicenseSync?.isLicensed ? diskLicenseSync : null) ||
+      (boot.vault?.license?.isLicensed ? boot.vault.license : null) ||
+      (boot.db?.license?.isLicensed ? boot.db.license : null);
+
+    const liveHwidForBoot = (boot.machineId || getOrGenerateMachineId()).trim().toUpperCase();
     const authoritativeVaultLicense =
-      boot.vault?.license?.isLicensed
-        ? boot.vault.license
-        : (boot.db?.license?.isLicensed ? boot.db.license : null);
+      rawDesktopLicense?.isLicensed &&
+      rawDesktopLicense?.licenseKey &&
+      parseAndVerifySignedLicense(rawDesktopLicense.licenseKey, liveHwidForBoot, Date.now(), {
+        skipMachineCheck: true,
+        skipExpiryCheck: true,
+      }).isValid
+        ? (rawDesktopLicense as LicenseInfo)
+        : null;
+
+    if (authoritativeVaultLicense) {
+      saveVerifiedLicenseBackupToLocalStorage(authoritativeVaultLicense, liveHwidForBoot);
+    } else {
+      // If browser localStorage has a verified license not yet saved to Electron userData, push it up now
+      const localRecovered = readPersistedLicenseMultiLayer(null).license;
+      if (localRecovered?.isLicensed) {
+        saveLicenseToDesktopPersistence(localRecovered).catch(() => false);
+      }
+    }
 
     if (boot.db?.workspaces && typeof boot.db.workspaces === 'object') {
       const entries = Object.entries(boot.db.workspaces as Record<string, { data?: AppData; savedAtMs?: number }>);
@@ -214,6 +244,7 @@ export function hydrateLocalStorageFromDesktop(): void {
     if (
       authoritativeVaultLicense ||
       boot.vault?.trialActivated ||
+      diskLicenseSync?.trialActivated ||
       (Array.isArray(boot.vault?.consumedSerials) && boot.vault.consumedSerials.length > 0)
     ) {
       const liveHwid = boot.machineId || getOrGenerateMachineId();
@@ -318,13 +349,19 @@ hydrateLocalStorageFromDesktop();
 export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | null): LicenseInfo {
   const nowIso = new Date().toISOString();
   const liveMachineId = getOrGenerateMachineId();
-  const boot = typeof window !== 'undefined' ? window.hisabvedaDesktop?.getBootstrapState?.() : null;
+  const bridge = typeof window !== 'undefined' ? window.hisabvedaDesktop : undefined;
+  const boot = bridge?.getBootstrapState?.() || null;
+  const diskLicenseSync =
+    typeof bridge?.loadLicenseSync === 'function' ? (bridge.loadLicenseSync() as LicenseInfo | null) : null;
   const sealedCheck = readSealedLicenseCacheEnvelope(liveMachineId);
+  const localBackup = readVerifiedLicenseBackupFromLocalStorage(liveMachineId);
 
-  const candidates: Array<{ source: 'vault' | 'db' | 'sealed' | 'candidate'; lic?: LicenseInfo | null }> = [
+  const candidates: Array<{ source: 'disk' | 'vault' | 'db' | 'sealed' | 'backup' | 'candidate'; lic?: LicenseInfo | null }> = [
+    { source: 'disk', lic: diskLicenseSync },
     { source: 'vault', lic: boot?.vault?.license },
     { source: 'db', lic: boot?.db?.license },
     { source: 'sealed', lic: !sealedCheck.tampered ? sealedCheck.envelope?.license : null },
+    { source: 'backup', lic: localBackup },
     { source: 'candidate', lic: candidateLicense },
   ];
 
@@ -362,6 +399,7 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
 
   const resolvedTrialActivated = Boolean(
     chosenLicensed ||
+    diskLicenseSync?.trialActivated ||
     boot?.vault?.trialActivated ||
     (!sealedCheck.tampered && sealedCheck.envelope?.trialActivated) ||
     candidateLicense?.trialActivated ||
@@ -370,6 +408,7 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
 
   const candidateStarts = [
     chosenLicensed?.trialStartDate,
+    diskLicenseSync?.trialActivated ? diskLicenseSync.trialStartDate : undefined,
     candidateLicense?.trialActivated ? candidateLicense.trialStartDate : undefined,
     !sealedCheck.tampered && (sealedCheck.envelope?.trialActivated || !sealedCheck.exists) ? (sealedCheck.envelope?.trialStartDate || nowIso) : undefined,
     boot?.vault?.trialActivated ? boot.vault.trialStartDate : undefined,
@@ -384,12 +423,14 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
   const resolvedBusinessName =
     chosenLicensed?.registeredOwner ||
     candidateLicense?.registeredOwner ||
+    diskLicenseSync?.registeredOwner ||
     (!sealedCheck.tampered ? sealedCheck.envelope?.trialBusinessName : undefined) ||
     boot?.vault?.trialBusinessName ||
     '';
 
   const resolvedTrialMobile =
     candidateLicense?.trialMobile ||
+    diskLicenseSync?.trialMobile ||
     (!sealedCheck.tampered ? sealedCheck.envelope?.trialMobile : undefined) ||
     boot?.vault?.trialMobile ||
     '';
@@ -398,7 +439,12 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     !bestVerified && (boot?.vault?.vaultTampered || sealedCheck.tampered || candidateTampered)
   );
 
-  if (!sealedCheck.exists && !sealedCheck.tampered && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  if (
+    (!sealedCheck.exists || (chosenLicensed?.isLicensed && !sealedCheck.envelope?.license?.isLicensed)) &&
+    !sealedCheck.tampered &&
+    typeof window !== 'undefined' &&
+    typeof localStorage !== 'undefined'
+  ) {
     sealLicenseCacheEnvelope(
       {
         maxObservedTimeMs: Date.now(),
@@ -414,6 +460,12 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
   }
 
   if (chosenLicensed) {
+    if (bestVerified) {
+      saveVerifiedLicenseBackupToLocalStorage(chosenLicensed, liveMachineId);
+      if (bridge && !diskLicenseSync?.isLicensed && !boot?.vault?.license?.isLicensed) {
+        saveLicenseToDesktopPersistence(chosenLicensed).catch(() => false);
+      }
+    }
     return {
       ...chosenLicensed,
       trialActivated: true,

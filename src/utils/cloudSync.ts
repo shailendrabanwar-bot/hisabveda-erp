@@ -20,8 +20,9 @@ import {
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
 } from '../lib/firebase';
-import { AppData, UserProfile } from '../types';
+import { AppData, LicenseInfo, UserProfile } from '../types';
 import { getStorageMode, saveAppData } from './storage';
+import { getOrGenerateMachineId, parseAndVerifySignedLicense } from './license';
 
 export type CloudSyncStatus = 'connected' | 'syncing' | 'offline' | 'local' | 'error';
 
@@ -750,3 +751,73 @@ export async function pullLatestFromCloud(companyId?: string): Promise<AppData |
     return null;
   }
 }
+
+/**
+ * Queries Firestore `/licenses` for the verified signed-in user's machine-compatible HV-LIC-V3 certificate.
+ * Acts as a cloud recovery backup layer across reinstalls or Chromium origin switches.
+ */
+export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Promise<LicenseInfo | null> {
+  if (isFirestoreQuotaPaused()) return null;
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified) return null;
+
+  const targetHwid = (liveMachineId || getOrGenerateMachineId()).trim().toUpperCase();
+  const licensesPath = 'licenses';
+  try {
+    const q = query(collection(db, 'licenses'), where('ownerUid', '==', currentUser.uid));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+
+    let bestCandidate: { license: LicenseInfo; expiresAtMs: number } | null = null;
+    for (const d of snap.docs) {
+      const rec = d.data() || {};
+      if (String(rec.status || '').toUpperCase() === 'REVOKED') continue;
+      const certKey = String(
+        rec.licenseKey ||
+          rec.certificate ||
+          rec.key ||
+          rec.signedCertificate ||
+          rec.license?.licenseKey ||
+          ''
+      ).trim();
+      if (!certKey.startsWith('HV-LIC-V3.')) continue;
+
+      const check = parseAndVerifySignedLicense(certKey, targetHwid, Date.now());
+      if (!check.isValid || !check.payload) continue;
+
+      const p = check.payload;
+      const candidate: LicenseInfo = {
+        trialStartDate: String(rec.trialStartDate || new Date(p.issuedAtMs || Date.now()).toISOString()),
+        trialActivated: true,
+        isLicensed: true,
+        licenseKey: certKey,
+        licenseSerial: p.licenseId,
+        registeredOwner: p.clientName || String(rec.registeredOwner || rec.clientName || ''),
+        machineId: p.hwid === 'ANY_HARDWARE_ID' ? targetHwid : p.hwid.trim().toUpperCase(),
+        activatedDate: new Date(p.issuedAtMs || Date.now()).toISOString().split('T')[0],
+        activatedAtIso: new Date(p.issuedAtMs || Date.now()).toISOString(),
+        expiryDate: new Date(p.expiresAtMs).toISOString().split('T')[0],
+        expiresAtIso: new Date(p.expiresAtMs).toISOString(),
+        validityDays:
+          p.plan === 'PRO_PERPETUAL'
+            ? 9999
+            : Math.max(1, Math.round((p.expiresAtMs - (p.issuedAtMs || Date.now())) / 86400000)),
+        licenseType: p.plan,
+        licenseMode: p.mode,
+        maxSeats: p.maxSeats,
+        lastKnownTimestamp: new Date().toISOString(),
+        clockTamperDetected: false,
+        vaultTampered: false,
+      };
+      if (!bestCandidate || p.expiresAtMs > bestCandidate.expiresAtMs) {
+        bestCandidate = { license: candidate, expiresAtMs: p.expiresAtMs };
+      }
+    }
+
+    return bestCandidate ? bestCandidate.license : null;
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, licensesPath);
+    return null;
+  }
+}
+

@@ -5,6 +5,7 @@ import { resolveApiUrl } from './apiBase';
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
 export const CLOCK_WATERMARK_STORAGE_KEY = 'hv_clock_watermark_v1';
 export const LICENSE_ENVELOPE_STORAGE_KEY = 'hv_secure_license_envelope_v1';
+export const LICENSE_BACKUP_STORAGE_KEY = 'hv_activated_license_backup_v1';
 export const CONSUMED_ACTIVATIONS_STORAGE_KEY = 'hv_consumed_activations_v1';
 export const MAX_TRIAL_DAYS = 7;
 export const MAX_TRIAL_VOUCHERS = 50;
@@ -1602,3 +1603,331 @@ export function computeDataIntegrityHash(data: AppData): string {
   });
   return `SHA256-HV-${sha256HexSync(jsonStr).slice(0, 16)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Multi-Layer License Persistence & Origin-Switch Recovery Helpers
+// ---------------------------------------------------------------------------
+
+export function saveVerifiedLicenseBackupToLocalStorage(
+  license?: LicenseInfo | null,
+  machineId: string = getOrGenerateMachineId(),
+  publicKeyB64?: string
+): boolean {
+  if (!license || !license.isLicensed || !license.licenseKey) return false;
+  const normId = machineId.trim().toUpperCase();
+  const sigCheck = parseAndVerifySignedLicense(license.licenseKey, normId, Date.now(), {
+    skipMachineCheck: true,
+    skipExpiryCheck: true,
+    publicKeyB64,
+  });
+  if (!sigCheck.isValid || !sigCheck.payload) return false;
+
+  const signedPayload = sigCheck.payload;
+  const boundHwid = signedPayload.hwid === 'ANY_HARDWARE_ID' ? normId : signedPayload.hwid.trim().toUpperCase();
+  const normalized: LicenseInfo = {
+    ...license,
+    isLicensed: true,
+    licenseKey: license.licenseKey.trim(),
+    licenseSerial: license.licenseSerial || signedPayload.licenseId,
+    registeredOwner: signedPayload.clientName || license.registeredOwner,
+    machineId: boundHwid,
+    licenseType: signedPayload.plan,
+    licenseMode: signedPayload.mode,
+    maxSeats: signedPayload.maxSeats,
+    expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),
+    expiryDate: new Date(signedPayload.expiresAtMs).toISOString().split('T')[0],
+    trialActivated: true,
+    vaultTampered: false,
+  };
+  safeWriteLocalStorage(
+    LICENSE_BACKUP_STORAGE_KEY,
+    JSON.stringify({ ...normalized, savedAtIso: new Date().toISOString() })
+  );
+  return true;
+}
+
+export function readVerifiedLicenseBackupFromLocalStorage(
+  machineId: string = getOrGenerateMachineId(),
+  publicKeyB64?: string
+): LicenseInfo | null {
+  const normId = machineId.trim().toUpperCase();
+  const candidates: LicenseInfo[] = [];
+
+  const rawBackup = safeReadLocalStorage(LICENSE_BACKUP_STORAGE_KEY);
+  if (rawBackup) {
+    try {
+      const parsed = JSON.parse(rawBackup) as LicenseInfo;
+      if (parsed && parsed.isLicensed && parsed.licenseKey) {
+        candidates.push(parsed);
+      }
+    } catch {
+      // ignore malformed backup JSON
+    }
+  }
+
+  // Scan user-scoped workspace keys on the current origin (e.g. apex_accounting_data_v2_*)
+  try {
+    const ls = typeof window !== 'undefined' && window.localStorage
+      ? window.localStorage
+      : (globalThis as any)?.localStorage;
+    if (ls && typeof ls.length === 'number' && typeof ls.key === 'function') {
+      for (let i = 0; i < ls.length; i++) {
+        const key = ls.key(i);
+        if (!key || !key.startsWith('apex_accounting_data_v2')) continue;
+        if (key.endsWith('_pre_import_snapshot')) continue;
+        try {
+          const parsedWs = JSON.parse(ls.getItem(key) || 'null');
+          if (parsedWs?.license?.isLicensed && parsedWs.license.licenseKey) {
+            candidates.push(parsedWs.license as LicenseInfo);
+          }
+        } catch {
+          // ignore malformed workspace entry
+        }
+      }
+    }
+  } catch {
+    // ignore storage iteration failures
+  }
+
+  for (const cand of candidates) {
+    const check = parseAndVerifySignedLicense(cand.licenseKey, normId, Date.now(), {
+      skipMachineCheck: true,
+      skipExpiryCheck: true,
+      publicKeyB64,
+    });
+    if (check.isValid && check.payload) {
+      return cand;
+    }
+  }
+  return null;
+}
+
+export async function saveLicenseToDesktopPersistence(license: LicenseInfo): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.hisabvedaDesktop) return false;
+  const bridge = window.hisabvedaDesktop;
+  let saved = false;
+  if (typeof bridge.saveLicense === 'function') {
+    const ok = await bridge.saveLicense(license).catch(() => false);
+    if (ok) saved = true;
+  }
+  if (typeof bridge.saveLicenseState === 'function') {
+    const ok = await bridge.saveLicenseState(license).catch(() => false);
+    if (ok) saved = true;
+  }
+  return saved;
+}
+
+export function persistLicenseToAllLocalLayers(
+  license: LicenseInfo,
+  machineId: string = getOrGenerateMachineId(),
+  publicKeyB64?: string
+): void {
+  const normId = machineId.trim().toUpperCase();
+  if (license.isLicensed) {
+    saveVerifiedLicenseBackupToLocalStorage(license, normId, publicKeyB64);
+  }
+  const existingEnv = readSealedLicenseCacheEnvelope(normId);
+  if (!existingEnv.tampered) {
+    const nowMs = Date.now();
+    sealLicenseCacheEnvelope(
+      {
+        maxObservedTimeMs: Math.max(nowMs, existingEnv.envelope?.maxObservedTimeMs || 0),
+        lastVerifiedServerTimeMs: Math.max(
+          getLastVerifiedServerTimeMs(),
+          existingEnv.envelope?.lastVerifiedServerTimeMs || 0
+        ),
+        trialStartDate: existingEnv.envelope?.trialStartDate || license.trialStartDate || new Date(nowMs).toISOString(),
+        trialActivated: Boolean(existingEnv.envelope?.trialActivated || license.trialActivated || license.isLicensed),
+        trialBusinessName: license.registeredOwner || existingEnv.envelope?.trialBusinessName,
+        trialMobile: license.trialMobile || existingEnv.envelope?.trialMobile,
+        license,
+      },
+      normId
+    );
+  }
+  if (typeof window !== 'undefined' && window.hisabvedaDesktop) {
+    saveLicenseToDesktopPersistence(license).catch(() => false);
+  }
+}
+
+export function readPersistedLicenseMultiLayer(
+  candidateLicense?: LicenseInfo | null,
+  options?: { publicKeyB64?: string }
+): { license: LicenseInfo | null; source: string | null } {
+  const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
+  const boot = typeof window !== 'undefined' ? window.hisabvedaDesktop?.getBootstrapState?.() : null;
+  const diskLicenseSync =
+    typeof window !== 'undefined' && typeof window.hisabvedaDesktop?.loadLicenseSync === 'function'
+      ? (window.hisabvedaDesktop.loadLicenseSync() as LicenseInfo | null)
+      : null;
+  const sealedCheck = readSealedLicenseCacheEnvelope(liveHwid);
+  const localBackup = readVerifiedLicenseBackupFromLocalStorage(liveHwid, options?.publicKeyB64);
+  const bootWorkspaceLicense = boot?.db?.workspaces
+    ? Object.values(boot.db.workspaces as Record<string, { data?: AppData }>)
+        .map((w) => w?.data?.license)
+        .find((lic) => Boolean(lic?.isLicensed && lic?.licenseKey)) || null
+    : null;
+
+  const sources: Array<{ source: string; lic?: LicenseInfo | null }> = [
+    { source: 'electron-license-file', lic: diskLicenseSync },
+    { source: 'electron-vault', lic: boot?.vault?.license as LicenseInfo | undefined },
+    { source: 'electron-db', lic: boot?.db?.license as LicenseInfo | undefined },
+    { source: 'electron-workspace', lic: bootWorkspaceLicense },
+    { source: 'sealed-envelope', lic: !sealedCheck.tampered ? sealedCheck.envelope?.license : null },
+    { source: 'local-backup', lic: localBackup },
+    { source: 'candidate', lic: candidateLicense },
+  ];
+
+  let bestVerified: { license: LicenseInfo; source: string } | null = null;
+  let fallbackLicensed: { license: LicenseInfo; source: string } | null = null;
+
+  for (const entry of sources) {
+    const lic = entry.lic;
+    if (!lic || !lic.isLicensed || !lic.licenseKey) continue;
+    const check = parseAndVerifySignedLicense(lic.licenseKey, liveHwid, Date.now(), {
+      skipMachineCheck: true,
+      skipExpiryCheck: true,
+      publicKeyB64: options?.publicKeyB64,
+    });
+    if (!check.isValid || !check.payload) continue;
+
+    const signedHwid = check.payload.hwid.trim().toUpperCase();
+    const machineMatches = signedHwid === 'ANY_HARDWARE_ID' || signedHwid === liveHwid;
+    const notExpired = check.payload.expiresAtMs > Date.now();
+    const canonical: LicenseInfo = {
+      ...lic,
+      isLicensed: true,
+      licenseKey: lic.licenseKey.trim(),
+      licenseSerial: lic.licenseSerial || check.payload.licenseId,
+      registeredOwner: check.payload.clientName || lic.registeredOwner,
+      machineId: signedHwid === 'ANY_HARDWARE_ID' ? liveHwid : signedHwid,
+      licenseType: check.payload.plan,
+      licenseMode: check.payload.mode,
+      maxSeats: check.payload.maxSeats,
+      expiresAtIso: new Date(check.payload.expiresAtMs).toISOString(),
+      expiryDate: new Date(check.payload.expiresAtMs).toISOString().split('T')[0],
+      trialActivated: true,
+      vaultTampered: false,
+    };
+
+    if (machineMatches && notExpired) {
+      bestVerified = { license: canonical, source: entry.source };
+      break;
+    }
+    if (!fallbackLicensed) {
+      fallbackLicensed = { license: canonical, source: entry.source };
+    }
+  }
+
+  if (bestVerified) return bestVerified;
+  if (fallbackLicensed) return fallbackLicensed;
+  return { license: null, source: null };
+}
+
+export async function syncLicenseAcrossAllLayers(
+  candidateLicense?: LicenseInfo | null,
+  options?: {
+    publicKeyB64?: string;
+    fetchCloudLicense?: () => Promise<LicenseInfo | null>;
+  }
+): Promise<{ license: LicenseInfo | null; restoredFrom: string | null }> {
+  const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
+  const desktopFileLicense =
+    typeof window !== 'undefined' && typeof window.hisabvedaDesktop?.loadLicense === 'function'
+      ? ((await window.hisabvedaDesktop.loadLicense().catch(() => null)) as LicenseInfo | null)
+      : null;
+
+  const localResult = readPersistedLicenseMultiLayer(desktopFileLicense || candidateLicense, {
+    publicKeyB64: options?.publicKeyB64,
+  });
+
+  let chosen = localResult.license;
+  let restoredFrom = localResult.source;
+
+  const hasValidDesktopLicense = Boolean(
+    desktopFileLicense?.isLicensed &&
+    desktopFileLicense?.licenseKey &&
+    parseAndVerifySignedLicense(desktopFileLicense.licenseKey, liveHwid, Date.now(), {
+      publicKeyB64: options?.publicKeyB64,
+    }).isValid
+  );
+
+  // If no valid local/desktop commercial license yet, try optional Firebase cloud license lookup
+  if (!chosen && options?.fetchCloudLicense) {
+    const cloudLic = await options.fetchCloudLicense().catch(() => null);
+    if (cloudLic?.isLicensed && cloudLic.licenseKey) {
+      const cloudCheck = parseAndVerifySignedLicense(cloudLic.licenseKey, liveHwid, Date.now(), {
+        publicKeyB64: options?.publicKeyB64,
+      });
+      if (cloudCheck.isValid && cloudCheck.payload) {
+        chosen = {
+          ...cloudLic,
+          isLicensed: true,
+          licenseSerial: cloudLic.licenseSerial || cloudCheck.payload.licenseId,
+          registeredOwner: cloudCheck.payload.clientName || cloudLic.registeredOwner,
+          machineId: cloudCheck.payload.hwid === 'ANY_HARDWARE_ID' ? liveHwid : cloudCheck.payload.hwid,
+          licenseType: cloudCheck.payload.plan,
+          licenseMode: cloudCheck.payload.mode,
+          maxSeats: cloudCheck.payload.maxSeats,
+          expiresAtIso: new Date(cloudCheck.payload.expiresAtMs).toISOString(),
+          expiryDate: new Date(cloudCheck.payload.expiresAtMs).toISOString().split('T')[0],
+          trialActivated: true,
+          vaultTampered: false,
+        };
+        restoredFrom = 'firebase-cloud';
+      }
+    }
+  }
+
+  if (chosen && chosen.isLicensed) {
+    saveVerifiedLicenseBackupToLocalStorage(chosen, liveHwid, options?.publicKeyB64);
+    const sealed = readSealedLicenseCacheEnvelope(liveHwid);
+    if (!sealed.tampered && !sealed.envelope?.license?.isLicensed) {
+      sealLicenseCacheEnvelope(
+        {
+          maxObservedTimeMs: Math.max(Date.now(), sealed.envelope?.maxObservedTimeMs || 0),
+          lastVerifiedServerTimeMs: Math.max(
+            getLastVerifiedServerTimeMs(),
+            sealed.envelope?.lastVerifiedServerTimeMs || 0
+          ),
+          trialStartDate: sealed.envelope?.trialStartDate || chosen.trialStartDate || new Date().toISOString(),
+          trialActivated: true,
+          trialBusinessName: chosen.registeredOwner || sealed.envelope?.trialBusinessName,
+          trialMobile: chosen.trialMobile || sealed.envelope?.trialMobile,
+          license: chosen,
+        },
+        liveHwid
+      );
+    }
+    if (!hasValidDesktopLicense && typeof window !== 'undefined' && window.hisabvedaDesktop) {
+      await saveLicenseToDesktopPersistence(chosen).catch(() => false);
+    }
+    return { license: chosen, restoredFrom };
+  }
+
+  // Sync non-commercial trial metadata from Electron userData file if current browser origin lacks it
+  if (desktopFileLicense && (desktopFileLicense.trialActivated || desktopFileLicense.trialStartDate)) {
+    const sealed = readSealedLicenseCacheEnvelope(liveHwid);
+    if (!sealed.tampered && !sealed.envelope?.trialActivated && desktopFileLicense.trialActivated) {
+      sealLicenseCacheEnvelope(
+        {
+          maxObservedTimeMs: Math.max(Date.now(), sealed.envelope?.maxObservedTimeMs || 0),
+          lastVerifiedServerTimeMs: Math.max(
+            getLastVerifiedServerTimeMs(),
+            sealed.envelope?.lastVerifiedServerTimeMs || 0
+          ),
+          trialStartDate: desktopFileLicense.trialStartDate || new Date().toISOString(),
+          trialActivated: true,
+          trialBusinessName: desktopFileLicense.registeredOwner,
+          trialMobile: desktopFileLicense.trialMobile,
+          license: sealed.envelope?.license || null,
+        },
+        liveHwid
+      );
+    }
+    return { license: desktopFileLicense, restoredFrom: 'electron-license-file' };
+  }
+
+  return { license: null, restoredFrom: null };
+}
+
