@@ -65,10 +65,10 @@ export function useAppUpdater() {
       }
     });
 
-    // Startup check shortly after initial render
+    // Startup check immediately after initial mount
     const startupTimer = window.setTimeout(() => {
       void runCheck(true);
-    }, 3500);
+    }, 600);
 
     // Periodic background check every 5 minutes
     const intervalId = window.setInterval(() => {

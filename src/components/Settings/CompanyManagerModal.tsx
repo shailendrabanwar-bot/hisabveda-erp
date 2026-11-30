@@ -330,11 +330,11 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
         </div>
 
         {/* Tab Switcher */}
-        <div className={`flex items-center gap-1.5 overflow-x-auto flex-nowrap ${rbac.canManageCompanies ? 'sm:grid sm:grid-cols-3' : 'sm:grid sm:grid-cols-1'} bg-[var(--bg-elevated)] p-1.5 rounded-2xl border border-[var(--border-primary)] text-xs font-bold shrink-0`}>
+        <div className="flex items-center gap-2 overflow-x-auto flex-nowrap w-full max-w-full bg-[var(--bg-elevated)] p-1.5 rounded-2xl border border-[var(--border-primary)] text-xs font-bold shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('LIST')}
-            className={`shrink-0 px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 flex-1 min-w-max px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'LIST'
                 ? 'bg-indigo-600 text-white hv-keep-white shadow-md shadow-indigo-600/30'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -349,7 +349,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('CREATE')}
-                className={`shrink-0 px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`shrink-0 flex-1 min-w-max px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   activeTab === 'CREATE'
                     ? 'bg-amber-600 text-white hv-keep-white shadow-md shadow-amber-600/30'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -362,7 +362,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('SHIFT_FY')}
-                className={`shrink-0 px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`shrink-0 flex-1 min-w-max px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   activeTab === 'SHIFT_FY'
                     ? 'bg-emerald-600 text-white hv-keep-white shadow-md shadow-emerald-600/30'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

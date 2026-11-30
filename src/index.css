@@ -719,8 +719,36 @@ body {
     box-sizing: border-box !important;
   }
 
+  /* Isolate #barcode-print-area cleanly for 1-Up Roll, 2-Up Twin, and A4 Sheet printing */
+  #barcode-print-area {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-radius: 0 !important;
+    display: grid !important;
+    gap: 6px !important;
+  }
+
+  #barcode-print-area[data-barcode-layout="ONE_UP"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    max-width: 76mm !important;
+  }
+
+  #barcode-print-area[data-barcode-layout="TWO_UP"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    max-width: 105mm !important;
+  }
+
+  #barcode-print-area[data-barcode-layout="A4_SHEET"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
   .hv-paper-a5,
   .hv-paper-letter,
+  .hv-paper-legal,
   .hv-paper-thermal-80,
   .hv-paper-thermal-58 {
     width: 100% !important;
@@ -824,6 +852,12 @@ body {
 }
 
 .hv-paper-letter {
+  max-width: 215.9mm !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+.hv-paper-legal {
   max-width: 215.9mm !important;
   margin-left: auto !important;
   margin-right: auto !important;

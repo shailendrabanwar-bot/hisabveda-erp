@@ -39,13 +39,15 @@ function resolvePageCssRule(
       ? '6mm'
       : marginMode === 'wide'
       ? '16mm'
-      : '10mm';
+      : '12mm';
 
   const sizeVal =
     paperSize === 'A5'
       ? `A5 ${orientation}`
       : paperSize === 'Letter'
       ? `letter ${orientation}`
+      : paperSize === 'Legal'
+      ? `legal ${orientation}`
       : paperSize === 'Thermal-3inch'
       ? '80mm auto'
       : paperSize === 'Thermal-58mm'
@@ -240,6 +242,7 @@ function showInteractivePrintOverlay(
             <option value="A4" ${currentPaper === 'A4' ? 'selected' : ''}>A4 Sheet</option>
             <option value="A5" ${currentPaper === 'A5' ? 'selected' : ''}>A5 Half</option>
             <option value="Letter" ${currentPaper === 'Letter' ? 'selected' : ''}>US Letter</option>
+            <option value="Legal" ${currentPaper === 'Legal' ? 'selected' : ''}>Legal</option>
           </select>
           <select id="__cfg_orient__" style="background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-weight: 600;">
             <option value="portrait" ${currentOrientation === 'portrait' ? 'selected' : ''}>Portrait</option>
@@ -285,7 +288,7 @@ function showInteractivePrintOverlay(
       if (styleEl) {
         styleEl.textContent = `${rule} ${cfg.showCompanyLogoOnPrint === false ? '.header img { display: none !important; }' : ''}`;
       }
-      innerFrame.style.maxWidth = currentOrientation === 'landscape' ? '920px' : currentPaper === 'A5' ? '580px' : currentPaper === 'Letter' ? '840px' : '820px';
+      innerFrame.style.maxWidth = currentOrientation === 'landscape' ? '920px' : currentPaper === 'A5' ? '580px' : currentPaper === 'Letter' || currentPaper === 'Legal' ? '840px' : '820px';
     }
   };
   writeFrameHtml();

@@ -167,41 +167,48 @@ export async function checkForServerBuildUpdate(
 
 /**
  * Safely unregisters old service workers and deletes HTTP asset caches (CacheStorage),
- * strictly preserving all LocalStorage and IndexedDB user accounting data, then reloads cleanly.
+ * strictly preserving all LocalStorage and IndexedDB user accounting data, then reloads cleanly within ~1s.
  */
 export async function applyUpdateAndClearBrowserCaches(): Promise<void> {
-  try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(
-        regs.map(async (reg) => {
-          try {
-            if (reg.waiting) {
-              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+  const clearCachesAndSw = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          regs.map(async (reg) => {
+            try {
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
-          }
-          try {
-            await reg.unregister();
-          } catch {
-            // ignore
-          }
-        })
-      );
+            try {
+              await reg.unregister();
+            } catch {
+              // ignore
+            }
+          })
+        );
+      }
+    } catch {
+      // ignore service worker cleanup errors
     }
-  } catch {
-    // ignore service worker cleanup errors
-  }
 
-  try {
-    if (typeof window !== 'undefined' && 'caches' in window && window.caches?.keys) {
-      const cacheKeys = await window.caches.keys();
-      await Promise.all(cacheKeys.map((key) => window.caches.delete(key).catch(() => false)));
+    try {
+      if (typeof window !== 'undefined' && 'caches' in window && window.caches?.keys) {
+        const cacheKeys = await window.caches.keys();
+        await Promise.all(cacheKeys.map((key) => window.caches.delete(key).catch(() => false)));
+      }
+    } catch {
+      // ignore CacheStorage cleanup errors
     }
-  } catch {
-    // ignore CacheStorage cleanup errors
-  }
+  };
+
+  await Promise.race([
+    clearCachesAndSw(),
+    new Promise<void>((resolve) => setTimeout(resolve, 800)),
+  ]);
 
   if (typeof window !== 'undefined') {
     window.location.reload();

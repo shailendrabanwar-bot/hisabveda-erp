@@ -69,20 +69,66 @@ export function isValidEan13Barcode(code: string): boolean {
 }
 
 export function generateEan13Barcode(seed?: string | number): string {
-  const numericSeed =
-    typeof seed === 'number'
-      ? String(Math.abs(Math.floor(seed)))
-      : String(seed || Date.now())
-          .split('')
-          .map((ch) => {
-            const c = ch.charCodeAt(0);
-            return c >= 48 && c <= 57 ? ch : String(c % 10);
-          })
-          .join('');
-  // GS1 India prefix '890' + 9 deterministic digits
-  const tail9 = (numericSeed + '104729385').slice(-9).padStart(9, '0');
+  const rawSeed =
+    seed !== undefined && seed !== null && String(seed).trim() !== ''
+      ? String(seed).trim()
+      : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+  // Dual 32-bit FNV-1a / Murmur-style deterministic hash across the entire seed string
+  // so distinct item IDs, SKUs, and batch numbers never collide on a shared suffix.
+  let h1 = 2166136261 >>> 0;
+  let h2 = 3735928559 >>> 0;
+  for (let i = 0; i < rawSeed.length; i++) {
+    const ch = rawSeed.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 ^= ch + ((i + 1) * 131);
+    h2 = Math.imul(h2, 2246822519) >>> 0;
+  }
+  const combined = ((BigInt(h1) << 24n) ^ BigInt(h2) ^ BigInt(rawSeed.length * 2654435761)) % 1000000000n;
+  const tail9 = combined.toString().padStart(9, '0');
   const base12 = `890${tail9}`;
   return base12 + computeEan13CheckDigit(base12);
+}
+
+export const LEGACY_COLLIDED_EAN13 = '8901047293856';
+
+export function resolveUniqueItemBarcode(item: {
+  id?: string;
+  code?: string;
+  name?: string;
+  barcode?: string;
+}): string {
+  const existing = (item.barcode || '').trim();
+  if (existing && existing !== LEGACY_COLLIDED_EAN13) {
+    return existing;
+  }
+  const uniqueSeed = [item.id, item.code, item.name].filter(Boolean).join('::');
+  return generateEan13Barcode(uniqueSeed || undefined);
+}
+
+export function ensureUniqueItemBarcodes<
+  T extends { id?: string; code?: string; name?: string; barcode?: string }
+>(items: T[]): T[] {
+  if (!Array.isArray(items) || items.length === 0) return items || [];
+  const used = new Set<string>();
+  return items.map((item, idx) => {
+    const raw = (item.barcode || '').trim();
+    const needsFresh = !raw || raw === LEGACY_COLLIDED_EAN13 || used.has(raw);
+    if (!needsFresh) {
+      used.add(raw);
+      return item;
+    }
+    const baseSeed = [item.id, item.code, item.name].filter(Boolean).join('::') || `item_${idx}`;
+    let candidate = generateEan13Barcode(baseSeed);
+    let salt = 1;
+    while (used.has(candidate)) {
+      candidate = generateEan13Barcode(`${baseSeed}::${salt}`);
+      salt += 1;
+    }
+    used.add(candidate);
+    return { ...item, barcode: candidate };
+  });
 }
 
 // Standard Code-39 encoding table (1 = narrow, 3 = wide; alternating bar/space starting with bar)
@@ -452,9 +498,9 @@ export function findItemOrBatchByScan(
     }
   }
 
-  // 2. Exact Item Barcode match
+  // 2. Exact Item Barcode match (checks stored barcode or deterministic unique barcode)
   const itemByBarcode = items.find(
-    (i) => i.barcode && i.barcode.trim().toLowerCase() === qLower
+    (i) => resolveUniqueItemBarcode(i).toLowerCase() === qLower || (i.barcode && i.barcode.trim().toLowerCase() === qLower)
   );
   if (itemByBarcode) {
     const fefo = getSortedItemBatchesFefo(batches, itemByBarcode.id, godownId, {

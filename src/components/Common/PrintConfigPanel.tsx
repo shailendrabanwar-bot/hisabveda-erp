@@ -110,6 +110,7 @@ export const PrintConfigPanel: React.FC<PrintConfigPanelProps> = ({
             <option value="A4">A4 (210 × 297 mm)</option>
             <option value="A5">A5 (148 × 210 mm)</option>
             <option value="Letter">US Letter (8.5 × 11 in)</option>
+            <option value="Legal">Legal (8.5 × 14 in)</option>
             {allowThermal && <option value="Thermal-3inch">Thermal POS (80mm)</option>}
             {allowThermal && <option value="Thermal-58mm">Thermal POS (58mm)</option>}
           </select>
@@ -272,6 +273,7 @@ export function getPaperWidthClass(
   if (paperSize === 'Thermal-58mm') return 'hv-paper-thermal-58';
   if (paperSize === 'A5') return 'hv-paper-a5';
   if (paperSize === 'Letter') return 'hv-paper-letter';
+  if (paperSize === 'Legal') return 'hv-paper-legal';
   if (orientation === 'landscape') return 'max-w-full';
   return 'max-w-full';
 }

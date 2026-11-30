@@ -11,6 +11,7 @@ import {
   getPaperWidthClass,
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
+import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
 
 interface DebitCreditNotePrintModalProps {
   note: DebitCreditNote;
@@ -28,6 +29,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
   const currency = data.company.currency || 'INR';
   const [printConfig, setPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [showPrintFormatSelector, setShowPrintFormatSelector] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -74,11 +76,27 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
   };
 
   const handlePrint = () => {
-    printDomElement('printable-debit-credit-note', {
-      paperSize: printConfig.defaultPaperSize,
-      orientation: printConfig.printOrientation,
-      marginMode: printConfig.printMargins,
-      title: `${isDebit ? 'DebitNote' : 'CreditNote'}_${note.noteNumber}`
+    setShowPrintFormatSelector(true);
+  };
+
+  const handleConfirmPrintFormat = (nextPaperSize: PrintPaperSize, nextOrientation: 'portrait' | 'landscape') => {
+    const updated: AppConfiguration = {
+      ...printConfig,
+      defaultPaperSize: nextPaperSize,
+      printOrientation: nextOrientation,
+    };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
+    setShowPrintFormatSelector(false);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        printDomElement('printable-debit-credit-note', {
+          paperSize: nextPaperSize,
+          orientation: nextOrientation,
+          marginMode: updated.printMargins,
+          title: `${isDebit ? 'DebitNote' : 'CreditNote'}_${note.noteNumber}`,
+        });
+      }, 60);
     });
   };
 
@@ -138,6 +156,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
                   { id: 'A4', label: 'A4' },
                   { id: 'A5', label: 'A5' },
                   { id: 'Letter', label: 'Letter' },
+                  { id: 'Legal', label: 'Legal' },
                   { id: 'Thermal-3inch', label: 'POS 80mm' },
                   { id: 'Thermal-58mm', label: 'POS 58mm' },
                 ] as const
@@ -440,6 +459,16 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
           </div>
         </div>
       </div>
+
+      <PrintFormatSelectorModal
+        isOpen={showPrintFormatSelector}
+        isHindi={isHindi}
+        currentPaperSize={printConfig.defaultPaperSize}
+        currentOrientation={printConfig.printOrientation}
+        documentLabel={`${isDebit ? 'Debit Note' : 'Credit Note'} #${note.noteNumber}`}
+        onConfirmPrint={handleConfirmPrintFormat}
+        onClose={() => setShowPrintFormatSelector(false)}
+      />
     </div>
   );
 };

@@ -689,8 +689,8 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ============================================================
           1. MOBILE TOP TASKBAR (For small phone screens < md)
           ============================================================ */}
-      <div className="flex md:hidden items-center justify-between w-full gap-1.5 min-w-0">
-        {/* Left: SnaLogo + Company Switcher + Mobile FY Switcher */}
+      <div className="flex md:hidden items-center justify-between w-full gap-1 min-w-0">
+        {/* Left: Brand Icon + Company Switcher + Mobile FY Switcher */}
         <div className="flex items-center gap-1 min-w-0 flex-1">
           <div className="shrink-0 scale-90 sm:scale-100 origin-left">
             <SnaLogo size="sm" showText={false} />
@@ -701,7 +701,7 @@ export const Header: React.FC<HeaderProps> = ({
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[115px] sm:max-w-[160px] shadow-sm ${
+            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[96px] sm:max-w-[160px] shadow-sm ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
@@ -731,7 +731,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={isHindi ? 'वित्तीय वर्ष या कस्टम पीरियड चुनें' : 'Select Financial Year or Custom Period'}
             >
               <Calendar className="w-3 h-3 shrink-0 hidden min-[400px]:inline-block" />
-              <span className="truncate max-w-[66px] sm:max-w-[115px]">{activeFyRange.shortLabel}</span>
+              <span className="truncate max-w-[58px] sm:max-w-[115px]">{activeFyRange.shortLabel}</span>
               <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
 

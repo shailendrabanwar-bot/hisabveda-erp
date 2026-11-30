@@ -12,6 +12,7 @@ import {
   getPaperWidthClass,
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
+import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
 import { getInvoicePrintHeaderInfo, resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { buildUpiPaymentUri } from '../../utils/erpSmartHelpers';
 import { buildWhatsAppInvoiceShareUrl } from '../../utils/enterpriseErpHelpers';
@@ -59,6 +60,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   );
   const [printConfig, setPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [showPrintFormatSelector, setShowPrintFormatSelector] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [whatsappPhone, setWhatsappPhone] = useState<string>(() => {
@@ -119,11 +121,27 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
       : undefined;
 
   const handlePrint = () => {
-    printDomElement('printable-invoice', {
-      paperSize: printConfig.defaultPaperSize,
-      orientation: printConfig.printOrientation,
-      marginMode: printConfig.printMargins,
-      title: `Invoice_${invoice.invoiceNumber}`
+    setShowPrintFormatSelector(true);
+  };
+
+  const handleConfirmPrintFormat = (nextPaperSize: PrintPaperSize, nextOrientation: 'portrait' | 'landscape') => {
+    const updated: AppConfiguration = {
+      ...printConfig,
+      defaultPaperSize: nextPaperSize,
+      printOrientation: nextOrientation,
+    };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
+    setShowPrintFormatSelector(false);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        printDomElement('printable-invoice', {
+          paperSize: nextPaperSize,
+          orientation: nextOrientation,
+          marginMode: updated.printMargins,
+          title: `Invoice_${invoice.invoiceNumber}`,
+        });
+      }, 60);
     });
   };
 
@@ -361,6 +379,21 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               }`}
             >
               {isHindi ? 'Letter (8.5×11)' : 'US Letter'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const updated: AppConfiguration = { ...printConfig, defaultPaperSize: 'Legal' };
+                saveAppConfig(updated);
+                setPrintConfig(updated);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer whitespace-nowrap ${
+                printConfig.defaultPaperSize === 'Legal'
+                  ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                  : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isHindi ? 'Legal (8.5×14)' : 'Legal'}
             </button>
             <button
               type="button"
@@ -892,6 +925,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           </div>
         </div>
       </div>
+
+      <PrintFormatSelectorModal
+        isOpen={showPrintFormatSelector}
+        isHindi={isHindi}
+        currentPaperSize={printConfig.defaultPaperSize}
+        currentOrientation={printConfig.printOrientation}
+        documentLabel={`Invoice #${invoice.invoiceNumber}`}
+        onConfirmPrint={handleConfirmPrintFormat}
+        onClose={() => setShowPrintFormatSelector(false)}
+      />
     </div>
   );
 };

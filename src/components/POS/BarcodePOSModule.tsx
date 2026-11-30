@@ -50,6 +50,7 @@ import {
   getItemStockInGodown,
   getSortedItemBatchesFefo,
   resolvePosGodownId,
+  resolveUniqueItemBarcode,
 } from '../../utils/inventoryBatches';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
@@ -403,7 +404,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           taxRate,
           cessPercent,
           mrp: chosenBatch?.mrp ?? item.mrp,
-          barcode: chosenBatch?.barcode || item.barcode,
+          barcode: chosenBatch?.barcode || resolveUniqueItemBarcode(item),
           batchId: chosenBatch?.id,
           batchNumber: chosenBatch?.batchNumber,
           expiryDate: chosenBatch?.expiryDate,
@@ -1520,7 +1521,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                           {item.name}
                         </div>
                         <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
-                          {item.barcode || item.code || item.hsnSacCode}
+                          {resolveUniqueItemBarcode(item)}
                         </div>
                       </div>
 

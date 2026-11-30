@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   generateEan13Barcode,
   isValidEan13Barcode,
+  LEGACY_COLLIDED_EAN13,
+  resolveUniqueItemBarcode,
+  ensureUniqueItemBarcodes,
   encodeCode39Bars,
   getExpiryStatus,
   pickFefoBatchesForSale,
@@ -120,6 +123,42 @@ test('EAN-13 generator produces valid check digits and Code-39 encodes bars', ()
   const encoded = encodeCode39Bars(code1);
   assert.ok(encoded.bars.length > 20);
   assert.ok(encoded.totalWidth > 50);
+});
+
+test('EAN-13 generator creates unique valid barcodes across 100 items and repairs legacy collided codes', () => {
+  const generated = new Set<string>();
+  for (let i = 0; i < 100; i++) {
+    const code = generateEan13Barcode(`itm_${i}::SKU-${100 + i}::Product ${i}`);
+    assert.equal(code.length, 13);
+    assert.ok(isValidEan13Barcode(code), `Expected valid EAN-13 for index ${i}: ${code}`);
+    assert.notEqual(code, LEGACY_COLLIDED_EAN13);
+    generated.add(code);
+  }
+  assert.equal(generated.size, 100);
+
+  const resolvedFromCollided = resolveUniqueItemBarcode({
+    id: 'itm_legacy',
+    code: 'SKU-LEGACY',
+    name: 'Legacy Item',
+    barcode: LEGACY_COLLIDED_EAN13,
+  });
+  assert.ok(isValidEan13Barcode(resolvedFromCollided));
+  assert.notEqual(resolvedFromCollided, LEGACY_COLLIDED_EAN13);
+
+  const repaired = ensureUniqueItemBarcodes([
+    { id: 'i1', code: 'SKU-1', name: 'Custom Valid', barcode: '8901234567890' },
+    { id: 'i2', code: 'SKU-2', name: 'Collided A', barcode: LEGACY_COLLIDED_EAN13 },
+    { id: 'i3', code: 'SKU-3', name: 'Blank Barcode', barcode: '' },
+    { id: 'i4', code: 'SKU-4', name: 'Duplicate Custom', barcode: '8901234567890' },
+  ]);
+
+  assert.equal(repaired[0].barcode, '8901234567890');
+  const uniqueAfterRepair = new Set(repaired.map((r) => r.barcode));
+  assert.equal(uniqueAfterRepair.size, 4);
+  for (const r of repaired) {
+    assert.ok(r.barcode && isValidEan13Barcode(r.barcode));
+    assert.notEqual(r.barcode, LEGACY_COLLIDED_EAN13);
+  }
 });
 
 test('Expiry status & FEFO allocation pick soonest non-expired batch and skip expired', () => {

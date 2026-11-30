@@ -11,7 +11,7 @@ import {
   checkForServerBuildUpdate,
 } from '../../utils/appUpdater';
 import React, { useState, useEffect } from 'react';
-import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle } from 'lucide-react';
+import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle, ExternalLink } from 'lucide-react';
 import { AppData } from '../../types';
 
 export interface DesktopUpdateProgress {
@@ -68,15 +68,41 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [isUpToDate, setIsUpToDate] = useState(false);
   const [webUpdateReady, setWebUpdateReady] = useState(false);
   const [isApplyingWebUpdate, setIsApplyingWebUpdate] = useState(false);
+  const [downloadStalled, setDownloadStalled] = useState(false);
 
   useEffect(() => {
     if (!desktopUpdateState) return;
     if (desktopUpdateState.available) setUpdateAvailable(true);
     if (desktopUpdateState.version) setNewVersion(desktopUpdateState.version);
-    if (desktopUpdateState.progress) setDownloadProgress(desktopUpdateState.progress);
-    if (desktopUpdateState.downloaded) setUpdateDownloaded(true);
+    if (desktopUpdateState.progress) {
+      setDownloadProgress(desktopUpdateState.progress);
+      if ((desktopUpdateState.progress.percent || 0) > 0) {
+        setDownloadStalled(false);
+      }
+    }
+    if (desktopUpdateState.downloaded) {
+      setUpdateDownloaded(true);
+      setDownloadStalled(false);
+    }
     if (desktopUpdateState.error) setStatusMessage(desktopUpdateState.error);
   }, [desktopUpdateState]);
+
+  // 15-second stall watchdog if download stays at 0%
+  useEffect(() => {
+    if (!isDesktop || !updateAvailable || updateDownloaded) {
+      setDownloadStalled(false);
+      return;
+    }
+    const pct = downloadProgress?.percent || 0;
+    if (pct > 0) {
+      setDownloadStalled(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDownloadStalled(true);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [isDesktop, updateAvailable, updateDownloaded, downloadProgress?.percent]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -127,7 +153,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
     const offError = desktop?.onUpdateError?.((err: any) => {
       setChecking(false);
-      setStatusMessage(err?.message || 'Unable to check GitHub Releases right now.');
+      setDownloadStalled(true);
+      setStatusMessage(err?.message || 'Unable to download update automatically right now.');
     });
     if (typeof offError === 'function') cleanups.push(offError);
 
@@ -135,6 +162,28 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       cleanups.forEach((fn) => fn());
     };
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
+
+  const handleOpenManualGithubDownload = async () => {
+    if (isDesktop && window.hisabvedaDesktop?.openExternalUrl) {
+      await window.hisabvedaDesktop.openExternalUrl(GITHUB_RELEASES_LATEST_PAGE_URL);
+    } else {
+      window.open(GITHUB_RELEASES_LATEST_PAGE_URL, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleRetryDesktopDownload = async () => {
+    setDownloadStalled(false);
+    setStatusMessage(null);
+    if (isDesktop && window.hisabvedaDesktop?.downloadUpdate) {
+      const res = await window.hisabvedaDesktop.downloadUpdate();
+      if (!res?.started && res?.error) {
+        setDownloadStalled(true);
+        setStatusMessage(res.error);
+      }
+    } else {
+      await handleCheckForUpdates();
+    }
+  };
 
   const handleCheckForUpdates = async () => {
     setChecking(true);
@@ -400,6 +449,40 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                   ) : null}
                 </div>
               ) : null}
+
+              {(downloadStalled || statusMessage) && (
+                <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-2">
+                  <div className="flex items-start gap-2 text-amber-400 font-bold">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      {statusMessage ||
+                        (isHindi
+                          ? 'डाउनलोड 0% पर रुका हुआ है। आप नीचे से मैन्युअल इंस्टॉलर (.exe) डाउनलोड कर सकते हैं या पुनः प्रयास करें:'
+                          : 'Download appears stalled at 0% (15s timeout). You can download the installer directly or retry:')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleOpenManualGithubDownload}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>
+                        {isHindi ? 'GitHub से मैन्युअल डाउनलोड (.exe)' : 'Download Manually from GitHub (.exe)'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRetryDesktopDownload}
+                      className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'पुनः प्रयास करें' : 'Retry Download'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2 text-xs text-[var(--text-secondary)]">

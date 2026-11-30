@@ -11,6 +11,7 @@ import {
   getPaperWidthClass,
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
+import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
 
 interface VoucherPrintModalProps {
   voucher: Voucher;
@@ -28,6 +29,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
   const currency = data.company.currency;
   const [printConfig, setPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [showPrintFormatSelector, setShowPrintFormatSelector] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
@@ -64,11 +66,27 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
       : undefined;
 
   const handlePrint = () => {
-    printDomElement('printable-voucher', {
-      paperSize: printConfig.defaultPaperSize,
-      orientation: printConfig.printOrientation,
-      marginMode: printConfig.printMargins,
-      title: `Voucher_${voucher.voucherNumber}`
+    setShowPrintFormatSelector(true);
+  };
+
+  const handleConfirmPrintFormat = (nextPaperSize: PrintPaperSize, nextOrientation: 'portrait' | 'landscape') => {
+    const updated: AppConfiguration = {
+      ...printConfig,
+      defaultPaperSize: nextPaperSize,
+      printOrientation: nextOrientation,
+    };
+    saveAppConfig(updated);
+    setPrintConfig(updated);
+    setShowPrintFormatSelector(false);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        printDomElement('printable-voucher', {
+          paperSize: nextPaperSize,
+          orientation: nextOrientation,
+          marginMode: updated.printMargins,
+          title: `Voucher_${voucher.voucherNumber}`,
+        });
+      }, 60);
     });
   };
 
@@ -157,6 +175,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                 { id: 'A4', label: 'A4' },
                 { id: 'A5', label: 'A5' },
                 { id: 'Letter', label: 'US Letter' },
+                { id: 'Legal', label: 'Legal' },
                 { id: 'Thermal-3inch', label: 'POS 80mm' },
                 { id: 'Thermal-58mm', label: 'POS 58mm' },
               ] as const
@@ -328,6 +347,16 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
           </div>
         </div>
       </div>
+
+      <PrintFormatSelectorModal
+        isOpen={showPrintFormatSelector}
+        isHindi={isHindi}
+        currentPaperSize={printConfig.defaultPaperSize}
+        currentOrientation={printConfig.printOrientation}
+        documentLabel={`Voucher #${voucher.voucherNumber}`}
+        onConfirmPrint={handleConfirmPrintFormat}
+        onClose={() => setShowPrintFormatSelector(false)}
+      />
     </div>
   );
 };

@@ -55,6 +55,7 @@ import {
   ensureGodowns,
   resolveDefaultGodownId,
   generateEan13Barcode,
+  resolveUniqueItemBarcode,
   getExpiryStatus,
   getBatchSummaryStats,
   getItemStockInGodown,
@@ -456,7 +457,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setItemFormError(null);
 
     const finalCode = code.trim() || editingItem?.code || `ITM-${String(data.items.length + 101).padStart(3, '0')}`;
-    const finalBarcode = barcode.trim() || generateEan13Barcode(finalCode);
+    const existingBarcodeSet = new Set(
+      (data.items || [])
+        .filter((it) => !editingItem || it.id !== editingItem.id)
+        .map((it) => (it.barcode || '').trim())
+        .filter(Boolean)
+    );
+    let finalBarcode = barcode.trim() || generateEan13Barcode(`${editingItem?.id || 'itm'}::${finalCode}::${name.trim()}`);
+    let salt = 1;
+    while (existingBarcodeSet.has(finalBarcode)) {
+      finalBarcode = generateEan13Barcode(`${editingItem?.id || 'itm'}::${finalCode}::${name.trim()}::${salt}`);
+      salt += 1;
+    }
     const finalCategory = customCategoryInput.trim() || category || 'General Goods';
     const targetGodownId = defaultGodownId || resolveDefaultGodownId(godowns);
     const nextQty = Number(currentStock) || 0;
@@ -1361,12 +1373,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             </div>
                             <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5">
                               {item.code && <span className="font-mono text-indigo-500 font-semibold">{item.code}</span>}
-                              {item.barcode && (
-                                <span className="font-mono hv-pill-cyan border px-1.5 rounded flex items-center gap-1">
-                                  <Barcode className="w-3 h-3" />
-                                  {item.barcode}
-                                </span>
-                              )}
+                              <span className="font-mono hv-pill-cyan border px-1.5 rounded flex items-center gap-1">
+                                <Barcode className="w-3 h-3" />
+                                {resolveUniqueItemBarcode(item)}
+                              </span>
                               {item.hsnSacCode && <span>• HSN: {item.hsnSacCode}</span>}
                               <span className="hv-pill-slate border px-1.5 py-0.5 rounded font-medium">
                                 {item.category || 'General Goods'}
@@ -1442,9 +1452,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                               <button
                                 onClick={() =>
                                   setBarcodePrintTarget({
+                                    itemId: item.id,
                                     itemName: item.name,
                                     itemCode: item.code,
-                                    barcode: item.barcode || generateEan13Barcode(item.code || item.name),
+                                    barcode: resolveUniqueItemBarcode(item),
                                     price: item.salesPrice || item.sellingPrice,
                                     wholesalePrice: item.wholesalePrice,
                                     mrp: item.mrp,
@@ -2128,9 +2139,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                 type="button"
                                 onClick={() =>
                                   setBarcodePrintTarget({
+                                    itemId: b.itemId,
                                     itemName: b.itemName,
                                     itemCode: b.itemCode,
-                                    barcode: b.barcode || generateEan13Barcode(b.batchNumber),
+                                    barcode: b.barcode || generateEan13Barcode(`${b.itemId || b.itemCode}_${b.batchNumber}`),
                                     price: b.salesRate,
                                     mrp: b.mrp,
                                     batchNumber: b.batchNumber,
@@ -3025,7 +3037,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <span>{isHindi ? 'बारकोड (EAN-13)' : 'Barcode (EAN-13)'}</span>
                     <button
                       type="button"
-                      onClick={() => setBarcode(generateEan13Barcode(code || name || Date.now()))}
+                      onClick={() => setBarcode(generateEan13Barcode(`${editingItem?.id || 'new'}::${code || ''}::${name || ''}::${Date.now()}`))}
                       className="text-[10px] hv-pill-cyan border font-bold px-2 py-0.5 rounded cursor-pointer transition hover:opacity-90"
                     >
                       {isHindi ? 'ऑटो बारकोड बनाएं' : 'Auto-Generate Barcode'}

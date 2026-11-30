@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
-export type PdfPaperSize = 'A4' | 'A5' | 'Letter' | 'Thermal-3inch' | 'Thermal-58mm';
+export type PdfPaperSize = 'A4' | 'A5' | 'Letter' | 'Legal' | 'Thermal-3inch' | 'Thermal-58mm';
 export type PdfMarginMode = 'compact' | 'standard' | 'wide';
 
 export interface PdfExportOptions {
@@ -294,6 +294,10 @@ function sanitizeClonedDocumentStyles(
   box-sizing: border-box !important;
   min-width: 0;
 }
+.hv-pdf-capture-root .grid,
+.hv-pdf-capture-root .flex {
+  max-width: 100% !important;
+}
 .hv-pdf-capture-root .overflow-x-auto,
 .hv-pdf-capture-root .overflow-auto,
 .hv-pdf-capture-root .overflow-hidden {
@@ -312,14 +316,19 @@ function sanitizeClonedDocumentStyles(
 }
 ${isThermal ? '' : `
 .hv-pdf-capture-root table {
-  border: 1px solid #cbd5e1 !important;
+  border: 1px solid #64748b !important;
+  border-collapse: collapse !important;
 }
 .hv-pdf-capture-root table th,
 .hv-pdf-capture-root table td {
-  border: 1px solid #cbd5e1 !important;
+  border: 1px solid #64748b !important;
 }
 .hv-pdf-capture-root table thead th {
-  border: 1px solid #94a3b8 !important;
+  border: 1px solid #64748b !important;
+}
+.hv-pdf-capture-root [class*="border-slate-"],
+.hv-pdf-capture-root [class*="border-gray-"] {
+  border-color: #64748b !important;
 }
 `}`.trim();
 
@@ -468,12 +477,13 @@ function getTargetCaptureWidthPx(paperSize: PdfPaperSize, isLandscape: boolean):
   if (paperSize === 'Thermal-58mm') return 250;
   if (paperSize === 'A5') return isLandscape ? 794 : 559;
   if (paperSize === 'Letter') return isLandscape ? 1056 : 816;
+  if (paperSize === 'Legal') return isLandscape ? 1344 : 816;
   return isLandscape ? 1123 : 794;
 }
 
 /**
  * Exports any DOM element directly into a real, high-resolution PDF document file.
- * Supports A4, A5, US Letter, and 80mm / 58mm Thermal POS slips, with Tailwind v4 color & border safety.
+ * Supports A4, A5, US Letter, Legal, and 80mm / 58mm Thermal POS slips, with Tailwind v4 color & border safety.
  */
 export async function exportElementToPdf(
   elementIdOrEl: string | HTMLElement,
@@ -499,10 +509,10 @@ export async function exportElementToPdf(
     const marginMm = isThermal
       ? 2
       : marginMode === 'compact'
-      ? 7
+      ? 8
       : marginMode === 'wide'
-      ? 14
-      : 10;
+      ? 16
+      : 12;
 
     const canvas = await html2canvas(element, {
       scale: options.scale || 2,
@@ -589,10 +599,10 @@ export async function exportElementToPdf(
           targetEl.style.padding = isThermal
             ? '10px 12px'
             : marginMode === 'compact'
-            ? '16px 18px'
+            ? '16px 20px'
             : marginMode === 'wide'
-            ? '24px 28px'
-            : '20px 24px';
+            ? '24px 32px'
+            : '20px 28px';
           targetEl.style.transform = 'none';
           targetEl.style.maxHeight = 'none';
           targetEl.style.height = 'auto';
@@ -621,6 +631,10 @@ export async function exportElementToPdf(
       pdfPageWidth = isLandscape ? 279.4 : 215.9;
       pdfPageHeight = isLandscape ? 215.9 : 279.4;
       pdfFormat = 'letter';
+    } else if (paperSize === 'Legal') {
+      pdfPageWidth = isLandscape ? 355.6 : 215.9;
+      pdfPageHeight = isLandscape ? 215.9 : 355.6;
+      pdfFormat = 'legal';
     } else if (paperSize === 'Thermal-3inch') {
       pdfPageWidth = 80;
       const contentWidth = pdfPageWidth - marginMm * 2;

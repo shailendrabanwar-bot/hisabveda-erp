@@ -64,6 +64,7 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
   );
   const [copiedLink, setCopiedLink] = useState(false);
   const [showIOSSteps, setShowIOSSteps] = useState(false);
+  const [showManualInstallGuide, setShowManualInstallGuide] = useState(false);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
   const [lanInfo, setLanInfo] = useState<LanNetworkInfo | null>(null);
@@ -183,17 +184,17 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
               <h2 className="text-base font-extrabold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                 <span>
                   {isHindi
-                    ? '🖥️📱 डेस्कटॉप व मोबाइल ऐप इंस्टॉलेशन'
-                    : '🖥️📱 Desktop & Mobile App Setup'}
+                    ? '📱 मोबाइल ऐप इंस्टॉलर और डेस्कटॉप हब'
+                    : '📱 Mobile App Installer & Desktop Setup'}
                 </span>
                 <span className="text-[10px] hv-pill-emerald border px-2 py-0.5 rounded-full font-mono font-bold">
-                  Windows • Android • iOS
+                  Android • iOS • Windows
                 </span>
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
                 {isHindi
-                  ? 'ऑफ़िशियल HisabVeda लोगो के साथ Desktop शॉर्टकट और मोबाइल ऐप इंस्टॉल करें'
-                  : 'Install Hisabveda ERP with official logo icon on Desktop & smartphones'}
+                  ? 'बिना Play Store के 1 क्लिक में मोबाइल ऐप इंस्टॉल करें या Capacitor APK बिल्ड करें'
+                  : 'Install HisabVeda ERP directly as a Mobile App in 1 click or build Capacitor Android APK'}
               </p>
             </div>
           </div>
@@ -269,7 +270,110 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
         </div>
 
         {/* Tab Contents */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+          {/* Prominent 1-Click Mobile App Installer Hero CTA */}
+          <div className="rounded-2xl border border-emerald-500/40 bg-gradient-to-r from-emerald-600/15 via-teal-600/10 to-cyan-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src="/hv-app-192.png"
+                alt="HisabVeda Mobile App"
+                className="w-11 h-11 rounded-xl bg-white p-1 border border-emerald-400/50 shrink-0 shadow"
+              />
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                  {isHindi ? 'HisabVeda मोबाइल ऐप (Android / iPhone)' : 'HisabVeda Mobile App (Android / iPhone)'}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {isInstalled
+                    ? (isHindi ? 'आपके डिवाइस पर ऐप पहले से इंस्टॉल है।' : 'Installed in standalone mobile app mode.')
+                    : isInstallable
+                    ? (isHindi ? 'डायरेक्ट 1-क्लिक इंस्टॉलेशन तैयार है।' : 'Ready for instant 1-click installation.')
+                    : (isHindi ? 'नीचे बटन दबाएं — Chrome या Safari इंस्टॉल गाइड खुलेगी।' : 'Tap button to install or view Chrome/Safari quick steps.')}
+                </div>
+              </div>
+            </div>
+
+            {isInstalled ? (
+              <span className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl hv-pill-emerald border text-xs font-extrabold shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isHindi ? 'इंस्टॉल हो चुका है' : 'App Installed'}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (isInstallable) {
+                    const accepted = await install();
+                    if (accepted) return;
+                  }
+                  setActiveTab('pwa');
+                  setShowManualInstallGuide(true);
+                  if (isIOS) setShowIOSSteps(true);
+                }}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition shrink-0 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>
+                  {isHindi
+                    ? 'मोबाइल ऐप इंस्टॉल करें (Install Now)'
+                    : 'Install Mobile App Now'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {showManualInstallGuide && !isInstalled && !isInstallable && (
+            <div className="p-3.5 rounded-2xl border border-sky-500/40 bg-sky-500/10 text-xs space-y-2 animate-fadeIn">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-sky-400">
+                  {isHindi
+                    ? '📱 सीधे फोन होम-स्क्रीन पर जोड़ने की त्वरित विधि:'
+                    : '📱 Quick Mobile Home-Screen Install Steps:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowManualInstallGuide(false)}
+                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[var(--text-secondary)]">
+                <div className="hv-surface p-2.5 rounded-xl border border-[var(--border-primary)]">
+                  <div className="font-bold text-emerald-400 mb-1">Android (Chrome / Edge)</div>
+                  <p>
+                    {isHindi
+                      ? '1. ब्राउज़र के ऊपर दाएँ 3 डॉट्स (⋮) पर टैप करें → 2. "Install App" या "Add to Home screen" चुनें → 3. "Install" दबाएं।'
+                      : '1. Tap browser 3-dots menu (⋮) → 2. Tap "Install App" or "Add to Home screen" → 3. Confirm "Install".'}
+                  </p>
+                </div>
+                <div className="hv-surface p-2.5 rounded-xl border border-[var(--border-primary)]">
+                  <div className="font-bold text-sky-400 mb-1">iPhone / iPad (Safari)</div>
+                  <p>
+                    {isHindi
+                      ? '1. नीचे Share (⎋) बटन दबाएं → 2. "Add to Home Screen" (+) चुनें → 3. ऊपर दाएँ "Add" पर टैप करें।'
+                      : '1. Tap Share icon (⎋) at bottom → 2. Scroll & tap "Add to Home Screen" (+) → 3. Tap "Add".'}
+                  </p>
+                </div>
+              </div>
+              {inIframe && (
+                <a
+                  href={resolvedBaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-400 hover:underline pt-1"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>
+                    {isHindi
+                      ? '1-क्लिक इंस्टॉल प्रॉम्प्ट के लिए नई टैब में खोलें'
+                      : 'Open standalone browser tab for 1-click install prompt'}
+                  </span>
+                </a>
+              )}
+            </div>
+          )}
+
           {downloadStatus && (
             <div className="p-3.5 rounded-xl hv-pill-emerald border text-xs font-semibold leading-relaxed animate-fadeIn">
               {downloadStatus}

@@ -1248,7 +1248,7 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const trialStatus = getTrialStatus(data.license, data);
+  const trialStatus = useMemo(() => getTrialStatus(data.license, data), [data.license, data]);
   const isLicenseHardLocked = Boolean(
     !trialStatus.isLicensed && (
       trialStatus.isTrialExpired ||
@@ -4365,6 +4365,23 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4500);
   };
 
+  const unreconciledCount = useMemo(
+    () => (fyData.bankStatements || []).filter(s => !s.isReconciled).length,
+    [fyData.bankStatements]
+  );
+  const pendingInvoicesCount = useMemo(
+    () => (fyData.invoices || []).filter(i => i.status !== 'PAID').length,
+    [fyData.invoices]
+  );
+  const lowStockCount = useMemo(
+    () => (fyData.items || []).filter(i => Number(i.currentStock || 0) <= Number(i.minStockLevel || i.minStockAlert || 5)).length,
+    [fyData.items]
+  );
+  const workspaceScaleStyle = useMemo(
+    () => ({ '--hv-scale': zoomLevel / 100 } as React.CSSProperties),
+    [zoomLevel]
+  );
+
   const routeSuspenseFallback = (
     <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
       <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
@@ -4476,10 +4493,6 @@ export default function App() {
     );
   }
 
-  const unreconciledCount = fyData.bankStatements.filter(s => !s.isReconciled).length;
-  const pendingInvoicesCount = fyData.invoices.filter(i => i.status !== 'PAID').length;
-  const lowStockCount = (fyData.items || []).filter(i => Number(i.currentStock || 0) <= Number(i.minStockLevel || i.minStockAlert || 5)).length;
-
   const isTableLockedView =
     activeTab === 'invoices' ||
     activeTab === 'purchases' ||
@@ -4488,10 +4501,6 @@ export default function App() {
     activeTab === 'parties' ||
     activeTab === 'ledger' ||
     activeTab === 'statements';
-
-  const workspaceScaleStyle = {
-    '--hv-scale': zoomLevel / 100,
-  } as React.CSSProperties;
 
   return (
     <React.Suspense fallback={routeSuspenseFallback}>

@@ -1,6 +1,6 @@
 import { Account, AccountGroup, AppData, CompanyDetails, Currency, LicenseInfo } from '../types';
 import { initialSampleData } from '../data/sampleData';
-import { createDefaultMainGodown, ensureGodowns } from './inventoryBatches';
+import { createDefaultMainGodown, ensureGodowns, ensureUniqueItemBarcodes } from './inventoryBatches';
 import {
   CLOCK_WATERMARK_STORAGE_KEY,
   getLastVerifiedServerTimeMs,
@@ -26,9 +26,103 @@ let desktopHydrated = false;
 let desktopBeforeUnloadAttached = false;
 let lastFlushedStorageKey: string | null = null;
 let lastFlushedData: AppData | null = null;
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveTask: {
+  storageKey: string;
+  data: AppData;
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean };
+} | null = null;
+let webUnloadFlushAttached = false;
 
 export function isElectronDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && Boolean(window.hisabvedaDesktop?.isDesktopApp);
+}
+
+function executeSaveToStorageNow(
+  storageKey: string,
+  data: AppData,
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean }
+): void {
+  const nowIso = new Date().toISOString();
+  const safeLicense = data.license?.isLicensed
+    ? data.license
+    : resolveAuthoritativeLicense(data.license);
+  const stampedData: AppData = safeLicense
+    ? {
+        ...data,
+        license: {
+          ...safeLicense,
+          lastKnownTimestamp: nowIso,
+        },
+      }
+    : data;
+
+  localStorage.setItem(storageKey, JSON.stringify(stampedData));
+  if (stampedData.license && !stampedData.license.vaultTampered) {
+    const liveHwid = getOrGenerateMachineId();
+    const existingEnv = readSealedLicenseCacheEnvelope(liveHwid);
+    if (!existingEnv.tampered) {
+      const nowMs = Date.now();
+      sealLicenseCacheEnvelope(
+        {
+          maxObservedTimeMs: Math.max(nowMs, existingEnv.envelope?.maxObservedTimeMs || 0),
+          lastVerifiedServerTimeMs: Math.max(
+            getLastVerifiedServerTimeMs(),
+            existingEnv.envelope?.lastVerifiedServerTimeMs || 0
+          ),
+          trialStartDate:
+            existingEnv.envelope?.trialStartDate || stampedData.license.trialStartDate || nowIso,
+          license: stampedData.license,
+        },
+        liveHwid
+      );
+    }
+  }
+  lastFlushedStorageKey = storageKey;
+  lastFlushedData = stampedData;
+
+  if (typeof window !== 'undefined') {
+    if (window.hisabvedaDesktop?.saveWorkspace) {
+      window.hisabvedaDesktop.saveWorkspace(storageKey, stampedData).catch((err) => {
+        console.warn('Desktop workspace disk mirror failed:', err);
+      });
+    }
+    if (!options?.suppressCloudEvent) {
+      window.dispatchEvent(new CustomEvent('sna_data_saved', {
+        detail: stampedData
+      }));
+    }
+  }
+}
+
+export function flushPendingAppDataSave(): void {
+  if (pendingSaveTimer !== null) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  if (pendingSaveTask) {
+    const task = pendingSaveTask;
+    pendingSaveTask = null;
+    try {
+      executeSaveToStorageNow(task.storageKey, task.data, task.options);
+    } catch (err) {
+      console.error('Failed to flush pending accounting data:', err);
+    }
+  }
+}
+
+function ensureWebUnloadFlushAttached(): void {
+  if (typeof window === 'undefined' || webUnloadFlushAttached) return;
+  webUnloadFlushAttached = true;
+  window.addEventListener('beforeunload', flushPendingAppDataSave);
+  window.addEventListener('pagehide', flushPendingAppDataSave);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingAppDataSave();
+      }
+    });
+  }
 }
 
 /**
@@ -38,12 +132,14 @@ export function isElectronDesktopRuntime(): boolean {
  */
 export function hydrateLocalStorageFromDesktop(): void {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  ensureWebUnloadFlushAttached();
   const bridge = window.hisabvedaDesktop;
   if (!bridge?.getBootstrapState) return;
 
   if (!desktopBeforeUnloadAttached) {
     desktopBeforeUnloadAttached = true;
     window.addEventListener('beforeunload', () => {
+      flushPendingAppDataSave();
       try {
         if (lastFlushedStorageKey && lastFlushedData && bridge.flushSync) {
           let settings: any = null;
@@ -564,6 +660,7 @@ export function createSampleDemoData(companyId?: string, existingLicense?: Licen
   const cloned: AppData = JSON.parse(JSON.stringify(initialSampleData));
   return mergeStandardChartOfAccounts({
     ...cloned,
+    items: ensureUniqueItemBarcodes(cloned.items || []),
     company: {
       ...cloned.company,
       ...(companyId ? { id: companyId } : {}),
@@ -665,7 +762,15 @@ export function createFreshAppData(
 
 export function clearUserLocalData(userId?: string | null): void {
   try {
-    localStorage.removeItem(getStorageKey(userId));
+    const key = getStorageKey(userId);
+    if (pendingSaveTask?.storageKey === key) {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = null;
+      }
+      pendingSaveTask = null;
+    }
+    localStorage.removeItem(key);
   } catch (err) {
     console.error('Failed to clear user local data:', err);
   }
@@ -673,6 +778,7 @@ export function clearUserLocalData(userId?: string | null): void {
 
 export function loadAppData(userId?: string | null, userEmail?: string | null): AppData {
   try {
+    flushPendingAppDataSave();
     hydrateLocalStorageFromDesktop();
     const baseline = createFreshAppData(userId ? `cmp_${userId}` : undefined, undefined, userEmail);
     const storageKey = getStorageKey(userId);
@@ -806,7 +912,7 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       },
       accountGroups: Array.isArray(parsed.accountGroups) ? parsed.accountGroups : baseline.accountGroups,
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : baseline.accounts,
-      items: Array.isArray(parsed.items) ? parsed.items : baseline.items,
+      items: ensureUniqueItemBarcodes(Array.isArray(parsed.items) ? parsed.items : baseline.items),
       parties: Array.isArray(parsed.parties) ? parsed.parties : baseline.parties,
       invoices: sanitizedInvoices,
       purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : baseline.purchaseOrders,
@@ -837,62 +943,46 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
 export function saveAppData(
   data: AppData,
   userId?: string | null,
-  options?: { suppressCloudEvent?: boolean }
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean }
 ): void {
   try {
+    ensureWebUnloadFlushAttached();
     const storageKey = getStorageKey(userId);
-    const nowIso = new Date().toISOString();
-    const safeLicense = data.license?.isLicensed
-      ? data.license
-      : resolveAuthoritativeLicense(data.license);
-    const stampedData: AppData = safeLicense
-      ? {
-          ...data,
-          license: {
-            ...safeLicense,
-            lastKnownTimestamp: nowIso,
-          },
+
+    // Flush immediately in non-browser/test environments or when explicitly requested
+    if (options?.immediate || typeof window === 'undefined') {
+      if (pendingSaveTimer !== null) {
+        clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = null;
+      }
+      pendingSaveTask = null;
+      executeSaveToStorageNow(storageKey, data, options);
+      return;
+    }
+
+    // If a different user's save is pending, flush it immediately before queuing this key
+    if (pendingSaveTask && pendingSaveTask.storageKey !== storageKey) {
+      flushPendingAppDataSave();
+    }
+
+    pendingSaveTask = { storageKey, data, options };
+    if (pendingSaveTimer !== null) {
+      clearTimeout(pendingSaveTimer);
+    }
+    pendingSaveTimer = setTimeout(() => {
+      pendingSaveTimer = null;
+      const task = pendingSaveTask;
+      pendingSaveTask = null;
+      if (task) {
+        try {
+          executeSaveToStorageNow(task.storageKey, task.data, task.options);
+        } catch (err) {
+          console.error('Failed to persist debounced accounting data:', err);
         }
-      : data;
-
-    localStorage.setItem(storageKey, JSON.stringify(stampedData));
-    if (stampedData.license && !stampedData.license.vaultTampered) {
-      const liveHwid = getOrGenerateMachineId();
-      const existingEnv = readSealedLicenseCacheEnvelope(liveHwid);
-      if (!existingEnv.tampered) {
-        const nowMs = Date.now();
-        sealLicenseCacheEnvelope(
-          {
-            maxObservedTimeMs: Math.max(nowMs, existingEnv.envelope?.maxObservedTimeMs || 0),
-            lastVerifiedServerTimeMs: Math.max(
-              getLastVerifiedServerTimeMs(),
-              existingEnv.envelope?.lastVerifiedServerTimeMs || 0
-            ),
-            trialStartDate:
-              existingEnv.envelope?.trialStartDate || stampedData.license.trialStartDate || nowIso,
-            license: stampedData.license,
-          },
-          liveHwid
-        );
       }
-    }
-    lastFlushedStorageKey = storageKey;
-    lastFlushedData = stampedData;
-
-    if (typeof window !== 'undefined') {
-      if (window.hisabvedaDesktop?.saveWorkspace) {
-        window.hisabvedaDesktop.saveWorkspace(storageKey, stampedData).catch((err) => {
-          console.warn('Desktop workspace disk mirror failed:', err);
-        });
-      }
-      if (!options?.suppressCloudEvent) {
-        window.dispatchEvent(new CustomEvent('sna_data_saved', {
-          detail: stampedData
-        }));
-      }
-    }
+    }, 500);
   } catch (err) {
-    console.error('Failed to save accounting data to localStorage:', err);
+    console.error('Failed to schedule accounting data save to localStorage:', err);
   }
 }
 

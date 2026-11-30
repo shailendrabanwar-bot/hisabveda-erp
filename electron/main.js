@@ -40,7 +40,47 @@ function formatReleaseNotesText(rawNotes) {
     .trim();
 }
 
+const UPDATE_TIMEOUT_MS = 15000;
+const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest';
+let downloadStallWatchdog = null;
+
+function clearDownloadStallWatchdog() {
+  if (downloadStallWatchdog) {
+    clearTimeout(downloadStallWatchdog);
+    downloadStallWatchdog = null;
+  }
+}
+
+function resetDownloadStallWatchdog(reasonLabel) {
+  clearDownloadStallWatchdog();
+  downloadStallWatchdog = setTimeout(() => {
+    downloadStallWatchdog = null;
+    if (mainWindow && mainWindow.webContents) {
+      mainWindow.webContents.send('hv:update-error', {
+        stalled: true,
+        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+        message:
+          reasonLabel ||
+          'Update download stalled for 15 seconds. Use manual GitHub download or retry.',
+      });
+    }
+  }, UPDATE_TIMEOUT_MS);
+}
+
+function withUpdateTimeout(promise, timeoutMs, timeoutMessage) {
+  let timer = null;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 autoUpdater.on('update-available', (info) => {
+  resetDownloadStallWatchdog('Update download timed out after 15 seconds at 0%. Please download manually from GitHub Releases.');
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-available', {
       version: info?.version || '',
@@ -51,6 +91,9 @@ autoUpdater.on('update-available', (info) => {
 });
 
 autoUpdater.on('download-progress', (progressObj) => {
+  if ((progressObj?.transferred || 0) > 0 || (progressObj?.percent || 0) > 0) {
+    resetDownloadStallWatchdog('Update download stalled for more than 15 seconds. Please retry or download manually.');
+  }
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-progress', {
       percent: progressObj?.percent || 0,
@@ -62,6 +105,7 @@ autoUpdater.on('download-progress', (progressObj) => {
 });
 
 autoUpdater.on('update-downloaded', (info) => {
+  clearDownloadStallWatchdog();
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-downloaded', {
       version: info?.version || '',
@@ -72,14 +116,17 @@ autoUpdater.on('update-downloaded', (info) => {
 });
 
 autoUpdater.on('update-not-available', (info) => {
+  clearDownloadStallWatchdog();
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-not-available', info);
   }
 });
 
 autoUpdater.on('error', (err) => {
+  clearDownloadStallWatchdog();
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-error', {
+      fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
       message: err?.message || 'Auto-update check failed',
     });
   }
@@ -1080,7 +1127,11 @@ function registerIpcHandlers() {
       };
     }
     try {
-      const res = await autoUpdater.checkForUpdates();
+      const res = await withUpdateTimeout(
+        autoUpdater.checkForUpdates(),
+        UPDATE_TIMEOUT_MS,
+        'Update check timed out after 15 seconds. You can download the latest release manually from GitHub.'
+      );
       const latestVersion = res?.updateInfo?.version || currentVersion;
       const updateAvailable =
         typeof res?.isUpdateAvailable === 'boolean'
@@ -1093,7 +1144,12 @@ function registerIpcHandlers() {
         releaseNotes: formatReleaseNotesText(res?.updateInfo?.releaseNotes),
       };
     } catch (err) {
-      return { currentVersion, error: err?.message || 'Failed to check for updates' };
+      clearDownloadStallWatchdog();
+      return {
+        currentVersion,
+        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+        error: err?.message || 'Failed to check for updates',
+      };
     }
   });
 
@@ -1102,10 +1158,20 @@ function registerIpcHandlers() {
       return { started: false, error: 'Download is only available in packaged desktop builds.' };
     }
     try {
-      await autoUpdater.downloadUpdate();
+      resetDownloadStallWatchdog('Update download timed out after 15 seconds. Please download manually from GitHub Releases.');
+      await withUpdateTimeout(
+        autoUpdater.downloadUpdate(),
+        UPDATE_TIMEOUT_MS,
+        'Update download timed out after 15 seconds. Please download the latest installer manually.'
+      );
       return { started: true };
     } catch (err) {
-      return { started: false, error: err?.message || 'Failed to download update' };
+      clearDownloadStallWatchdog();
+      return {
+        started: false,
+        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+        error: err?.message || 'Failed to download update',
+      };
     }
   });
 

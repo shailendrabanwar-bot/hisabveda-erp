@@ -29,7 +29,7 @@ export interface AppConfiguration {
   showBankQrCode: boolean;
   showAuthorizedSignatory: boolean;
   invoiceCopies: number;
-  defaultPaperSize: 'A4' | 'A5' | 'Letter' | 'Thermal-3inch' | 'Thermal-58mm';
+  defaultPaperSize: 'A4' | 'A5' | 'Letter' | 'Legal' | 'Thermal-3inch' | 'Thermal-58mm';
   invoicePrefix: string;
   printOrientation: 'portrait' | 'landscape';
   printMargins: 'compact' | 'standard' | 'wide';

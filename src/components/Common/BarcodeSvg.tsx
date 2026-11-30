@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Printer, X, Tag, Copy, Check } from 'lucide-react';
-import { encodeCode39Bars, generateEan13Barcode } from '../../utils/inventoryBatches';
+import { encodeCode39Bars, generateEan13Barcode, LEGACY_COLLIDED_EAN13 } from '../../utils/inventoryBatches';
 import { printDomElement } from '../../utils/printReport';
 
 interface BarcodeSvgProps {
@@ -55,6 +55,7 @@ export const BarcodeSvg: React.FC<BarcodeSvgProps> = ({
 };
 
 export interface BarcodeLabelTarget {
+  itemId?: string;
   itemName: string;
   itemCode?: string;
   barcode: string;
@@ -88,7 +89,13 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
   const [labelCount, setLabelCount] = useState<number>(12);
   const [copied, setCopied] = useState(false);
 
-  const effectiveCode = target.barcode?.trim() || generateEan13Barcode(target.itemCode || target.itemName);
+  const cleanStoredBarcode = (target.barcode || '').trim();
+  const effectiveCode =
+    cleanStoredBarcode && cleanStoredBarcode !== LEGACY_COLLIDED_EAN13
+      ? cleanStoredBarcode
+      : generateEan13Barcode(
+          [target.itemId, target.itemCode, target.itemName, target.batchNumber].filter(Boolean).join('::')
+        );
   const stickers = Array.from({ length: Math.min(60, Math.max(1, labelCount)) });
 
   const handleCopy = () => {
@@ -190,10 +197,10 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
           <button
             type="button"
             onClick={() =>
-              printDomElement('hv-barcode-label-sheet', {
+              printDomElement('barcode-print-area', {
                 paperSize: sheetLayout === 'A4_SHEET' ? 'A4' : 'Thermal-3inch',
                 orientation: 'portrait',
-                marginMode: 'compact',
+                marginMode: sheetLayout === 'A4_SHEET' ? 'standard' : 'compact',
                 title: `Barcode-${effectiveCode}`,
               })
             }
@@ -207,7 +214,8 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
         {/* Preview Sheet */}
         <div className="p-5 overflow-y-auto bg-slate-950/60">
           <div
-            id="hv-barcode-label-sheet"
+            id="barcode-print-area"
+            data-barcode-layout={sheetLayout}
             className={`bg-white text-slate-900 p-4 rounded-2xl grid gap-2.5 ${gridClass}`}
           >
             {stickers.map((_, idx) => (

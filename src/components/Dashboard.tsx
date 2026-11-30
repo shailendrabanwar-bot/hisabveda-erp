@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -70,105 +70,114 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
   const [showCashBankModal, setShowCashBankModal] = useState(false);
-  const summary = getFinancialSummary(data);
+  const summary = useMemo(() => getFinancialSummary(data), [data]);
   const currency = data.company.currency;
-  const balancesMap = calculateAccountBalances(data);
-
-  const cashBankAccounts = data.accounts.filter(isBankAccount).map(acc => {
-    const balInfo = balancesMap.get(acc.id);
-    const netBal = balInfo ? (balInfo.balanceType === 'DR' ? balInfo.netBalance : -balInfo.netBalance) : acc.openingBalance;
-    return {
-      account: acc,
-      balance: netBal,
-      debit: balInfo?.debit || 0,
-      credit: balInfo?.credit || 0
-    };
-  });
-
-  // Dynamic Chart Data preparation: Group real monthly sales, purchases & expenses
-  const expenseAccountIds = new Set(
-    data.accounts.filter(a => a.category === 'EXPENSE').map(a => a.id)
+  const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+  const fyRange = useMemo(
+    () => getFinancialYearRange(data.company.financialYearStart),
+    [data.company.financialYearStart]
   );
 
-  const monthlyMap = new Map<string, { sales: number; purchases: number; expenses: number }>();
-  const ensureMonth = (ym: string) => {
-    if (!monthlyMap.has(ym)) {
-      monthlyMap.set(ym, { sales: 0, purchases: 0, expenses: 0 });
-    }
-    return monthlyMap.get(ym)!;
-  };
+  const cashBankAccounts = useMemo(
+    () =>
+      data.accounts.filter(isBankAccount).map(acc => {
+        const balInfo = balancesMap.get(acc.id);
+        const netBal = balInfo ? (balInfo.balanceType === 'DR' ? balInfo.netBalance : -balInfo.netBalance) : acc.openingBalance;
+        return {
+          account: acc,
+          balance: netBal,
+          debit: balInfo?.debit || 0,
+          credit: balInfo?.credit || 0
+        };
+      }),
+    [data.accounts, balancesMap]
+  );
 
-  for (const inv of data.invoices) {
-    if (inv.status === 'CANCELLED' || !inv.date) continue;
-    const ym = inv.date.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym)) {
-      ensureMonth(ym).sales += inv.grandTotal || 0;
-    }
-  }
+  // Dynamic Chart Data preparation: Group real monthly sales, purchases & expenses
+  const monthlyData = useMemo(() => {
+    const expenseAccountIds = new Set(
+      data.accounts.filter(a => a.category === 'EXPENSE').map(a => a.id)
+    );
 
-  for (const pur of data.purchaseInvoices || []) {
-    if (pur.status === 'CANCELLED' || !pur.date) continue;
-    const ym = pur.date.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym)) {
-      ensureMonth(ym).purchases += pur.grandTotal || 0;
-    }
-  }
+    const monthlyMap = new Map<string, { sales: number; purchases: number; expenses: number }>();
+    const ensureMonth = (ym: string) => {
+      if (!monthlyMap.has(ym)) {
+        monthlyMap.set(ym, { sales: 0, purchases: 0, expenses: 0 });
+      }
+      return monthlyMap.get(ym)!;
+    };
 
-  for (const vch of data.vouchers) {
-    if (!vch.date) continue;
-    const ym = vch.date.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym)) {
-      let vchExpense = 0;
-      for (const line of vch.entries || []) {
-        if (expenseAccountIds.has(line.accountId)) {
-          vchExpense += (line.debit || 0) - (line.credit || 0);
+    for (const inv of data.invoices) {
+      if (inv.status === 'CANCELLED' || !inv.date) continue;
+      const ym = inv.date.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        ensureMonth(ym).sales += inv.grandTotal || 0;
+      }
+    }
+
+    for (const pur of data.purchaseInvoices || []) {
+      if (pur.status === 'CANCELLED' || !pur.date) continue;
+      const ym = pur.date.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        ensureMonth(ym).purchases += pur.grandTotal || 0;
+      }
+    }
+
+    for (const vch of data.vouchers) {
+      if (!vch.date) continue;
+      const ym = vch.date.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        let vchExpense = 0;
+        for (const line of vch.entries || []) {
+          if (expenseAccountIds.has(line.accountId)) {
+            vchExpense += (line.debit || 0) - (line.credit || 0);
+          }
+        }
+        if (vchExpense > 0) {
+          ensureMonth(ym).expenses += vchExpense;
         }
       }
-      if (vchExpense > 0) {
-        ensureMonth(ym).expenses += vchExpense;
+    }
+
+    const isCurrentFY = fyRange.fyStart === getCurrentFinancialYearStart();
+
+    // Ensure active FY months (Apr through current month if current FY, else Apr–Mar) are represented continuously
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1; // 1..12
+    const fyStartYear = fyRange.fyStartYear;
+    const fyMonths: string[] = [];
+    for (let m = 4; m <= 12; m++) {
+      const ym = `${fyStartYear}-${String(m).padStart(2, '0')}`;
+      if (!isCurrentFY || fyStartYear < currentYear || m <= currentMonth) fyMonths.push(ym);
+    }
+    for (let m = 1; m <= 3; m++) {
+      const endYr = fyStartYear + 1;
+      if (!isCurrentFY || endYr < currentYear || (endYr === currentYear && m <= currentMonth)) {
+        fyMonths.push(`${endYr}-${String(m).padStart(2, '0')}`);
       }
     }
-  }
 
-  const fyRange = getFinancialYearRange(data.company.financialYearStart);
-  const isCurrentFY = fyRange.fyStart === getCurrentFinancialYearStart();
+    const allMonthsSet = new Set<string>([...fyMonths, ...monthlyMap.keys()]);
+    const sortedMonths = Array.from(allMonthsSet).sort().slice(-12);
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-  // Ensure active FY months (Apr through current month if current FY, else Apr–Mar) are represented continuously
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1; // 1..12
-  const fyStartYear = fyRange.fyStartYear;
-  const fyMonths: string[] = [];
-  for (let m = 4; m <= 12; m++) {
-    const ym = `${fyStartYear}-${String(m).padStart(2, '0')}`;
-    if (!isCurrentFY || fyStartYear < currentYear || m <= currentMonth) fyMonths.push(ym);
-  }
-  for (let m = 1; m <= 3; m++) {
-    const endYr = fyStartYear + 1;
-    if (!isCurrentFY || endYr < currentYear || (endYr === currentYear && m <= currentMonth)) {
-      fyMonths.push(`${endYr}-${String(m).padStart(2, '0')}`);
-    }
-  }
+    return sortedMonths.map(ym => {
+      const [yr, mo] = ym.split('-');
+      const mIdx = Math.max(0, Math.min(11, parseInt(mo, 10) - 1));
+      const bucket = monthlyMap.get(ym) || { sales: 0, purchases: 0, expenses: 0 };
+      return {
+        month: `${monthNames[mIdx]} '${yr.slice(-2)}`,
+        sales: Math.round(bucket.sales),
+        purchases: Math.round(bucket.purchases),
+        expenses: Math.round(bucket.expenses)
+      };
+    });
+  }, [data.accounts, data.invoices, data.purchaseInvoices, data.vouchers, data.company.financialYearStart]);
 
-  const allMonthsSet = new Set<string>([...fyMonths, ...monthlyMap.keys()]);
-  const sortedMonths = Array.from(allMonthsSet).sort().slice(-12);
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-  const monthlyData = sortedMonths.map(ym => {
-    const [yr, mo] = ym.split('-');
-    const mIdx = Math.max(0, Math.min(11, parseInt(mo, 10) - 1));
-    const bucket = monthlyMap.get(ym) || { sales: 0, purchases: 0, expenses: 0 };
-    return {
-      month: `${monthNames[mIdx]} '${yr.slice(-2)}`,
-      sales: Math.round(bucket.sales),
-      purchases: Math.round(bucket.purchases),
-      expenses: Math.round(bucket.expenses)
-    };
-  });
-
-  const recentInvoices = sortByRecentDate<SalesInvoice>(data.invoices).slice(0, 5);
-  const recentPurchases = sortByRecentDate<PurchaseInvoice>(data.purchaseInvoices || []).slice(0, 5);
-  const recentVouchers = sortByRecentDate<Voucher>(data.vouchers).slice(0, 5);
+  const recentInvoices = useMemo(() => sortByRecentDate<SalesInvoice>(data.invoices).slice(0, 5), [data.invoices]);
+  const recentPurchases = useMemo(() => sortByRecentDate<PurchaseInvoice>(data.purchaseInvoices || []).slice(0, 5), [data.purchaseInvoices]);
+  const recentVouchers = useMemo(() => sortByRecentDate<Voucher>(data.vouchers).slice(0, 5), [data.vouchers]);
 
   const isFreshWorkspace =
     !data.company.name?.trim() &&
