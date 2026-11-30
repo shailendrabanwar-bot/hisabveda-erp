@@ -1,4 +1,4 @@
-import { APP_VERSION_TAG } from '../../utils/version';
+import { APP_VERSION, APP_VERSION_TAG, getDisplayAppVersion } from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import { 
   Settings, 
@@ -212,10 +212,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const trialStatus = getTrialStatus(data.license, data);
   const hwInfo = getHardwareBindingInfo();
   const machineId = hwInfo.machineId || getOrGenerateMachineId();
-  const rawDesktopVersion = window.hisabvedaDesktop?.getAppVersion?.();
-  const appVersionLabel = rawDesktopVersion
-    ? (rawDesktopVersion.startsWith('v') ? rawDesktopVersion : `v${rawDesktopVersion}`)
-    : (data.softwareVersion || APP_VERSION_TAG);
+  const appVersionLabel = getDisplayAppVersion();
   const whatsappLicenseHref = `https://wa.me/917489655303?text=${encodeURIComponent(
     `Hello HisabVeda Team, please issue my Signed License Certificate (HV-LIC-V3) & Unique Activation Code.\n\nHardware Machine ID: ${machineId}`
   )}`;
@@ -282,7 +279,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
       // 1. README Setup Instructions
       const targetAppUrl = resolvePublicAppUrl();
       const readmeText = `================================================================================
-           HISABVEDA ERP SOFTWARE v2.4.6 - COMPLETE SETUP & INSTALLATION PACKAGE
+           HISABVEDA ERP SOFTWARE ${APP_VERSION_TAG} - COMPLETE SETUP & INSTALLATION PACKAGE
 ================================================================================
 
 This ZIP folder contains all required setup scripts, desktop shortcut creator
@@ -322,7 +319,7 @@ FOLDER CONTENTS:
       // 4. Setup Bundle JSON
       const setupBundle = {
         softwareName: "Hisabveda ERP Software",
-        version: "2.0.0",
+        version: APP_VERSION,
         releaseDate: new Date().toISOString(),
         company: data.company,
         accountsMaster: data.accounts,
@@ -1612,7 +1609,7 @@ FOLDER CONTENTS:
               </p>
             </div>
             <span className="text-[10px] font-mono hv-pill-amber border px-2.5 py-1 rounded-full font-bold shrink-0 self-start sm:self-center">
-              Hisabveda ERP v2.4.6
+              Hisabveda ERP {APP_VERSION_TAG}
             </span>
           </div>
 
@@ -1793,7 +1790,7 @@ FOLDER CONTENTS:
               onClick={() => {
                 const setupBundle = {
                   softwareName: "Hisabveda ERP Software",
-                  version: "2.4.6",
+                  version: APP_VERSION,
                   releaseDate: new Date().toISOString(),
                   company: data.company,
                   accountsMaster: data.accounts,
@@ -1993,6 +1990,9 @@ FOLDER CONTENTS:
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{isHindi ? 'अपडेट जांचें / केंद्र खोलें' : 'Check for Updates'}</span>
+                  <span className="font-mono text-[10px] bg-white/20 px-1.5 py-0.5 rounded">
+                    {appVersionLabel}
+                  </span>
                 </button>
               )}
             </div>

@@ -431,12 +431,17 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     }
 
     const cleanCompName = (company.name || 'Company').replace(/[^a-zA-Z0-9]/g, '_');
-    const paperTag = printConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4';
+    const paperTag =
+      printConfig.defaultPaperSize === 'A5'
+        ? 'A5'
+        : printConfig.defaultPaperSize === 'Letter'
+        ? 'Letter'
+        : 'A4';
     const filename = `${cleanCompName}_${currentReport}_${paperTag}_${new Date().toISOString().split('T')[0]}.pdf`;
 
     const success = await exportElementToPdf(element, {
       filename,
-      paperSize: printConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+      paperSize: paperTag,
       orientation,
       marginMode: printConfig.printMargins,
       scale: 2
@@ -450,14 +455,25 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
       setToastMsg(msg);
       setTimeout(() => setToastMsg(null), 4000);
     } else {
-      handlePrint();
+      setToastMsg(
+        isHindi
+          ? 'PDF डाउनलोड करने में समस्या आई। कृपया पुनः प्रयास करें।'
+          : 'Could not generate PDF file. Please try again.'
+      );
+      setTimeout(() => setToastMsg(null), 4000);
     }
   };
 
   // Browser Print Dialog via Isolated Print Root
   const handlePrint = () => {
+    const paperTag =
+      printConfig.defaultPaperSize === 'A5'
+        ? 'A5'
+        : printConfig.defaultPaperSize === 'Letter'
+        ? 'Letter'
+        : 'A4';
     printDomElement('printable-financial-statement', {
-      paperSize: printConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+      paperSize: paperTag,
       orientation,
       marginMode: printConfig.printMargins,
       title: `${getReportTitle()} - ${company.name}`

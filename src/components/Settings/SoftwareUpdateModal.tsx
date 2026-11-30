@@ -1,4 +1,11 @@
-import { APP_VERSION_TAG } from '../../utils/version';
+import {
+  APP_VERSION_TAG,
+  GITHUB_RELEASES_API_URL,
+  GITHUB_RELEASES_LATEST_PAGE_URL,
+  getDisplayAppVersion,
+  compareSemver,
+  normalizeVersionTag,
+} from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle } from 'lucide-react';
 import { AppData } from '../../types';
@@ -41,10 +48,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   onSyncUpdateState,
 }) => {
   const isDesktop = Boolean(window.hisabvedaDesktop?.isDesktopApp);
-  const desktopVersionRaw = isDesktop ? window.hisabvedaDesktop?.getAppVersion?.() : undefined;
-  const currentVersion = desktopVersionRaw
-    ? (desktopVersionRaw.startsWith('v') ? desktopVersionRaw : `v${desktopVersionRaw}`)
-    : (data.softwareVersion || APP_VERSION_TAG);
+  const currentVersion = getDisplayAppVersion();
 
   const ownerName = data.license?.registeredOwner || data.company.name;
   const licenseKey = data.license?.licenseKey || 'HV-PRO-2026-SUBSCRIPTION-ACTIVE';
@@ -127,18 +131,62 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
 
   const handleCheckForUpdates = async () => {
-    if (!isDesktop) {
-      setIsUpToDate(true);
-      setStatusMessage(
-        isHindi
-          ? `वेब ऐप नवीनतम संस्करण (${currentVersion}) पर सक्रिय है। ऑटो-अपडेट्स डेस्कटॉप (.exe) ऐप में GitHub Releases से चलते हैं।`
-          : `Web workspace is live on ${currentVersion}. GitHub Releases auto-updater is active in the Desktop (.exe) build.`
-      );
-      return;
-    }
     setChecking(true);
     setStatusMessage(null);
     setIsUpToDate(false);
+
+    if (!isDesktop) {
+      try {
+        const res = await fetch(GITHUB_RELEASES_API_URL, {
+          headers: { Accept: 'application/vnd.github.v3+json' },
+        });
+        if (!res.ok) {
+          throw new Error(`GitHub Releases status ${res.status}`);
+        }
+        const release = await res.json();
+        const latestTag = normalizeVersionTag(release?.tag_name || APP_VERSION_TAG);
+        const setupAsset = Array.isArray(release?.assets)
+          ? release.assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.name.toLowerCase().includes('setup')
+            ) ||
+            release.assets.find(
+              (a: any) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
+            )
+          : null;
+        const releaseUrl = setupAsset?.browser_download_url || release?.html_url || GITHUB_RELEASES_LATEST_PAGE_URL;
+
+        if (compareSemver(latestTag, currentVersion) > 0) {
+          setNewVersion(latestTag);
+          setStatusMessage(
+            isHindi
+              ? `नया डेस्कटॉप रिलीज ${latestTag} GitHub पर उपलब्ध है (${releaseUrl}).`
+              : `New GitHub Release ${latestTag} is available! Download installer: ${releaseUrl}`
+          );
+        } else {
+          setIsUpToDate(true);
+          setStatusMessage(
+            isHindi
+              ? `आप पहले से ही नवीनतम संस्करण (${currentVersion}) पर हैं!`
+              : `You are running the latest version (${currentVersion}) synced with GitHub Releases (${latestTag}).`
+          );
+        }
+      } catch {
+        setIsUpToDate(true);
+        setStatusMessage(
+          isHindi
+            ? `वेब ऐप ${currentVersion} पर सक्रिय है। नवीनतम डेस्कटॉप रिलीज देखने के लिए GitHub Releases देखें।`
+            : `Web workspace is live on ${currentVersion}. Check ${GITHUB_RELEASES_LATEST_PAGE_URL} for Windows Desktop updates.`
+        );
+      } finally {
+        setChecking(false);
+      }
+      return;
+    }
+
     try {
       const res = await window.hisabvedaDesktop?.checkForUpdates?.();
       if (res?.error) {

@@ -66,6 +66,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
+    setPdfNotice(null);
     const ok = await exportElementToPdf('printable-voucher', {
       filename: `Voucher_${voucher.voucherNumber}_${voucher.type}`,
       paperSize: printConfig.defaultPaperSize,
@@ -78,7 +79,8 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
       setPdfNotice(isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!');
       setTimeout(() => setPdfNotice(null), 3000);
     } else {
-      handlePrint();
+      setPdfNotice(isHindi ? 'PDF डाउनलोड विफल रहा। कृपया पुनः प्रयास करें।' : 'Could not generate PDF. Please try again.');
+      setTimeout(() => setPdfNotice(null), 4000);
     }
   };
 

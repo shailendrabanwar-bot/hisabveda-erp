@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { APP_VERSION_TAG, getDisplayAppVersion } from './utils/version';
 import { AppData, SalesInvoice, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer } from './types';
 import {
   applySalesInvoiceStockAndBatchChanges,
@@ -158,6 +159,7 @@ const UserManagementModal = lazyNamed(() => import('./components/Security/UserMa
 const AuthScreen = lazyNamed(() => import('./components/Security/AuthScreen'), 'AuthScreen');
 const SalesPage = lazyNamed(() => import('./components/Marketing/SalesPage'), 'SalesPage');
 const DebitCreditNoteModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNoteModal'), 'DebitCreditNoteModal');
+const DebitCreditNotePrintModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNotePrintModal'), 'DebitCreditNotePrintModal');
 const MISReports = lazyNamed(() => import('./components/Reports/MISReports'), 'MISReports');
 const UtilitiesModule = lazyNamed(() => import('./components/Utilities/UtilitiesModule'), 'UtilitiesModule');
 const SoftwareUpdateModal = lazyNamed(() => import('./components/Settings/SoftwareUpdateModal'), 'SoftwareUpdateModal');
@@ -187,7 +189,7 @@ import {
 } from './utils/keyboardShortcuts';
 import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, syncServerClockFromApi } from './utils/license';
-import { LicenseInfo, UserProfile, DebitCreditNote } from './types';
+import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
 import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
@@ -522,6 +524,11 @@ export default function App() {
   const [showUserModal, setShowUserModal] = useState(false);
   const [showCompanyModal, setShowCompanyModal] = useState(false);
   const [showDebitCreditNoteModal, setShowDebitCreditNoteModal] = useState(false);
+  const [debitCreditNoteDefaultType, setDebitCreditNoteDefaultType] = useState<NoteType>('DEBIT_NOTE');
+  const [editingDebitCreditNote, setEditingDebitCreditNote] = useState<DebitCreditNote | null>(null);
+  const [prefillNoteInvoice, setPrefillNoteInvoice] = useState<SalesInvoice | null>(null);
+  const [prefillNotePurchaseBill, setPrefillNotePurchaseBill] = useState<PurchaseInvoice | null>(null);
+  const [printingDebitCreditNote, setPrintingDebitCreditNote] = useState<DebitCreditNote | null>(null);
   const [showSoftwareUpdateModal, setShowSoftwareUpdateModal] = useState(false);
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState>({
@@ -936,6 +943,10 @@ export default function App() {
         setShowContraModal(true);
       } else if (def.modalTarget === 'note') {
         if (!requirePermission(rbac.canCreateEditVouchers, 'नया डेबिट/क्रेडिट नोट बनाना', 'create Debit/Credit Note')) return;
+        setEditingDebitCreditNote(null);
+        setPrefillNoteInvoice(null);
+        setPrefillNotePurchaseBill(null);
+        setDebitCreditNoteDefaultType('DEBIT_NOTE');
         setShowDebitCreditNoteModal(true);
       }
       return;
@@ -957,12 +968,19 @@ export default function App() {
     if (showShortcutsModal) { setShowShortcutsModal(false); return true; }
     if (showConfigureModal) { setShowConfigureModal(false); return true; }
     if (printInvoice) { setPrintInvoice(null); return true; }
+    if (printingDebitCreditNote) { setPrintingDebitCreditNote(null); return true; }
     if (showInvoiceModal) { setShowInvoiceModal(false); setEditingInvoice(null); return true; }
     if (showJournalModal) { setShowJournalModal(false); setEditingVoucher(null); return true; }
     if (showPaymentModal) { setShowPaymentModal(false); setEditingVoucher(null); return true; }
     if (showReceiptModal) { setShowReceiptModal(false); setEditingVoucher(null); return true; }
     if (showContraModal) { setShowContraModal(false); setEditingVoucher(null); return true; }
-    if (showDebitCreditNoteModal) { setShowDebitCreditNoteModal(false); return true; }
+    if (showDebitCreditNoteModal) {
+      setShowDebitCreditNoteModal(false);
+      setEditingDebitCreditNote(null);
+      setPrefillNoteInvoice(null);
+      setPrefillNotePurchaseBill(null);
+      return true;
+    }
     if (showEWayBillModal) { setShowEWayBillModal(false); setEWayBillInvoiceIds([]); return true; }
     if (showCompanyModal) { setShowCompanyModal(false); return true; }
     if (showUserModal) { setShowUserModal(false); return true; }
@@ -2604,11 +2622,13 @@ export default function App() {
     setData(prev => {
       const note = (prev.debitCreditNotes || []).find(n => n.id === noteId);
       const updatedNotes = (prev.debitCreditNotes || []).filter(n => n.id !== noteId);
-      return logAuditAction(
+      const updatedData = logAuditAction(
         { ...prev, debitCreditNotes: updatedNotes },
         'Debit/Credit Note Deleted',
         `Deleted note ${note?.noteNumber || noteId}`
       );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
   };
 
@@ -2627,11 +2647,13 @@ export default function App() {
     }
     setData(prev => {
       const updatedNotes = (prev.debitCreditNotes || []).filter(n => !idSet.has(n.id));
-      return logAuditAction(
+      const updatedData = logAuditAction(
         { ...prev, debitCreditNotes: updatedNotes },
         'Debit/Credit Notes Deleted',
         `Deleted ${noteIds.length} debit/credit notes in bulk`
       );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
   };
 
@@ -4393,10 +4415,18 @@ export default function App() {
             if (!requirePermission(rbac.canCreateEditTransactions, 'नया इनवॉइस बनाना', 'create sales invoices')) return;
             setEditingInvoice(null);
             setShowInvoiceModal(true);
+          } else if (type === 'credit_note' || type === 'debit_note') {
+            if (!requirePermission(rbac.canCreateEditVouchers, 'नया डेबिट/क्रेडिट नोट बनाना', 'create Debit/Credit Notes')) return;
+            setEditingDebitCreditNote(null);
+            setPrefillNoteInvoice(null);
+            setPrefillNotePurchaseBill(null);
+            setDebitCreditNoteDefaultType(type === 'credit_note' ? 'CREDIT_NOTE' : 'DEBIT_NOTE');
+            setShowDebitCreditNoteModal(true);
           } else {
             if (!requirePermission(rbac.canCreateEditVouchers, 'नया वाउचर बनाना', 'create vouchers')) return;
             setEditingVoucher(null);
-            if (type === 'payment') setShowPaymentModal(true);
+            if (type === 'journal') setShowJournalModal(true);
+            else if (type === 'payment') setShowPaymentModal(true);
             else if (type === 'receipt') setShowReceiptModal(true);
             else if (type === 'contra') setShowContraModal(true);
             else setShowJournalModal(true);
@@ -4693,7 +4723,7 @@ export default function App() {
           onToggleMobileMenu={setIsMobileDrawerOpen}
           appConfig={appConfig}
           onOpenFeaturesModal={() => openConfigureModal('features')}
-          softwareVersion={data.softwareVersion}
+          softwareVersion={getDisplayAppVersion()}
           isOwner={isOwner}
           onOpenAdminLicenseGenerator={
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
@@ -4800,6 +4830,24 @@ export default function App() {
               onRecordPayment={handleRecordInvoicePayment}
               onEditInvoice={handleEditInvoice}
               onOpenEWayBillModal={handleOpenEWayBillModal}
+              onOpenCreditNoteModal={(prefillInv) => {
+                if (!requirePermission(rbac.canCreateEditVouchers, 'क्रेडिट नोट बनाना', 'create Credit Notes')) return;
+                setEditingDebitCreditNote(null);
+                setPrefillNotePurchaseBill(null);
+                setPrefillNoteInvoice(prefillInv || null);
+                setDebitCreditNoteDefaultType('CREDIT_NOTE');
+                setShowDebitCreditNoteModal(true);
+              }}
+              onEditCreditNote={(note) => {
+                if (!requirePermission(rbac.canCreateEditVouchers, 'क्रेडिट नोट संपादित करना', 'edit Credit Notes')) return;
+                setPrefillNoteInvoice(null);
+                setPrefillNotePurchaseBill(null);
+                setEditingDebitCreditNote(note);
+                setDebitCreditNoteDefaultType('CREDIT_NOTE');
+                setShowDebitCreditNoteModal(true);
+              }}
+              onPrintDebitCreditNote={(note) => setPrintingDebitCreditNote(note)}
+              onDeleteDebitCreditNote={handleDeleteDebitCreditNote}
               initialSearchQuery={searchQuery}
             />
           )}
@@ -4828,6 +4876,24 @@ export default function App() {
               onDeletePO={handleDeletePurchaseOrder}
               onAddParty={handleAddParty}
               onAddItem={handleAddItem}
+              onOpenDebitNoteModal={(prefillBill) => {
+                if (!requirePermission(rbac.canCreateEditVouchers, 'डेबिट नोट बनाना', 'create Debit Notes')) return;
+                setEditingDebitCreditNote(null);
+                setPrefillNoteInvoice(null);
+                setPrefillNotePurchaseBill(prefillBill || null);
+                setDebitCreditNoteDefaultType('DEBIT_NOTE');
+                setShowDebitCreditNoteModal(true);
+              }}
+              onEditDebitNote={(note) => {
+                if (!requirePermission(rbac.canCreateEditVouchers, 'डेबिट नोट संपादित करना', 'edit Debit Notes')) return;
+                setPrefillNoteInvoice(null);
+                setPrefillNotePurchaseBill(null);
+                setEditingDebitCreditNote(note);
+                setDebitCreditNoteDefaultType('DEBIT_NOTE');
+                setShowDebitCreditNoteModal(true);
+              }}
+              onPrintDebitCreditNote={(note) => setPrintingDebitCreditNote(note)}
+              onDeleteDebitCreditNote={handleDeleteDebitCreditNote}
             />
           )}
 
@@ -5126,6 +5192,10 @@ export default function App() {
                   permissions={rbac}
                   onOpenDebitCreditNoteModal={() => {
                     if (!requirePermission(rbac.canCreateEditVouchers, 'नया डेबिट/क्रेडिट नोट बनाना', 'create Debit/Credit Notes')) return;
+                    setEditingDebitCreditNote(null);
+                    setPrefillNoteInvoice(null);
+                    setPrefillNotePurchaseBill(null);
+                    setDebitCreditNoteDefaultType('DEBIT_NOTE');
                     setShowDebitCreditNoteModal(true);
                   }}
                 />
@@ -5141,9 +5211,27 @@ export default function App() {
           data={fyData}
           isOpen={true}
           isHindi={isHindi}
+          defaultType={debitCreditNoteDefaultType}
+          editingNote={editingDebitCreditNote}
+          prefillInvoice={prefillNoteInvoice}
+          prefillPurchaseBill={prefillNotePurchaseBill}
           onSave={handleSaveDebitCreditNote}
           onSaveNote={handleSaveDebitCreditNote}
-          onClose={() => setShowDebitCreditNoteModal(false)}
+          onSaveAndPrint={(savedNote) => setPrintingDebitCreditNote(savedNote)}
+          onClose={() => {
+            setShowDebitCreditNoteModal(false);
+            setEditingDebitCreditNote(null);
+            setPrefillNoteInvoice(null);
+            setPrefillNotePurchaseBill(null);
+          }}
+        />
+      )}
+      {printingDebitCreditNote && (
+        <DebitCreditNotePrintModal
+          note={printingDebitCreditNote}
+          data={fyData}
+          isHindi={isHindi}
+          onClose={() => setPrintingDebitCreditNote(null)}
         />
       )}
       {showInvoiceModal && (
@@ -5359,13 +5447,13 @@ export default function App() {
           onApplyUpdate={() => {
             const updated = {
               ...data,
-              softwareVersion: 'v2.4.2'
+              softwareVersion: APP_VERSION_TAG
             };
             setData(updated);
             saveAppData(updated);
             const msg = isHindi
-              ? '🎉 सॉफ़्टवेयर सफलतापूर्वक v2.4.2 में अपडेट हो चुका है! सभी नए फीचर्स सक्रिय हैं।'
-              : '🎉 Software updated to v2.4.2 successfully! All latest features are active.';
+              ? `🎉 सॉफ़्टवेयर सफलतापूर्वक ${APP_VERSION_TAG} में अपडेट हो चुका है! सभी नए फीचर्स सक्रिय हैं।`
+              : `🎉 Software updated to ${APP_VERSION_TAG} successfully! All latest features are active.`;
             setToastMessage(msg);
             setTimeout(() => setToastMessage(null), 4000);
           }}

@@ -28,6 +28,7 @@ import { SnaLogo } from './SnaLogo';
 import { UserRole } from '../types';
 import { canAccessTab, normalizeUserRole, ROLE_METADATA } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
+import { APP_VERSION_TAG } from '../utils/version';
 
 export type NavTab = 
   | 'dashboard'
@@ -347,11 +348,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* 1. MOBILE TOP APP BAR (Visible on mobile screens < md) */}
-      <div className="flex md:hidden items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-primary)] bg-[var(--bg-header)] backdrop-blur-md shrink-0 w-full z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <SnaLogo size="sm" showText={false} />
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl text-sm font-bold text-[var(--text-primary)] truncate max-w-[190px] shadow-sm">
+      {/* 1. MOBILE MODULE SUB-BAR (Visible on mobile screens < md) */}
+      <div className="flex md:hidden items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-primary)] bg-[var(--bg-header)] backdrop-blur-md shrink-0 w-full z-20">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl text-xs font-bold text-[var(--text-primary)] truncate max-w-[210px] shadow-sm">
             <CurrentIcon className={`w-4 h-4 ${currentItem.iconColor} shrink-0`} />
             <span className="truncate">{currentItem.label}</span>
           </div>
@@ -601,7 +601,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenAdminLicenseGenerator ? 'cursor-pointer select-none hover:border-indigo-400' : ''
                 }`}
               >
-                {softwareVersion || 'v2.4.6'}
+                {softwareVersion || APP_VERSION_TAG}
               </span>
             </p>
             <div className="flex items-center justify-center">

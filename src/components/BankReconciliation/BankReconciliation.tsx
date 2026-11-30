@@ -1372,22 +1372,20 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   type="button"
                   onClick={async () => {
                     setIsDownloadingBrsPdf(true);
-                    const ok = await exportElementToPdf('printable-brs-report', {
+                    const brsPaper =
+                      brsPrintConfig.defaultPaperSize === 'A5'
+                        ? 'A5'
+                        : brsPrintConfig.defaultPaperSize === 'Letter'
+                        ? 'Letter'
+                        : 'A4';
+                    await exportElementToPdf('printable-brs-report', {
                       filename: `BRS_Statement_${selectedBank?.name || 'Bank'}_${new Date().toISOString().split('T')[0]}`,
-                      paperSize: brsPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+                      paperSize: brsPaper,
                       orientation: brsPrintConfig.printOrientation,
                       marginMode: brsPrintConfig.printMargins,
                       scale: 2
                     });
                     setIsDownloadingBrsPdf(false);
-                    if (!ok) {
-                      printDomElement('printable-brs-report', {
-                        paperSize: brsPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
-                        orientation: brsPrintConfig.printOrientation,
-                        marginMode: brsPrintConfig.printMargins,
-                        title: `BRS Report - ${data.company.name}`
-                      });
-                    }
                   }}
                   disabled={isDownloadingBrsPdf}
                   className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer disabled:opacity-60"
@@ -1421,7 +1419,12 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   type="button"
                   onClick={() =>
                     printDomElement('printable-brs-report', {
-                      paperSize: brsPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+                      paperSize:
+                        brsPrintConfig.defaultPaperSize === 'A5'
+                          ? 'A5'
+                          : brsPrintConfig.defaultPaperSize === 'Letter'
+                          ? 'Letter'
+                          : 'A4',
                       orientation: brsPrintConfig.printOrientation,
                       marginMode: brsPrintConfig.printMargins,
                       title: `BRS Report - ${data.company.name}`

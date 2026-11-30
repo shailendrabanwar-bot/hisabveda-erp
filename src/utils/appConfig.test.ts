@@ -125,7 +125,7 @@ test('resolveWindowsInstallerUrl handles Google Drive share links, GitHub Releas
     'https://drive.google.com/uc?export=download&id=XYZ_12345'
   );
 
-  const githubExe = 'https://github.com/owner/hisabveda/releases/download/v2.0.0/Hisabveda-ERP-Setup.exe';
+  const githubExe = 'https://github.com/owner/hisabveda/releases/download/v2.4.7/Hisabveda-ERP-Setup.exe';
   assert.equal(resolveWindowsInstallerUrl(githubExe), githubExe);
 });
 

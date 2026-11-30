@@ -29,7 +29,7 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
   const [printConfig, setPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     const syncConfig = () => setPrintConfig(loadAppConfig());
@@ -70,6 +70,7 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
+    setPdfNotice(null);
     const ok = await exportElementToPdf('printable-purchase-bill', {
       filename: `Purchase_Bill_${billNo}_${vendorName}`,
       paperSize: printConfig.defaultPaperSize,
@@ -79,10 +80,11 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
     });
     setIsDownloadingPdf(false);
     if (ok) {
-      setPdfNotice(isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!');
-      setTimeout(() => setPdfNotice(null), 3000);
+      setPdfNotice({ type: 'success', text: isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!' });
+      setTimeout(() => setPdfNotice(null), 3500);
     } else {
-      handlePrint();
+      setPdfNotice({ type: 'error', text: isHindi ? 'PDF डाउनलोड करने में समस्या आई। कृपया पुनः प्रयास करें।' : 'Could not generate PDF file. Please try again.' });
+      setTimeout(() => setPdfNotice(null), 4500);
     }
   };
 
@@ -150,9 +152,9 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
         )}
 
         {pdfNotice && (
-          <div className="bg-emerald-600 text-white hv-keep-white px-4 py-2 text-xs font-bold flex items-center gap-2 shrink-0 no-print">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{pdfNotice}</span>
+          <div className={`${pdfNotice.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'} text-white hv-keep-white px-4 py-2 text-xs font-bold flex items-center gap-2 shrink-0 no-print`}>
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{pdfNotice.text}</span>
           </div>
         )}
 

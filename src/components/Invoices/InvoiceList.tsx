@@ -13,9 +13,11 @@ import {
   Repeat,
   Edit3,
   Truck,
-  ScanBarcode
+  ScanBarcode,
+  RotateCcw,
+  Printer
 } from 'lucide-react';
-import { AppData, SalesInvoice, InvoiceStatus, UserRole } from '../../types';
+import { AppData, SalesInvoice, DebitCreditNote, InvoiceStatus, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getCashLedgers, getBankLedgers } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
@@ -31,6 +33,10 @@ interface InvoiceListProps {
   onRecordPayment: (invId: string, amount: number, paymentMode: string, paymentAccountId?: string) => void;
   onEditInvoice?: (inv: SalesInvoice) => void;
   onOpenEWayBillModal?: (selectedInvoiceIds?: string[]) => void;
+  onOpenCreditNoteModal?: (prefillInvoice?: SalesInvoice) => void;
+  onEditCreditNote?: (note: DebitCreditNote) => void;
+  onPrintDebitCreditNote?: (note: DebitCreditNote) => void;
+  onDeleteDebitCreditNote?: (noteId: string) => void;
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
@@ -46,6 +52,10 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   onRecordPayment,
   onEditInvoice,
   onOpenEWayBillModal,
+  onOpenCreditNoteModal,
+  onEditCreditNote,
+  onPrintDebitCreditNote,
+  onDeleteDebitCreditNote,
   initialSearchQuery = '',
   activeUserRole,
   permissions
@@ -54,9 +64,11 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const ewayBillActive = taxProfile.gstEnabled && taxProfile.ewayBillEnabled;
+  const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'CREDIT_NOTES'>('INVOICES');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [search, setSearch] = useState<string>(initialSearchQuery);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (initialSearchQuery) {
@@ -83,6 +95,18 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       (inv.partyGstin && inv.partyGstin.toLowerCase().includes(search.toLowerCase()));
 
     return matchesStatus && matchesSearch;
+  });
+
+  const creditNotes = (data.debitCreditNotes || []).filter((n) => n.type === 'CREDIT_NOTE');
+  const filteredCreditNotes = creditNotes.filter((n) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      n.noteNumber.toLowerCase().includes(q) ||
+      n.partyName.toLowerCase().includes(q) ||
+      (n.originalInvoiceNo || '').toLowerCase().includes(q) ||
+      (n.partyGstin || '').toLowerCase().includes(q)
+    );
   });
 
   const handlePaySubmit = (e: React.FormEvent) => {
@@ -150,10 +174,21 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             </button>
           )}
 
+          {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
+            <button
+              onClick={() => onOpenCreditNoteModal()}
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 whitespace-nowrap cursor-pointer"
+              title={isHindi ? 'सेल्स रिटर्न / क्रेडिट नोट बनाएँ' : 'Issue Credit Note (Sales Return)'}
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
+            </button>
+          )}
+
           {perms.canCreateEditTransactions && (
             <button
               onClick={onOpenCreateModal}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95"
+              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>{isHindi ? 'नया सेल इनवॉइस बनाएँ' : '+ Create Sales Invoice'}</span>
@@ -162,40 +197,75 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
         </div>
       </div>
 
-      {/* Filters & Search */}
-      <div className="shrink-0 flex flex-col md:flex-row items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isHindi ? 'इनवॉइस नंबर या ग्राहक का नाम खोजें...' : 'Search Invoice # or Customer...'}
-            className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
-          />
+      {/* Sub-Tabs & Search Bar */}
+      <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
+        <div className="flex items-center gap-2 overflow-x-auto flex-nowrap">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('INVOICES')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSubTab === 'INVOICES'
+                ? 'bg-indigo-600 text-white hv-keep-white shadow'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'सेल इनवॉइस' : 'Sales Invoices'} ({data.invoices.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('CREDIT_NOTES')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSubTab === 'CREDIT_NOTES'
+                ? 'bg-emerald-600 text-white hv-keep-white shadow'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'क्रेडिट नोट (सेल्स रिटर्न)' : 'Credit Notes (Sales Return)'} ({creditNotes.length})</span>
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto">
-          <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-          <span className="text-xs text-[var(--text-secondary)] font-semibold shrink-0">{isHindi ? 'स्थिति चुनें:' : 'Status:'}</span>
-          {['ALL', 'PAID', 'UNPAID', 'PARTIAL'].map((st) => (
-            <button
-              key={st}
-              onClick={() => setFilterStatus(st)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition shrink-0 flex items-center gap-1 ${
-                filterStatus === st
-                  ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
-              }`}
-            >
-              <span>{st}</span>
-            </button>
-          ))}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 lg:justify-end">
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                activeSubTab === 'INVOICES'
+                  ? (isHindi ? 'इनवॉइस नंबर या ग्राहक खोजें...' : 'Search Invoice # or Customer...')
+                  : (isHindi ? 'क्रेडिट नोट #, इनवॉइस # या ग्राहक खोजें...' : 'Search Credit Note #, Invoice #, Party...')
+              }
+              className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-1.5 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {activeSubTab === 'INVOICES' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap">
+              <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+              {['ALL', 'PAID', 'UNPAID', 'PARTIAL'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setFilterStatus(st)}
+                  className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold transition shrink-0 whitespace-nowrap ${
+                    filterStatus === st
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Floating / Sticky Batch Action Bar when items selected */}
-      {selectedIds.length > 0 && (
+      {activeSubTab === 'INVOICES' && selectedIds.length > 0 && (
         <div className="shrink-0 hv-pill-amber p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 shadow-xl animate-fadeIn">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
@@ -225,6 +295,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       )}
 
       {/* Invoices Data Table */}
+      {activeSubTab === 'INVOICES' && (
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full text-left text-sm text-[var(--text-primary)]">
@@ -386,6 +457,15 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                             <Truck className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
+                          <button
+                            onClick={() => onOpenCreditNoteModal(inv)}
+                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-emerald-500 border border-[var(--border-primary)] rounded-lg transition"
+                            title={isHindi ? 'इस इनवॉइस पर क्रेडिट नोट (सेल्स रिटर्न) जारी करें' : 'Issue Credit Note (Sales Return)'}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {perms.canExportData && (
                           <button
                             onClick={() => onPrintInvoice(inv)}
@@ -441,6 +521,120 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           </table>
         </div>
       </div>
+      )}
+
+      {/* Credit Notes (Sales Return) Table */}
+      {activeSubTab === 'CREDIT_NOTES' && (
+      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
+        <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2">
+          <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
+            <RotateCcw className="w-4 h-4 text-emerald-500" />
+            <span>{isHindi ? 'जारी क्रेडिट नोट्स (सेल्स रिटर्न / Cr. Note)' : 'Issued Credit Notes (Sales Return / Cr. Note)'}</span>
+          </h3>
+          <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredCreditNotes.length} Notes</span>
+        </div>
+        <div className="flex-1 min-h-0 overflow-auto">
+          <table className="w-full text-left text-sm text-[var(--text-primary)]">
+            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+              <tr>
+                <th className="p-3">Credit Note #</th>
+                <th className="p-3">Customer Party</th>
+                <th className="p-3">Orig. Invoice #</th>
+                <th className="p-3">Date</th>
+                <th className="p-3">Reason</th>
+                <th className="p-3 text-right">Tax</th>
+                <th className="p-3 text-right">Total Credit</th>
+                <th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-primary)]">
+              {filteredCreditNotes.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-[var(--text-muted)]">
+                    <RotateCcw className="w-8 h-8 mx-auto mb-2 opacity-60" />
+                    <p className="font-bold text-[var(--text-secondary)]">
+                      {isHindi ? 'कोई क्रेडिट नोट दर्ज नहीं है।' : 'No Credit Notes Found'}
+                    </p>
+                    <p className="text-xs mt-1">
+                      {isHindi ? 'सेल्स रिटर्न दर्ज करने के लिए "+ क्रेडिट नोट" पर क्लिक करें।' : 'Click "+ Credit Note" above or Cr. Note on an invoice to issue one.'}
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filteredCreditNotes.map((note) => (
+                  <tr key={note.id} className="hover:bg-[var(--hover-surface)] transition">
+                    <td className="p-3 font-mono font-bold text-emerald-500 whitespace-nowrap">{note.noteNumber}</td>
+                    <td className="p-3">
+                      <div className="font-bold text-[var(--text-primary)]">{note.partyName}</div>
+                      {note.partyGstin && <div className="text-xs font-mono text-[var(--text-muted)]">{note.partyGstin}</div>}
+                    </td>
+                    <td className="p-3 font-mono text-xs text-[var(--text-secondary)]">
+                      {note.originalInvoiceNo || '-'}
+                      {note.originalInvoiceDate && <span className="block text-[10px] text-[var(--text-muted)]">{note.originalInvoiceDate}</span>}
+                    </td>
+                    <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{note.date}</td>
+                    <td className="p-3 text-xs text-[var(--text-secondary)]">{note.reason || '-'}</td>
+                    <td className="p-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {formatCurrency(note.totalTax || 0, currency)}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-500">
+                      {formatCurrency(note.grandTotal, currency)}
+                    </td>
+                    <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                      {onPrintDebitCreditNote && perms.canExportData && (
+                        <button
+                          onClick={() => onPrintDebitCreditNote(note)}
+                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
+                          title={isHindi ? 'प्रिंट / PDF डाउनलोड' : 'Print / Download PDF'}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onEditCreditNote && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
+                        <button
+                          onClick={() => onEditCreditNote(note)}
+                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
+                          title={isHindi ? 'क्रेडिट नोट संपादित करें' : 'Edit Credit Note'}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteDebitCreditNote && perms.canDeleteRecords && (deletingNoteId === note.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              onDeleteDebitCreditNote(note.id);
+                              setDeletingNoteId(null);
+                            }}
+                            className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                          >
+                            {isHindi ? 'हटाएँ?' : 'Confirm?'}
+                          </button>
+                          <button
+                            onClick={() => setDeletingNoteId(null)}
+                            className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setDeletingNoteId(note.id)}
+                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
+                          title={isHindi ? 'हटाएँ' : 'Delete Credit Note'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      )}
 
       {/* Payment Recording Modal */}
       {recordPayModal && (

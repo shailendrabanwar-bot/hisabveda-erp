@@ -1,4 +1,8 @@
-import { APP_VERSION } from '../../utils/version';
+import {
+  APP_VERSION,
+  GITHUB_RELEASES_API_URL,
+  GITHUB_RELEASES_LATEST_PAGE_URL,
+} from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
@@ -131,30 +135,39 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
   const [githubVersion, setGithubVersion] = useState<string>(APP_VERSION);
   const [githubExeUrl, setGithubExeUrl] = useState<string>('');
+  const [githubAssetName, setGithubAssetName] = useState<string>('HisabVeda-Setup.exe');
 
   useEffect(() => {
-    fetch('https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest', {
+    fetch(GITHUB_RELEASES_API_URL, {
       headers: { Accept: 'application/vnd.github.v3+json' }
     })
-      .then(res => res.json())
+      .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (data && data.tag_name) {
           const cleanTag = String(data.tag_name).replace(/^v/i, '').trim();
           if (cleanTag) setGithubVersion(cleanTag);
           if (Array.isArray(data.assets)) {
-            const setupAsset = data.assets.find((a: any) => 
-              a && typeof a.name === 'string' && 
-              (a.name.toLowerCase().includes('setup') || a.name.toLowerCase().endsWith('.exe')) &&
-              a.browser_download_url
-            );
+            const setupAsset =
+              data.assets.find((a: any) =>
+                a && typeof a.name === 'string' &&
+                a.name.toLowerCase().includes('setup') &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.browser_download_url
+              ) ||
+              data.assets.find((a: any) =>
+                a && typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.browser_download_url
+              );
             if (setupAsset && setupAsset.browser_download_url) {
               setGithubExeUrl(setupAsset.browser_download_url);
+              setGithubAssetName(setupAsset.name || 'HisabVeda-Setup.exe');
             }
           }
         }
       })
       .catch(() => {
-        // Fallback if offline or rate-limited
+        // Fallback to GitHub latest releases page if offline or rate-limited
       });
   }, []);
 
@@ -176,8 +189,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
       ? String((import.meta as any).env.VITE_WINDOWS_INSTALLER_URL).trim()
       : '';
   const resolvedExeUrl = resolveWindowsInstallerUrl(appConfig.windowsExeDownloadUrl || envInstallerUrl);
-  const windowsExeVersion = githubVersion || (appConfig.windowsExeVersion || APP_VERSION).trim() || APP_VERSION;
-  const directInstallerDownloadUrl = githubExeUrl || resolvedExeUrl || DEFAULT_WINDOWS_INSTALLER_URL;
+  const hasDirectExe = Boolean(githubExeUrl || (resolvedExeUrl && resolvedExeUrl.toLowerCase().includes('.exe')));
+  const windowsExeVersion = githubVersion || APP_VERSION;
+  const directInstallerDownloadUrl = githubExeUrl || resolvedExeUrl || GITHUB_RELEASES_LATEST_PAGE_URL;
 
   // Form states for sales inquiry / checkout
   const [buyerName, setBuyerName] = useState('');
@@ -1471,12 +1485,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
               <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
                 <a
                   href={directInstallerDownloadUrl}
-                  download="HisabVeda-Setup.exe"
+                  {...(hasDirectExe
+                    ? { download: githubAssetName }
+                    : { target: '_blank', rel: 'noopener noreferrer' })}
                   onClick={() =>
                     setDownloadSuccessNotice(
                       isHindi
-                        ? `HisabVeda Windows Desktop v${windowsExeVersion} (HisabVeda-Setup.exe) डाउनलोड प्रारंभ हो गया है।`
-                        : `Your HisabVeda Windows Desktop v${windowsExeVersion} (HisabVeda-Setup.exe) download has started.`
+                        ? `HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) डाउनलोड प्रारंभ हो गया है।`
+                        : `Your HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) download has started.`
                     )
                   }
                   className="px-6 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer"

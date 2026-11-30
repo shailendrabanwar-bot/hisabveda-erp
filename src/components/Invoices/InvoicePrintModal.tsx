@@ -60,7 +60,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const [printConfig, setPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [whatsappPhone, setWhatsappPhone] = useState<string>(() => {
     const matchedParty = (data?.parties || []).find(
       (p) =>
@@ -129,6 +129,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
+    setPdfNotice(null);
     const filename = `Invoice_${invoice.invoiceNumber}_${invoice.partyName || 'Customer'}`;
     const ok = await exportElementToPdf('printable-invoice', {
       filename,
@@ -139,10 +140,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
     });
     setIsDownloadingPdf(false);
     if (ok) {
-      setPdfNotice(isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!');
-      setTimeout(() => setPdfNotice(null), 3000);
+      setPdfNotice({ type: 'success', text: isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!' });
+      setTimeout(() => setPdfNotice(null), 3500);
     } else {
-      handlePrint();
+      setPdfNotice({
+        type: 'error',
+        text: isHindi
+          ? 'PDF डाउनलोड करने में समस्या आई। कृपया पुनः प्रयास करें।'
+          : 'Could not generate PDF file. Please try again.'
+      });
+      setTimeout(() => setPdfNotice(null), 4500);
     }
   };
 
@@ -350,6 +357,22 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               onClick={() =>
                 setPrintConfig(prev => ({
                   ...prev,
+                  defaultPaperSize: 'Letter',
+                }))
+              }
+              className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                printConfig.defaultPaperSize === 'Letter'
+                  ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                  : 'hv-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isHindi ? 'Letter (8.5×11)' : 'US Letter'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setPrintConfig(prev => ({
+                  ...prev,
                   defaultPaperSize: prev.defaultPaperSize === 'Thermal-58mm' ? 'Thermal-58mm' : 'Thermal-3inch',
                 }))
               }
@@ -404,16 +427,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
         {/* PDF Toast Feedback */}
         {pdfNotice && (
-          <div className="bg-emerald-600 text-white hv-keep-white px-4 py-2 text-xs font-bold flex items-center gap-2 shrink-0 no-print">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{pdfNotice}</span>
+          <div className={`${pdfNotice.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'} text-white hv-keep-white px-4 py-2 text-xs font-bold flex items-center gap-2 shrink-0 no-print`}>
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{pdfNotice.text}</span>
           </div>
         )}
 
         {/* Scrollable Sheet Preview Area */}
-        <div className="overflow-y-auto flex-1 bg-[var(--bg-canvas)] py-3">
+        <div className="overflow-y-auto overflow-x-auto flex-1 bg-[var(--bg-canvas)] py-3 px-2 sm:px-4">
           <div
-            className={`bg-white text-slate-900 font-sans print:p-0 print:m-0 print:shadow-none print:bg-white ${
+            className={`bg-white text-slate-900 font-sans print:p-0 print:m-0 print:shadow-none print:bg-white mx-auto ${
               isThermal ? 'p-3' : isA5 ? 'p-4 sm:p-5' : getPaperPaddingClass(printConfig.printMargins)
             } ${getPaperWidthClass(printConfig.defaultPaperSize, printConfig.printOrientation)}`}
             style={fontScaleStyle}

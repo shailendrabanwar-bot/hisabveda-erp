@@ -1104,6 +1104,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                   >
                     <option value="A4">A4 Full Sheet (210 × 297 mm)</option>
                     <option value="A5">A5 Half Sheet (148 × 210 mm)</option>
+                    <option value="Letter">US Letter (8.5 × 11 in)</option>
                     <option value="Thermal-3inch">Thermal POS (80mm / 3 inch)</option>
                     <option value="Thermal-58mm">Thermal POS (58mm / 2 inch)</option>
                   </select>

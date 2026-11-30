@@ -90,6 +90,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
+    setPdfNotice(null);
     const ok = await exportElementToPdf('salary-slip-document', {
       filename: `Salary_Slip_${payroll.employeeName}_${payroll.payrollMonth}`,
       paperSize: printConfig.defaultPaperSize,
@@ -102,7 +103,8 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
       setPdfNotice(isHindi ? 'PDF सफलतापूर्वक डाउनलोड हो गया!' : 'PDF downloaded successfully!');
       setTimeout(() => setPdfNotice(null), 3000);
     } else {
-      handlePrint();
+      setPdfNotice(isHindi ? 'PDF डाउनलोड विफल रहा। कृपया पुनः प्रयास करें।' : 'Could not generate PDF. Please try again.');
+      setTimeout(() => setPdfNotice(null), 4000);
     }
   };
 

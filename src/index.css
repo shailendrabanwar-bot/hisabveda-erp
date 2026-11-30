@@ -630,6 +630,8 @@ body {
     background: #ffffff !important;
     color: #0f172a !important;
     overflow: visible !important;
+    box-sizing: border-box !important;
+    zoom: 1 !important;
   }
 
   /* Hide app chrome, navigations, sidebars, interactive controls, toolbars */
@@ -682,12 +684,13 @@ body {
     margin: 0 !important;
   }
 
-  /* Expand printable container cleanly without shadow or dark borders */
+  /* Expand printable container cleanly without shadow, horizontal clipping, or dark borders */
   .printable-area,
   #printable-document,
   #printable-invoice,
   #printable-purchase-bill,
   #printable-voucher,
+  #printable-debit-credit-note,
   #salary-slip-document,
   #printable-financial-statement,
   #printable-brs-report,
@@ -696,20 +699,40 @@ body {
     display: block !important;
     width: 100% !important;
     max-width: 100% !important;
+    min-width: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
+    box-sizing: border-box !important;
     background: #ffffff !important;
     background-color: #ffffff !important;
     color: #0f172a !important;
     box-shadow: none !important;
     border: none !important;
     overflow: visible !important;
+    transform: none !important;
+    zoom: 1 !important;
   }
 
-  /* Keep table headers visible across multi-page breaks */
+  /* Ensure multi-column print blocks and wide tables never clip horizontally on mobile or portrait prints */
+  .overflow-x-auto,
+  .overflow-auto {
+    overflow: visible !important;
+    max-width: 100% !important;
+  }
+
+  /* Keep table headers visible across multi-page breaks and prevent horizontal bleed */
   table {
     page-break-inside: auto;
     width: 100% !important;
+    max-width: 100% !important;
+    table-layout: auto !important;
+    border-collapse: collapse !important;
+  }
+
+  th,
+  td {
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
   }
 
   thead {
@@ -779,6 +802,12 @@ body {
 /* Dynamic Print Paper Size & Margin Presets for Screen Previews */
 .hv-paper-a5 {
   max-width: 148mm !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+.hv-paper-letter {
+  max-width: 215.9mm !important;
   margin-left: auto !important;
   margin-right: auto !important;
 }

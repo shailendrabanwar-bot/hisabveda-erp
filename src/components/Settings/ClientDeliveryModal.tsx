@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { APP_VERSION_TAG } from '../../utils/version';
 import { 
   X, 
   Share2, 
@@ -213,7 +214,7 @@ export const ClientDeliveryModal: React.FC<ClientDeliveryModalProps> = ({
             <strong style="color: #cbd5e1; display: block; margin-bottom: 4px;">📌 Getting 403 Forbidden?</strong>
             <span>If the cloud link displays 403 Forbidden, please notify your administrator (${data.company.email || 'administrator'}) to set the application sharing permissions in Google AI Studio to <strong>'Anyone with the link / Public'</strong>.</span>
         </div>
-        <p style="font-size:11px; margin-top:20px; color:#64748b;">Hisabveda ERP v2.4.6 • Invoicing • GST Compliance • Bank Audit</p>
+        <p style="font-size:11px; margin-top:20px; color:#64748b;">Hisabveda ERP ${APP_VERSION_TAG} • Invoicing • GST Compliance • Bank Audit</p>
     </div>
 </body>
 </html>`;
@@ -1184,7 +1185,7 @@ ${demoShareUrl}
         <div className="bg-[var(--bg-elevated)] p-4 border-t border-[var(--border-primary)] flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            <span>{isHindi ? 'Hisabveda ERP सुरक्षित वितरण प्रणाली v2.4.6' : 'Hisabveda ERP Secure Client Distribution v2.4.6'}</span>
+            <span>{isHindi ? `Hisabveda ERP सुरक्षित वितरण प्रणाली ${APP_VERSION_TAG}` : `Hisabveda ERP Secure Client Distribution ${APP_VERSION_TAG}`}</span>
           </div>
 
           <button

@@ -1,4 +1,4 @@
-import { APP_VERSION } from './version';
+import { APP_VERSION, GITHUB_RELEASES_LATEST_PAGE_URL } from './version';
 export interface AppConfiguration {
   // General & Accounting
   negativeCashWarning: boolean;
@@ -29,7 +29,7 @@ export interface AppConfiguration {
   showBankQrCode: boolean;
   showAuthorizedSignatory: boolean;
   invoiceCopies: number;
-  defaultPaperSize: 'A4' | 'A5' | 'Thermal-3inch' | 'Thermal-58mm';
+  defaultPaperSize: 'A4' | 'A5' | 'Letter' | 'Thermal-3inch' | 'Thermal-58mm';
   invoicePrefix: string;
   printOrientation: 'portrait' | 'landscape';
   printMargins: 'compact' | 'standard' | 'wide';
@@ -83,8 +83,7 @@ export interface AppConfiguration {
   windowsExeVersion: string;
 }
 
-export const DEFAULT_WINDOWS_INSTALLER_URL =
-  'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest/download/HisabVeda-Setup.exe';
+export const DEFAULT_WINDOWS_INSTALLER_URL = GITHUB_RELEASES_LATEST_PAGE_URL;
 
 function getEnvWindowsInstallerUrl(): string {
   if (typeof import.meta === 'undefined') return '';
@@ -180,6 +179,13 @@ export function loadAppConfig(): AppConfiguration {
     if (!raw) return DEFAULT_APP_CONFIG;
     const parsed = JSON.parse(raw);
     const merged: AppConfiguration = { ...DEFAULT_APP_CONFIG, ...parsed };
+    const staleVersions = new Set(['2.0.0', '2.4.2', '2.4.5', '2.4.6']);
+    if (!merged.windowsExeVersion || staleVersions.has(merged.windowsExeVersion.replace(/^v/i, '').trim())) {
+      merged.windowsExeVersion = APP_VERSION;
+    }
+    if (merged.windowsExeDownloadUrl && merged.windowsExeDownloadUrl.includes('/shailendrabanwar-bot/hisabveda-erp/releases/')) {
+      merged.windowsExeDownloadUrl = DEFAULT_WINDOWS_INSTALLER_URL;
+    }
     if (!parsed.negativeStockMode) {
       merged.negativeStockMode = merged.negativeStockWarning === false ? 'ALLOW' : 'WARN';
     } else {

@@ -7,7 +7,7 @@ cd /d "%~dp0"
 if exist "..\package.json" cd ..
 
 echo =========================================================================
-echo              HISABVEDA ERP SOFTWARE v2.0 - WINDOWS SETUP
+echo              HISABVEDA ERP SOFTWARE v2.4.7 - WINDOWS SETUP
 echo =========================================================================
 echo.
 

@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { APP_VERSION_TAG } from './version';
 
 const DEFAULT_FALLBACK_URL = 'https://ais-pre-ofrn2pcdvmb7hlhweuh5vm-721298446841.asia-east1.run.app';
 
@@ -117,7 +118,7 @@ cd /d "%~dp0"
 if exist "..\\package.json" cd ..
 
 echo =========================================================================
-echo               HISABVEDA ERP SOFTWARE v2.0 - WINDOWS EXE SETUP
+echo               HISABVEDA ERP SOFTWARE ${APP_VERSION_TAG} - WINDOWS EXE SETUP
 echo =========================================================================
 echo.
 
@@ -178,7 +179,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1366,
     height: 800,
-    title: 'HisabVeda ERP v2.0',
+    title: 'HisabVeda ERP ${APP_VERSION_TAG}',
     icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
   });

@@ -1066,7 +1066,7 @@ function registerIpcHandlers() {
     try {
       event.returnValue = app.getVersion();
     } catch {
-      event.returnValue = '2.4.2';
+      event.returnValue = '2.4.7';
     }
   });
 
