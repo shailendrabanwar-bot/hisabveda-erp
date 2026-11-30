@@ -39,8 +39,16 @@ interface SoftwareUpdateModalProps {
 }
 
 function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 MB';
+  if (!bytes || bytes <= 0) return '0.0 MB';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatSpeed(bytesPerSecond?: number): string {
+  if (!bytesPerSecond || bytesPerSecond <= 0) return '0 KB/s';
+  if (bytesPerSecond >= 1024 * 1024) {
+    return `${(bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`;
+  }
+  return `${Math.round(bytesPerSecond / 1024)} KB/s`;
 }
 
 export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
@@ -69,6 +77,16 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [webUpdateReady, setWebUpdateReady] = useState(false);
   const [isApplyingWebUpdate, setIsApplyingWebUpdate] = useState(false);
   const [downloadStalled, setDownloadStalled] = useState(false);
+  const [hostingMode, setHostingMode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    window.hisabvedaDesktop?.getHostingSourceInfo?.()
+      .then((info) => {
+        if (info?.mode) setHostingMode(info.mode);
+      })
+      .catch(() => {});
+  }, [isDesktop]);
 
   useEffect(() => {
     if (!desktopUpdateState) return;
@@ -76,7 +94,10 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (desktopUpdateState.version) setNewVersion(desktopUpdateState.version);
     if (desktopUpdateState.progress) {
       setDownloadProgress(desktopUpdateState.progress);
-      if ((desktopUpdateState.progress.percent || 0) > 0) {
+      if (
+        (desktopUpdateState.progress.percent || 0) > 0 &&
+        (desktopUpdateState.progress.bytesPerSecond || 0) > 0
+      ) {
         setDownloadStalled(false);
       }
     }
@@ -87,22 +108,22 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (desktopUpdateState.error) setStatusMessage(desktopUpdateState.error);
   }, [desktopUpdateState]);
 
-  // 15-second stall watchdog if download stays at 0%
+  // 15-second stall watchdog if download stays at 0% or 0 B/s
   useEffect(() => {
     if (!isDesktop || !updateAvailable || updateDownloaded) {
       setDownloadStalled(false);
       return;
     }
     const pct = downloadProgress?.percent || 0;
-    if (pct > 0) {
+    const bps = downloadProgress?.bytesPerSecond || 0;
+    if (pct > 0 && bps > 0) {
       setDownloadStalled(false);
-      return;
     }
     const timer = window.setTimeout(() => {
       setDownloadStalled(true);
     }, 15000);
     return () => window.clearTimeout(timer);
-  }, [isDesktop, updateAvailable, updateDownloaded, downloadProgress?.percent]);
+  }, [isDesktop, updateAvailable, updateDownloaded, downloadProgress?.percent, downloadProgress?.transferred, downloadProgress?.bytesPerSecond]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -168,6 +189,22 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       await window.hisabvedaDesktop.openExternalUrl(GITHUB_RELEASES_LATEST_PAGE_URL);
     } else {
       window.open(GITHUB_RELEASES_LATEST_PAGE_URL, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleInstantWebReload = async () => {
+    setIsApplyingWebUpdate(true);
+    setStatusMessage(null);
+    try {
+      if (isDesktop && window.hisabvedaDesktop?.instantWebReload) {
+        await window.hisabvedaDesktop.instantWebReload();
+      } else {
+        await applyUpdateAndClearBrowserCaches();
+      }
+    } catch {
+      window.location.reload();
+    } finally {
+      setIsApplyingWebUpdate(false);
     }
   };
 
@@ -346,20 +383,40 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
         {/* Update Status / Banner */}
         <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2.5">
-            <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+            <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs flex-wrap">
               <Zap className="w-4 h-4 text-amber-500 animate-pulse" />
-              <span>{isHindi ? 'लाइव अपडेट स्थिति' : 'GitHub Releases Live Status'}</span>
+              <span>{isHindi ? 'लाइव अपडेट स्थिति' : 'Live Sync & GitHub Releases'}</span>
+              {isDesktop && hostingMode && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  {hostingMode === 'live-web' ? 'Firebase Live Sync' : 'Offline Bundle'}
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={handleCheckForUpdates}
-              disabled={checking}
-              className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition shadow cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-              <span>{checking ? (isHindi ? 'जांच हो रही है...' : 'Checking...') : (isHindi ? 'अपडेट जांचें' : 'Check for Updates')}</span>
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={isApplyingWebUpdate}
+                onClick={handleInstantWebReload}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white hv-keep-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition shadow cursor-pointer"
+              >
+                <Zap className={`w-3.5 h-3.5 ${isApplyingWebUpdate ? 'animate-spin' : ''}`} />
+                <span>
+                  {isApplyingWebUpdate
+                    ? (isHindi ? 'रीलोड हो रहा है...' : 'Reloading...')
+                    : (isHindi ? 'इंस्टेंट अपडेट (रीलोड)' : 'Instant Update (Reload App)')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCheckForUpdates}
+                disabled={checking}
+                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition shadow cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+                <span>{checking ? (isHindi ? 'जांच हो रही है...' : 'Checking...') : (isHindi ? 'अपडेट जांचें' : 'Check for Updates')}</span>
+              </button>
+            </div>
           </div>
 
           {statusMessage && !updateAvailable && !updateDownloaded && (
@@ -439,47 +496,69 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 />
               </div>
 
-              {downloadProgress && downloadProgress.total ? (
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                <span>
+                  {formatBytes(downloadProgress?.transferred)} /{' '}
+                  {downloadProgress?.total ? formatBytes(downloadProgress.total) : '--'}
+                </span>
+                <span>
+                  {downloadProgress?.bytesPerSecond
+                    ? formatSpeed(downloadProgress.bytesPerSecond)
+                    : (isHindi ? 'कनेक्ट हो रहा है (0 KB/s)...' : '0 KB/s (connecting...)')}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isApplyingWebUpdate}
+                  onClick={handleInstantWebReload}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow"
+                >
+                  <Zap className={`w-3.5 h-3.5 ${isApplyingWebUpdate ? 'animate-spin' : ''}`} />
                   <span>
-                    {formatBytes(downloadProgress.transferred)} / {formatBytes(downloadProgress.total)}
+                    {isHindi
+                      ? 'इंस्टेंट अपडेट (ऐप रीलोड करें)'
+                      : 'Instant Update (Reload App)'}
                   </span>
-                  {downloadProgress.bytesPerSecond ? (
-                    <span>{formatBytes(downloadProgress.bytesPerSecond)}/s</span>
-                  ) : null}
-                </div>
-              ) : null}
+                </button>
+                <a
+                  href={GITHUB_RELEASES_LATEST_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void handleOpenManualGithubDownload();
+                  }}
+                  className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>
+                    {isHindi ? 'ब्राउज़र में .exe डाउनलोड करें' : 'Download .exe in Browser'}
+                  </span>
+                </a>
+                {downloadStalled && (
+                  <button
+                    type="button"
+                    onClick={handleRetryDesktopDownload}
+                    className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'पुनः प्रयास करें' : 'Retry Download'}</span>
+                  </button>
+                )}
+              </div>
 
               {(downloadStalled || statusMessage) && (
-                <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-2">
+                <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-1.5">
                   <div className="flex items-start gap-2 text-amber-400 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       {statusMessage ||
                         (isHindi
-                          ? 'डाउनलोड 0% पर रुका हुआ है। आप नीचे से मैन्युअल इंस्टॉलर (.exe) डाउनलोड कर सकते हैं या पुनः प्रयास करें:'
-                          : 'Download appears stalled at 0% (15s timeout). You can download the installer directly or retry:')}
+                          ? 'डाउनलोड 0% पर रुका हुआ है (15 सेकंड टाइमआउट)। तुरंत अपडेट के लिए ऊपर "Instant Update (Reload App)" पर क्लिक करें या ब्राउज़र से .exe डाउनलोड करें।'
+                          : 'Download stalled at 0% / 0 KB/s (15s timeout). Click "Instant Update (Reload App)" above for a 2-second live sync, or download .exe directly in your browser.')}
                     </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleOpenManualGithubDownload}
-                      className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>
-                        {isHindi ? 'GitHub से मैन्युअल डाउनलोड (.exe)' : 'Download Manually from GitHub (.exe)'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRetryDesktopDownload}
-                      className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{isHindi ? 'पुनः प्रयास करें' : 'Retry Download'}</span>
-                    </button>
                   </div>
                 </div>
               )}

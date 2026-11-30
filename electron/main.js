@@ -1,11 +1,11 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const nacl = require('tweetnacl');
-const { autoUpdater } = require('electron-updater');
+const { autoUpdater, CancellationToken } = require('electron-updater');
 
 autoUpdater.logger = console;
 autoUpdater.autoDownload = false;
@@ -41,8 +41,191 @@ function formatReleaseNotesText(rawNotes) {
 }
 
 const UPDATE_TIMEOUT_MS = 15000;
+const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
 const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest';
+const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
+
 let downloadStallWatchdog = null;
+let currentDownloadCancellationToken = null;
+let isBinaryDownloadActive = false;
+let lastObservedPercent = 0;
+let lastObservedTransferred = 0;
+let activeWindowLoadMode = 'local-bundle';
+let activeLoadedUrl = '';
+let hasFallenBackToLocal = false;
+
+function readFirebaseProjectId() {
+  const candidates = [
+    path.join(app.getAppPath(), '.firebaserc'),
+    path.join(__dirname, '../.firebaserc'),
+    path.join(app.getAppPath(), 'firebase-applet-config.json'),
+    path.join(__dirname, '../firebase-applet-config.json'),
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (parsed?.projects?.default) return String(parsed.projects.default).trim();
+      if (parsed?.projectId) return String(parsed.projectId).trim();
+    } catch {
+      // ignore parse errors
+    }
+  }
+  return DEFAULT_FIREBASE_PROJECT_ID;
+}
+
+function getLiveWebCandidates() {
+  const projectId = readFirebaseProjectId();
+  const candidates = [
+    process.env.HISABVEDA_LIVE_WEB_URL,
+    projectId ? `https://${projectId}.web.app` : '',
+    'https://hisabveda-erp.web.app',
+    'https://hisabveda.com',
+  ]
+    .map((u) => String(u || '').trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return Array.from(new Set(candidates));
+}
+
+function getAllowedLiveOrigins() {
+  const origins = new Set();
+  for (const rawUrl of getLiveWebCandidates()) {
+    try {
+      origins.add(new URL(rawUrl).origin);
+    } catch {
+      // ignore invalid candidate
+    }
+  }
+  return origins;
+}
+
+async function probeSingleLiveOrigin(origin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIVE_WEB_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${origin}/version.json?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const manifest = await res.json().catch(() => null);
+      if (manifest && (manifest.version || manifest.buildId)) {
+        return origin;
+      }
+    }
+    const htmlRes = await fetch(`${origin}/?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    if (htmlRes.ok) {
+      const text = await htmlRes.text().catch(() => '');
+      if (text.includes('id="root"') && /hisabveda/i.test(text)) {
+        return origin;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveReachableLiveWebUrl() {
+  if (net && typeof net.isOnline === 'function' && !net.isOnline()) {
+    return null;
+  }
+  const candidates = getLiveWebCandidates();
+  for (const origin of candidates) {
+    const matched = await probeSingleLiveOrigin(origin);
+    if (matched) return matched;
+  }
+  return null;
+}
+
+function loadLocalBundle() {
+  if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
+  activeWindowLoadMode = 'local-bundle';
+  const localPath = app.isPackaged
+    ? path.join(app.getAppPath(), 'dist', 'index.html')
+    : path.join(__dirname, '../dist/index.html');
+  activeLoadedUrl = localPath;
+  return mainWindow.loadFile(localPath).then(() => true).catch(() => false);
+}
+
+async function loadLiveWebOrFallback(forceClearCache = false) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { mode: 'local-bundle', url: '' };
+  }
+  if (process.env.ELECTRON_START_URL) {
+    activeWindowLoadMode = 'dev-server';
+    activeLoadedUrl = process.env.ELECTRON_START_URL;
+    await mainWindow.loadURL(process.env.ELECTRON_START_URL).catch(() => {});
+    return { mode: 'dev-server', url: process.env.ELECTRON_START_URL };
+  }
+  if (forceClearCache) {
+    try {
+      await mainWindow.webContents.session.clearCache();
+      await mainWindow.webContents.session.clearStorageData({
+        storages: ['serviceworkers', 'cachestorage'],
+      });
+    } catch {
+      // ignore session cache cleanup errors
+    }
+  }
+  const liveOrigin = await resolveReachableLiveWebUrl();
+  if (liveOrigin && mainWindow && !mainWindow.isDestroyed()) {
+    hasFallenBackToLocal = false;
+    activeWindowLoadMode = 'live-web';
+    activeLoadedUrl = liveOrigin;
+    try {
+      await mainWindow.loadURL(liveOrigin, {
+        extraHeaders:
+          'Cache-Control: no-cache, no-store, must-revalidate\nPragma: no-cache\nExpires: 0\n',
+      });
+      return { mode: 'live-web', url: liveOrigin };
+    } catch {
+      // fall through to local bundle
+    }
+  }
+  await loadLocalBundle();
+  return { mode: 'local-bundle', url: activeLoadedUrl };
+}
+
+async function performInstantWebReload() {
+  cancelActiveBinaryDownload();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { reloaded: false, mode: activeWindowLoadMode, url: activeLoadedUrl };
+  }
+  try {
+    await mainWindow.webContents.session.clearCache();
+    await mainWindow.webContents.session.clearStorageData({
+      storages: ['serviceworkers', 'cachestorage'],
+    });
+  } catch {
+    // ignore cache cleanup error
+  }
+  if (activeWindowLoadMode === 'live-web' || activeWindowLoadMode === 'dev-server') {
+    mainWindow.webContents.reloadIgnoringCache();
+    return { reloaded: true, mode: activeWindowLoadMode, url: activeLoadedUrl };
+  }
+  const res = await loadLiveWebOrFallback(false);
+  if (res.mode !== 'live-web' && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.reloadIgnoringCache();
+  }
+  return { reloaded: true, mode: res.mode, url: res.url };
+}
 
 function clearDownloadStallWatchdog() {
   if (downloadStallWatchdog) {
@@ -51,20 +234,78 @@ function clearDownloadStallWatchdog() {
   }
 }
 
+function cancelActiveBinaryDownload() {
+  clearDownloadStallWatchdog();
+  isBinaryDownloadActive = false;
+  if (currentDownloadCancellationToken) {
+    try {
+      currentDownloadCancellationToken.cancel();
+    } catch {
+      // ignore cancellation error
+    }
+    currentDownloadCancellationToken = null;
+  }
+}
+
 function resetDownloadStallWatchdog(reasonLabel) {
   clearDownloadStallWatchdog();
   downloadStallWatchdog = setTimeout(() => {
     downloadStallWatchdog = null;
-    if (mainWindow && mainWindow.webContents) {
+    cancelActiveBinaryDownload();
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
       mainWindow.webContents.send('hv:update-error', {
         stalled: true,
+        autoReloaded: true,
         fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
         message:
           reasonLabel ||
-          'Update download stalled for 15 seconds. Use manual GitHub download or retry.',
+          'Update download stalled at 0% / 0 B/s for 15 seconds. Cancelled binary download and triggered instant web reload.',
+      });
+      performInstantWebReload().catch(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reloadIgnoringCache();
+        }
       });
     }
   }, UPDATE_TIMEOUT_MS);
+}
+
+function startStallGuardedBinaryDownload() {
+  if (!app.isPackaged) {
+    return Promise.resolve({
+      started: false,
+      error: 'Download is only available in packaged desktop builds.',
+    });
+  }
+  if (isBinaryDownloadActive) {
+    return Promise.resolve({ started: true });
+  }
+  isBinaryDownloadActive = true;
+  lastObservedPercent = 0;
+  lastObservedTransferred = 0;
+  currentDownloadCancellationToken = new CancellationToken();
+  resetDownloadStallWatchdog(
+    'Installer download stalled at 0% (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+  );
+
+  autoUpdater
+    .downloadUpdate(currentDownloadCancellationToken)
+    .catch((err) => {
+      const msg = String(err?.message || '');
+      if (/cancel/i.test(msg)) return;
+      clearDownloadStallWatchdog();
+      isBinaryDownloadActive = false;
+      currentDownloadCancellationToken = null;
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.send('hv:update-error', {
+          stalled: true,
+          fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+          message: msg || 'Failed to download installer automatically.',
+        });
+      }
+    });
+
+  return Promise.resolve({ started: true });
 }
 
 function withUpdateTimeout(promise, timeoutMs, timeoutMessage) {
@@ -80,32 +321,51 @@ function withUpdateTimeout(promise, timeoutMs, timeoutMessage) {
 }
 
 autoUpdater.on('update-available', (info) => {
-  resetDownloadStallWatchdog('Update download timed out after 15 seconds at 0%. Please download manually from GitHub Releases.');
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-available', {
       version: info?.version || '',
       releaseDate: info?.releaseDate || null,
       releaseNotes: formatReleaseNotesText(info?.releaseNotes),
+      fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
     });
+  }
+  if (app.isPackaged && !isBinaryDownloadActive) {
+    startStallGuardedBinaryDownload().catch(() => {});
   }
 });
 
 autoUpdater.on('download-progress', (progressObj) => {
-  if ((progressObj?.transferred || 0) > 0 || (progressObj?.percent || 0) > 0) {
-    resetDownloadStallWatchdog('Update download stalled for more than 15 seconds. Please retry or download manually.');
+  const percent = Number(progressObj?.percent || 0);
+  const transferred = Number(progressObj?.transferred || 0);
+  const total = Number(progressObj?.total || 0);
+  const bytesPerSecond = Number(progressObj?.bytesPerSecond || 0);
+
+  if (
+    bytesPerSecond > 0 &&
+    percent > 0 &&
+    (percent > lastObservedPercent || transferred > lastObservedTransferred)
+  ) {
+    lastObservedPercent = percent;
+    lastObservedTransferred = transferred;
+    resetDownloadStallWatchdog(
+      'Installer download stalled (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+    );
   }
+
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-progress', {
-      percent: progressObj?.percent || 0,
-      transferred: progressObj?.transferred || 0,
-      total: progressObj?.total || 0,
-      bytesPerSecond: progressObj?.bytesPerSecond || 0,
+      percent,
+      transferred,
+      total,
+      bytesPerSecond,
     });
   }
 });
 
 autoUpdater.on('update-downloaded', (info) => {
   clearDownloadStallWatchdog();
+  isBinaryDownloadActive = false;
+  currentDownloadCancellationToken = null;
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-downloaded', {
       version: info?.version || '',
@@ -117,6 +377,8 @@ autoUpdater.on('update-downloaded', (info) => {
 
 autoUpdater.on('update-not-available', (info) => {
   clearDownloadStallWatchdog();
+  isBinaryDownloadActive = false;
+  currentDownloadCancellationToken = null;
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-not-available', info);
   }
@@ -124,7 +386,10 @@ autoUpdater.on('update-not-available', (info) => {
 
 autoUpdater.on('error', (err) => {
   clearDownloadStallWatchdog();
-  if (mainWindow && mainWindow.webContents) {
+  isBinaryDownloadActive = false;
+  currentDownloadCancellationToken = null;
+  if (/cancel/i.test(String(err?.message || ''))) return;
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-error', {
       fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
       message: err?.message || 'Auto-update check failed',
@@ -1154,25 +1419,24 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('hv:download-update', async () => {
-    if (!app.isPackaged) {
-      return { started: false, error: 'Download is only available in packaged desktop builds.' };
-    }
-    try {
-      resetDownloadStallWatchdog('Update download timed out after 15 seconds. Please download manually from GitHub Releases.');
-      await withUpdateTimeout(
-        autoUpdater.downloadUpdate(),
-        UPDATE_TIMEOUT_MS,
-        'Update download timed out after 15 seconds. Please download the latest installer manually.'
-      );
-      return { started: true };
-    } catch (err) {
-      clearDownloadStallWatchdog();
-      return {
-        started: false,
-        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
-        error: err?.message || 'Failed to download update',
-      };
-    }
+    return startStallGuardedBinaryDownload();
+  });
+
+  ipcMain.handle('hv:cancel-update-download', async () => {
+    cancelActiveBinaryDownload();
+    return { cancelled: true };
+  });
+
+  ipcMain.handle('hv:instant-web-reload', async () => {
+    return performInstantWebReload();
+  });
+
+  ipcMain.handle('hv:get-hosting-source-info', async () => {
+    return {
+      mode: activeWindowLoadMode,
+      activeUrl: activeLoadedUrl,
+      liveUrlCandidates: getLiveWebCandidates(),
+    };
   });
 
   ipcMain.handle('hv:install-update', () => {
@@ -1241,9 +1505,17 @@ function createWindow() {
   mainWindow.webContents.on('dom-ready', applyWindowZoom);
   mainWindow.webContents.on('did-finish-load', applyWindowZoom);
 
+  const allowedLiveOrigins = getAllowedLiveOrigins();
+
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error('Renderer failed to load:', errorCode, errorDescription, validatedURL);
     if (errorCode === -3) return; // Ignore intentional ERR_ABORTED navigations
+    const isRemoteHttp = /^https?:\/\//i.test(String(validatedURL || ''));
+    if (isRemoteHttp && !hasFallenBackToLocal) {
+      hasFallenBackToLocal = true;
+      loadLocalBundle();
+      return;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       const safeErr = String(errorDescription || 'Load failed').replace(/[<>&"]/g, '');
       const fallbackHtml = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:460px;padding:28px;border:1px solid #334155;border-radius:16px;background:#1e293b;text-align:center;"><h2 style="margin:0 0 10px;color:#fff;">HisabVeda ERP Startup Recovery</h2><p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">Unable to load desktop interface (${errorCode}: ${safeErr}).</p><button onclick="location.reload()" style="background:#4f46e5;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Reload App</button></div></body></html>`;
@@ -1260,13 +1532,9 @@ function createWindow() {
     }
   });
 
-  if (process.env.ELECTRON_START_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_START_URL);
-  } else if (app.isPackaged) {
-    mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
-  }
+  loadLiveWebOrFallback(false).catch(() => {
+    loadLocalBundle();
+  });
 
   // Runtime DevTools, Inspect-Element, Navigation Lockdown & Zoom Shortcuts
   mainWindow.webContents.on('devtools-opened', () => {
@@ -1314,6 +1582,7 @@ function createWindow() {
       const parsed = new URL(navigationUrl);
       if (parsed.protocol === 'app:' || parsed.protocol === 'file:' || parsed.protocol === 'data:') return;
       if (allowedOrigin && parsed.origin === allowedOrigin) return;
+      if (allowedLiveOrigins.has(parsed.origin)) return;
       event.preventDefault();
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
         shell.openExternal(parsed.toString()).catch(() => {});

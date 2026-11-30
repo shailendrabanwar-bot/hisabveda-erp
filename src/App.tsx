@@ -4625,6 +4625,13 @@ export default function App() {
                 </div>
                 <span className="font-mono text-[11px] font-bold">
                   {Math.min(100, Math.max(0, Math.round(desktopUpdateState.progress.percent || 0)))}%
+                  {desktopUpdateState.progress.bytesPerSecond
+                    ? ` • ${
+                        desktopUpdateState.progress.bytesPerSecond >= 1024 * 1024
+                          ? `${(desktopUpdateState.progress.bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`
+                          : `${Math.round(desktopUpdateState.progress.bytesPerSecond / 1024)} KB/s`
+                      }`
+                    : ''}
                 </span>
               </div>
             )}
@@ -4639,13 +4646,28 @@ export default function App() {
                 {isHindi ? 'अपडेट और रीस्टार्ट करें' : 'Update & Restart Now'}
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => setShowSoftwareUpdateModal(true)}
-                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer"
-              >
-                {isHindi ? 'प्रगति देखें' : 'View Progress'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.hisabvedaDesktop?.instantWebReload) {
+                      void window.hisabvedaDesktop.instantWebReload();
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer shadow"
+                >
+                  {isHindi ? 'इंस्टेंट अपडेट (रीलोड)' : 'Instant Update (Reload App)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSoftwareUpdateModal(true)}
+                  className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer"
+                >
+                  {isHindi ? 'प्रगति देखें' : 'View Progress'}
+                </button>
+              </>
             )}
             <button
               type="button"

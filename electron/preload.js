@@ -28,6 +28,9 @@ const desktopBridge = {
   getAppVersion: () => ipcRenderer.sendSync('hv:get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('hv:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('hv:download-update'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('hv:cancel-update-download'),
+  instantWebReload: () => ipcRenderer.invoke('hv:instant-web-reload'),
+  getHostingSourceInfo: () => ipcRenderer.invoke('hv:get-hosting-source-info'),
   installUpdate: () => ipcRenderer.invoke('hv:install-update'),
   onUpdateAvailable: (callback) => {
     const listener = (_e, info) => callback(info);
