@@ -97,10 +97,16 @@ jobs:
         shell: pwsh
         env:
           VITE_ELECTRON_BUILD: 'true'
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: |
+          $ErrorActionPreference = "Stop"
           npx vite build
           node scripts/obfuscate-build.mjs
           npx electron-builder --win --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath "dist-electron/latest.yml")) {
+            throw "electron-builder did not generate dist-electron/latest.yml."
+          }
 
       - name: Publish Binaries & Auto-Update Metadata to Public Releases Repo
         uses: softprops/action-gh-release@v2
@@ -114,6 +120,7 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            dist-electron/*.exe
-            dist-electron/*.exe.blockmap
+            dist-electron/HisabVeda-ERP-Setup-*.exe
+            dist-electron/HisabVeda-ERP-Setup-*.exe.blockmap
+            dist-electron/HisabVeda-ERP-Portable-*.exe
             dist-electron/latest.yml

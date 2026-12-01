@@ -150,7 +150,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
             const setupAsset =
               data.assets.find((a: any) =>
                 a && typeof a.name === 'string' &&
+                !a.name.toLowerCase().includes('portable') &&
                 a.name.toLowerCase().includes('setup') &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.browser_download_url
+              ) ||
+              data.assets.find((a: any) =>
+                a && typeof a.name === 'string' &&
+                !a.name.toLowerCase().includes('portable') &&
                 a.name.toLowerCase().endsWith('.exe') &&
                 a.browser_download_url
               ) ||

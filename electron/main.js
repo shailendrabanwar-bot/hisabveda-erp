@@ -50,6 +50,7 @@ function formatReleaseNotesText(rawNotes) {
 }
 
 const UPDATE_TIMEOUT_MS = 15000;
+const MIN_INSTALLER_SIZE_BYTES = 50 * 1024 * 1024;
 const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
 const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest';
@@ -154,6 +155,7 @@ async function fetchLatestGithubReleaseExe() {
           a &&
           typeof a.name === 'string' &&
           a.name.toLowerCase().endsWith('.exe') &&
+          !a.name.toLowerCase().includes('portable') &&
           a.name.toLowerCase().includes('setup') &&
           /\d+\.\d+\.\d+/.test(a.name) &&
           a.browser_download_url
@@ -163,7 +165,16 @@ async function fetchLatestGithubReleaseExe() {
           a &&
           typeof a.name === 'string' &&
           a.name.toLowerCase().endsWith('.exe') &&
+          !a.name.toLowerCase().includes('portable') &&
           a.name.toLowerCase().includes('setup') &&
+          a.browser_download_url
+      ) ||
+      assets.find(
+        (a) =>
+          a &&
+          typeof a.name === 'string' &&
+          a.name.toLowerCase().endsWith('.exe') &&
+          !a.name.toLowerCase().includes('portable') &&
           a.browser_download_url
       ) ||
       assets.find(
@@ -513,9 +524,38 @@ function registerNativeDownloadManager() {
 
       if (state === 'completed') {
         const finalPath = (typeof item.getSavePath === 'function' && item.getSavePath()) || savePath;
+        let diskSize = 0;
+        try {
+          diskSize = fs.existsSync(finalPath) ? fs.statSync(finalPath).size : 0;
+        } catch {
+          diskSize = 0;
+        }
         const finalTotal = Number(
-          item.getTotalBytes() || item.getReceivedBytes() || activeMeta?.releaseInfo?.size || 0
+          diskSize || item.getTotalBytes() || item.getReceivedBytes() || activeMeta?.releaseInfo?.size || 0
         );
+
+        if (finalTotal <= MIN_INSTALLER_SIZE_BYTES) {
+          downloadedInstallerPath = null;
+          try {
+            if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
+          } catch {
+            // ignore invalid installer cleanup error
+          }
+          const fallbackUrl =
+            activeMeta?.url ||
+            activeMeta?.releaseInfo?.releasePageUrl ||
+            GITHUB_RELEASES_FALLBACK_URL;
+          if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+            mainWindow.webContents.send('hv:update-error', {
+              stalled: true,
+              fallbackUrl,
+              downloadUrl: activeMeta?.url || '',
+              message: `Downloaded installer failed size verification (${(finalTotal / (1024 * 1024)).toFixed(1)} MB; expected > 50 MB). Click "Download .exe in Browser" or "Retry Download".`,
+            });
+          }
+          return;
+        }
+
         downloadedInstallerPath = finalPath;
 
         if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {

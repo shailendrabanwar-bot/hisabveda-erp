@@ -82,7 +82,7 @@ jobs:
           VITE_ELECTRON_BUILD: 'true'
           VITE_LICENSE_PUBLIC_KEY: ${{ vars.VITE_LICENSE_PUBLIC_KEY || 'k9ux0kyzL0C1lOC7QkRHxkY2ILtxX8j0FDb9NL4/VWs=' }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
-          VITE_WINDOWS_INSTALLER_URL: ${{ vars.VITE_WINDOWS_INSTALLER_URL || 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest/download/HisabVeda-Setup.exe' }}
+          VITE_WINDOWS_INSTALLER_URL: ${{ vars.VITE_WINDOWS_INSTALLER_URL || '' }}
         run: |
           set -e
           npx vite build
@@ -96,37 +96,22 @@ jobs:
           $ErrorActionPreference = "Stop"
           npx electron-builder --win --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Rename generated Setup .exe to HisabVeda-Setup.exe
-        shell: pwsh
-        run: |
-          $outputDir = "dist-electron"
-          $setupExe = Get-ChildItem -Path $outputDir -Filter "*Setup*.exe" -File | Select-Object -First 1
-          if (-not $setupExe) {
-            $setupExe = Get-ChildItem -Path $outputDir -Filter "*.exe" -File |
-              Where-Object { $_.Name -ne "HisabVeda-Setup.exe" } |
-              Select-Object -First 1
+          if (-not (Test-Path -LiteralPath "dist-electron/latest.yml")) {
+            throw "electron-builder did not generate dist-electron/latest.yml."
           }
-          if (-not $setupExe) {
-            throw "No .exe installer found inside $outputDir after electron-builder."
-          }
+          Get-ChildItem -Path "dist-electron"
 
-          $outputFull = (Resolve-Path -LiteralPath $outputDir).Path
-          $targetPath = Join-Path $outputFull "HisabVeda-Setup.exe"
-          if ($setupExe.FullName -ne $targetPath) {
-            Copy-Item -LiteralPath $setupExe.FullName -Destination $targetPath -Force
-          }
-          Write-Host "Prepared Windows installer asset: $targetPath (source: $($setupExe.Name))"
-          Get-ChildItem -Path $outputDir
-
-      - name: Upload HisabVeda-Setup.exe build artifact
+      - name: Upload Windows Installer build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: HisabVeda-Setup-${{ steps.meta.outputs.release_tag }}
-          path: dist-electron/HisabVeda-Setup.exe
+          name: HisabVeda-ERP-Setup-${{ steps.meta.outputs.release_tag }}
+          path: |
+            dist-electron/HisabVeda-ERP-Setup-*.exe
+            dist-electron/HisabVeda-ERP-Setup-*.exe.blockmap
+            dist-electron/latest.yml
           if-no-files-found: error
 
-      - name: Attach HisabVeda-Setup.exe to GitHub Release
+      - name: Attach Windows Installer & latest.yml to GitHub Release
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -136,6 +121,7 @@ jobs:
           make_latest: true
           generate_release_notes: true
           files: |
-            dist-electron/HisabVeda-Setup.exe
             dist-electron/HisabVeda-ERP-Setup-*.exe
+            dist-electron/HisabVeda-ERP-Setup-*.exe.blockmap
+            dist-electron/HisabVeda-ERP-Portable-*.exe
             dist-electron/latest.yml

@@ -47,11 +47,16 @@
     },
     "win": {
       "icon": "public/hv-icon.ico",
-      "artifactName": "HisabVeda-ERP-Setup-${version}.${ext}",
       "target": [
         "nsis",
         "portable"
       ]
+    },
+    "nsis": {
+      "artifactName": "HisabVeda-ERP-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "HisabVeda-ERP-Portable-${version}.${ext}"
     }
   },
   "type": "module",
