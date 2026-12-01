@@ -88,6 +88,29 @@ function compareSemverSimple(a, b) {
   return 0;
 }
 
+function extractSemverFromText(raw) {
+  const match = String(raw || '').match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+  return match ? match[1] : null;
+}
+
+function isStrictlyNewerReleaseAsset(releaseInfo, currentVersion) {
+  if (!releaseInfo || !releaseInfo.version) return false;
+  if (compareSemverSimple(releaseInfo.version, currentVersion) <= 0) {
+    return false;
+  }
+  const assetVer = extractSemverFromText(releaseInfo.assetName);
+  if (assetVer && compareSemverSimple(assetVer, currentVersion) <= 0) {
+    return false;
+  }
+  if (!assetVer && releaseInfo.downloadUrl) {
+    const urlMatch = String(releaseInfo.downloadUrl).match(/\/download\/v?(\d+\.\d+\.\d+(?:\.\d+)?)\//i);
+    if (urlMatch && compareSemverSimple(urlMatch[1], currentVersion) <= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isAllowedGithubDownloadUrl(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || '').trim());
@@ -126,6 +149,15 @@ async function fetchLatestGithubReleaseExe() {
     const cleanVersion = rawTag.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '');
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const exeAsset =
+      assets.find(
+        (a) =>
+          a &&
+          typeof a.name === 'string' &&
+          a.name.toLowerCase().endsWith('.exe') &&
+          a.name.toLowerCase().includes('setup') &&
+          /\d+\.\d+\.\d+/.test(a.name) &&
+          a.browser_download_url
+      ) ||
       assets.find(
         (a) =>
           a &&
@@ -500,6 +532,12 @@ function registerNativeDownloadManager() {
           });
         }
 
+        const attemptedVersion =
+          activeMeta?.releaseInfo?.version ||
+          extractSemverFromText(finalPath) ||
+          extractSemverFromText(activeMeta?.url);
+        recordAttemptedUpdateVersion(attemptedVersion, finalPath);
+
         setTimeout(() => {
           shell
             .openPath(finalPath)
@@ -583,6 +621,23 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
       started: false,
       fallbackUrl: releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
       error: 'No .exe installer asset was found in the latest GitHub Release. Use "Download .exe in Browser" or "Instant Update".',
+    };
+  }
+
+  const currentVersion = app.getVersion();
+  const effectiveReleaseInfo = releaseInfo || {
+    version: extractSemverFromText(targetDownloadUrl),
+    assetName: path.basename(targetDownloadUrl.split('?')[0] || ''),
+    downloadUrl: targetDownloadUrl,
+  };
+  if (
+    effectiveReleaseInfo?.version &&
+    !isStrictlyNewerReleaseAsset(effectiveReleaseInfo, currentVersion)
+  ) {
+    return {
+      started: false,
+      fallbackUrl: releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
+      error: `Installer version (${effectiveReleaseInfo.version}) is not newer than installed v${currentVersion}.`,
     };
   }
 
@@ -833,7 +888,62 @@ function getStoragePaths() {
     dbFile: path.join(dataDir, 'hisabveda-db.json'),
     vaultFile: path.join(dataDir, '.hv-security-vault.json'),
     licenseFile: path.join(dataDir, 'hisabveda-license.json'),
+    updateStateFile: path.join(dataDir, 'update-state.json'),
   };
+}
+
+function readUpdateState() {
+  try {
+    const { updateStateFile } = getStoragePaths();
+    if (!fs.existsSync(updateStateFile)) return {};
+    const parsed = JSON.parse(fs.readFileSync(updateStateFile, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUpdateState(patch) {
+  try {
+    const { updateStateFile } = getStoragePaths();
+    const prev = readUpdateState();
+    const next = { ...prev, ...patch };
+    writeJsonAtomic(updateStateFile, next);
+    return next;
+  } catch {
+    return {};
+  }
+}
+
+function recordAttemptedUpdateVersion(versionStr, installerPath) {
+  const cleanVer = String(versionStr || '')
+    .trim()
+    .replace(/^v+/i, '');
+  if (!cleanVer) return;
+  writeUpdateState({
+    lastAttemptedUpdateVersion: cleanVer,
+    lastAttemptedAt: new Date().toISOString(),
+    lastInstallerPath: installerPath || '',
+  });
+}
+
+function hasUpdateAlreadyBeenAttempted(targetVersion, currentVersion) {
+  const state = readUpdateState();
+  const attempted = String(state?.lastAttemptedUpdateVersion || '')
+    .trim()
+    .replace(/^v+/i, '');
+  if (!attempted) return null;
+  if (compareSemverSimple(currentVersion, attempted) >= 0) {
+    writeUpdateState({ lastAttemptedUpdateVersion: '' });
+    return null;
+  }
+  const cleanTarget = String(targetVersion || '')
+    .trim()
+    .replace(/^v+/i, '');
+  if (cleanTarget && compareSemverSimple(cleanTarget, attempted) <= 0) {
+    return attempted;
+  }
+  return null;
 }
 
 function ensureDir(dirPath) {
@@ -1915,8 +2025,13 @@ function registerIpcHandlers() {
     const currentVersion = app.getVersion();
     const latest = await fetchLatestGithubReleaseExe();
     if (latest && latest.version) {
-      const updateAvailable = compareSemverSimple(latest.version, currentVersion) > 0;
+      const updateAvailable = isStrictlyNewerReleaseAsset(latest, currentVersion);
+      const attemptedVer = updateAvailable ? hasUpdateAlreadyBeenAttempted(latest.version, currentVersion) : null;
+      const updateFailed = Boolean(attemptedVer);
       const resolvedUrl = latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL;
+      const failureMsg = updateFailed
+        ? `Previous update to v${attemptedVer} did not advance installed version (still v${currentVersion}). Use "Update Failed / Retry" or download manually.`
+        : null;
       if (updateAvailable && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
         mainWindow.webContents.send('hv:update-available', {
           version: latest.version,
@@ -1924,16 +2039,22 @@ function registerIpcHandlers() {
           downloadUrl: latest.downloadUrl,
           assetName: latest.assetName,
           fallbackUrl: resolvedUrl,
+          updateFailed,
+          lastAttemptedUpdateVersion: attemptedVer,
+          ...(failureMsg ? { message: failureMsg } : {}),
         });
       }
       return {
         updateAvailable,
+        updateFailed,
+        lastAttemptedUpdateVersion: attemptedVer,
         currentVersion,
         version: latest.version,
         downloadUrl: latest.downloadUrl,
         assetName: latest.assetName,
         releaseNotes: latest.releaseNotes,
         fallbackUrl: resolvedUrl,
+        ...(failureMsg ? { message: failureMsg } : {}),
       };
     }
 
@@ -1970,6 +2091,10 @@ function registerIpcHandlers() {
   ipcMain.handle('hv:install-update', () => {
     if (downloadedInstallerPath && fs.existsSync(downloadedInstallerPath)) {
       const installerToRun = downloadedInstallerPath;
+      const attemptedVer =
+        latestResolvedReleaseInfo?.version ||
+        extractSemverFromText(installerToRun);
+      recordAttemptedUpdateVersion(attemptedVer, installerToRun);
       setImmediate(() => {
         shell
           .openPath(installerToRun)
@@ -2232,20 +2357,35 @@ app.whenReady().then(() => {
     setTimeout(() => {
       fetchLatestGithubReleaseExe()
         .then((latest) => {
+          const currentVersion = app.getVersion();
           if (
             latest &&
-            latest.version &&
-            compareSemverSimple(latest.version, app.getVersion()) > 0 &&
+            isStrictlyNewerReleaseAsset(latest, currentVersion) &&
             mainWindow &&
             !mainWindow.isDestroyed() &&
             mainWindow.webContents
           ) {
+            const attemptedVer = hasUpdateAlreadyBeenAttempted(latest.version, currentVersion);
+            const fallbackUrl = latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL;
+            if (attemptedVer) {
+              mainWindow.webContents.send('hv:update-available', {
+                version: latest.version,
+                releaseNotes: latest.releaseNotes,
+                downloadUrl: latest.downloadUrl,
+                assetName: latest.assetName,
+                fallbackUrl,
+                updateFailed: true,
+                lastAttemptedUpdateVersion: attemptedVer,
+                message: `Update to v${attemptedVer} was previously attempted, but the app is still running v${currentVersion}. Click "Update Failed / Retry" to try again manually.`,
+              });
+              return;
+            }
             mainWindow.webContents.send('hv:update-available', {
               version: latest.version,
               releaseNotes: latest.releaseNotes,
               downloadUrl: latest.downloadUrl,
               assetName: latest.assetName,
-              fallbackUrl: latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
+              fallbackUrl,
             });
             if (latest.downloadUrl) {
               void startStallGuardedBinaryDownload(latest.downloadUrl);

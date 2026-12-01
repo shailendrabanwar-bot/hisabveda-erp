@@ -55,6 +55,10 @@ jobs:
             RAW_TAG="${{ github.ref_name }}"
             VERSION=$(node -p "String(process.argv[1] || '').trim().replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" "$RAW_TAG" | tr -d '\r\n')
             TAG_NAME="v${VERSION}"
+            CURRENT_PKG_VER=$(node -p "require('./package.json').version" | tr -d '\r\n')
+            if [ "$CURRENT_PKG_VER" != "$VERSION" ]; then
+              npm version "${VERSION}" --no-git-tag-version --allow-same-version || true
+            fi
           else
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
               BUMP_TYPE="${{ inputs.bump || 'patch' }}"

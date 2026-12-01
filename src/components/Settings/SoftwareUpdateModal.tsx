@@ -2,9 +2,11 @@ import {
   APP_VERSION_TAG,
   GITHUB_RELEASES_API_URL,
   GITHUB_RELEASES_LATEST_PAGE_URL,
+  LAST_ATTEMPTED_UPDATE_STORAGE_KEY,
   getDisplayAppVersion,
   compareSemver,
   normalizeVersionTag,
+  isStrictlyNewerReleaseAsset,
 } from '../../utils/version';
 import {
   applyUpdateAndClearBrowserCaches,
@@ -28,6 +30,7 @@ export interface DesktopUpdateState {
   assetName?: string | null;
   progress: DesktopUpdateProgress | null;
   downloaded: boolean;
+  updateFailed?: boolean;
   error: string | null;
 }
 
@@ -81,7 +84,22 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [webUpdateReady, setWebUpdateReady] = useState(false);
   const [isApplyingWebUpdate, setIsApplyingWebUpdate] = useState(false);
   const [downloadStalled, setDownloadStalled] = useState(false);
+  const [updateFailed, setUpdateFailed] = useState(Boolean(desktopUpdateState?.updateFailed));
   const [hostingMode, setHostingMode] = useState<string | null>(null);
+
+  const readStoredAttemptedVersion = (): string | null => {
+    try {
+      const raw = localStorage.getItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+      if (!raw) return null;
+      if (compareSemver(currentVersion, raw) >= 0) {
+        localStorage.removeItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+        return null;
+      }
+      return raw;
+    } catch {
+      return null;
+    }
+  };
 
   const resolveLatestGithubExeAsset = async (): Promise<{
     version: string | null;
@@ -98,6 +116,15 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
         const assets = Array.isArray(release?.assets) ? release.assets : [];
         const exeAsset =
+          assets.find(
+            (a: any) =>
+              a &&
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.exe') &&
+              a.name.toLowerCase().includes('setup') &&
+              /\d+\.\d+\.\d+/.test(a.name) &&
+              a.browser_download_url
+          ) ||
           assets.find(
             (a: any) =>
               a &&
@@ -159,11 +186,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [resolvedExeUrl]);
 
   useEffect(() => {
+    readStoredAttemptedVersion();
+  }, [currentVersion]);
+
+  useEffect(() => {
     if (!desktopUpdateState) return;
     if (desktopUpdateState.available) setUpdateAvailable(true);
     if (desktopUpdateState.version) setNewVersion(desktopUpdateState.version);
     if (desktopUpdateState.downloadUrl) setResolvedExeUrl(desktopUpdateState.downloadUrl);
     if (desktopUpdateState.assetName) setResolvedExeName(desktopUpdateState.assetName);
+    if (typeof desktopUpdateState.updateFailed === 'boolean') {
+      setUpdateFailed(desktopUpdateState.updateFailed);
+    }
     if (desktopUpdateState.progress) {
       setDownloadProgress(desktopUpdateState.progress);
       if (
@@ -171,18 +205,20 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         (desktopUpdateState.progress.bytesPerSecond || 0) > 0
       ) {
         setDownloadStalled(false);
+        setUpdateFailed(false);
       }
     }
     if (desktopUpdateState.downloaded) {
       setUpdateDownloaded(true);
       setDownloadStalled(false);
+      setUpdateFailed(false);
     }
     if (desktopUpdateState.error) setStatusMessage(desktopUpdateState.error);
   }, [desktopUpdateState]);
 
   // 15-second stall watchdog if download stays at 0% or 0 B/s
   useEffect(() => {
-    if (!isDesktop || !updateAvailable || updateDownloaded) {
+    if (!isDesktop || !updateAvailable || updateDownloaded || updateFailed) {
       setDownloadStalled(false);
       return;
     }
@@ -195,7 +231,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       setDownloadStalled(true);
     }, 15000);
     return () => window.clearTimeout(timer);
-  }, [isDesktop, updateAvailable, updateDownloaded, downloadProgress?.percent, downloadProgress?.transferred, downloadProgress?.bytesPerSecond]);
+  }, [isDesktop, updateAvailable, updateDownloaded, updateFailed, downloadProgress?.percent, downloadProgress?.transferred, downloadProgress?.bytesPerSecond]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -206,18 +242,30 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : 'Latest Release';
       const dlUrl = info?.downloadUrl ? String(info.downloadUrl) : null;
       const dlName = info?.assetName ? String(info.assetName) : null;
+      const storedAttempted = readStoredAttemptedVersion();
+      const failedPreviously =
+        Boolean(info?.updateFailed) ||
+        Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0 && compareSemver(ver, currentVersion) > 0);
+      const failureMsg = failedPreviously
+        ? info?.message ||
+          (isHindi
+            ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें या ब्राउज़र से .exe डाउनलोड करें।`
+            : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" or download the .exe manually.`)
+        : null;
       setUpdateAvailable(true);
       setIsUpToDate(false);
-      setStatusMessage(null);
+      setUpdateFailed(failedPreviously);
+      setStatusMessage(failureMsg);
       setNewVersion(ver);
       if (dlUrl) setResolvedExeUrl(dlUrl);
       if (dlName) setResolvedExeName(dlName);
       onSyncUpdateState?.({
         available: true,
         version: ver,
+        updateFailed: failedPreviously,
         ...(dlUrl ? { downloadUrl: dlUrl } : {}),
         ...(dlName ? { assetName: dlName } : {}),
-        error: null,
+        error: failureMsg,
       });
     });
     if (typeof offAvailable === 'function') cleanups.push(offAvailable);
@@ -236,10 +284,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
     const offDownloaded = desktop?.onUpdateDownloaded?.((info: any) => {
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : newVersion;
+      if (ver) {
+        try {
+          localStorage.setItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY, normalizeVersionTag(ver));
+        } catch {
+          // ignore localStorage error
+        }
+      }
       setUpdateDownloaded(true);
+      setUpdateFailed(false);
       setDownloadProgress((prev) => ({ ...(prev || {}), percent: 100 }));
       if (ver) setNewVersion(ver);
-      onSyncUpdateState?.({ downloaded: true, ...(ver ? { version: ver } : {}) });
+      onSyncUpdateState?.({ downloaded: true, updateFailed: false, ...(ver ? { version: ver } : {}) });
     });
     if (typeof offDownloaded === 'function') cleanups.push(offDownloaded);
 
@@ -301,7 +357,9 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
   const handleRetryDesktopDownload = async () => {
     setDownloadStalled(false);
+    setUpdateFailed(false);
     setStatusMessage(null);
+    onSyncUpdateState?.({ updateFailed: false, error: null });
     if (isDesktop && window.hisabvedaDesktop?.downloadUpdate) {
       let targetUrl = resolvedExeUrl;
       if (!targetUrl) {
@@ -311,6 +369,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       const res = await window.hisabvedaDesktop.downloadUpdate(targetUrl || undefined);
       if (!res?.started && res?.error) {
         setDownloadStalled(true);
+        setUpdateFailed(true);
         setStatusMessage(res.error);
       }
     } else {
@@ -414,20 +473,33 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
       const hasNewerExe =
         Boolean(res?.updateAvailable) ||
-        Boolean(candidateVer && compareSemver(candidateVer, currentVersion) > 0);
+        isStrictlyNewerReleaseAsset(candidateVer, currentVersion, candidateName, candidateUrl);
 
       if (hasNewerExe && candidateVer) {
         const ver = `v${String(candidateVer).replace(/^v/i, '')}`;
+        const storedAttempted = readStoredAttemptedVersion();
+        const failedPreviously =
+          Boolean(res?.updateFailed) ||
+          Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0);
+        const failureMsg = failedPreviously
+          ? res?.message ||
+            (isHindi
+              ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें।`
+              : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" to install manually.`)
+          : null;
         setUpdateAvailable(true);
         setNewVersion(ver);
+        setUpdateFailed(failedPreviously);
+        setStatusMessage(failureMsg);
         onSyncUpdateState?.({
           available: true,
           version: ver,
+          updateFailed: failedPreviously,
           ...(candidateUrl ? { downloadUrl: candidateUrl } : {}),
           ...(candidateName ? { assetName: candidateName } : {}),
-          error: null,
+          error: failureMsg,
         });
-        if (candidateUrl && window.hisabvedaDesktop?.downloadUpdate) {
+        if (!failedPreviously && candidateUrl && window.hisabvedaDesktop?.downloadUpdate) {
           void window.hisabvedaDesktop.downloadUpdate(candidateUrl);
         }
       } else {
@@ -451,6 +523,13 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   };
 
   const handleInstallAndRestart = async () => {
+    if (newVersion) {
+      try {
+        localStorage.setItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY, normalizeVersionTag(newVersion));
+      } catch {
+        // ignore localStorage error
+      }
+    }
     if (isDesktop && window.hisabvedaDesktop?.installUpdate) {
       await window.hisabvedaDesktop.installUpdate();
     } else {
@@ -613,11 +692,19 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
             <div className="space-y-3 hv-pill-indigo border rounded-xl p-4">
               <div className="flex items-center justify-between text-xs text-[var(--text-primary)]">
                 <span className="font-bold flex items-center gap-2">
-                  <Download className="w-4 h-4 animate-bounce" />
+                  {updateFailed ? (
+                    <AlertCircle className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Download className="w-4 h-4 animate-bounce" />
+                  )}
                   <span>
-                    {isHindi
-                      ? `नया अपडेट ${newVersion || ''} डाउनलोड हो रहा है...`
-                      : `Software Update Available (${newVersion || ''}) — Downloading...`}
+                    {updateFailed
+                      ? (isHindi
+                          ? `अपडेट विफल (${newVersion || ''}) — मैन्युअल पुनः प्रयास आवश्यक`
+                          : `Update Failed (${newVersion || ''}) — Manual Retry Required`)
+                      : (isHindi
+                          ? `नया अपडेट ${newVersion || ''} डाउनलोड हो रहा है...`
+                          : `Software Update Available (${newVersion || ''}) — Downloading...`)}
                   </span>
                 </span>
                 <span className="font-mono font-bold tabular-nums">{percentRounded}%</span>
@@ -638,7 +725,9 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 <span>
                   {downloadProgress?.bytesPerSecond
                     ? formatSpeed(downloadProgress.bytesPerSecond)
-                    : (isHindi ? 'कनेक्ट हो रहा है (0 KB/s)...' : '0 KB/s (connecting...)')}
+                    : updateFailed
+                      ? (isHindi ? 'स्वतः डाउनलोड रोका गया' : 'Auto-download paused')
+                      : (isHindi ? 'कनेक्ट हो रहा है (0 KB/s)...' : '0 KB/s (connecting...)')}
                 </span>
               </div>
 
@@ -675,13 +764,19 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 <button
                   type="button"
                   onClick={handleRetryDesktopDownload}
-                  className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className={`px-3.5 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                    updateFailed
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white hv-keep-white shadow'
+                      : 'hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
+                  }`}
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>
-                    {downloadStalled
-                      ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
-                      : (isHindi ? '.exe डाउनलोड शुरू करें' : 'Download Installer (.exe)')}
+                    {updateFailed
+                      ? (isHindi ? 'अपडेट विफल / पुनः प्रयास करें' : 'Update Failed / Retry')
+                      : downloadStalled
+                        ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
+                        : (isHindi ? '.exe डाउनलोड शुरू करें' : 'Download Installer (.exe)')}
                   </span>
                 </button>
               </div>

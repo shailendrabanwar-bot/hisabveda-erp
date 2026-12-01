@@ -34,6 +34,35 @@ export function getDisplayAppVersion(): string {
   return APP_VERSION_TAG;
 }
 
+export const LAST_ATTEMPTED_UPDATE_STORAGE_KEY = 'hv_last_attempted_update_version';
+
+export function extractSemverFromText(raw?: string | null): string | null {
+  const match = String(raw || '').match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+  return match ? match[1] : null;
+}
+
+export function isStrictlyNewerReleaseAsset(
+  releaseVersion: string | null | undefined,
+  currentVersion: string,
+  assetName?: string | null,
+  downloadUrl?: string | null
+): boolean {
+  if (!releaseVersion || compareSemver(releaseVersion, currentVersion) <= 0) {
+    return false;
+  }
+  const assetVer = extractSemverFromText(assetName);
+  if (assetVer && compareSemver(assetVer, currentVersion) <= 0) {
+    return false;
+  }
+  if (!assetVer && downloadUrl) {
+    const urlTagMatch = String(downloadUrl).match(/\/download\/v?(\d+\.\d+\.\d+(?:\.\d+)?)\//i);
+    if (urlTagMatch && compareSemver(urlTagMatch[1], currentVersion) <= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function compareSemver(a: string, b: string): number {
   const pa = String(a || '')
     .replace(/^v/i, '')

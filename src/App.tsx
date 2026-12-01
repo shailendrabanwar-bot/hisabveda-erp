@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { APP_VERSION_TAG, getDisplayAppVersion } from './utils/version';
+import {
+  APP_VERSION_TAG,
+  LAST_ATTEMPTED_UPDATE_STORAGE_KEY,
+  getDisplayAppVersion,
+  compareSemver,
+  normalizeVersionTag,
+} from './utils/version';
 import { AppData, SalesInvoice, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer } from './types';
 import {
   applySalesInvoiceStockAndBatchChanges,
@@ -677,6 +683,7 @@ export default function App() {
     assetName: null,
     progress: null,
     downloaded: false,
+    updateFailed: false,
     error: null,
   });
   const [showConfigureModal, setShowConfigureModal] = useState(false);
@@ -722,18 +729,43 @@ export default function App() {
   useEffect(() => {
     const desktop = window.hisabvedaDesktop;
     if (!desktop?.isDesktopApp) return;
+
+    const currentVer = getDisplayAppVersion();
+    try {
+      const storedAttempted = localStorage.getItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+      if (storedAttempted && compareSemver(currentVer, storedAttempted) >= 0) {
+        localStorage.removeItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore localStorage error
+    }
+
     const cleanups: Array<() => void> = [];
 
     const offAvailable = desktop.onUpdateAvailable?.((info: any) => {
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : 'Latest';
+      let storedAttempted: string | null = null;
+      try {
+        storedAttempted = localStorage.getItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+      } catch {
+        storedAttempted = null;
+      }
+      const failedPreviously =
+        Boolean(info?.updateFailed) ||
+        Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0 && compareSemver(ver, currentVer) > 0);
+      const failureMsg = failedPreviously
+        ? info?.message ||
+          `Previous update to ${ver} did not advance installed version (still ${currentVer}). Click "Update Failed / Retry" to install manually.`
+        : null;
       setDismissedUpdateBanner(false);
       setDesktopUpdateState((prev) => ({
         ...prev,
         available: true,
         version: ver,
+        updateFailed: failedPreviously,
         ...(info?.downloadUrl ? { downloadUrl: String(info.downloadUrl) } : {}),
         ...(info?.assetName ? { assetName: String(info.assetName) } : {}),
-        error: null,
+        error: failureMsg,
       }));
     });
     if (typeof offAvailable === 'function') cleanups.push(offAvailable);
@@ -742,6 +774,8 @@ export default function App() {
       setDesktopUpdateState((prev) => ({
         ...prev,
         available: true,
+        updateFailed: false,
+        error: null,
         progress: {
           percent: prog?.percent || 0,
           transferred: prog?.transferred || 0,
@@ -754,11 +788,19 @@ export default function App() {
 
     const offDownloaded = desktop.onUpdateDownloaded?.((info: any) => {
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : null;
+      if (ver) {
+        try {
+          localStorage.setItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY, normalizeVersionTag(ver));
+        } catch {
+          // ignore localStorage error
+        }
+      }
       setDismissedUpdateBanner(false);
       setDesktopUpdateState((prev) => ({
         ...prev,
         available: true,
         downloaded: true,
+        updateFailed: false,
         version: ver || prev.version,
         progress: { ...(prev.progress || {}), percent: 100 },
       }));
@@ -768,6 +810,7 @@ export default function App() {
     const offError = desktop.onUpdateError?.((err: any) => {
       setDesktopUpdateState((prev) => ({
         ...prev,
+        updateFailed: true,
         error: err?.message || 'Auto-update error',
       }));
     });
@@ -4664,6 +4707,8 @@ export default function App() {
           <div className="flex items-center gap-2.5 min-w-0">
             {desktopUpdateState.downloaded ? (
               <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : desktopUpdateState.updateFailed ? (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             ) : (
               <Download className="w-4 h-4 animate-bounce shrink-0" />
             )}
@@ -4672,11 +4717,15 @@ export default function App() {
                 ? (isHindi
                     ? `नया सॉफ्टवेयर अपडेट (${desktopUpdateState.version || 'Latest'}) इंस्टॉल करने के लिए तैयार है!`
                     : `Software Update Available (${desktopUpdateState.version || 'Latest'}) — Ready to Install!`)
-                : (isHindi
-                    ? `नया सॉफ्टवेयर अपडेट (${desktopUpdateState.version || 'Latest'}) डाउनलोड हो रहा है...`
-                    : `Software Update Available (${desktopUpdateState.version || 'Latest'}) — Downloading...`)}
+                : desktopUpdateState.updateFailed
+                  ? (isHindi
+                      ? `सॉफ्टवेयर अपडेट विफल (${desktopUpdateState.version || 'Latest'}) — मैन्युअल पुनः प्रयास करें`
+                      : `Software Update Failed (${desktopUpdateState.version || 'Latest'}) — Manual Retry Required`)
+                  : (isHindi
+                      ? `नया सॉफ्टवेयर अपडेट (${desktopUpdateState.version || 'Latest'}) डाउनलोड हो रहा है...`
+                      : `Software Update Available (${desktopUpdateState.version || 'Latest'}) — Downloading...`)}
             </span>
-            {!desktopUpdateState.downloaded && desktopUpdateState.progress && (
+            {!desktopUpdateState.downloaded && !desktopUpdateState.updateFailed && desktopUpdateState.progress && (
               <div className="flex items-center gap-2">
                 <div className="w-28 hv-progress-track rounded-full h-2 overflow-hidden border border-[var(--border-subtle)]">
                   <div
@@ -4710,6 +4759,18 @@ export default function App() {
               </button>
             ) : (
               <>
+                {desktopUpdateState.updateFailed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDesktopUpdateState((prev) => ({ ...prev, updateFailed: false, error: null }));
+                      void window.hisabvedaDesktop?.downloadUpdate?.(desktopUpdateState.downloadUrl || undefined);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer shadow"
+                  >
+                    {isHindi ? 'अपडेट विफल / पुनः प्रयास करें' : 'Update Failed / Retry'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -4728,7 +4789,9 @@ export default function App() {
                   onClick={() => setShowSoftwareUpdateModal(true)}
                   className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer"
                 >
-                  {isHindi ? 'प्रगति देखें' : 'View Progress'}
+                  {desktopUpdateState.updateFailed
+                    ? (isHindi ? 'विकल्प देखें' : 'Update Options')
+                    : (isHindi ? 'प्रगति देखें' : 'View Progress')}
                 </button>
               </>
             )}

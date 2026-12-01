@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Resolve release tag
+      - name: Resolve release tag & sync package.json version
         id: meta
         shell: bash
         run: |
@@ -60,9 +60,14 @@ jobs:
             RAW_TAG=$(node -p "require('./package.json').version" | tr -d '\r\n')
           fi
           VERSION=$(node -p "const s = String(process.argv[1] || '').trim().replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, ''); s || String(require('./package.json').version).trim().replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" "$RAW_TAG" | tr -d '\r\n')
+          CURRENT_PKG_VER=$(node -p "require('./package.json').version" | tr -d '\r\n')
+          if [ "$CURRENT_PKG_VER" != "$VERSION" ]; then
+            echo "Syncing package.json version from ${CURRENT_PKG_VER} to ${VERSION}"
+            npm version "${VERSION}" --no-git-tag-version --allow-same-version
+          fi
           TAG="v${VERSION}"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG}"
+          echo "Resolved release tag: ${TAG} (package.json=$(node -p "require('./package.json').version" | tr -d '\r\n'))"
 
       - name: Install dependencies
         shell: bash
