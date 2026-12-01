@@ -85,6 +85,22 @@ export async function pauseFirestoreForQuota(): Promise<void> {
   }
 }
 
+export async function disableFirestoreNetwork(): Promise<void> {
+  try {
+    await disableNetwork(db);
+  } catch {
+    // ignore
+  }
+}
+
+export async function enableFirestoreNetwork(): Promise<void> {
+  try {
+    await enableNetwork(db);
+  } catch {
+    // ignore
+  }
+}
+
 export async function resumeFirestoreFromQuota(): Promise<void> {
   quotaPausedInMemory = false;
   if (typeof window !== 'undefined') {
@@ -167,6 +183,7 @@ export function handleFirestoreError(
 // Connection test helper
 export async function testFirestoreConnection(): Promise<boolean> {
   if (isFirestoreQuotaPaused()) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
@@ -178,11 +195,11 @@ export async function testFirestoreConnection(): Promise<boolean> {
     if (error?.code === 'not-found' || error?.code === 'permission-denied') {
       return true;
     }
-    if (error?.message?.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.', error.message);
-    } else {
-      console.warn('Firestore connection health check notice:', error?.message);
+    const msg = String(error?.message || '');
+    if (msg.includes('the client is offline') || msg.includes('offline')) {
+      return false;
     }
+    console.warn('Firestore connection health check notice:', msg);
     return false;
   }
 }

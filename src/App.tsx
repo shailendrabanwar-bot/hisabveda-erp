@@ -92,10 +92,11 @@ const isDynamicImportError = (err: unknown): boolean => {
   );
 };
 
-const ensureDevServerAwake = async (forceProbe = false): Promise<void> => {
+const ensureDevServerAwake = async (forceProbe = false, isAuthenticated = true): Promise<void> => {
   if (typeof window === 'undefined') return;
   if (window.location.protocol === 'file:' || Boolean((window as any).hisabvedaDesktop)) return;
-  if (!forceProbe && Date.now() - lastServerReadyAt < 10_000) return;
+  if (!isAuthenticated) return; // Do not poll /api/health on public landing page
+  if (!forceProbe && Date.now() - lastServerReadyAt < 60_000) return;
 
   if (inFlightServerProbe) {
     return inFlightServerProbe;
@@ -144,9 +145,10 @@ const runQueuedLazyLoad = <T,>(fn: () => Promise<T>): Promise<T> =>
 
 const loadWithRetry = async (
   loader: () => Promise<Record<string, any>>,
-  retries = 3
+  retries = 3,
+  isAuthenticated = true
 ): Promise<Record<string, any>> => {
-  await ensureDevServerAwake(false);
+  await ensureDevServerAwake(false, isAuthenticated);
   const backoffMs = [400, 900, 1800];
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -157,7 +159,7 @@ const loadWithRetry = async (
       if (isDynamicImportError(err)) {
         // Wait until backend/Vite responds with JSON (not nginx "Starting Server..." HTML),
         // then perform a loop-guarded reload so Chromium clears its cached failed module-map entry.
-        await ensureDevServerAwake(true);
+        await ensureDevServerAwake(true, isAuthenticated);
         try {
           const lastReload = Number(sessionStorage.getItem('hv_chunk_reload_at') || '0');
           if (Date.now() - lastReload > 15_000) {
@@ -263,6 +265,8 @@ import {
   isFirestoreQuotaError,
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
+  disableFirestoreNetwork,
+  enableFirestoreNetwork,
 } from './lib/firebase';
 import {
   canAccessTab,
@@ -350,7 +354,16 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(() => !data.pinRequired || !data.securityPin);
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
-  const pwaUpdater = useAppUpdater();
+  const isAuthenticated = Boolean(sessionUser && firebaseUser);
+  const pwaUpdater = useAppUpdater(isAuthenticated);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      void disableFirestoreNetwork();
+    } else {
+      void enableFirestoreNetwork();
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const syncAppConfig = () => {

@@ -9,7 +9,7 @@ import {
 const UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000; // Every 5 minutes
 const FOCUS_THROTTLE_MS = 30 * 1000; // Prevent burst checks on rapid tab switching
 
-export function useAppUpdater() {
+export function useAppUpdater(isAuthenticated = true) {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [latestBuildKey, setLatestBuildKey] = useState<string | null>(null);
@@ -65,12 +65,19 @@ export function useAppUpdater() {
       }
     });
 
-    // Startup check immediately after initial mount
+    // Startup check immediately after initial mount (single-shot on landing page)
     const startupTimer = window.setTimeout(() => {
       void runCheck(true);
     }, 600);
 
-    // Periodic background check every 5 minutes
+    if (!isAuthenticated) {
+      return () => {
+        isMounted = false;
+        window.clearTimeout(startupTimer);
+      };
+    }
+
+    // Periodic background check every 5 minutes (authenticated only)
     const intervalId = window.setInterval(() => {
       void runCheck(true);
     }, UPDATE_POLL_INTERVAL_MS);
@@ -91,7 +98,7 @@ export function useAppUpdater() {
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
-  }, [runCheck]);
+  }, [runCheck, isAuthenticated]);
 
   const dismissUpdate = useCallback(() => {
     setDismissedBuildKey(latestBuildKey || 'dismissed');
