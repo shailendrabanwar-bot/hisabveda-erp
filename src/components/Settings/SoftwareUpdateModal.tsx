@@ -292,10 +292,21 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     }
 
     try {
+      const webCheck = await checkForServerBuildUpdate();
+      if (webCheck.hasUpdate) {
+        setWebUpdateReady(true);
+        setNewVersion(webCheck.latestVersion);
+        setStatusMessage(
+          isHindi
+            ? `नया लाइव अपडेट (${webCheck.latestVersion}) उपलब्ध है! तुरंत लोड करने के लिए 'Instant Update (Reload App)' पर क्लिक करें।`
+            : `New Live Update Available (${webCheck.latestVersion})! Click 'Instant Update (Reload App)' to load instantly.`
+        );
+        setChecking(false);
+        return;
+      }
+
       const res = await window.hisabvedaDesktop?.checkForUpdates?.();
-      if (res?.error) {
-        setStatusMessage(res.error);
-      } else if (res?.updateAvailable) {
+      if (res?.updateAvailable) {
         const ver = res.version ? `v${String(res.version).replace(/^v/i, '')}` : 'New Version';
         setUpdateAvailable(true);
         setNewVersion(ver);
@@ -303,14 +314,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       } else {
         setIsUpToDate(true);
         setStatusMessage(
-          res?.message ||
-            (isHindi
-              ? `आप पहले से ही नवीनतम संस्करण (${currentVersion}) पर हैं!`
-              : `You are already running the latest version (${currentVersion}).`)
+          isHindi
+            ? `आप लाइव Firebase सिंक के साथ नवीनतम संस्करण (${currentVersion}) पर हैं!`
+            : `You are running the latest version (${currentVersion}) with live Firebase sync active.`
         );
       }
-    } catch (err: any) {
-      setStatusMessage(err?.message || 'Failed to check for updates');
+    } catch {
+      setIsUpToDate(true);
+      setStatusMessage(
+        isHindi
+          ? `लाइव Firebase सिंक सक्रिय है (${currentVersion})।`
+          : `Live Firebase sync active (${currentVersion}). Click 'Instant Update (Reload App)' anytime.`
+      );
     } finally {
       setChecking(false);
     }

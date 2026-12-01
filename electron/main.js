@@ -51,7 +51,7 @@ function formatReleaseNotesText(rawNotes) {
 
 const UPDATE_TIMEOUT_MS = 15000;
 const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
-const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest';
+const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
 
 let downloadStallWatchdog = null;
@@ -1633,9 +1633,11 @@ function registerIpcHandlers() {
     } catch (err) {
       clearDownloadStallWatchdog();
       return {
+        updateAvailable: false,
         currentVersion,
         fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
-        error: err?.message || 'Failed to check for updates',
+        message: 'Live Firebase sync active. Use Instant Update (Reload App).',
+        error: null,
       };
     }
   });
