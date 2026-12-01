@@ -1,9 +1,9 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync } = require('child_process');
 const nacl = require('tweetnacl');
 const { autoUpdater, CancellationToken } = require('electron-updater');
 
@@ -57,7 +57,9 @@ const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
 
 let downloadStallWatchdog = null;
 let currentDownloadCancellationToken = null;
-let currentDownloadAbortController = null;
+let currentDownloadItem = null;
+let pendingNativeDownload = null;
+let isNativeDownloadManagerRegistered = false;
 let isBinaryDownloadActive = false;
 let lastObservedPercent = 0;
 let lastObservedTransferred = 0;
@@ -341,13 +343,14 @@ function clearDownloadStallWatchdog() {
 function cancelActiveBinaryDownload() {
   clearDownloadStallWatchdog();
   isBinaryDownloadActive = false;
-  if (currentDownloadAbortController) {
+  pendingNativeDownload = null;
+  if (currentDownloadItem) {
     try {
-      currentDownloadAbortController.abort();
+      currentDownloadItem.cancel();
     } catch {
-      // ignore abort error
+      // ignore cancellation error
     }
-    currentDownloadAbortController = null;
+    currentDownloadItem = null;
   }
   if (currentDownloadCancellationToken) {
     try {
@@ -387,140 +390,163 @@ function resetDownloadStallWatchdog(reasonLabel) {
   }, UPDATE_TIMEOUT_MS);
 }
 
-async function downloadExeFromDirectUrl(directUrl, releaseInfo) {
-  const abortController = new AbortController();
-  currentDownloadAbortController = abortController;
-  const assetName =
-    (releaseInfo?.assetName && releaseInfo.assetName.replace(/[^a-zA-Z0-9._-]/g, '_')) ||
-    'HisabVeda-Setup.exe';
-  const targetPath = path.join(app.getPath('temp'), assetName);
-  const tmpPath = `${targetPath}.${Date.now()}.part`;
+function registerNativeDownloadManager() {
+  if (isNativeDownloadManagerRegistered) return;
+  isNativeDownloadManagerRegistered = true;
 
-  try {
-    const response = await net.fetch(directUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: abortController.signal,
-      headers: {
-        'User-Agent': 'HisabVeda-ERP-Desktop',
-      },
-    });
-    if (!response.ok || !response.body) {
-      throw new Error(`Release installer download returned status ${response.status}`);
+  session.defaultSession.on('will-download', (_event, item) => {
+    const urlChain = typeof item.getURLChain === 'function' ? item.getURLChain() : [];
+    const itemUrl = typeof item.getURL === 'function' ? item.getURL() : '';
+    const isTrackedUpdateDownload =
+      Boolean(pendingNativeDownload) ||
+      (isBinaryDownloadActive &&
+        (isAllowedGithubDownloadUrl(itemUrl) || urlChain.some((u) => isAllowedGithubDownloadUrl(u))));
+
+    if (!isTrackedUpdateDownload) {
+      return;
     }
 
-    const totalBytes = Number(response.headers.get('content-length') || releaseInfo?.size || 0);
-    const reader = response.body.getReader();
-    const writeStream = fs.createWriteStream(tmpPath);
-    let transferred = 0;
+    const activeMeta = pendingNativeDownload || {
+      url: itemUrl,
+      releaseInfo: latestResolvedReleaseInfo,
+    };
+    pendingNativeDownload = null;
+    currentDownloadItem = item;
+
+    const rawFileName =
+      activeMeta?.releaseInfo?.assetName ||
+      (typeof item.getFilename === 'function' ? item.getFilename() : '') ||
+      'HisabVeda-ERP-Setup.exe';
+    const safeFileName = String(rawFileName).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const finalFileName = safeFileName.toLowerCase().endsWith('.exe')
+      ? safeFileName
+      : `${safeFileName}.exe`;
+
+    const tempDir = app.getPath('temp');
+    let savePath = path.join(tempDir, finalFileName);
+    try {
+      if (fs.existsSync(savePath)) {
+        fs.unlinkSync(savePath);
+      }
+    } catch {
+      savePath = path.join(tempDir, `${Date.now()}-${finalFileName}`);
+    }
+    item.setSavePath(savePath);
+
     let windowStartMs = Date.now();
     let windowStartBytes = 0;
 
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
+    item.on('updated', (_updateEvent, state) => {
+      if (state !== 'progressing') return;
 
-        await new Promise((resolve, reject) => {
-          const canContinue = writeStream.write(Buffer.from(value), (err) => {
-            if (err) reject(err);
-          });
-          if (canContinue) {
-            resolve();
-          } else {
-            writeStream.once('drain', resolve);
-          }
+      const receivedBytes = Number(item.getReceivedBytes() || 0);
+      const itemTotalBytes = Number(item.getTotalBytes() || 0);
+      const totalBytes = itemTotalBytes > 0 ? itemTotalBytes : Number(activeMeta?.releaseInfo?.size || 0);
+      const now = Date.now();
+      const elapsedSec = Math.max(0.25, (now - windowStartMs) / 1000);
+      const bytesPerSecond = Math.max(0, Math.round((receivedBytes - windowStartBytes) / elapsedSec));
+
+      if (now - windowStartMs >= 1000) {
+        windowStartMs = now;
+        windowStartBytes = receivedBytes;
+      }
+
+      const percent = totalBytes > 0 ? Math.min(99, (receivedBytes / totalBytes) * 100) : 0;
+
+      if (receivedBytes > lastObservedTransferred) {
+        lastObservedPercent = percent;
+        lastObservedTransferred = receivedBytes;
+        resetDownloadStallWatchdog(
+          'Installer download stalled (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+        );
+      }
+
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.send('hv:update-progress', {
+          percent,
+          transferred: receivedBytes,
+          total: totalBytes,
+          bytesPerSecond,
         });
+      }
+    });
 
-        transferred += value.byteLength;
-        const now = Date.now();
-        const elapsedSec = Math.max(0.25, (now - windowStartMs) / 1000);
-        const bytesPerSecond = Math.round((transferred - windowStartBytes) / elapsedSec);
-        const percent = totalBytes > 0 ? Math.min(99, (transferred / totalBytes) * 100) : 0;
+    item.once('done', (_doneEvent, state) => {
+      clearDownloadStallWatchdog();
+      isBinaryDownloadActive = false;
+      pendingNativeDownload = null;
+      if (currentDownloadItem === item) {
+        currentDownloadItem = null;
+      }
 
-        if (now - windowStartMs >= 1000) {
-          windowStartMs = now;
-          windowStartBytes = transferred;
-        }
-
-        if (
-          transferred > lastObservedTransferred &&
-          (bytesPerSecond > 0 || transferred > 0)
-        ) {
-          lastObservedPercent = percent;
-          lastObservedTransferred = transferred;
-          resetDownloadStallWatchdog(
-            'Installer download stalled (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
-          );
-        }
+      if (state === 'completed') {
+        const finalPath = (typeof item.getSavePath === 'function' && item.getSavePath()) || savePath;
+        const finalTotal = Number(
+          item.getTotalBytes() || item.getReceivedBytes() || activeMeta?.releaseInfo?.size || 0
+        );
+        downloadedInstallerPath = finalPath;
 
         if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
           mainWindow.webContents.send('hv:update-progress', {
-            percent,
-            transferred,
-            total: totalBytes,
-            bytesPerSecond,
+            percent: 100,
+            transferred: finalTotal,
+            total: finalTotal,
+            bytesPerSecond: 0,
+          });
+          mainWindow.webContents.send('hv:update-downloaded', {
+            version: activeMeta?.releaseInfo?.version || '',
+            releaseNotes: activeMeta?.releaseInfo?.releaseNotes || '',
+            installerPath: finalPath,
           });
         }
+
+        setTimeout(() => {
+          shell
+            .openPath(finalPath)
+            .then((openErr) => {
+              if (openErr) {
+                console.error('Failed to launch downloaded installer:', openErr);
+                if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+                  mainWindow.webContents.send('hv:update-error', {
+                    fallbackUrl:
+                      activeMeta?.url ||
+                      activeMeta?.releaseInfo?.releasePageUrl ||
+                      GITHUB_RELEASES_FALLBACK_URL,
+                    downloadUrl: activeMeta?.url || '',
+                    message: `Installer downloaded, but Windows could not open it automatically: ${openErr}`,
+                  });
+                }
+                return;
+              }
+              setTimeout(() => {
+                app.quit();
+              }, 300);
+            })
+            .catch((err) => {
+              console.error('Error launching installer:', err);
+            });
+        }, 350);
+        return;
       }
 
-      await new Promise((resolve, reject) => {
-        writeStream.end((err) => (err ? reject(err) : resolve()));
-      });
-    } catch (streamErr) {
-      try {
-        writeStream.destroy();
-      } catch {
-        // ignore
+      if (state === 'cancelled') {
+        return;
       }
-      try {
-        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-      } catch {
-        // ignore
+
+      const fallbackUrl =
+        activeMeta?.url ||
+        activeMeta?.releaseInfo?.releasePageUrl ||
+        GITHUB_RELEASES_FALLBACK_URL;
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.send('hv:update-error', {
+          stalled: true,
+          fallbackUrl,
+          downloadUrl: activeMeta?.url || '',
+          message: `Installer download ${state || 'failed'}. Use "Download .exe in Browser" or "Retry Download".`,
+        });
       }
-      throw streamErr;
-    }
-
-    try {
-      if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
-    } catch {
-      // ignore old file removal error
-    }
-    fs.renameSync(tmpPath, targetPath);
-    downloadedInstallerPath = targetPath;
-    clearDownloadStallWatchdog();
-    isBinaryDownloadActive = false;
-    currentDownloadAbortController = null;
-
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-      mainWindow.webContents.send('hv:update-progress', {
-        percent: 100,
-        transferred: totalBytes || transferred,
-        total: totalBytes || transferred,
-        bytesPerSecond: 0,
-      });
-      mainWindow.webContents.send('hv:update-downloaded', {
-        version: releaseInfo?.version || '',
-        releaseNotes: releaseInfo?.releaseNotes || '',
-        installerPath: targetPath,
-      });
-    }
-  } catch (err) {
-    clearDownloadStallWatchdog();
-    isBinaryDownloadActive = false;
-    currentDownloadAbortController = null;
-    const msg = String(err?.message || '');
-    if (abortController.signal.aborted || /abort|cancel/i.test(msg)) return;
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-      mainWindow.webContents.send('hv:update-error', {
-        stalled: true,
-        fallbackUrl: directUrl || releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
-        downloadUrl: directUrl || '',
-        message: msg || 'Failed to download installer automatically.',
-      });
-    }
-  }
+    });
+  });
 }
 
 async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
@@ -528,6 +554,12 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
     return {
       started: false,
       error: 'Download is only available in packaged desktop builds.',
+    };
+  }
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) {
+    return {
+      started: false,
+      error: 'Desktop application window is not ready.',
     };
   }
   if (isBinaryDownloadActive) {
@@ -538,8 +570,8 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
   }
 
   let releaseInfo = latestResolvedReleaseInfo;
-  if (!releaseInfo?.downloadUrl && (!explicitDownloadUrl || !isAllowedGithubDownloadUrl(explicitDownloadUrl))) {
-    releaseInfo = await fetchLatestGithubReleaseExe();
+  if (!releaseInfo?.downloadUrl || !explicitDownloadUrl || !isAllowedGithubDownloadUrl(explicitDownloadUrl)) {
+    releaseInfo = (await fetchLatestGithubReleaseExe()) || releaseInfo;
   }
 
   const targetDownloadUrl =
@@ -554,15 +586,21 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
     };
   }
 
+  registerNativeDownloadManager();
   isBinaryDownloadActive = true;
   lastObservedPercent = 0;
   lastObservedTransferred = 0;
   downloadedInstallerPath = null;
+  pendingNativeDownload = {
+    url: targetDownloadUrl,
+    releaseInfo,
+    startedAt: Date.now(),
+  };
   resetDownloadStallWatchdog(
     'Installer download stalled at 0% (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
   );
 
-  void downloadExeFromDirectUrl(targetDownloadUrl, releaseInfo);
+  mainWindow.webContents.downloadURL(targetDownloadUrl);
 
   return {
     started: true,
@@ -1933,16 +1971,14 @@ function registerIpcHandlers() {
     if (downloadedInstallerPath && fs.existsSync(downloadedInstallerPath)) {
       const installerToRun = downloadedInstallerPath;
       setImmediate(() => {
-        try {
-          const child = spawn(installerToRun, [], {
-            detached: true,
-            stdio: 'ignore',
-          });
-          child.unref();
-          app.quit();
-        } catch {
-          shell.openPath(installerToRun).finally(() => app.quit());
-        }
+        shell
+          .openPath(installerToRun)
+          .then((openErr) => {
+            if (!openErr) {
+              setTimeout(() => app.quit(), 300);
+            }
+          })
+          .catch(() => {});
       });
       return;
     }
@@ -2185,6 +2221,7 @@ function registerDistProtocol() {
 
 app.whenReady().then(() => {
   registerDistProtocol();
+  registerNativeDownloadManager();
   loadOrInitVault();
   evaluateAndUpdateClock(Date.now());
   loadOrRecoverDb();
@@ -2210,6 +2247,9 @@ app.whenReady().then(() => {
               assetName: latest.assetName,
               fallbackUrl: latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
             });
+            if (latest.downloadUrl) {
+              void startStallGuardedBinaryDownload(latest.downloadUrl);
+            }
           }
         })
         .catch(() => {});
