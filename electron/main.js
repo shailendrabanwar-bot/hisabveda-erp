@@ -10,6 +10,15 @@ const { autoUpdater, CancellationToken } = require('electron-updater');
 autoUpdater.logger = console;
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = true;
+try {
+  autoUpdater.setFeedURL({
+    provider: 'github',
+    owner: 'shailendrabanwar-bot',
+    repo: 'hisabveda-erp',
+  });
+} catch {
+  // ignore feed url setup error
+}
 
 function formatReleaseNotesText(rawNotes) {
   if (!rawNotes) return '';
