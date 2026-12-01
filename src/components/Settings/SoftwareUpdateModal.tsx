@@ -24,6 +24,8 @@ export interface DesktopUpdateProgress {
 export interface DesktopUpdateState {
   available: boolean;
   version: string | null;
+  downloadUrl?: string | null;
+  assetName?: string | null;
   progress: DesktopUpdateProgress | null;
   downloaded: boolean;
   error: string | null;
@@ -68,6 +70,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [checking, setChecking] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(Boolean(desktopUpdateState?.available));
   const [newVersion, setNewVersion] = useState<string | null>(desktopUpdateState?.version || null);
+  const [resolvedExeUrl, setResolvedExeUrl] = useState<string | null>(desktopUpdateState?.downloadUrl || null);
+  const [resolvedExeName, setResolvedExeName] = useState<string | null>(desktopUpdateState?.assetName || null);
   const [downloadProgress, setDownloadProgress] = useState<DesktopUpdateProgress | null>(
     desktopUpdateState?.progress || null
   );
@@ -79,6 +83,66 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [downloadStalled, setDownloadStalled] = useState(false);
   const [hostingMode, setHostingMode] = useState<string | null>(null);
 
+  const resolveLatestGithubExeAsset = async (): Promise<{
+    version: string | null;
+    downloadUrl: string | null;
+    assetName: string | null;
+  }> => {
+    try {
+      const res = await fetch(GITHUB_RELEASES_API_URL, {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      });
+      if (res.ok) {
+        const release = await res.json();
+        const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
+        const assets = Array.isArray(release?.assets) ? release.assets : [];
+        const exeAsset =
+          assets.find(
+            (a: any) =>
+              a &&
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.exe') &&
+              a.name.toLowerCase().includes('setup') &&
+              a.browser_download_url
+          ) ||
+          assets.find(
+            (a: any) =>
+              a &&
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.exe') &&
+              a.browser_download_url
+          );
+        const browserUrl = exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : null;
+        const assetName = exeAsset?.name ? String(exeAsset.name) : null;
+        if (browserUrl) {
+          setResolvedExeUrl(browserUrl);
+          setResolvedExeName(assetName);
+        }
+        return { version: latestTag, downloadUrl: browserUrl, assetName };
+      }
+    } catch {
+      // ignore GitHub fetch error and try Electron main bridge fallback
+    }
+    if (isDesktop && window.hisabvedaDesktop?.getLatestReleaseInfo) {
+      try {
+        const info = await window.hisabvedaDesktop.getLatestReleaseInfo();
+        if (info?.downloadUrl) {
+          setResolvedExeUrl(info.downloadUrl);
+          setResolvedExeName(info.assetName || null);
+        }
+        return {
+          version: info?.version ? normalizeVersionTag(info.version) : null,
+          downloadUrl: info?.downloadUrl || null,
+          assetName: info?.assetName || null,
+        };
+      } catch {
+        // ignore IPC error
+      }
+    }
+    return { version: null, downloadUrl: null, assetName: null };
+  };
+
   useEffect(() => {
     if (!isDesktop) return;
     window.hisabvedaDesktop?.getHostingSourceInfo?.()
@@ -89,9 +153,17 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [isDesktop]);
 
   useEffect(() => {
+    if (!resolvedExeUrl) {
+      void resolveLatestGithubExeAsset();
+    }
+  }, [resolvedExeUrl]);
+
+  useEffect(() => {
     if (!desktopUpdateState) return;
     if (desktopUpdateState.available) setUpdateAvailable(true);
     if (desktopUpdateState.version) setNewVersion(desktopUpdateState.version);
+    if (desktopUpdateState.downloadUrl) setResolvedExeUrl(desktopUpdateState.downloadUrl);
+    if (desktopUpdateState.assetName) setResolvedExeName(desktopUpdateState.assetName);
     if (desktopUpdateState.progress) {
       setDownloadProgress(desktopUpdateState.progress);
       if (
@@ -132,11 +204,21 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
     const offAvailable = desktop?.onUpdateAvailable?.((info: any) => {
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : 'Latest Release';
+      const dlUrl = info?.downloadUrl ? String(info.downloadUrl) : null;
+      const dlName = info?.assetName ? String(info.assetName) : null;
       setUpdateAvailable(true);
       setIsUpToDate(false);
       setStatusMessage(null);
       setNewVersion(ver);
-      onSyncUpdateState?.({ available: true, version: ver, error: null });
+      if (dlUrl) setResolvedExeUrl(dlUrl);
+      if (dlName) setResolvedExeName(dlName);
+      onSyncUpdateState?.({
+        available: true,
+        version: ver,
+        ...(dlUrl ? { downloadUrl: dlUrl } : {}),
+        ...(dlName ? { assetName: dlName } : {}),
+        error: null,
+      });
     });
     if (typeof offAvailable === 'function') cleanups.push(offAvailable);
 
@@ -175,6 +257,9 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     const offError = desktop?.onUpdateError?.((err: any) => {
       setChecking(false);
       setDownloadStalled(true);
+      if (err?.downloadUrl) {
+        setResolvedExeUrl(String(err.downloadUrl));
+      }
       setStatusMessage(err?.message || 'Unable to download update automatically right now.');
     });
     if (typeof offError === 'function') cleanups.push(offError);
@@ -185,10 +270,16 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
 
   const handleOpenManualGithubDownload = async () => {
+    let targetUrl = resolvedExeUrl;
+    if (!targetUrl) {
+      const latest = await resolveLatestGithubExeAsset();
+      targetUrl = latest.downloadUrl;
+    }
+    const finalUrl = targetUrl || GITHUB_RELEASES_LATEST_PAGE_URL;
     if (isDesktop && window.hisabvedaDesktop?.openExternalUrl) {
-      await window.hisabvedaDesktop.openExternalUrl(GITHUB_RELEASES_LATEST_PAGE_URL);
+      await window.hisabvedaDesktop.openExternalUrl(finalUrl);
     } else {
-      window.open(GITHUB_RELEASES_LATEST_PAGE_URL, '_blank', 'noopener,noreferrer');
+      window.open(finalUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -212,7 +303,12 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     setDownloadStalled(false);
     setStatusMessage(null);
     if (isDesktop && window.hisabvedaDesktop?.downloadUpdate) {
-      const res = await window.hisabvedaDesktop.downloadUpdate();
+      let targetUrl = resolvedExeUrl;
+      if (!targetUrl) {
+        const latest = await resolveLatestGithubExeAsset();
+        targetUrl = latest.downloadUrl;
+      }
+      const res = await window.hisabvedaDesktop.downloadUpdate(targetUrl || undefined);
       if (!res?.started && res?.error) {
         setDownloadStalled(true);
         setStatusMessage(res.error);
@@ -292,7 +388,11 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     }
 
     try {
-      const webCheck = await checkForServerBuildUpdate();
+      const [webCheck, githubLatest] = await Promise.all([
+        checkForServerBuildUpdate(),
+        resolveLatestGithubExeAsset(),
+      ]);
+
       if (webCheck.hasUpdate) {
         setWebUpdateReady(true);
         setNewVersion(webCheck.latestVersion);
@@ -306,11 +406,30 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       }
 
       const res = await window.hisabvedaDesktop?.checkForUpdates?.();
-      if (res?.updateAvailable) {
-        const ver = res.version ? `v${String(res.version).replace(/^v/i, '')}` : 'New Version';
+      const candidateVer = res?.version || githubLatest.version;
+      const candidateUrl = res?.downloadUrl || githubLatest.downloadUrl;
+      const candidateName = res?.assetName || githubLatest.assetName;
+      if (candidateUrl) setResolvedExeUrl(candidateUrl);
+      if (candidateName) setResolvedExeName(candidateName);
+
+      const hasNewerExe =
+        Boolean(res?.updateAvailable) ||
+        Boolean(candidateVer && compareSemver(candidateVer, currentVersion) > 0);
+
+      if (hasNewerExe && candidateVer) {
+        const ver = `v${String(candidateVer).replace(/^v/i, '')}`;
         setUpdateAvailable(true);
         setNewVersion(ver);
-        onSyncUpdateState?.({ available: true, version: ver, error: null });
+        onSyncUpdateState?.({
+          available: true,
+          version: ver,
+          ...(candidateUrl ? { downloadUrl: candidateUrl } : {}),
+          ...(candidateName ? { assetName: candidateName } : {}),
+          error: null,
+        });
+        if (candidateUrl && window.hisabvedaDesktop?.downloadUpdate) {
+          void window.hisabvedaDesktop.downloadUpdate(candidateUrl);
+        }
       } else {
         setIsUpToDate(true);
         setStatusMessage(
@@ -538,7 +657,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                   </span>
                 </button>
                 <a
-                  href={GITHUB_RELEASES_LATEST_PAGE_URL}
+                  href={resolvedExeUrl || GITHUB_RELEASES_LATEST_PAGE_URL}
+                  download={resolvedExeName || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => {
@@ -552,16 +672,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                     {isHindi ? 'ब्राउज़र में .exe डाउनलोड करें' : 'Download .exe in Browser'}
                   </span>
                 </a>
-                {downloadStalled && (
-                  <button
-                    type="button"
-                    onClick={handleRetryDesktopDownload}
-                    className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'पुनः प्रयास करें' : 'Retry Download'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleRetryDesktopDownload}
+                  className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>
+                    {downloadStalled
+                      ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
+                      : (isHindi ? '.exe डाउनलोड शुरू करें' : 'Download Installer (.exe)')}
+                  </span>
+                </button>
               </div>
 
               {(downloadStalled || statusMessage) && (

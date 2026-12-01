@@ -92,8 +92,9 @@ export interface HisabVedaDesktopBridge {
   openExternalUrl?: (url: string) => Promise<boolean>;
   flushSync: (payload: { storageKey?: string; data?: any; settings?: any }) => boolean;
   getAppVersion?: () => string;
-  checkForUpdates?: () => Promise<{ updateAvailable?: boolean; currentVersion?: string; version?: string; releaseNotes?: string; fallbackUrl?: string; error?: string; message?: string }>;
-  downloadUpdate?: () => Promise<{ started: boolean; fallbackUrl?: string; error?: string }>;
+  checkForUpdates?: () => Promise<{ updateAvailable?: boolean; currentVersion?: string; version?: string; downloadUrl?: string; assetName?: string; releaseNotes?: string; fallbackUrl?: string; error?: string; message?: string }>;
+  getLatestReleaseInfo?: () => Promise<{ version?: string; downloadUrl?: string; assetName?: string; releasePageUrl?: string; releaseNotes?: string } | null>;
+  downloadUpdate?: (downloadUrl?: string) => Promise<{ started: boolean; downloadUrl?: string; fallbackUrl?: string; error?: string }>;
   cancelUpdateDownload?: () => Promise<{ cancelled: boolean }>;
   instantWebReload?: () => Promise<{ reloaded: boolean; mode: string; url: string }>;
   getHostingSourceInfo?: () => Promise<{ mode: string; activeUrl: string; liveUrlCandidates: string[] }>;

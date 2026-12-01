@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const nacl = require('tweetnacl');
 const { autoUpdater, CancellationToken } = require('electron-updater');
 
@@ -51,17 +51,112 @@ function formatReleaseNotesText(rawNotes) {
 
 const UPDATE_TIMEOUT_MS = 15000;
 const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
+const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
 
 let downloadStallWatchdog = null;
 let currentDownloadCancellationToken = null;
+let currentDownloadAbortController = null;
 let isBinaryDownloadActive = false;
 let lastObservedPercent = 0;
 let lastObservedTransferred = 0;
+let latestResolvedReleaseInfo = null;
+let downloadedInstallerPath = null;
 let activeWindowLoadMode = 'local-bundle';
 let activeLoadedUrl = '';
 let hasFallenBackToLocal = false;
+
+function compareSemverSimple(a, b) {
+  const pa = String(a || '')
+    .replace(/^v+/i, '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '')
+    .replace(/^v+/i, '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+function isAllowedGithubDownloadUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      (host === 'github.com' && parsed.pathname.toLowerCase().startsWith('/shailendrabanwar-bot/hisabveda-erp/')) ||
+      host.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchLatestGithubReleaseExe() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(GITHUB_RELEASES_API_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/vnd.github.v3+json',
+        'User-Agent': 'HisabVeda-ERP-Desktop',
+      },
+    });
+    if (!res.ok) {
+      return latestResolvedReleaseInfo;
+    }
+    const release = await res.json();
+    if (!release || typeof release !== 'object') {
+      return latestResolvedReleaseInfo;
+    }
+    const rawTag = String(release.tag_name || '').trim();
+    const cleanVersion = rawTag.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '');
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const exeAsset =
+      assets.find(
+        (a) =>
+          a &&
+          typeof a.name === 'string' &&
+          a.name.toLowerCase().endsWith('.exe') &&
+          a.name.toLowerCase().includes('setup') &&
+          a.browser_download_url
+      ) ||
+      assets.find(
+        (a) =>
+          a &&
+          typeof a.name === 'string' &&
+          a.name.toLowerCase().endsWith('.exe') &&
+          a.browser_download_url
+      );
+
+    const resolved = {
+      version: cleanVersion || '',
+      tagName: cleanVersion ? `v${cleanVersion}` : rawTag,
+      downloadUrl: exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : '',
+      assetName: exeAsset?.name ? String(exeAsset.name) : '',
+      size: Number(exeAsset?.size || 0),
+      releasePageUrl: release.html_url ? String(release.html_url) : GITHUB_RELEASES_FALLBACK_URL,
+      releaseNotes: formatReleaseNotesText(release.body || ''),
+    };
+    latestResolvedReleaseInfo = resolved;
+    return resolved;
+  } catch {
+    return latestResolvedReleaseInfo;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function readFirebaseProjectId() {
   const candidates = [
@@ -246,6 +341,14 @@ function clearDownloadStallWatchdog() {
 function cancelActiveBinaryDownload() {
   clearDownloadStallWatchdog();
   isBinaryDownloadActive = false;
+  if (currentDownloadAbortController) {
+    try {
+      currentDownloadAbortController.abort();
+    } catch {
+      // ignore abort error
+    }
+    currentDownloadAbortController = null;
+  }
   if (currentDownloadCancellationToken) {
     try {
       currentDownloadCancellationToken.cancel();
@@ -261,11 +364,16 @@ function resetDownloadStallWatchdog(reasonLabel) {
   downloadStallWatchdog = setTimeout(() => {
     downloadStallWatchdog = null;
     cancelActiveBinaryDownload();
+    const resolvedFallback =
+      latestResolvedReleaseInfo?.downloadUrl ||
+      latestResolvedReleaseInfo?.releasePageUrl ||
+      GITHUB_RELEASES_FALLBACK_URL;
     if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
       mainWindow.webContents.send('hv:update-error', {
         stalled: true,
         autoReloaded: true,
-        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+        fallbackUrl: resolvedFallback,
+        downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
         message:
           reasonLabel ||
           'Update download stalled at 0% / 0 B/s for 15 seconds. Cancelled binary download and triggered instant web reload.',
@@ -279,42 +387,188 @@ function resetDownloadStallWatchdog(reasonLabel) {
   }, UPDATE_TIMEOUT_MS);
 }
 
-function startStallGuardedBinaryDownload() {
+async function downloadExeFromDirectUrl(directUrl, releaseInfo) {
+  const abortController = new AbortController();
+  currentDownloadAbortController = abortController;
+  const assetName =
+    (releaseInfo?.assetName && releaseInfo.assetName.replace(/[^a-zA-Z0-9._-]/g, '_')) ||
+    'HisabVeda-Setup.exe';
+  const targetPath = path.join(app.getPath('temp'), assetName);
+  const tmpPath = `${targetPath}.${Date.now()}.part`;
+
+  try {
+    const response = await net.fetch(directUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: abortController.signal,
+      headers: {
+        'User-Agent': 'HisabVeda-ERP-Desktop',
+      },
+    });
+    if (!response.ok || !response.body) {
+      throw new Error(`Release installer download returned status ${response.status}`);
+    }
+
+    const totalBytes = Number(response.headers.get('content-length') || releaseInfo?.size || 0);
+    const reader = response.body.getReader();
+    const writeStream = fs.createWriteStream(tmpPath);
+    let transferred = 0;
+    let windowStartMs = Date.now();
+    let windowStartBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+
+        await new Promise((resolve, reject) => {
+          const canContinue = writeStream.write(Buffer.from(value), (err) => {
+            if (err) reject(err);
+          });
+          if (canContinue) {
+            resolve();
+          } else {
+            writeStream.once('drain', resolve);
+          }
+        });
+
+        transferred += value.byteLength;
+        const now = Date.now();
+        const elapsedSec = Math.max(0.25, (now - windowStartMs) / 1000);
+        const bytesPerSecond = Math.round((transferred - windowStartBytes) / elapsedSec);
+        const percent = totalBytes > 0 ? Math.min(99, (transferred / totalBytes) * 100) : 0;
+
+        if (now - windowStartMs >= 1000) {
+          windowStartMs = now;
+          windowStartBytes = transferred;
+        }
+
+        if (
+          transferred > lastObservedTransferred &&
+          (bytesPerSecond > 0 || transferred > 0)
+        ) {
+          lastObservedPercent = percent;
+          lastObservedTransferred = transferred;
+          resetDownloadStallWatchdog(
+            'Installer download stalled (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+          );
+        }
+
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+          mainWindow.webContents.send('hv:update-progress', {
+            percent,
+            transferred,
+            total: totalBytes,
+            bytesPerSecond,
+          });
+        }
+      }
+
+      await new Promise((resolve, reject) => {
+        writeStream.end((err) => (err ? reject(err) : resolve()));
+      });
+    } catch (streamErr) {
+      try {
+        writeStream.destroy();
+      } catch {
+        // ignore
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+      throw streamErr;
+    }
+
+    try {
+      if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+    } catch {
+      // ignore old file removal error
+    }
+    fs.renameSync(tmpPath, targetPath);
+    downloadedInstallerPath = targetPath;
+    clearDownloadStallWatchdog();
+    isBinaryDownloadActive = false;
+    currentDownloadAbortController = null;
+
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+      mainWindow.webContents.send('hv:update-progress', {
+        percent: 100,
+        transferred: totalBytes || transferred,
+        total: totalBytes || transferred,
+        bytesPerSecond: 0,
+      });
+      mainWindow.webContents.send('hv:update-downloaded', {
+        version: releaseInfo?.version || '',
+        releaseNotes: releaseInfo?.releaseNotes || '',
+        installerPath: targetPath,
+      });
+    }
+  } catch (err) {
+    clearDownloadStallWatchdog();
+    isBinaryDownloadActive = false;
+    currentDownloadAbortController = null;
+    const msg = String(err?.message || '');
+    if (abortController.signal.aborted || /abort|cancel/i.test(msg)) return;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+      mainWindow.webContents.send('hv:update-error', {
+        stalled: true,
+        fallbackUrl: directUrl || releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
+        downloadUrl: directUrl || '',
+        message: msg || 'Failed to download installer automatically.',
+      });
+    }
+  }
+}
+
+async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
   if (!app.isPackaged) {
-    return Promise.resolve({
+    return {
       started: false,
       error: 'Download is only available in packaged desktop builds.',
-    });
+    };
   }
   if (isBinaryDownloadActive) {
-    return Promise.resolve({ started: true });
+    return {
+      started: true,
+      downloadUrl: latestResolvedReleaseInfo?.downloadUrl || explicitDownloadUrl || '',
+    };
   }
+
+  let releaseInfo = latestResolvedReleaseInfo;
+  if (!releaseInfo?.downloadUrl && (!explicitDownloadUrl || !isAllowedGithubDownloadUrl(explicitDownloadUrl))) {
+    releaseInfo = await fetchLatestGithubReleaseExe();
+  }
+
+  const targetDownloadUrl =
+    (explicitDownloadUrl && isAllowedGithubDownloadUrl(explicitDownloadUrl) ? explicitDownloadUrl : '') ||
+    (releaseInfo?.downloadUrl && isAllowedGithubDownloadUrl(releaseInfo.downloadUrl) ? releaseInfo.downloadUrl : '');
+
+  if (!targetDownloadUrl) {
+    return {
+      started: false,
+      fallbackUrl: releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
+      error: 'No .exe installer asset was found in the latest GitHub Release. Use "Download .exe in Browser" or "Instant Update".',
+    };
+  }
+
   isBinaryDownloadActive = true;
   lastObservedPercent = 0;
   lastObservedTransferred = 0;
-  currentDownloadCancellationToken = new CancellationToken();
+  downloadedInstallerPath = null;
   resetDownloadStallWatchdog(
     'Installer download stalled at 0% (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
   );
 
-  autoUpdater
-    .downloadUpdate(currentDownloadCancellationToken)
-    .catch((err) => {
-      const msg = String(err?.message || '');
-      if (/cancel/i.test(msg)) return;
-      clearDownloadStallWatchdog();
-      isBinaryDownloadActive = false;
-      currentDownloadCancellationToken = null;
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-        mainWindow.webContents.send('hv:update-error', {
-          stalled: true,
-          fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
-          message: msg || 'Failed to download installer automatically.',
-        });
-      }
-    });
+  void downloadExeFromDirectUrl(targetDownloadUrl, releaseInfo);
 
-  return Promise.resolve({ started: true });
+  return {
+    started: true,
+    downloadUrl: targetDownloadUrl,
+    fallbackUrl: targetDownloadUrl,
+  };
 }
 
 function withUpdateTimeout(promise, timeoutMs, timeoutMessage) {
@@ -330,12 +584,18 @@ function withUpdateTimeout(promise, timeoutMs, timeoutMessage) {
 }
 
 autoUpdater.on('update-available', (info) => {
+  const fallbackUrl =
+    latestResolvedReleaseInfo?.downloadUrl ||
+    latestResolvedReleaseInfo?.releasePageUrl ||
+    GITHUB_RELEASES_FALLBACK_URL;
   if (mainWindow && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-available', {
-      version: info?.version || '',
+      version: info?.version || latestResolvedReleaseInfo?.version || '',
       releaseDate: info?.releaseDate || null,
-      releaseNotes: formatReleaseNotesText(info?.releaseNotes),
-      fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+      releaseNotes: formatReleaseNotesText(info?.releaseNotes) || latestResolvedReleaseInfo?.releaseNotes || '',
+      downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
+      assetName: latestResolvedReleaseInfo?.assetName || '',
+      fallbackUrl,
     });
   }
 });
@@ -395,9 +655,14 @@ autoUpdater.on('error', (err) => {
   isBinaryDownloadActive = false;
   currentDownloadCancellationToken = null;
   if (/cancel/i.test(String(err?.message || ''))) return;
+  const resolvedFallback =
+    latestResolvedReleaseInfo?.downloadUrl ||
+    latestResolvedReleaseInfo?.releasePageUrl ||
+    GITHUB_RELEASES_FALLBACK_URL;
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
     mainWindow.webContents.send('hv:update-error', {
-      fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+      fallbackUrl: resolvedFallback,
+      downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
       message: err?.message || 'Auto-update check failed',
     });
   }
@@ -1604,46 +1869,47 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('hv:get-latest-release', async () => {
+    return fetchLatestGithubReleaseExe();
+  });
+
   ipcMain.handle('hv:check-for-updates', async () => {
     const currentVersion = app.getVersion();
-    if (!app.isPackaged) {
-      return {
-        updateAvailable: false,
-        currentVersion,
-        message: 'Development mode: auto-update runs against GitHub Releases in packaged builds.',
-      };
-    }
-    try {
-      const res = await withUpdateTimeout(
-        autoUpdater.checkForUpdates(),
-        UPDATE_TIMEOUT_MS,
-        'Update check timed out after 15 seconds. You can download the latest release manually from GitHub.'
-      );
-      const latestVersion = res?.updateInfo?.version || currentVersion;
-      const updateAvailable =
-        typeof res?.isUpdateAvailable === 'boolean'
-          ? res.isUpdateAvailable
-          : Boolean(res?.updateInfo?.version && res.updateInfo.version !== currentVersion);
+    const latest = await fetchLatestGithubReleaseExe();
+    if (latest && latest.version) {
+      const updateAvailable = compareSemverSimple(latest.version, currentVersion) > 0;
+      const resolvedUrl = latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL;
+      if (updateAvailable && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.send('hv:update-available', {
+          version: latest.version,
+          releaseNotes: latest.releaseNotes,
+          downloadUrl: latest.downloadUrl,
+          assetName: latest.assetName,
+          fallbackUrl: resolvedUrl,
+        });
+      }
       return {
         updateAvailable,
         currentVersion,
-        version: latestVersion,
-        releaseNotes: formatReleaseNotesText(res?.updateInfo?.releaseNotes),
-      };
-    } catch (err) {
-      clearDownloadStallWatchdog();
-      return {
-        updateAvailable: false,
-        currentVersion,
-        fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
-        message: 'Live Firebase sync active. Use Instant Update (Reload App).',
-        error: null,
+        version: latest.version,
+        downloadUrl: latest.downloadUrl,
+        assetName: latest.assetName,
+        releaseNotes: latest.releaseNotes,
+        fallbackUrl: resolvedUrl,
       };
     }
+
+    return {
+      updateAvailable: false,
+      currentVersion,
+      fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
+      message: 'Live Firebase sync active. Use Instant Update (Reload App).',
+      error: null,
+    };
   });
 
-  ipcMain.handle('hv:download-update', async () => {
-    return startStallGuardedBinaryDownload();
+  ipcMain.handle('hv:download-update', async (_event, explicitDownloadUrl) => {
+    return startStallGuardedBinaryDownload(explicitDownloadUrl);
   });
 
   ipcMain.handle('hv:cancel-update-download', async () => {
@@ -1664,6 +1930,22 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('hv:install-update', () => {
+    if (downloadedInstallerPath && fs.existsSync(downloadedInstallerPath)) {
+      const installerToRun = downloadedInstallerPath;
+      setImmediate(() => {
+        try {
+          const child = spawn(installerToRun, [], {
+            detached: true,
+            stdio: 'ignore',
+          });
+          child.unref();
+          app.quit();
+        } catch {
+          shell.openPath(installerToRun).finally(() => app.quit());
+        }
+      });
+      return;
+    }
     setImmediate(() => {
       autoUpdater.quitAndInstall(false, true);
     });
@@ -1911,7 +2193,26 @@ app.whenReady().then(() => {
 
   if (app.isPackaged) {
     setTimeout(() => {
-      autoUpdater.checkForUpdates().catch(() => {});
+      fetchLatestGithubReleaseExe()
+        .then((latest) => {
+          if (
+            latest &&
+            latest.version &&
+            compareSemverSimple(latest.version, app.getVersion()) > 0 &&
+            mainWindow &&
+            !mainWindow.isDestroyed() &&
+            mainWindow.webContents
+          ) {
+            mainWindow.webContents.send('hv:update-available', {
+              version: latest.version,
+              releaseNotes: latest.releaseNotes,
+              downloadUrl: latest.downloadUrl,
+              assetName: latest.assetName,
+              fallbackUrl: latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
+            });
+          }
+        })
+        .catch(() => {});
     }, 4000);
   }
 });

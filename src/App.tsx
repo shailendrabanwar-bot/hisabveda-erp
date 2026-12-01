@@ -673,6 +673,8 @@ export default function App() {
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState>({
     available: false,
     version: null,
+    downloadUrl: null,
+    assetName: null,
     progress: null,
     downloaded: false,
     error: null,
@@ -729,6 +731,8 @@ export default function App() {
         ...prev,
         available: true,
         version: ver,
+        ...(info?.downloadUrl ? { downloadUrl: String(info.downloadUrl) } : {}),
+        ...(info?.assetName ? { assetName: String(info.assetName) } : {}),
         error: null,
       }));
     });
