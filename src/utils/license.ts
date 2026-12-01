@@ -589,7 +589,8 @@ export async function syncServerClockFromApi(apiBaseUrl = ''): Promise<number | 
   try {
     const endpoint = apiBaseUrl ? `${apiBaseUrl.replace(/\/+$/, '')}/api/license/time` : resolveApiUrl('/api/license/time');
     const res = await fetch(endpoint, { cache: 'no-store' });
-    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) return null;
     const json = await res.json();
     const serverTimeMs = Number(json?.serverTimeMs || 0);
     if (!Number.isFinite(serverTimeMs) || serverTimeMs <= 0) return null;

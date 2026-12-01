@@ -41,13 +41,14 @@ export class ErrorBoundary extends (React.Component as any) {
         if (Date.now() - lastReload > 15_000) {
           sessionStorage.setItem('hv_eb_chunk_reload_at', String(Date.now()));
           const waitAndReload = async () => {
-            if (window.location.protocol !== 'file:' && !(window as any).hisabvedaDesktop) {
-              const deadline = Date.now() + 15_000;
+            if (import.meta.env?.DEV && window.location.protocol !== 'file:' && !(window as any).hisabvedaDesktop) {
+              const deadline = Date.now() + 12_000;
               while (Date.now() < deadline) {
                 try {
                   const res = await fetch('/api/health', { cache: 'no-store' });
                   const ct = res.headers.get('content-type') || '';
                   if (res.ok && ct.includes('application/json')) break;
+                  if (ct.includes('text/html')) break;
                 } catch {
                   // still booting
                 }

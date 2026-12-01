@@ -92,9 +92,10 @@ const isDynamicImportError = (err: unknown): boolean => {
   );
 };
 
-const ensureDevServerAwake = async (forceProbe = false, isAuthenticated = true): Promise<void> => {
+const ensureDevServerAwake = async (forceProbe = false, isAuthenticated = false): Promise<void> => {
   if (typeof window === 'undefined') return;
   if (window.location.protocol === 'file:' || Boolean((window as any).hisabvedaDesktop)) return;
+  if (!import.meta.env?.DEV) return; // Static hosting (hisabveda.com) has no local Vite/Express /api/health loop
   if (!isAuthenticated) return; // Do not poll /api/health on public landing page
   if (!forceProbe && Date.now() - lastServerReadyAt < 60_000) return;
 
@@ -103,13 +104,17 @@ const ensureDevServerAwake = async (forceProbe = false, isAuthenticated = true):
   }
 
   inFlightServerProbe = (async () => {
-    const deadline = Date.now() + 24_000;
+    const deadline = Date.now() + 12_000;
     while (Date.now() < deadline) {
       try {
         const res = await fetch('/api/health', { cache: 'no-store' });
         const ct = res.headers.get('content-type') || '';
         if (res.ok && ct.includes('application/json')) {
           lastServerReadyAt = Date.now();
+          return;
+        }
+        if (ct.includes('text/html')) {
+          // SPA fallback rewrite; stop probing immediately
           return;
         }
       } catch {
@@ -145,10 +150,8 @@ const runQueuedLazyLoad = <T,>(fn: () => Promise<T>): Promise<T> =>
 
 const loadWithRetry = async (
   loader: () => Promise<Record<string, any>>,
-  retries = 3,
-  isAuthenticated = true
+  retries = 3
 ): Promise<Record<string, any>> => {
-  await ensureDevServerAwake(false, isAuthenticated);
   const backoffMs = [400, 900, 1800];
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -157,9 +160,9 @@ const loadWithRetry = async (
     } catch (err) {
       lastErr = err;
       if (isDynamicImportError(err)) {
-        // Wait until backend/Vite responds with JSON (not nginx "Starting Server..." HTML),
+        // In dev mode, wait until backend/Vite responds with JSON (not nginx "Starting Server..." HTML),
         // then perform a loop-guarded reload so Chromium clears its cached failed module-map entry.
-        await ensureDevServerAwake(true, isAuthenticated);
+        await ensureDevServerAwake(true, true);
         try {
           const lastReload = Number(sessionStorage.getItem('hv_chunk_reload_at') || '0');
           if (Date.now() - lastReload > 15_000) {
@@ -220,8 +223,8 @@ const PinLockOverlay = lazyNamed(() => import('./components/Security/PinLockOver
 const AuditLogView = lazyNamed(() => import('./components/Security/AuditLogView'), 'AuditLogView');
 const LicenseActivationModal = lazyNamed(() => import('./components/Security/LicenseActivationModal'), 'LicenseActivationModal');
 const UserManagementModal = lazyNamed(() => import('./components/Security/UserManagementModal'), 'UserManagementModal');
+import { SalesPage } from './components/Marketing/SalesPage';
 const AuthScreen = lazyNamed(() => import('./components/Security/AuthScreen'), 'AuthScreen');
-const SalesPage = lazyNamed(() => import('./components/Marketing/SalesPage'), 'SalesPage');
 const DebitCreditNoteModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNoteModal'), 'DebitCreditNoteModal');
 const DebitCreditNotePrintModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNotePrintModal'), 'DebitCreditNotePrintModal');
 const MISReports = lazyNamed(() => import('./components/Reports/MISReports'), 'MISReports');
@@ -503,8 +506,9 @@ export default function App() {
     return () => window.removeEventListener('sna_storage_mode_changed', onModeChange);
   }, [sessionUser?.id]);
 
-  // Verify session against live Firebase Auth state & hydrate verified RBAC role from Firestore
+  // Run server clock sync & Firestore connection check ONLY inside authenticated ERP workspace (never on public landing page)
   useEffect(() => {
+    if (!isAuthenticated) return;
     syncServerClockFromApi()
       .then((serverTimeMs) => {
         if (serverTimeMs) {
@@ -513,6 +517,10 @@ export default function App() {
       })
       .catch(() => {});
     testFirestoreConnection().catch(() => {});
+  }, [isAuthenticated]);
+
+  // Verify session against live Firebase Auth state & hydrate verified RBAC role from Firestore
+  useEffect(() => {
     let authResolved = false;
     const authSafetyTimer = window.setTimeout(() => {
       if (!authResolved) {
@@ -529,9 +537,11 @@ export default function App() {
 
       if (!fbUser) {
         setActiveStorageUserId(null);
-        localStorage.removeItem('sna_auth_session');
-        setSessionUser(null);
-        setData(createFreshAppData(undefined, undefined, null));
+        if (sessionUserRef.current || localStorage.getItem('sna_auth_session')) {
+          localStorage.removeItem('sna_auth_session');
+          setSessionUser(null);
+          setData(createFreshAppData(undefined, undefined, null));
+        }
         return;
       }
 
@@ -590,6 +600,7 @@ export default function App() {
 
   // Multi-layer license sync: restores activated HV-LIC-V3 license from Electron userData, localStorage backup/vault, or Firebase cloud
   useEffect(() => {
+    if (!isDesktopRuntime && !isAuthenticated && !showWebAuthScreen) return;
     let cancelled = false;
     syncLicenseAcrossAllLayers(data.license, {
       fetchCloudLicense:
@@ -624,7 +635,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [firebaseUser?.uid, isEmailVerified, sessionUser?.id]);
+  }, [firebaseUser?.uid, isEmailVerified, sessionUser?.id, isDesktopRuntime, isAuthenticated, showWebAuthScreen]);
 
   // Enforce strict RBAC, customer-view & feature-flag tab restrictions
   useEffect(() => {
@@ -4450,18 +4461,6 @@ export default function App() {
     );
   }
 
-  // Wait for Firebase Auth verification before deciding session validity
-  if (!authChecked) {
-    return (
-      <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-semibold tracking-wide text-[var(--text-muted)]">
-          {isHindi ? 'सुरक्षित लॉगिन सत्र जाँचा जा रहा है...' : 'Verifying secure session...'}
-        </p>
-      </div>
-    );
-  }
-
   const renderAdminLicenseGeneratorModal = () =>
     isWebBrowserAdminGeneratorEnabled && AdminLicenseGeneratorModal && showAdminLicenseGenModal ? (
       <React.Suspense fallback={null}>
@@ -4483,20 +4482,30 @@ export default function App() {
     />
   );
 
-  // Public Website Page (Web Browser Only — strictly skipped inside Electron Desktop .exe)
+  // Public Website Page (Web Browser Only — renders immediately on first frame without waiting for Firebase Auth)
   if ((!sessionUser || !firebaseUser) && !isDesktopRuntime && !showWebAuthScreen) {
     return (
       <>
-        <React.Suspense fallback={routeSuspenseFallback}>
-          <SalesPage
-            isHindi={isHindi}
-            onLaunchDemo={() => setShowWebAuthScreen(true)}
-            onToggleLanguage={() => setIsHindi((prev) => !prev)}
-          />
-        </React.Suspense>
+        <SalesPage
+          isHindi={isHindi}
+          onLaunchDemo={() => setShowWebAuthScreen(true)}
+          onToggleLanguage={() => setIsHindi((prev) => !prev)}
+        />
         {renderAdminLicenseGeneratorModal()}
         {renderPwaUpdateBanner()}
       </>
+    );
+  }
+
+  // Wait for Firebase Auth verification before deciding session validity when entering Auth/ERP workspace
+  if (!authChecked) {
+    return (
+      <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
+        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-semibold tracking-wide text-[var(--text-muted)]">
+          {isHindi ? 'सुरक्षित लॉगिन सत्र जाँचा जा रहा है...' : 'Verifying secure session...'}
+        </p>
+      </div>
     );
   }
 
