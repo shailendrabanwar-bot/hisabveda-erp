@@ -35,16 +35,31 @@ jobs:
           set -e
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          npm version patch --no-git-tag-version
-          VERSION=$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')
-          TAG_NAME="v${VERSION}"
+          git fetch --tags --force || true
+          
+          while true; do
+            VERSION=$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')
+            TAG_NAME="v${VERSION}"
+            if git rev-parse "${TAG_NAME}" >/dev/null 2>&1 || git ls-remote --tags origin | grep -q "refs/tags/${TAG_NAME}$"; then
+              echo "Tag ${TAG_NAME} already exists on remote. Incrementing patch version..."
+              npm version patch --no-git-tag-version
+            else
+              break
+            fi
+          done
+
+          TAG_NAME="v$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')"
           git add package.json
           if [ -f package-lock.json ]; then
             git add package-lock.json
           fi
           git diff --cached --quiet || git commit -m "Auto release ${TAG_NAME} [skip ci]"
           git tag -f "${TAG_NAME}"
-          git push origin main "${TAG_NAME}"
+          git push origin main "${TAG_NAME}" || {
+            echo "Push failed. Pulling latest rebase and retrying tag push..."
+            git pull --rebase origin main || true
+            git push origin main "${TAG_NAME}" --force
+          }
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
           echo "Resolved release tag: ${TAG_NAME}"
 
