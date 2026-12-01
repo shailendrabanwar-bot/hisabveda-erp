@@ -4,7 +4,7 @@ declare const __HISABVEDA_BUILD_TIMESTAMP__: string | undefined;
 export const APP_VERSION =
   typeof __HISABVEDA_PKG_VERSION__ !== 'undefined' && String(__HISABVEDA_PKG_VERSION__).trim()
     ? String(__HISABVEDA_PKG_VERSION__).trim()
-    : '2.4.7';
+    : '2.4.15';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_ID =
   typeof __HISABVEDA_BUILD_TIMESTAMP__ !== 'undefined' && String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
