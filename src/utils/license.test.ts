@@ -15,6 +15,8 @@ import {
   deriveActivationCode,
   readConsumedActivationsRegistry,
   getTrialStatus,
+  getEditionEntitlements,
+  formatLicenseEditionBadge,
   getOrGenerateMachineId,
   sealLicenseCacheEnvelope,
   readSealedLicenseCacheEnvelope,
@@ -823,6 +825,137 @@ test('Multi-layer license sync restores verified HV-LIC-V3 license after origin/
   assert.equal(restoredSync?.restoredFrom, 'firebase-cloud');
 });
 
+test('Encodes Starter / Business Pro / CA & Enterprise editions & validities inside signed HV-LIC-V3 certificates and enforces entitlements', () => {
+  withMockLocalStorage(() => {
+    const { kp, publicKeyB64 } = createTestKeyPair();
+    const machineId = getOrGenerateMachineId();
+    const nowMs = Date.UTC(2026, 9, 1, 10, 0, 0);
 
+    // 1. Starter Edition + Annual License
+    const starterIssued = issueSignedLicenseV3(kp, {
+      clientName: 'Kirana Mart',
+      hwid: machineId,
+      edition: 'STARTER',
+      validity: 'ANNUAL',
+      nowMs,
+    });
+    assert.equal(starterIssued.payload.edition, 'STARTER');
+    assert.equal(starterIssued.payload.validity, 'ANNUAL');
+    assert.equal(starterIssued.payload.mode, 'SINGLE_USER');
+    assert.equal(starterIssued.payload.maxSeats, 1);
 
+    const starterAct = activateLicenseOnMachine({
+      inputKey: starterIssued.certificate,
+      activationCode: starterIssued.activationCode,
+      registeredOwner: 'Kirana Mart',
+      currentMachineId: machineId,
+      nowMs,
+      publicKeyB64,
+    });
+    assert.equal(starterAct.success, true);
+    assert.equal(starterAct.license?.licenseEdition, 'STARTER');
+    assert.equal(starterAct.license?.licenseValidity, 'ANNUAL');
 
+    const starterStatus = getTrialStatus(starterAct.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs, {
+      publicKeyB64,
+    });
+    assert.equal(starterStatus.editionBadge, 'Starter Edition — Annual License (1 Year)');
+
+    const starterEnt = getEditionEntitlements(starterAct.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs, {
+      publicKeyB64,
+    });
+    assert.equal(starterEnt.edition, 'STARTER');
+    assert.equal(starterEnt.maxCompanies, 1);
+    assert.equal(starterEnt.maxSeats, 1);
+    assert.equal(starterEnt.allowMultiCompany, false);
+    assert.equal(starterEnt.allowAiScanner, false);
+    assert.equal(starterEnt.allowPayroll, false);
+    assert.equal(starterEnt.allowEWayBill, false);
+    assert.equal(starterEnt.allowMultiDeviceLiveSync, false);
+    assert.equal(starterEnt.allowTdsAndGstr2b, false);
+
+    // 2. Tampering edition inside STARTER cert payload must fail Ed25519 signature verification
+    const parts = starterIssued.certificate.split('.');
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(Buffer.from(b64 + '='.repeat((4 - (b64.length % 4)) % 4), 'base64').toString('utf8'));
+    decoded.edition = 'ENTERPRISE';
+    const tamperedB64Url = Buffer.from(JSON.stringify(decoded), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const tamperedVerify = parseAndVerifySignedLicense(`${parts[0]}.${tamperedB64Url}.${parts[2]}`, machineId, nowMs, {
+      publicKeyB64,
+    });
+    assert.equal(tamperedVerify.isValid, false);
+    assert.equal(tamperedVerify.reason, 'INVALID_SIGNATURE');
+
+    // 3. Business Pro Edition + Lifetime License
+    const proIssued = issueSignedLicenseV3(kp, {
+      clientName: 'Apex Distributors',
+      hwid: machineId,
+      edition: 'BUSINESS',
+      validity: 'LIFETIME',
+      nowMs,
+    });
+    const proAct = activateLicenseOnMachine({
+      inputKey: proIssued.certificate,
+      activationCode: proIssued.activationCode,
+      registeredOwner: 'Apex Distributors',
+      currentMachineId: machineId,
+      nowMs: nowMs + 1000,
+      publicKeyB64,
+    });
+    assert.equal(proAct.success, true);
+    assert.equal(proAct.license?.licenseEdition, 'BUSINESS');
+    assert.equal(proAct.license?.licenseValidity, 'LIFETIME');
+
+    const proEnt = getEditionEntitlements(proAct.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs + 1000, {
+      publicKeyB64,
+    });
+    assert.equal(proEnt.badgeText, 'Business Pro Edition — Lifetime License');
+    assert.equal(proEnt.allowMultiCompany, true);
+    assert.equal(proEnt.allowMultiCounterSync, true);
+    assert.equal(proEnt.allowAiScanner, true);
+    assert.equal(proEnt.allowPayroll, true);
+    assert.equal(proEnt.allowEWayBill, true);
+    assert.equal(proEnt.allowMultiDeviceLiveSync, false);
+    assert.equal(proEnt.allowTdsAndGstr2b, false);
+
+    // 4. CA & Enterprise Suite + 7-Day Trial
+    const entIssued = issueSignedLicenseV3(kp, {
+      clientName: 'Gupta & Co Chartered Accountants',
+      hwid: machineId,
+      edition: 'ENTERPRISE',
+      validity: 'TRIAL',
+      nowMs,
+    });
+    const entAct = activateLicenseOnMachine({
+      inputKey: entIssued.certificate,
+      activationCode: entIssued.activationCode,
+      registeredOwner: 'Gupta & Co Chartered Accountants',
+      currentMachineId: machineId,
+      nowMs: nowMs + 2000,
+      publicKeyB64,
+    });
+    assert.equal(entAct.success, true);
+    assert.equal(entAct.license?.licenseEdition, 'ENTERPRISE');
+    assert.equal(entAct.license?.licenseValidity, 'TRIAL');
+
+    const entStatus = getTrialStatus(entAct.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs + 2000, {
+      publicKeyB64,
+    });
+    assert.equal(entStatus.daysRemaining, 7);
+    assert.equal(formatLicenseEditionBadge('ENTERPRISE', 'TRIAL'), 'CA & Enterprise Suite — 7-Day Trial');
+
+    const entEnt = getEditionEntitlements(entAct.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs + 2000, {
+      publicKeyB64,
+    });
+    assert.equal(entEnt.allowMultiCompany, true);
+    assert.equal(entEnt.allowAiScanner, true);
+    assert.equal(entEnt.allowPayroll, true);
+    assert.equal(entEnt.allowEWayBill, true);
+    assert.equal(entEnt.allowMultiDeviceLiveSync, true);
+    assert.equal(entEnt.allowTdsAndGstr2b, true);
+  });
+});

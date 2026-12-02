@@ -24,6 +24,9 @@ interface UserManagementModalProps {
   onLogout?: () => void;
   onOpenMasterPinModal?: () => void;
   isCustomerView?: boolean;
+  maxSeats?: number;
+  editionLabel?: string;
+  onUpgradePlan?: () => void;
   onClose: () => void;
 }
 
@@ -76,6 +79,9 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   onLogout,
   onOpenMasterPinModal,
   isCustomerView = false,
+  maxSeats = Infinity,
+  editionLabel = 'Starter Edition',
+  onUpgradePlan,
   onClose
 }) => {
   const fallbackAdmin: UserProfile = {
@@ -137,6 +143,14 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!rbac.canManageUsersAndPin) return;
+    if (Number.isFinite(maxSeats) && usersList.length >= maxSeats) {
+      setFeedbackMsg(
+        isHindi
+          ? `🔒 आपका वर्तमान प्लान (${editionLabel}) अधिकतम ${maxSeats} उपयोगकर्ता की अनुमति देता है। अधिक उपयोगकर्ता जोड़ने के लिए प्लान अपग्रेड करें।`
+          : `🔒 Your current plan (${editionLabel}) allows up to ${maxSeats} user${maxSeats === 1 ? '' : 's'}. Upgrade your license to add more counters/users.`
+      );
+      return;
+    }
     if (!newName) return;
 
     const newUser: UserProfile = {
@@ -266,7 +280,17 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                   )}
 
                   <button
-                    onClick={() => setShowAddUserForm(!showAddUserForm)}
+                    onClick={() => {
+                      if (!showAddUserForm && Number.isFinite(maxSeats) && usersList.length >= maxSeats) {
+                        setFeedbackMsg(
+                          isHindi
+                            ? `🔒 ${editionLabel} में अधिकतम ${maxSeats} यूज़र सीमा पूर्ण हो गई है। मल्टी-यूज़र सिंक के लिए Business Pro या CA & Enterprise Suite चुनें।`
+                            : `🔒 Seat limit reached (${usersList.length}/${maxSeats}) on ${editionLabel}. Upgrade to Business Pro or CA & Enterprise Suite for multi-user access.`
+                        );
+                        return;
+                      }
+                      setShowAddUserForm(!showAddUserForm);
+                    }}
                     className="flex items-center gap-1.5 text-xs font-bold hv-pill-indigo border px-3 py-1.5 rounded-xl transition cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
@@ -275,6 +299,23 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                 </div>
               )}
             </div>
+
+            {Number.isFinite(maxSeats) && usersList.length >= maxSeats && onUpgradePlan && (
+              <div className="hv-pill-amber border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  {isHindi
+                    ? `सक्रिय यूज़र सीट सीमा (${usersList.length}/${maxSeats}) — ${editionLabel}`
+                    : `User Seat Limit (${usersList.length}/${maxSeats}) — ${editionLabel}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={onUpgradePlan}
+                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] cursor-pointer"
+                >
+                  {isHindi ? 'अपग्रेड करें' : 'Upgrade Plan'}
+                </button>
+              </div>
+            )}
 
             {/* Add User Form */}
             {showAddUserForm && rbac.canManageUsersAndPin && (

@@ -62,6 +62,8 @@ interface BankReconciliationProps {
   onClearAllBankStatements?: () => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  allowAiScanner?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export interface VoucherMatchSuggestion {
@@ -208,7 +210,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   onDeleteStatementLine,
   onClearAllBankStatements,
   activeUserRole,
-  permissions
+  permissions,
+  allowAiScanner = true,
+  onUpgradePlan
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   // Active Tab: RECONCILE | STATEMENT | BOOKS | REPORT
@@ -1601,6 +1605,8 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
           }}
           onPostBankVouchersBatch={onPostBankVouchersBatch}
           onCreateBankLedgerQuick={onCreateBankLedgerQuick}
+          allowAiScanner={allowAiScanner}
+          onUpgradePlan={onUpgradePlan}
           onClose={() => setShowImportModal(false)}
         />
       )}

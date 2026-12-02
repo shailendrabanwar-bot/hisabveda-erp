@@ -103,6 +103,7 @@ interface HeaderProps {
   appConfig?: AppConfiguration;
   onOpenFeaturesModal?: () => void;
   softwareVersion?: string;
+  onOpenAdminLicenseGenerator?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -148,7 +149,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenUserManual,
   appConfig,
   onOpenFeaturesModal,
-  softwareVersion
+  softwareVersion,
+  onOpenAdminLicenseGenerator
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -1855,11 +1857,11 @@ export const Header: React.FC<HeaderProps> = ({
                         }`}
                       >
                         <span className="text-[11px] font-semibold">{isHindi ? 'लाइसेंस स्टेटस:' : 'License:'}</span>
-                        <span className="text-xs font-extrabold flex items-center gap-1 mt-0.5">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>
+                        <span className="text-xs font-extrabold flex items-center gap-1 mt-0.5 text-left">
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
                             {trialStatus?.isLicensed
-                              ? 'PRO ACTIVE'
+                              ? (trialStatus.editionBadge || 'PRO ACTIVE')
                               : trialStatus
                                 ? (isHindi ? `ट्रायल (${trialStatus.daysRemaining}d शेष)` : `Free Trial (${trialStatus.daysRemaining}d Left)`)
                                 : (data.license?.isLicensed ? 'PRO ACTIVE' : (isHindi ? 'ट्रायल' : 'TRIAL'))}
@@ -1884,6 +1886,25 @@ export const Header: React.FC<HeaderProps> = ({
                         </span>
                       </button>
                     </div>
+
+                    {onOpenAdminLicenseGenerator && !isDesktopApp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenAdminLicenseGenerator();
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
+                      >
+                        <span className="flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 shrink-0" />
+                          <span>{isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर (HV-LIC-V3)' : 'Super Admin License Generator (HV-LIC-V3)'}</span>
+                        </span>
+                        <span className="text-[10px] font-mono bg-black/15 px-1.5 py-0.5 rounded border border-current/25">
+                          ADMIN
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
 

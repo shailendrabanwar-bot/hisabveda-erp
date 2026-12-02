@@ -72,7 +72,7 @@ import {
 import { TallyImportCommitPayload, TallyLastImportBatch } from './utils/tallyXmlImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/multiSoftwareImporter';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
-import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download } from 'lucide-react';
+import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
 import type { NavTab } from './components/Sidebar';
@@ -261,7 +261,7 @@ import {
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
 import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, CloudSyncStatus } from './utils/cloudSync';
-import { getTrialStatus, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers } from './utils/license';
+import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers } from './utils/license';
 import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
 import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -696,7 +696,15 @@ export default function App() {
   const [showMobileModal, setShowMobileModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showEWayBillModal, setShowEWayBillModal] = useState(false);
-  const [showAdminLicenseGenModal, setShowAdminLicenseGenModal] = useState(false);
+  const [showAdminLicenseGenModal, setShowAdminLicenseGenModal] = useState<boolean>(() => {
+    if (IS_DESKTOP_COMPILED_BUILD || isDesktopRuntime) return false;
+    try {
+      const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      return urlParams.get('admin') === 'license' || normalizedPath === '/admin/license';
+    } catch {
+      return false;
+    }
+  });
   const [eWayBillInvoiceIds, setEWayBillInvoiceIds] = useState<string[]>([]);
   const [autoInvoiceNotice, setAutoInvoiceNotice] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -1266,13 +1274,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  // Super Admin Trigger (Ctrl + Shift + L or Sidebar Button) — enabled for OWNER_ADMIN_EMAIL
+  // Super Admin Trigger (Admin Panel, Ctrl + Shift + L, Sidebar, or ?admin=license) — Web Browser Only
   const isOwner = isOwnerEmail(sessionUser?.email);
   const isWebBrowserAdminGeneratorEnabled =
-    isOwner ||
-    (!IS_DESKTOP_COMPILED_BUILD &&
-     !isDesktopRuntime &&
-     !(typeof window !== 'undefined' && Boolean((window as any).electronAPI)));
+    !IS_DESKTOP_COMPILED_BUILD &&
+    !isDesktopRuntime &&
+    !(typeof window !== 'undefined' && Boolean((window as any).electronAPI));
 
   useEffect(() => {
     if (!isWebBrowserAdminGeneratorEnabled || !AdminLicenseGeneratorModal) return;
@@ -1289,6 +1296,15 @@ export default function App() {
   // e-Way Bill Modal Handlers
   const handleOpenEWayBillModal = (ids?: string[]) => {
     if (!requirePermission(rbac.canCreateEditTransactions, 'ई-वे बिल जनरेट करना', 'generate e-Way Bills')) return;
+    if (!editionEntitlements.allowEWayBill) {
+      showErrorToast(
+        isHindi
+          ? 'ई-वे बिल जनरेशन के लिए Business Pro Edition या CA & Enterprise Suite आवश्यक है।'
+          : 'E-Way Bill generation requires Business Pro Edition or CA & Enterprise Suite.'
+      );
+      setShowLicenseModal(true);
+      return;
+    }
     setEWayBillInvoiceIds(ids || []);
     setShowEWayBillModal(true);
   };
@@ -1358,6 +1374,10 @@ export default function App() {
   };
 
   const trialStatus = useMemo(() => getTrialStatus(data.license, data), [data.license, data]);
+  const editionEntitlements = useMemo(
+    () => getEditionEntitlements(data.license, data, Date.now(), { isHindi }),
+    [data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]
+  );
   const isLicenseHardLocked = Boolean(
     !trialStatus.isLicensed && (
       trialStatus.isTrialExpired ||
@@ -1464,6 +1484,16 @@ export default function App() {
   const handleRegisterUser = (newUser: UserProfile) => {
     // Allow unauthenticated signup from AuthScreen; require RBAC inside authenticated session
     if (sessionUser && !requirePermission(rbac.canManageUsersAndPin, 'नया उपयोगकर्ता जोड़ना', 'register new users')) return;
+    if (sessionUser && Number.isFinite(editionEntitlements.maxSeats) && registeredUsers.length >= editionEntitlements.maxSeats) {
+      showErrorToast(
+        isHindi
+          ? `आपका सक्रिय ${editionEntitlements.editionLabelHi} केवल ${editionEntitlements.maxSeats} यूज़र सीट की अनुमति देता है। अधिक यूज़र जोड़ने के लिए प्लान अपग्रेड करें।`
+          : `Your active ${editionEntitlements.editionLabel} allows up to ${editionEntitlements.maxSeats} user seat(s). Upgrade your license to add more users.`
+      );
+      setShowUserModal(false);
+      setShowLicenseModal(true);
+      return;
+    }
     const updatedUsers = [...registeredUsers, newUser];
     setRegisteredUsers(updatedUsers);
     const updatedData = { ...data, userProfiles: updatedUsers };
@@ -2056,6 +2086,17 @@ export default function App() {
 
   const handleCreateNewCompany = (newCompany: CompanyDetails) => {
     if (!requirePermission(rbac.canManageCompanies, 'नई कंपनी बनाना', 'create new companies')) return;
+    const existingCompaniesCount = (data.companiesList && data.companiesList.length) || 1;
+    if (!editionEntitlements.allowMultiCompany && existingCompaniesCount >= editionEntitlements.maxCompanies) {
+      showErrorToast(
+        isHindi
+          ? 'आपके सक्रिय Starter Edition में केवल 1 कंपनी प्रोफाइल की अनुमति है। असीमित कंपनियों के लिए Business Pro Edition में अपग्रेड करें।'
+          : 'Starter Edition allows only 1 Company Profile. Upgrade to Business Pro Edition for unlimited companies.'
+      );
+      setShowCompanyModal(false);
+      setShowLicenseModal(true);
+      return;
+    }
     const stores = data.companiesStores || {};
     const currentCmpId = data.company.id || 'cmp_1';
 
@@ -4691,7 +4732,18 @@ export default function App() {
         onSelectInvoice={(inv) => setPrintInvoice(inv)}
         onSelectParty={() => navigateToTab('parties')}
         onSelectAccount={(accId) => navigateToTab('ledger', accId)}
-        onOpenMobileModal={() => setShowMobileModal(true)}
+        onOpenMobileModal={() => {
+          if (!editionEntitlements.allowMultiCounterSync) {
+            showErrorToast(
+              isHindi
+                ? 'मल्टी-काउंटर LAN / मोबाइल सिंक के लिए Business Pro Edition या CA & Enterprise Suite आवश्यक है।'
+                : 'Multi-Counter LAN / Mobile Sync requires Business Pro Edition or CA & Enterprise Suite.'
+            );
+            setShowLicenseModal(true);
+            return;
+          }
+          setShowMobileModal(true);
+        }}
         onOpenUserManual={() => setShowUserManualModal(true)}
         softwareVersion={getDisplayAppVersion()}
         availableFinancialYears={availableFinancialYears}
@@ -4700,6 +4752,9 @@ export default function App() {
         onOpenShortcutsModal={() => setShowShortcutsModal(true)}
         appConfig={appConfig}
         onOpenFeaturesModal={() => openConfigureModal('features')}
+        onOpenAdminLicenseGenerator={
+          isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
+        }
       />
 
       {/* GitHub Releases Auto-Update Notification Banner */}
@@ -4978,6 +5033,7 @@ export default function App() {
           onOpenFeaturesModal={() => openConfigureModal('features')}
           softwareVersion={getDisplayAppVersion()}
           isOwner={isOwner}
+          allowPayroll={editionEntitlements.allowPayroll}
           onOpenAdminLicenseGenerator={
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
           }
@@ -5123,6 +5179,8 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              allowAiScanner={editionEntitlements.allowAiScanner}
+              onUpgradePlan={() => setShowLicenseModal(true)}
               onSaveBill={handleSavePurchaseBill}
               onDeleteBill={handleDeletePurchaseBill}
               onSavePO={handleSavePurchaseOrder}
@@ -5176,6 +5234,8 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              allowAiScanner={editionEntitlements.allowAiScanner}
+              onUpgradePlan={() => setShowLicenseModal(true)}
               onReconcileMatch={handleReconcileMatch}
               onAddStatementLine={handleAddStatementLine}
               onBatchAddStatementLines={handleBatchAddStatementLines}
@@ -5189,16 +5249,43 @@ export default function App() {
           )}
 
           {activeTab === 'payroll' && (
-            <PayrollManagement
-              data={fyData}
-              isHindi={isHindi}
-              currency={fyData.company.currency || 'INR'}
-              activeUserRole={effectiveRole}
-              permissions={rbac}
-              onSaveEmployee={handleSaveEmployee}
-              onDeleteEmployee={handleDeleteEmployee}
-              onSavePayrollBatch={handleSavePayrollBatch}
-            />
+            editionEntitlements.allowPayroll ? (
+              <PayrollManagement
+                data={fyData}
+                isHindi={isHindi}
+                currency={fyData.company.currency || 'INR'}
+                activeUserRole={effectiveRole}
+                permissions={rbac}
+                onSaveEmployee={handleSaveEmployee}
+                onDeleteEmployee={handleDeleteEmployee}
+                onSavePayrollBatch={handleSavePayrollBatch}
+              />
+            ) : (
+              <div className="p-6 max-w-2xl mx-auto">
+                <div className="hv-surface border border-amber-500/40 rounded-2xl p-8 text-center space-y-4 shadow-xl">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
+                    <Lock className="w-7 h-7" />
+                  </div>
+                  <h2 className="text-lg font-black text-[var(--text-primary)]">
+                    {isHindi
+                      ? 'पेरोल एवं सैलरी प्रबंधन — Business Pro Edition आवश्यक'
+                      : 'Payroll & Salary Management Requires Business Pro Edition'}
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {isHindi
+                      ? `आपका सक्रिय लाइसेंस (${editionEntitlements.badgeText}) 1 यूज़र और मुख्य GST बिलिंग के लिए है। कर्मचारी वेतन, PF/ESI पेरोल और जर्नल ऑटोमेशन के लिए Business Pro Edition या CA & Enterprise Suite सक्रिय करें।`
+                      : `Your active plan (${editionEntitlements.badgeText}) covers core GST billing for 1 user. Upgrade to Business Pro Edition or CA & Enterprise Suite to unlock Payroll, PF/ESI, and salary voucher automation.`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowLicenseModal(true)}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer shadow"
+                  >
+                    {isHindi ? 'लाइसेंस अपग्रेड / एक्टिवेट करें' : 'Upgrade / Activate Business Pro'}
+                  </button>
+                </div>
+              </div>
+            )
           )}
 
           {activeTab === 'tax' && (
@@ -5207,6 +5294,9 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              allowEWayBill={editionEntitlements.allowEWayBill}
+              allowTdsAndGstr2b={editionEntitlements.allowTdsAndGstr2b}
+              onUpgradePlan={() => setShowLicenseModal(true)}
               activeFyLabel={activeFyRange.shortLabel}
               onPrintInvoice={(inv) => setPrintInvoice(inv)}
               onEditInvoice={handleEditInvoice}
@@ -5422,6 +5512,9 @@ export default function App() {
                 if (!requirePermission(rbac.canManageUsersAndPin, 'लाइसेंस प्रबंधन खोलना', 'open License Activation')) return;
                 setShowLicenseModal(true);
               }}
+              onOpenAdminLicenseGenerator={
+                isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
+              }
               onOpenSoftwareUpdateModal={() => setShowSoftwareUpdateModal(true)}
               onUpdateSecurityPinAndPass={handleUpdateSecurityPinAndPass}
               onOpenSecurityModal={() => {
@@ -5509,6 +5602,11 @@ export default function App() {
           editingBill={editingPurchaseBill}
           onAddParty={handleAddParty}
           onAddItem={handleAddItem}
+          allowAiScanner={editionEntitlements.allowAiScanner}
+          onUpgradePlan={() => {
+            setEditingPurchaseBill(null);
+            setShowLicenseModal(true);
+          }}
           onSaveBill={(bill) => {
             handleSavePurchaseBill(bill);
             setEditingPurchaseBill(null);
@@ -5643,6 +5741,12 @@ export default function App() {
           onLogout={handleLogout}
           onOpenMasterPinModal={() => setShowMasterPinModal(true)}
           isCustomerView={isCustomerView}
+          maxSeats={editionEntitlements.maxSeats}
+          editionLabel={editionEntitlements.editionLabel}
+          onUpgradePlan={() => {
+            setShowUserModal(false);
+            setShowLicenseModal(true);
+          }}
           onClose={() => setShowUserModal(false)}
         />
       )}
@@ -5658,6 +5762,12 @@ export default function App() {
           onDeleteCompany={handleDeleteCompany}
           onResetSoleCompany={confirmResetDataNow}
           onShiftFinancialYear={handleShiftFinancialYear}
+          allowMultiCompany={editionEntitlements.allowMultiCompany}
+          maxCompanies={editionEntitlements.maxCompanies}
+          onUpgradePlan={() => {
+            setShowCompanyModal(false);
+            setShowLicenseModal(true);
+          }}
           onClose={() => setShowCompanyModal(false)}
         />
       )}
@@ -5761,6 +5871,11 @@ export default function App() {
           syncStatus={cloudSyncStatus}
           lastSyncTime={lastSyncTime}
           onVerificationRefreshed={handleRefreshEmailVerification}
+          allowMultiDeviceLiveSync={editionEntitlements.allowMultiDeviceLiveSync}
+          onUpgradePlan={() => {
+            setShowCloudSyncModal(false);
+            setShowLicenseModal(true);
+          }}
         />
       )}
 

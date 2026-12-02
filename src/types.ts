@@ -609,12 +609,17 @@ export interface CategoryBudget {
   notes?: string;
 }
 
+export type LicenseEdition = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
+export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'LIFETIME';
+
 export interface IssuedLicenseRecord {
   id: string;
   clientName: string;
   licenseKey: string;
   licenseMode: 'SINGLE_USER' | 'MULTI_USER';
   licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+  licenseEdition?: LicenseEdition;
+  licenseValidity?: LicenseValidity;
   validityDays?: number;
   maxSeats: number;
   issuedDate: string;
@@ -641,6 +646,8 @@ export interface LicenseInfo {
   expiresAtIso?: string; // Exact ISO expiration timestamp for countdown
   validityDays?: number; // Duration days (7 for trial, 365 for annual, 9999 for lifetime)
   licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+  licenseEdition?: LicenseEdition; // Starter / Business Pro / CA & Enterprise Suite (derived from signed payload)
+  licenseValidity?: LicenseValidity; // TRIAL / ANNUAL / LIFETIME (derived from signed payload)
   licenseMode?: 'SINGLE_USER' | 'MULTI_USER'; // Single User (1 seat) or Multi User
   maxSeats?: number;
   issuedLicenses?: IssuedLicenseRecord[];

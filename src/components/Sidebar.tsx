@@ -65,6 +65,7 @@ interface SidebarProps {
   softwareVersion?: string;
   onOpenAdminLicenseGenerator?: () => void;
   isOwner?: boolean;
+  allowPayroll?: boolean;
 }
 
 interface MenuItem {
@@ -94,7 +95,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenFeaturesModal,
   softwareVersion,
   onOpenAdminLicenseGenerator,
-  isOwner = false
+  isOwner = false,
+  allowPayroll = true
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -272,8 +274,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: Users,
       iconColor: 'text-purple-400',
-      badge: isHindi ? 'वेतन' : 'Salary',
-      badgeColor: 'bg-purple-500/25 text-purple-300 border-purple-500/40'
+      badge: allowPayroll ? (isHindi ? 'वेतन' : 'Salary') : 'PRO',
+      badgeColor: allowPayroll
+        ? 'bg-purple-500/25 text-purple-300 border-purple-500/40'
+        : 'bg-amber-500/25 text-amber-300 border-amber-500/40'
     },
     {
       id: 'budgeting',
@@ -472,7 +476,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Drawer Footer */}
-          <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0">
+          <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2">
+            {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenAdminLicenseGenerator();
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs transition cursor-pointer shadow-sm"
+                title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
+              >
+                <span className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[10px] font-mono font-bold">
+                  WEB ADMIN
+                </span>
+              </button>
+            )}
             <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
               <span>Hisabveda Enterprise ERP</span>
@@ -557,7 +580,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Desktop Footer Badge + Quick Modules Switcher */}
           <div className="hv-sidebar-card p-2.5 border-t text-[11px] text-center shrink-0 space-y-1">
-            {isOwner && onOpenAdminLicenseGenerator && (
+            {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
               <button
                 type="button"
                 onClick={onOpenAdminLicenseGenerator}
@@ -566,7 +589,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <span className="flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{isHindi ? 'लाइसेंस मैनेजर (एडमिन)' : 'License Manager (Admin)'}</span>
+                  <span>{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[9px] font-mono font-bold">
                   ADMIN

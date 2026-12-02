@@ -40,6 +40,8 @@ interface PurchaseModuleProps {
   onDeleteDebitCreditNote?: (noteId: string) => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  allowAiScanner?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
@@ -56,7 +58,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   onPrintDebitCreditNote,
   onDeleteDebitCreditNote,
   activeUserRole,
-  permissions
+  permissions,
+  allowAiScanner = true,
+  onUpgradePlan
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -145,11 +149,21 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {onAddParty && onAddItem && (
               <button
-                onClick={() => setShowPdfImporter(true)}
+                onClick={() => {
+                  if (!allowAiScanner) {
+                    onUpgradePlan?.();
+                    return;
+                  }
+                  setShowPdfImporter(true);
+                }}
                 className="flex items-center gap-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition"
+                title={!allowAiScanner ? 'Business Pro Edition Required' : undefined}
               >
                 <Sparkles className="w-4 h-4 text-amber-100" />
                 <span>{isHindi ? '📄 AI परचेज बिल PDF इंपोर्ट' : '📄 AI Import PDF Bill'}</span>
+                {!allowAiScanner && (
+                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">PRO</span>
+                )}
               </button>
             )}
 
@@ -678,6 +692,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           prefilledImportData={prefilledBillData}
           onAddParty={onAddParty}
           onAddItem={onAddItem}
+          allowAiScanner={allowAiScanner}
+          onUpgradePlan={onUpgradePlan}
           onSaveBill={(bill) => {
             onSaveBill(bill);
             setShowBillModal(false);
@@ -703,6 +719,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           prefilledImportData={prefilledBillData}
           onAddParty={onAddParty}
           onAddItem={onAddItem}
+          allowAiScanner={allowAiScanner}
+          onUpgradePlan={onUpgradePlan}
           onSavePO={(po) => {
             onSavePO(po);
             setShowPOModal(false);

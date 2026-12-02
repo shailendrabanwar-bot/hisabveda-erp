@@ -42,6 +42,8 @@ interface PurchaseBillModalProps {
   onClose: () => void;
   onAddParty?: (party: PartyMaster) => void;
   onAddItem?: (item: ItemMaster) => void;
+  allowAiScanner?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
@@ -53,7 +55,9 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
   onSaveBill,
   onClose,
   onAddParty,
-  onAddItem
+  onAddItem,
+  allowAiScanner = true,
+  onUpgradePlan
 }) => {
   const currency = data.company.currency;
   const currencySymbol = getCurrencySymbol(currency);
@@ -447,11 +451,21 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
             {onAddParty && onAddItem && (
               <button
                 type="button"
-                onClick={() => setShowPdfImporter(true)}
+                onClick={() => {
+                  if (!allowAiScanner) {
+                    onUpgradePlan?.();
+                    return;
+                  }
+                  setShowPdfImporter(true);
+                }}
                 className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-3 py-2 rounded-xl shadow transition cursor-pointer"
+                title={!allowAiScanner ? 'Business Pro Edition Required' : undefined}
               >
                 <Sparkles className="w-4 h-4 text-amber-100" />
                 <span>{isHindi ? '📄 PDF इंपोर्ट (AI Auto-Create)' : '📄 Import PDF Bill'}</span>
+                {!allowAiScanner && (
+                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">PRO</span>
+                )}
               </button>
             )}
 

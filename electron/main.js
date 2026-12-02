@@ -1282,6 +1282,35 @@ function readEncryptedVaultFile(vaultFilePath) {
   }
 }
 
+function resolveEditionAndValidityFromPayload(signedPayload) {
+  if (!signedPayload) {
+    return { licenseEdition: 'BUSINESS', licenseValidity: 'ANNUAL' };
+  }
+  const rawEd = String(signedPayload.edition || '').toUpperCase();
+  const licenseEdition =
+    rawEd === 'STARTER' || rawEd === 'BUSINESS' || rawEd === 'ENTERPRISE'
+      ? rawEd
+      : signedPayload.plan === 'ENTERPRISE'
+        ? 'ENTERPRISE'
+        : signedPayload.mode === 'SINGLE_USER' && signedPayload.plan === 'STANDARD_ANNUAL'
+          ? 'STARTER'
+          : 'BUSINESS';
+  const rawVal = String(signedPayload.validity || '').toUpperCase();
+  const spanDays =
+    Number.isFinite(signedPayload.expiresAtMs) && Number.isFinite(signedPayload.issuedAtMs)
+      ? (signedPayload.expiresAtMs - signedPayload.issuedAtMs) / 86400000
+      : 0;
+  const licenseValidity =
+    rawVal === 'TRIAL' || rawVal === 'ANNUAL' || rawVal === 'LIFETIME'
+      ? rawVal
+      : signedPayload.plan === 'TRIAL'
+        ? 'TRIAL'
+        : signedPayload.plan === 'PRO_PERPETUAL' || spanDays >= 3650
+          ? 'LIFETIME'
+          : 'ANNUAL';
+  return { licenseEdition, licenseValidity };
+}
+
 function readPermanentLicenseFile() {
   try {
     const { licenseFile } = getStoragePaths();
@@ -1298,6 +1327,7 @@ function readPermanentLicenseFile() {
       if (check.payload) {
         const signedPayload = check.payload;
         const boundHwid = signedPayload.hwid === 'ANY_HARDWARE_ID' ? liveMachineId : signedPayload.hwid;
+        const { licenseEdition, licenseValidity } = resolveEditionAndValidityFromPayload(signedPayload);
         return {
           ...record,
           isLicensed: true,
@@ -1306,6 +1336,8 @@ function readPermanentLicenseFile() {
           machineId: boundHwid,
           registeredOwner: signedPayload.clientName,
           licenseType: signedPayload.plan,
+          licenseEdition,
+          licenseValidity,
           licenseMode: signedPayload.mode,
           maxSeats: signedPayload.maxSeats,
           expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),
@@ -1345,6 +1377,7 @@ function writePermanentLicenseFile(license) {
       const boundHwid = signedPayload
         ? (signedPayload.hwid === 'ANY_HARDWARE_ID' ? liveMachineId : signedPayload.hwid)
         : liveMachineId;
+      const { licenseEdition, licenseValidity } = resolveEditionAndValidityFromPayload(signedPayload);
       const payloadToWrite = {
         version: 1,
         ...license,
@@ -1354,6 +1387,8 @@ function writePermanentLicenseFile(license) {
         machineId: boundHwid,
         registeredOwner: signedPayload?.clientName || license.registeredOwner || 'CLIENT',
         licenseType: signedPayload?.plan || license.licenseType || 'STANDARD_ANNUAL',
+        licenseEdition: signedPayload ? licenseEdition : (license.licenseEdition || 'BUSINESS'),
+        licenseValidity: signedPayload ? licenseValidity : (license.licenseValidity || 'ANNUAL'),
         licenseMode: signedPayload?.mode || license.licenseMode || 'SINGLE_USER',
         maxSeats: signedPayload?.maxSeats || license.maxSeats || 1,
         expiresAtIso: signedPayload ? new Date(signedPayload.expiresAtMs).toISOString() : license.expiresAtIso,
@@ -1687,6 +1722,7 @@ function syncLicenseToVault(license) {
           },
         ];
 
+    const { licenseEdition, licenseValidity } = resolveEditionAndValidityFromPayload(signedPayload);
     vault.boundMachineId = boundHwid;
     vault.vaultTampered = false;
     vault.consumedSerials = nextConsumed;
@@ -1696,6 +1732,8 @@ function syncLicenseToVault(license) {
       machineId: boundHwid,
       registeredOwner: signedPayload.clientName,
       licenseType: signedPayload.plan,
+      licenseEdition,
+      licenseValidity,
       licenseMode: signedPayload.mode,
       maxSeats: signedPayload.maxSeats,
       expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),

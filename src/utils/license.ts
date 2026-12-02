@@ -1,5 +1,5 @@
 import nacl from 'tweetnacl';
-import { AppData, IssuedLicenseRecord, LicenseInfo } from '../types';
+import { AppData, IssuedLicenseRecord, LicenseEdition, LicenseInfo, LicenseValidity } from '../types';
 import { resolveApiUrl } from './apiBase';
 
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
@@ -721,12 +721,166 @@ export interface SignedLicensePayloadV3 {
   gstinOrReg?: string;
   hwid: string;
   plan: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+  edition?: LicenseEdition;
+  validity?: LicenseValidity;
   mode: 'SINGLE_USER' | 'MULTI_USER';
   maxSeats: number;
   issuedAtMs: number;
   expiresAtMs: number;
   serverTimeMs?: number;
   nonce?: string;
+}
+
+export interface LicenseEditionMeta {
+  id: LicenseEdition;
+  label: string;
+  labelHi: string;
+  summary: string;
+  summaryHi: string;
+  mode: 'SINGLE_USER' | 'MULTI_USER';
+  maxSeats: number;
+  maxCompanies: number;
+}
+
+export const LICENSE_EDITION_METADATA: Record<LicenseEdition, LicenseEditionMeta> = {
+  STARTER: {
+    id: 'STARTER',
+    label: 'Starter Edition',
+    labelHi: 'स्टार्टर एडिशन',
+    summary: '1 User / 1 Company Profile',
+    summaryHi: '1 यूजर / 1 कंपनी प्रोफाइल',
+    mode: 'SINGLE_USER',
+    maxSeats: 1,
+    maxCompanies: 1,
+  },
+  BUSINESS: {
+    id: 'BUSINESS',
+    label: 'Business Pro Edition',
+    labelHi: 'बिजनेस प्रो एडिशन',
+    summary: 'Unlimited Companies & Multi-Counter Sync, AI Scanner, Payroll, E-Way Bill',
+    summaryHi: 'असीमित कंपनियाँ & मल्टी-काउंटर सिंक, AI स्कैनर, पेरोल, ई-वे बिल',
+    mode: 'MULTI_USER',
+    maxSeats: 5,
+    maxCompanies: Infinity,
+  },
+  ENTERPRISE: {
+    id: 'ENTERPRISE',
+    label: 'CA & Enterprise Suite',
+    labelHi: 'CA एवं एंटरप्राइज सूट',
+    summary: 'All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching',
+    summaryHi: 'सभी प्रो फीचर्स + मल्टी-डिवाइस लाइव सिंक, असीमित क्लाइंट बुक्स, TDS/2B मिलान',
+    mode: 'MULTI_USER',
+    maxSeats: 50,
+    maxCompanies: Infinity,
+  },
+};
+
+export interface LicenseValidityMeta {
+  id: LicenseValidity;
+  label: string;
+  labelHi: string;
+  shortLabel: string;
+  validityDays: number;
+}
+
+export const LICENSE_VALIDITY_METADATA: Record<LicenseValidity, LicenseValidityMeta> = {
+  TRIAL: {
+    id: 'TRIAL',
+    label: '7-Day Trial',
+    labelHi: '7-दिवसीय ट्रायल',
+    shortLabel: '7-Day Trial',
+    validityDays: 7,
+  },
+  ANNUAL: {
+    id: 'ANNUAL',
+    label: 'Annual License (1 Year)',
+    labelHi: 'वार्षिक लाइसेंस (1 वर्ष)',
+    shortLabel: 'Annual License',
+    validityDays: 365,
+  },
+  LIFETIME: {
+    id: 'LIFETIME',
+    label: 'Lifetime License (One-Time)',
+    labelHi: 'आजीवन लाइसेंस (One-Time)',
+    shortLabel: 'Lifetime License',
+    validityDays: 9999,
+  },
+};
+
+export function resolvePlanFromEditionAndValidity(
+  edition: LicenseEdition,
+  validity: LicenseValidity
+): SignedLicensePayloadV3['plan'] {
+  if (validity === 'TRIAL') return 'TRIAL';
+  if (validity === 'LIFETIME') return 'PRO_PERPETUAL';
+  if (edition === 'ENTERPRISE') return 'ENTERPRISE';
+  return 'STANDARD_ANNUAL';
+}
+
+export function resolveEditionFromPayload(
+  payload: Pick<SignedLicensePayloadV3, 'edition' | 'plan' | 'mode'>
+): LicenseEdition {
+  if (payload.edition === 'STARTER' || payload.edition === 'BUSINESS' || payload.edition === 'ENTERPRISE') {
+    return payload.edition;
+  }
+  if (payload.plan === 'ENTERPRISE') return 'ENTERPRISE';
+  if (payload.mode === 'SINGLE_USER' && payload.plan === 'STANDARD_ANNUAL') return 'STARTER';
+  return 'BUSINESS';
+}
+
+export function resolveValidityFromPayload(
+  payload: Pick<SignedLicensePayloadV3, 'validity' | 'plan' | 'issuedAtMs' | 'expiresAtMs'>
+): LicenseValidity {
+  if (payload.validity === 'TRIAL' || payload.validity === 'ANNUAL' || payload.validity === 'LIFETIME') {
+    return payload.validity;
+  }
+  if (payload.plan === 'TRIAL') return 'TRIAL';
+  const spanDays =
+    Number.isFinite(payload.expiresAtMs) && Number.isFinite(payload.issuedAtMs)
+      ? (payload.expiresAtMs - payload.issuedAtMs) / 86400000
+      : 0;
+  if (payload.plan === 'PRO_PERPETUAL' || spanDays >= 3650) return 'LIFETIME';
+  return 'ANNUAL';
+}
+
+export function formatLicenseEditionBadge(
+  edition: LicenseEdition,
+  validity: LicenseValidity,
+  isHindi = false
+): string {
+  const ed = LICENSE_EDITION_METADATA[edition] || LICENSE_EDITION_METADATA.BUSINESS;
+  const val = LICENSE_VALIDITY_METADATA[validity] || LICENSE_VALIDITY_METADATA.ANNUAL;
+  if (isHindi) {
+    return `${ed.labelHi} — ${val.labelHi}`;
+  }
+  const valShort =
+    validity === 'LIFETIME'
+      ? 'Lifetime License'
+      : validity === 'TRIAL'
+        ? '7-Day Trial'
+        : 'Annual License (1 Year)';
+  return `${ed.label} — ${valShort}`;
+}
+
+export interface EditionEntitlements {
+  edition: LicenseEdition;
+  editionLabel: string;
+  editionLabelHi: string;
+  editionSummary: string;
+  validity: LicenseValidity;
+  validityLabel: string;
+  badgeText: string;
+  isFullTrialEvaluation: boolean;
+  isCommercialActive: boolean;
+  maxCompanies: number;
+  maxSeats: number;
+  allowMultiCompany: boolean;
+  allowMultiCounterSync: boolean;
+  allowAiScanner: boolean;
+  allowPayroll: boolean;
+  allowEWayBill: boolean;
+  allowMultiDeviceLiveSync: boolean;
+  allowTdsAndGstr2b: boolean;
 }
 
 export interface VerifySignedCertificateResult {
@@ -891,6 +1045,9 @@ export interface TrialStatus {
   boundMachineId?: string;
   currentMachineId?: string;
   licenseType: string;
+  licenseEdition?: LicenseEdition;
+  licenseValidity?: LicenseValidity;
+  editionBadge?: string;
 }
 
 export function countTrialTransactions(
@@ -1183,6 +1340,9 @@ export function getTrialStatus(
     const daysElapsed = Number.isFinite(activatedMs)
       ? Math.max(0, Math.floor((clockIntegrity.effectiveNowMs - activatedMs) / 86400000))
       : 0;
+    const resolvedEdition = resolveEditionFromPayload(signedPayload);
+    const resolvedValidity = resolveValidityFromPayload(signedPayload);
+    const editionBadge = formatLicenseEditionBadge(resolvedEdition, resolvedValidity, false);
 
     return {
       isLicensed: true,
@@ -1204,6 +1364,9 @@ export function getTrialStatus(
       boundMachineId: signedHwid === 'ANY_HARDWARE_ID' ? currentMachineId : signedHwid,
       currentMachineId,
       licenseType: signedPayload.plan,
+      licenseEdition: resolvedEdition,
+      licenseValidity: resolvedValidity,
+      editionBadge,
     };
   }
 
@@ -1336,16 +1499,147 @@ export function validateLicenseKey(
     Math.round((payload.expiresAtMs - payload.issuedAtMs) / 86400000)
   );
   const expiresAtIso = new Date(payload.expiresAtMs).toISOString();
+  const resolvedEdition = resolveEditionFromPayload(payload);
+  const resolvedValidity = resolveValidityFromPayload(payload);
+  const editionBadge = formatLicenseEditionBadge(resolvedEdition, resolvedValidity, false);
 
   return {
     isValid: true,
-    message: `Ed25519 Signed License Verified for ${payload.clientName} (${payload.plan})!`,
+    message: `Ed25519 Signed License Verified for ${payload.clientName} (${editionBadge})!`,
     licenseType: payload.plan,
-    validityDays: payload.plan === 'PRO_PERPETUAL' ? 9999 : totalDays,
+    validityDays: resolvedValidity === 'LIFETIME' || payload.plan === 'PRO_PERPETUAL' ? 9999 : totalDays,
     expiryDate: expiresAtIso.split('T')[0],
     expiresAtIso,
     signedPayload: payload,
     expectedActivationCode,
+  };
+}
+
+export function getEditionEntitlements(
+  license?: LicenseInfo,
+  usageData?: Partial<Pick<AppData, 'vouchers' | 'invoices' | 'purchaseInvoices'>>,
+  nowMs: number = Date.now(),
+  options?: { publicKeyB64?: string; isHindi?: boolean }
+): EditionEntitlements {
+  const status = getTrialStatus(license, usageData, nowMs, { publicKeyB64: options?.publicKeyB64 });
+  const isHindi = Boolean(options?.isHindi);
+
+  if (!status.isLicensed) {
+    if (!status.isTrialExpired) {
+      return {
+        edition: 'ENTERPRISE',
+        editionLabel: '7-Day Free Trial (Full Evaluation)',
+        editionLabelHi: '7-दिवसीय नि:शुल्क ट्रायल (पूर्ण फीचर्स)',
+        editionSummary: `Full ERP evaluation active (${status.daysRemaining} days / ${status.vouchersRemaining} vouchers left)`,
+        validity: 'TRIAL',
+        validityLabel: '7-Day Free Trial',
+        badgeText: isHindi ? '7-दिवसीय फ्री ट्रायल (सक्रिय)' : '7-Day Free Trial (Full Features)',
+        isFullTrialEvaluation: true,
+        isCommercialActive: false,
+        maxCompanies: Infinity,
+        maxSeats: Infinity,
+        allowMultiCompany: true,
+        allowMultiCounterSync: true,
+        allowAiScanner: true,
+        allowPayroll: true,
+        allowEWayBill: true,
+        allowMultiDeviceLiveSync: true,
+        allowTdsAndGstr2b: true,
+      };
+    }
+    return {
+      edition: 'STARTER',
+      editionLabel: 'Trial Expired',
+      editionLabelHi: 'ट्रायल समाप्त',
+      editionSummary: 'Activate a valid HV-LIC-V3 license certificate to continue',
+      validity: 'TRIAL',
+      validityLabel: 'Expired',
+      badgeText: isHindi ? 'लाइसेंस आवश्यक' : 'Activation Required',
+      isFullTrialEvaluation: false,
+      isCommercialActive: false,
+      maxCompanies: 1,
+      maxSeats: 1,
+      allowMultiCompany: false,
+      allowMultiCounterSync: false,
+      allowAiScanner: false,
+      allowPayroll: false,
+      allowEWayBill: false,
+      allowMultiDeviceLiveSync: false,
+      allowTdsAndGstr2b: false,
+    };
+  }
+
+  const edition = status.licenseEdition || 'BUSINESS';
+  const validity = status.licenseValidity || 'ANNUAL';
+  const meta = LICENSE_EDITION_METADATA[edition];
+  const valMeta = LICENSE_VALIDITY_METADATA[validity];
+  const badgeText = formatLicenseEditionBadge(edition, validity, isHindi);
+
+  if (edition === 'STARTER') {
+    return {
+      edition,
+      editionLabel: meta.label,
+      editionLabelHi: meta.labelHi,
+      editionSummary: isHindi ? meta.summaryHi : meta.summary,
+      validity,
+      validityLabel: isHindi ? valMeta.labelHi : valMeta.label,
+      badgeText,
+      isFullTrialEvaluation: false,
+      isCommercialActive: true,
+      maxCompanies: 1,
+      maxSeats: 1,
+      allowMultiCompany: false,
+      allowMultiCounterSync: false,
+      allowAiScanner: false,
+      allowPayroll: false,
+      allowEWayBill: false,
+      allowMultiDeviceLiveSync: false,
+      allowTdsAndGstr2b: false,
+    };
+  }
+
+  if (edition === 'BUSINESS') {
+    return {
+      edition,
+      editionLabel: meta.label,
+      editionLabelHi: meta.labelHi,
+      editionSummary: isHindi ? meta.summaryHi : meta.summary,
+      validity,
+      validityLabel: isHindi ? valMeta.labelHi : valMeta.label,
+      badgeText,
+      isFullTrialEvaluation: false,
+      isCommercialActive: true,
+      maxCompanies: Infinity,
+      maxSeats: Math.max(5, license?.maxSeats || meta.maxSeats),
+      allowMultiCompany: true,
+      allowMultiCounterSync: true,
+      allowAiScanner: true,
+      allowPayroll: true,
+      allowEWayBill: true,
+      allowMultiDeviceLiveSync: false,
+      allowTdsAndGstr2b: false,
+    };
+  }
+
+  return {
+    edition: 'ENTERPRISE',
+    editionLabel: meta.label,
+    editionLabelHi: meta.labelHi,
+    editionSummary: isHindi ? meta.summaryHi : meta.summary,
+    validity,
+    validityLabel: isHindi ? valMeta.labelHi : valMeta.label,
+    badgeText,
+    isFullTrialEvaluation: false,
+    isCommercialActive: true,
+    maxCompanies: Infinity,
+    maxSeats: Infinity,
+    allowMultiCompany: true,
+    allowMultiCounterSync: true,
+    allowAiScanner: true,
+    allowPayroll: true,
+    allowEWayBill: true,
+    allowMultiDeviceLiveSync: true,
+    allowTdsAndGstr2b: true,
   };
 }
 
@@ -1435,6 +1729,14 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
   };
   const updatedConsumedEntries = [...regCheck.entries, newConsumedEntry];
 
+  const resolvedEdition = resolveEditionFromPayload(payload);
+  const resolvedValidity = resolveValidityFromPayload(payload);
+  const editionDefaults = LICENSE_EDITION_METADATA[resolvedEdition];
+  const signedMode = payload.mode || editionDefaults.mode;
+  const signedMaxSeats =
+    payload.maxSeats ||
+    (signedMode === 'SINGLE_USER' ? 1 : editionDefaults.maxSeats);
+
   const license: LicenseInfo = {
     trialStartDate: params.existingLicense?.trialStartDate || activatedAtIso,
     isLicensed: true,
@@ -1450,8 +1752,10 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     expiresAtIso,
     validityDays: validation.validityDays ?? 365,
     licenseType: payload.plan,
-    licenseMode: payload.mode || params.licenseMode || 'SINGLE_USER',
-    maxSeats: payload.maxSeats || (payload.mode === 'MULTI_USER' ? 5 : 1),
+    licenseEdition: resolvedEdition,
+    licenseValidity: resolvedValidity,
+    licenseMode: signedMode,
+    maxSeats: signedMaxSeats,
     issuedLicenses: params.issuedLicenses || params.existingLicense?.issuedLicenses,
     lastKnownTimestamp: new Date(nowMs).toISOString(),
     clockTamperDetected: false,
@@ -1633,6 +1937,8 @@ export function saveVerifiedLicenseBackupToLocalStorage(
     registeredOwner: signedPayload.clientName || license.registeredOwner,
     machineId: boundHwid,
     licenseType: signedPayload.plan,
+    licenseEdition: resolveEditionFromPayload(signedPayload),
+    licenseValidity: resolveValidityFromPayload(signedPayload),
     licenseMode: signedPayload.mode,
     maxSeats: signedPayload.maxSeats,
     expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),
@@ -1803,6 +2109,8 @@ export function readPersistedLicenseMultiLayer(
       registeredOwner: check.payload.clientName || lic.registeredOwner,
       machineId: signedHwid === 'ANY_HARDWARE_ID' ? liveHwid : signedHwid,
       licenseType: check.payload.plan,
+      licenseEdition: resolveEditionFromPayload(check.payload),
+      licenseValidity: resolveValidityFromPayload(check.payload),
       licenseMode: check.payload.mode,
       maxSeats: check.payload.maxSeats,
       expiresAtIso: new Date(check.payload.expiresAtMs).toISOString(),
@@ -1868,6 +2176,8 @@ export async function syncLicenseAcrossAllLayers(
           registeredOwner: cloudCheck.payload.clientName || cloudLic.registeredOwner,
           machineId: cloudCheck.payload.hwid === 'ANY_HARDWARE_ID' ? liveHwid : cloudCheck.payload.hwid,
           licenseType: cloudCheck.payload.plan,
+          licenseEdition: resolveEditionFromPayload(cloudCheck.payload),
+          licenseValidity: resolveValidityFromPayload(cloudCheck.payload),
           licenseMode: cloudCheck.payload.mode,
           maxSeats: cloudCheck.payload.maxSeats,
           expiresAtIso: new Date(cloudCheck.payload.expiresAtMs).toISOString(),

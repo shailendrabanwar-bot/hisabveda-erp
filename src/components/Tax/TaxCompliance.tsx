@@ -23,7 +23,8 @@ import {
   Filter,
   Truck,
   ClipboardCheck,
-  BookOpenCheck
+  BookOpenCheck,
+  Lock
 } from 'lucide-react';
 import { AppData, GstPortalData, SalesInvoice, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -51,6 +52,9 @@ interface TaxComplianceProps {
   onUpdateGstPortalData?: (updater: (prev: GstPortalData) => GstPortalData) => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  allowEWayBill?: boolean;
+  allowTdsAndGstr2b?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 // Indian State Codes mapping for GSTIN validation
@@ -97,7 +101,10 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   onOpenEWayBillModal,
   onUpdateGstPortalData,
   activeUserRole = 'ADMIN',
-  permissions
+  permissions,
+  allowEWayBill = true,
+  allowTdsAndGstr2b = true,
+  onUpgradePlan
 }) => {
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
@@ -908,6 +915,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
         >
           <Sparkles className={`w-4 h-4 ${activeTab === 'GSTR2B' ? 'text-white' : 'text-emerald-500'}`} />
           <span>{isHindi ? 'GSTR-2A एवं 2B मिलान' : 'GSTR-2A & 2B Matcher'}</span>
+          {!allowTdsAndGstr2b && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/40 font-black">
+              ENT
+            </span>
+          )}
           <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+3</span>
         </button>
 
@@ -954,6 +966,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           >
             <FileCheck2 className={`w-4 h-4 ${activeTab === 'TDS' ? 'text-white' : 'text-indigo-500'}`} />
             <span>{isHindi ? 'टीडीएस फाइलिंग (26Q)' : 'TDS Return (26Q)'}</span>
+            {!allowTdsAndGstr2b && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/40 font-black">
+                ENT
+              </span>
+            )}
             <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+6</span>
           </button>
         )}
@@ -971,6 +988,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           >
             <Truck className={`w-4 h-4 ${activeTab === 'EWAY_BILL' ? 'text-slate-950' : 'text-amber-500'}`} />
             <span>{isHindi ? 'ई-वे बिल JSON' : 'e-Way Bill JSON'}</span>
+            {!allowEWayBill && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 border border-amber-500/40 font-black">
+                PRO
+              </span>
+            )}
             <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+7</span>
           </button>
         )}
@@ -1392,28 +1414,103 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {/* TAB 3: GSTR-2A & 2B RECONCILIATION */}
       {activeTab === 'GSTR2B' && (
-        <Gstr2bReconciliation
-          data={data}
-          isHindi={isHindi}
-          onUpdateGstPortalData={canEditGstPortal ? onUpdateGstPortalData : undefined}
-        />
+        allowTdsAndGstr2b ? (
+          <Gstr2bReconciliation
+            data={data}
+            isHindi={isHindi}
+            onUpdateGstPortalData={canEditGstPortal ? onUpdateGstPortalData : undefined}
+          />
+        ) : (
+          <div className="hv-surface border border-indigo-500/40 rounded-2xl p-8 text-center space-y-3 shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center mx-auto border border-indigo-500/30">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-[var(--text-primary)]">
+              {isHindi ? 'GSTR-2A / 2B मिलान — CA & Enterprise Suite आवश्यक' : 'GSTR-2A & 2B Matching Requires CA & Enterprise Suite'}
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] max-w-lg mx-auto">
+              {isHindi
+                ? 'ऑटोमैटिक GSTR-2A/2B ITC मिलान और TDS 26Q अनुपालन केवल CA & Enterprise Suite लाइसेंस में उपलब्ध हैं।'
+                : 'Automated GSTR-2A/2B ITC matching and TDS 26Q compliance are exclusive to the CA & Enterprise Suite plan.'}
+            </p>
+            {onUpgradePlan && (
+              <button
+                type="button"
+                onClick={onUpgradePlan}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-black text-xs transition cursor-pointer shadow"
+              >
+                {isHindi ? 'CA & Enterprise Suite में अपग्रेड करें' : 'Upgrade to CA & Enterprise Suite'}
+              </button>
+            )}
+          </div>
+        )
       )}
 
       {/* TAB 4: AUTOMATED TDS COMPLIANCE */}
       {activeTab === 'TDS' && (
-        <TdsAutomation
-          data={data}
-          isHindi={isHindi}
-        />
+        allowTdsAndGstr2b ? (
+          <TdsAutomation
+            data={data}
+            isHindi={isHindi}
+          />
+        ) : (
+          <div className="hv-surface border border-indigo-500/40 rounded-2xl p-8 text-center space-y-3 shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center mx-auto border border-indigo-500/30">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-[var(--text-primary)]">
+              {isHindi ? 'TDS 26Q एवं ऑटोमेशन — CA & Enterprise Suite आवश्यक' : 'TDS Return (26Q) & Automation Requires CA & Enterprise Suite'}
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] max-w-lg mx-auto">
+              {isHindi
+                ? 'TDS कटौती, 26Q रिटर्न और GSTR-2B मिलान केवल CA & Enterprise Suite लाइसेंस में उपलब्ध हैं।'
+                : 'TDS deduction tracking, 26Q compliance, and GSTR-2B matching are included in the CA & Enterprise Suite plan.'}
+            </p>
+            {onUpgradePlan && (
+              <button
+                type="button"
+                onClick={onUpgradePlan}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-black text-xs transition cursor-pointer shadow"
+              >
+                {isHindi ? 'CA & Enterprise Suite में अपग्रेड करें' : 'Upgrade to CA & Enterprise Suite'}
+              </button>
+            )}
+          </div>
+        )
       )}
 
       {/* TAB 5: E-WAY BILL BULK PORTAL JSON GENERATOR */}
       {activeTab === 'EWAY_BILL' && (
-        <EWayBillTab
-          data={data}
-          isHindi={isHindi}
-          onOpenModal={perms.canCreateEditTransactions && onOpenEWayBillModal ? (ids) => onOpenEWayBillModal(ids) : undefined}
-        />
+        allowEWayBill ? (
+          <EWayBillTab
+            data={data}
+            isHindi={isHindi}
+            onOpenModal={perms.canCreateEditTransactions && onOpenEWayBillModal ? (ids) => onOpenEWayBillModal(ids) : undefined}
+          />
+        ) : (
+          <div className="hv-surface border border-amber-500/40 rounded-2xl p-8 text-center space-y-3 shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-[var(--text-primary)]">
+              {isHindi ? 'e-Way Bill JSON जनरेटर — Business Pro Edition आवश्यक' : 'E-Way Bill JSON Generator Requires Business Pro Edition'}
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] max-w-lg mx-auto">
+              {isHindi
+                ? 'ई-वे बिल JSON एवं चालान जनरेशन Business Pro Edition और CA & Enterprise Suite में उपलब्ध हैं।'
+                : 'E-Way Bill portal JSON generation and bulk challan tools are unlocked in Business Pro Edition and CA & Enterprise Suite.'}
+            </p>
+            {onUpgradePlan && (
+              <button
+                type="button"
+                onClick={onUpgradePlan}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer shadow"
+              >
+                {isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro'}
+              </button>
+            )}
+          </div>
+        )
       )}
 
       {/* TAB 6: GSTIN & STATE SUPPLY INSPECTOR */}

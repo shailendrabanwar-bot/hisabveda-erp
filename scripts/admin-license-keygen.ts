@@ -18,6 +18,8 @@ import nacl from 'tweetnacl';
 export const DEFAULT_PUBLIC_KEY_B64 = 'k9ux0kyzL0C1lOC7QkRHxkY2ILtxX8j0FDb9NL4/VWs=';
 
 export type PlanType = 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+export type LicenseEdition = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
+export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'LIFETIME';
 export type LicenseMode = 'SINGLE_USER' | 'MULTI_USER';
 
 export interface SignedLicensePayloadV3 {
@@ -28,6 +30,8 @@ export interface SignedLicensePayloadV3 {
   gstinOrReg: string;
   hwid: string;
   plan: PlanType;
+  edition?: LicenseEdition;
+  validity?: LicenseValidity;
   mode: LicenseMode;
   maxSeats: number;
   issuedAtMs: number;
@@ -123,6 +127,8 @@ export function issueSignedLicenseV3(
     gstinOrReg?: string;
     hwid: string;
     plan?: PlanType;
+    edition?: LicenseEdition;
+    validity?: LicenseValidity;
     mode?: LicenseMode;
     maxSeats?: number;
     validityDays?: number;
@@ -130,14 +136,38 @@ export function issueSignedLicenseV3(
   }
 ): { certificate: string; activationCode: string; payload: SignedLicensePayloadV3; publicKeyB64: string } {
   const nowMs = params.nowMs ?? Date.now();
-  const plan: PlanType = params.plan || 'PRO_PERPETUAL';
-  const mode: LicenseMode = params.mode || 'SINGLE_USER';
+  const edition: LicenseEdition =
+    params.edition ||
+    (params.plan === 'ENTERPRISE'
+      ? 'ENTERPRISE'
+      : params.mode === 'SINGLE_USER' && params.plan === 'STANDARD_ANNUAL'
+        ? 'STARTER'
+        : 'BUSINESS');
+  const validity: LicenseValidity =
+    params.validity ||
+    (params.plan === 'TRIAL'
+      ? 'TRIAL'
+      : params.plan === 'PRO_PERPETUAL' || (params.validityDays || 0) >= 9999
+        ? 'LIFETIME'
+        : 'ANNUAL');
+  const plan: PlanType =
+    params.plan ||
+    (validity === 'TRIAL'
+      ? 'TRIAL'
+      : validity === 'LIFETIME'
+        ? 'PRO_PERPETUAL'
+        : edition === 'ENTERPRISE'
+          ? 'ENTERPRISE'
+          : 'STANDARD_ANNUAL');
+  const mode: LicenseMode =
+    params.mode || (edition === 'STARTER' ? 'SINGLE_USER' : 'MULTI_USER');
+  const defaultSeats = edition === 'STARTER' ? 1 : edition === 'ENTERPRISE' ? 50 : 5;
   const hwid = params.hwid.trim().toUpperCase();
   if (!hwid) throw new Error('Target Hardware Machine ID (--hwid) is required.');
   const clientName = params.clientName.trim();
   if (!clientName) throw new Error('Client / Company name (--owner) is required.');
 
-  const defaultDays = plan === 'TRIAL' ? 7 : plan === 'STANDARD_ANNUAL' ? 365 : 9999;
+  const defaultDays = validity === 'TRIAL' ? 7 : validity === 'ANNUAL' ? 365 : 9999;
   const validityDays = Math.max(1, Number(params.validityDays || defaultDays));
   const expiresAtMs =
     validityDays >= 9999
@@ -152,8 +182,10 @@ export function issueSignedLicenseV3(
     gstinOrReg: (params.gstinOrReg || 'UNREGISTERED').trim().toUpperCase(),
     hwid,
     plan,
+    edition,
+    validity,
     mode,
-    maxSeats: mode === 'SINGLE_USER' ? 1 : Math.max(2, Number(params.maxSeats || 5)),
+    maxSeats: mode === 'SINGLE_USER' ? 1 : Math.max(2, Number(params.maxSeats || defaultSeats)),
     issuedAtMs: nowMs,
     expiresAtMs,
     serverTimeMs: nowMs,
@@ -275,8 +307,10 @@ function main() {
       clientName: flags['owner'] || flags['client'] || '',
       gstinOrReg: flags['gstin'],
       hwid: flags['hwid'] || '',
-      plan: (flags['plan'] as PlanType) || 'PRO_PERPETUAL',
-      mode: (flags['mode'] as LicenseMode) || 'SINGLE_USER',
+      plan: flags['plan'] as PlanType | undefined,
+      edition: flags['edition'] as LicenseEdition | undefined,
+      validity: flags['validity'] as LicenseValidity | undefined,
+      mode: flags['mode'] as LicenseMode | undefined,
       maxSeats: flags['seats'] ? Number(flags['seats']) : undefined,
       validityDays: flags['days'] ? Number(flags['days']) : undefined,
     });
@@ -298,7 +332,7 @@ function main() {
   console.log(`HisabVeda ERP Admin License CLI
 Commands:
   keygen
-  issue --owner "<Company>" --hwid "<HV-HWID-...>" [--plan PRO_PERPETUAL|STANDARD_ANNUAL|TRIAL|ENTERPRISE] [--mode SINGLE_USER|MULTI_USER] [--seats 1] [--days 365] [--key "<B64>" | --key-file path]
+  issue --owner "<Company>" --hwid "<HV-HWID-...>" [--edition STARTER|BUSINESS|ENTERPRISE] [--validity TRIAL|ANNUAL|LIFETIME] [--plan PRO_PERPETUAL|STANDARD_ANNUAL|TRIAL|ENTERPRISE] [--mode SINGLE_USER|MULTI_USER] [--seats 1] [--days 365] [--key "<B64>" | --key-file path]
   verify --cert "<HV-LIC-V3...>" [--hwid "<HV-HWID-...>"] [--code "ACT-XXXX-XXXX"] [--pub "<B64>"]`);
 }
 

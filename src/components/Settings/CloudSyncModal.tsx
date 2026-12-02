@@ -14,7 +14,8 @@ import {
   HardDrive,
   AlertTriangle,
   Database,
-  Mail
+  Mail,
+  Lock
 } from 'lucide-react';
 import { sendEmailVerification } from 'firebase/auth';
 import {
@@ -46,6 +47,8 @@ interface CloudSyncModalProps {
   syncStatus: CloudSyncStatus;
   lastSyncTime?: string;
   onVerificationRefreshed?: () => Promise<boolean> | void;
+  allowMultiDeviceLiveSync?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
@@ -56,7 +59,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   onDataUpdated,
   syncStatus,
   lastSyncTime,
-  onVerificationRefreshed
+  onVerificationRefreshed,
+  allowMultiDeviceLiveSync = true,
+  onUpgradePlan
 }) => {
   const [isPushing, setIsPushing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
@@ -79,6 +84,15 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const shardPercent = Math.min(100, Math.round((diagnostics.largestShardKB / 1000) * 100));
 
   const handleToggleStorageMode = (mode: StorageMode) => {
+    if (mode === 'cloud' && !allowMultiDeviceLiveSync) {
+      setFeedbackMsg(
+        isHindi
+          ? '⚠️ मल्टी-डिवाइस क्लाउड लाइव सिंक के लिए CA & Enterprise Suite लाइसेंस आवश्यक है।'
+          : '⚠️ Multi-Device Cloud Live Sync requires the CA & Enterprise Suite license.'
+      );
+      setTimeout(() => setFeedbackMsg(null), 5000);
+      return;
+    }
     const uid = getActiveStorageUserId();
     setStorageMode(mode, uid);
     setModeState(mode);
@@ -147,6 +161,10 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   };
 
   const handleManualPush = async () => {
+    if (!allowMultiDeviceLiveSync) {
+      onUpgradePlan?.();
+      return;
+    }
     if (storageMode === 'local') {
       setFeedbackMsg(
         isHindi
@@ -194,6 +212,10 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   };
 
   const handleManualPull = async () => {
+    if (!allowMultiDeviceLiveSync) {
+      onUpgradePlan?.();
+      return;
+    }
     if (auth.currentUser && !auth.currentUser.emailVerified) {
       setFeedbackMsg(
         isHindi
@@ -335,21 +357,31 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 type="button"
                 onClick={() => handleToggleStorageMode('cloud')}
                 className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex items-start gap-3 ${
-                  storageMode === 'cloud'
+                  storageMode === 'cloud' && allowMultiDeviceLiveSync
                     ? 'hv-pill-emerald shadow-md'
                     : 'bg-[var(--bg-elevated)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'
                 }`}
               >
-                <Cloud className={`w-5 h-5 shrink-0 mt-0.5 ${storageMode === 'cloud' ? 'text-emerald-500' : 'text-[var(--text-muted)]'}`} />
+                <Cloud className={`w-5 h-5 shrink-0 mt-0.5 ${storageMode === 'cloud' && allowMultiDeviceLiveSync ? 'text-emerald-500' : 'text-[var(--text-muted)]'}`} />
                 <div>
-                  <div className="font-bold text-xs flex items-center gap-1.5 text-[var(--text-primary)]">
+                  <div className="font-bold text-xs flex items-center gap-1.5 text-[var(--text-primary)] flex-wrap">
                     <span>{isHindi ? 'क्लाउड लाइव सिंक' : 'Cloud Live Sync'}</span>
-                    {storageMode === 'cloud' && <span className="text-[9px] bg-emerald-600 text-white hv-keep-white px-1.5 py-0.2 rounded font-black">ACTIVE</span>}
+                    {storageMode === 'cloud' && allowMultiDeviceLiveSync && <span className="text-[9px] bg-emerald-600 text-white hv-keep-white px-1.5 py-0.2 rounded font-black">ACTIVE</span>}
+                    {!allowMultiDeviceLiveSync && (
+                      <span className="text-[9px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/40 px-1.5 py-0.2 rounded font-black inline-flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5" />
+                        ENTERPRISE
+                      </span>
+                    )}
                   </div>
                   <p className="text-[10px] text-[var(--text-muted)] mt-0.5 leading-snug">
-                    {isHindi
-                      ? '2+ कंप्यूटर व मोबाइल पर लाइव सिंक (केवल आपके लॉगिन UID में लॉक्ड)'
-                      : 'Multi-device sync locked strictly to your authenticated UID.'}
+                    {!allowMultiDeviceLiveSync
+                      ? (isHindi
+                          ? 'CA & Enterprise Suite में उपलब्ध — मल्टी-डिवाइस लाइव क्लाउड सिंक।'
+                          : 'CA & Enterprise Suite Required for multi-device Cloud Live Sync.')
+                      : (isHindi
+                          ? '2+ कंप्यूटर व मोबाइल पर लाइव सिंक (केवल आपके लॉगिन UID में लॉक्ड)'
+                          : 'Multi-device sync locked strictly to your authenticated UID.')}
                   </p>
                 </div>
               </button>
@@ -377,6 +409,27 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 </div>
               </button>
             </div>
+            {!allowMultiDeviceLiveSync && (
+              <div className="p-3 rounded-xl border border-indigo-500/40 bg-indigo-500/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-[var(--text-primary)]">
+                  <Lock className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? 'मल्टी-डिवाइस क्लाउड लाइव सिंक के लिए CA & Enterprise Suite में अपग्रेड करें।'
+                      : 'Upgrade to CA & Enterprise Suite to enable Multi-Device Cloud Live Sync.'}
+                  </span>
+                </div>
+                {onUpgradePlan && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePlan}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer shrink-0"
+                  >
+                    {isHindi ? 'अपग्रेड करें' : 'Upgrade Plan'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Status & Payload Health Box */}
@@ -525,10 +578,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             >
               {isPushing ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : !allowMultiDeviceLiveSync ? (
+                <Lock className="w-4 h-4" />
               ) : (
                 <ArrowUpCircle className="w-4 h-4" />
               )}
-              <span>{isHindi ? 'क्लाउड पर अपलोड करें' : 'Upload to Cloud'}</span>
+              <span>
+                {!allowMultiDeviceLiveSync
+                  ? (isHindi ? 'अपग्रेड करके अपलोड करें' : 'Upgrade to Upload')
+                  : (isHindi ? 'क्लाउड पर अपलोड करें' : 'Upload to Cloud')}
+              </span>
             </button>
 
             <button
@@ -539,10 +598,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             >
               {isPulling ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : !allowMultiDeviceLiveSync ? (
+                <Lock className="w-4 h-4 text-indigo-400" />
               ) : (
                 <ArrowDownCircle className="w-4 h-4 text-emerald-500" />
               )}
-              <span>{isHindi ? 'क्लाउड से रिफ्रेश करें' : 'Fetch from Cloud'}</span>
+              <span>
+                {!allowMultiDeviceLiveSync
+                  ? (isHindi ? 'अपग्रेड करके रिफ्रेश करें' : 'Upgrade to Fetch')
+                  : (isHindi ? 'क्लाउड से रिफ्रेश करें' : 'Fetch from Cloud')}
+              </span>
             </button>
           </div>
 

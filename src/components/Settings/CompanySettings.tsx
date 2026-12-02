@@ -59,6 +59,7 @@ import {
 } from '../../utils/companyProfile';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import {
+  getEditionEntitlements,
   getHardwareBindingInfo,
   getOrGenerateMachineId,
   getTrialStatus,
@@ -107,6 +108,7 @@ interface CompanySettingsProps {
   onOpenCompanyManagerModal?: () => void;
   onOpenFeaturesModal?: () => void;
   onOpenLicenseModal?: () => void;
+  onOpenAdminLicenseGenerator?: () => void;
   onOpenSoftwareUpdateModal?: () => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
@@ -140,11 +142,13 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenCompanyManagerModal,
   onOpenFeaturesModal,
   onOpenLicenseModal,
+  onOpenAdminLicenseGenerator,
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
   permissions
 }) => {
   const rbac = permissions || getRolePermissions(normalizeUserRole(activeUserRole));
+  const editionEntitlements = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'license' | 'import' | 'downloads'>('profile');
   const [copiedMachineId, setCopiedMachineId] = useState(false);
   const [importSubMode, setImportSubMode] = useState<'TALLY_XML' | 'OTHER_SOFTWARE' | 'CSV'>('TALLY_XML');
@@ -539,11 +543,21 @@ FOLDER CONTENTS:
                   {onCreateNewCompany && (
                     <button
                       type="button"
-                      onClick={() => setShowQuickCreateCompany(v => !v)}
+                      onClick={() => {
+                        if (!editionEntitlements.allowMultiCompany && companiesList.length >= editionEntitlements.maxCompanies) {
+                          if (onOpenLicenseModal) onOpenLicenseModal();
+                          return;
+                        }
+                        setShowQuickCreateCompany(v => !v);
+                      }}
                       className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>{isHindi ? '+ नई खाली कंपनी बनाएं' : '+ New Blank Company'}</span>
+                      <span>
+                        {!editionEntitlements.allowMultiCompany && companiesList.length >= editionEntitlements.maxCompanies
+                          ? (isHindi ? 'मल्टी-कंपनी अपग्रेड (Business Pro)' : 'Upgrade for Multi-Company')
+                          : (isHindi ? '+ नई खाली कंपनी बनाएं' : '+ New Blank Company')}
+                      </span>
                     </button>
                   )}
                   {onOpenCompanyManagerModal && (
@@ -1911,7 +1925,7 @@ FOLDER CONTENTS:
                 <Clock className="w-4 h-4" />
                 <span>
                   {trialStatus.isLicensed
-                    ? `${isHindi ? 'सक्रिय कमर्शियल लाइसेंस' : 'Active Commercial License'} (${data.license?.licenseType || 'PRO'})`
+                    ? (editionEntitlements.badgeText || `${isHindi ? 'सक्रिय कमर्शियल लाइसेंस' : 'Active Commercial License'} (${data.license?.licenseType || 'PRO'})`)
                     : trialStatus.isTrialExpired
                       ? (isHindi ? '7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है' : '7-Day Free Trial Expired — Activation Required')
                       : (isHindi
@@ -1925,10 +1939,18 @@ FOLDER CONTENTS:
                   : `Day ${Math.min(7, trialStatus.daysElapsed + 1)} of ${trialStatus.maxTrialDays}`}
               </span>
             </div>
-            {trialStatus.isLicensed && data.license?.registeredOwner && (
-              <p className="text-[11px] font-medium">
-                {isHindi ? 'पंजीकृत स्वामी:' : 'Registered Owner:'} <strong>{data.license.registeredOwner}</strong>
-              </p>
+            {trialStatus.isLicensed && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
+                <span>
+                  {isHindi ? 'सक्रिय प्लान सुविधाएँ:' : 'Edition Benefits:'}{' '}
+                  <strong>{editionEntitlements.editionSummary}</strong>
+                </span>
+                {data.license?.registeredOwner && (
+                  <span>
+                    {isHindi ? 'पंजीकृत स्वामी:' : 'Registered Owner:'} <strong>{data.license.registeredOwner}</strong>
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
@@ -1997,6 +2019,37 @@ FOLDER CONTENTS:
               )}
             </div>
           </div>
+
+          {onOpenAdminLicenseGenerator && rbac.canManageUsersAndPin && (
+            <div className="hv-elevated border border-amber-500/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 hv-pill-amber border rounded-xl">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-2">
+                    <span>{isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर (HV-LIC-V3)' : 'Super Admin License Generator (HV-LIC-V3)'}</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full hv-pill-emerald border">
+                      Web Admin Only
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi
+                      ? 'ग्राहक की Machine ID (HV-HWID-...) के लिए Ed25519 सर्टिफिकेट व ACT-XXXX-XXXX कोड जनरेट करें (मास्टर प्राइवेट कुंजी आवश्यक)।'
+                      : 'Issue signed HV-LIC-V3 certificates & single-use ACT-XXXX-XXXX codes for any customer HWID (requires Master Private Key).'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAdminLicenseGenerator}
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow transition cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'लाइसेंस जनरेटर खोलें' : 'Open License Generator'}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -2021,6 +2074,17 @@ FOLDER CONTENTS:
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {onOpenAdminLicenseGenerator && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdminLicenseGenerator}
+                    className="hv-pill-amber border px-3 py-1.5 rounded-xl font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>{isHindi ? 'एडमिन लाइसेंस जनरेटर' : 'Admin License Generator'}</span>
+                  </button>
+                )}
+
                 {onOpenLicenseModal && (
                   <button
                     type="button"

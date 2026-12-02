@@ -112,18 +112,53 @@ export function deriveActivationCode(certificate) {
   }
 }
 
-export function signLicenseCertificate({ fullName, machineId, plan, mode, maxSeats }) {
+function resolveEditionSpec(rawEdition, plan, mode) {
+  const norm = String(rawEdition || '').trim().toUpperCase();
+  if (norm === 'STARTER') return { edition: 'STARTER', label: 'Starter Edition', defaultMode: 'SINGLE_USER', defaultSeats: 1 };
+  if (norm === 'ENTERPRISE') return { edition: 'ENTERPRISE', label: 'CA & Enterprise Suite', defaultMode: 'MULTI_USER', defaultSeats: 50 };
+  if (norm === 'BUSINESS') return { edition: 'BUSINESS', label: 'Business Pro Edition', defaultMode: 'MULTI_USER', defaultSeats: 5 };
+  if (String(plan || '').toUpperCase() === 'ENTERPRISE') {
+    return { edition: 'ENTERPRISE', label: 'CA & Enterprise Suite', defaultMode: 'MULTI_USER', defaultSeats: 50 };
+  }
+  if (String(mode || '').toUpperCase() === 'SINGLE_USER' && String(plan || '').toUpperCase() === 'STANDARD_ANNUAL') {
+    return { edition: 'STARTER', label: 'Starter Edition', defaultMode: 'SINGLE_USER', defaultSeats: 1 };
+  }
+  return { edition: 'BUSINESS', label: 'Business Pro Edition', defaultMode: 'MULTI_USER', defaultSeats: 5 };
+}
+
+export function signLicenseCertificate({
+  fullName,
+  machineId,
+  plan = 'STANDARD_ANNUAL',
+  edition = '',
+  validity = '',
+  mode = '',
+  maxSeats = 0,
+}) {
   const rawPrivateKey = process.env.PRIVATE_KEY || process.env.LICENSE_PRIVATE_KEY || '';
   const keyPair = parsePrivateKey(rawPrivateKey);
   const planSpec = resolvePlanSpec(plan);
+  const edSpec = resolveEditionSpec(edition, planSpec.plan, mode);
+  const normVal = String(validity || '').trim().toUpperCase();
+  const resolvedValidity =
+    normVal === 'TRIAL' || normVal === 'ANNUAL' || normVal === 'LIFETIME'
+      ? normVal
+      : planSpec.plan === 'TRIAL'
+        ? 'TRIAL'
+        : planSpec.validityDays >= 9999
+          ? 'LIFETIME'
+          : 'ANNUAL';
+  const effectiveDays = resolvedValidity === 'TRIAL' ? 7 : resolvedValidity === 'LIFETIME' ? 9999 : 365;
   const nowMs = Date.now();
   const expiresAtMs =
-    planSpec.validityDays >= 9999
+    effectiveDays >= 9999
       ? Date.UTC(2099, 11, 31, 23, 59, 59, 999)
-      : nowMs + planSpec.validityDays * 86400000;
+      : nowMs + effectiveDays * 86400000;
 
-  const cleanMode = String(mode || '').toUpperCase() === 'MULTI_USER' ? 'MULTI_USER' : 'SINGLE_USER';
-  const resolvedSeats = cleanMode === 'SINGLE_USER' ? 1 : Math.min(50, Math.max(2, Number(maxSeats || 5)));
+  const cleanMode = mode
+    ? (String(mode).toUpperCase() === 'MULTI_USER' ? 'MULTI_USER' : 'SINGLE_USER')
+    : edSpec.defaultMode;
+  const resolvedSeats = cleanMode === 'SINGLE_USER' ? 1 : Math.min(50, Math.max(2, Number(maxSeats || edSpec.defaultSeats)));
 
   const payload = {
     v: 3,
@@ -133,6 +168,8 @@ export function signLicenseCertificate({ fullName, machineId, plan, mode, maxSea
     gstinOrReg: 'UNREGISTERED',
     hwid: machineId,
     plan: planSpec.plan,
+    edition: edSpec.edition,
+    validity: resolvedValidity,
     mode: cleanMode,
     maxSeats: resolvedSeats,
     issuedAtMs: nowMs,
@@ -147,11 +184,13 @@ export function signLicenseCertificate({ fullName, machineId, plan, mode, maxSea
   const certificate = `${unsignedToken}.${toBase64Url(signature)}`;
   const activationCode = deriveActivationCode(certificate);
 
+  const valLabel = resolvedValidity === 'LIFETIME' ? 'Lifetime License' : resolvedValidity === 'TRIAL' ? '7-Day Trial' : 'Annual License (1 Year)';
+
   return {
     certificate,
     activationCode,
     payload,
-    planLabel: planSpec.label,
+    planLabel: `${edSpec.label} — ${valLabel}`,
     expiresDate: new Date(expiresAtMs).toISOString().split('T')[0],
   };
 }
@@ -327,6 +366,8 @@ export async function handleLicenseRequest(req, res) {
       fullName,
       machineId,
       plan,
+      edition: body.edition,
+      validity: body.validity,
       mode: body.mode,
       maxSeats: body.maxSeats,
     });

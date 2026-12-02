@@ -18,15 +18,22 @@ import {
   CalendarClock,
   Eye,
   EyeOff,
+  Layers,
 } from 'lucide-react';
+import { LicenseEdition, LicenseValidity } from '../../types';
 import {
   base64ToBytes,
   bytesToBase64,
   deriveActivationCode,
+  formatLicenseEditionBadge,
   getConfiguredPublicKeyB64,
+  LICENSE_EDITION_METADATA,
+  LICENSE_VALIDITY_METADATA,
+  resolvePlanFromEditionAndValidity,
   utf8ToBytes,
   validateLicenseKey,
 } from '../../utils/license';
+import { isElectronDesktopRuntime } from '../../utils/storage';
 
 interface AdminLicenseGeneratorModalProps {
   isOpen: boolean;
@@ -34,14 +41,15 @@ interface AdminLicenseGeneratorModalProps {
   onClose: () => void;
 }
 
-type ValidityOption = '1Y' | '3Y' | 'LIFETIME';
-
 interface GeneratedLicenseBundle {
   certificate: string;
   activationCode: string;
   licenseId: string;
   clientName: string;
   hwid: string;
+  edition: LicenseEdition;
+  validity: LicenseValidity;
+  editionBadge: string;
   planLabel: string;
   expiryLabel: string;
   issuedAtIso: string;
@@ -108,7 +116,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
 }) => {
   // Never run inside Desktop Electron runtime
   const isElectronRuntime =
-    typeof window !== 'undefined' && Boolean((window as any).electronAPI);
+    isElectronDesktopRuntime() ||
+    (typeof window !== 'undefined' && Boolean((window as any).electronAPI));
 
   const expectedPublicKeyB64 = getConfiguredPublicKeyB64();
 
@@ -122,7 +131,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [hwidInput, setHwidInput] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [validityOption, setValidityOption] = useState<ValidityOption>('1Y');
+  const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
+  const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
   const [formError, setFormError] = useState('');
 
   // Generated result + copy feedback
@@ -240,18 +250,16 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       return;
     }
 
-    const planConfig =
-      validityOption === '1Y'
-        ? { plan: 'STANDARD_ANNUAL' as const, validityDays: 365, planLabel: '1 Year Commercial (365 Days)' }
-        : validityOption === '3Y'
-          ? { plan: 'STANDARD_ANNUAL' as const, validityDays: 1095, planLabel: '3 Years Multi-Year (1095 Days)' }
-          : { plan: 'PRO_PERPETUAL' as const, validityDays: 9999, planLabel: 'Lifetime Perpetual License' };
+    const editionMeta = LICENSE_EDITION_METADATA[edition];
+    const validityMeta = LICENSE_VALIDITY_METADATA[validityOption];
+    const resolvedPlan = resolvePlanFromEditionAndValidity(edition, validityOption);
+    const editionBadge = formatLicenseEditionBadge(edition, validityOption, false);
 
     const nowMs = Date.now();
     const expiresAtMs =
-      planConfig.validityDays >= 9999
+      validityMeta.validityDays >= 9999
         ? Date.UTC(2099, 11, 31, 23, 59, 59, 999)
-        : nowMs + planConfig.validityDays * 86400000;
+        : nowMs + validityMeta.validityDays * 86400000;
 
     const licenseId = `lic_${randomHexBytes(8)}`;
     const nonce = randomHexBytes(12);
@@ -263,9 +271,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       clientName: cleanOwner,
       gstinOrReg: 'UNREGISTERED',
       hwid: cleanHwid,
-      plan: planConfig.plan,
-      mode: 'SINGLE_USER',
-      maxSeats: 1,
+      plan: resolvedPlan,
+      edition,
+      validity: validityOption,
+      mode: editionMeta.mode,
+      maxSeats: editionMeta.maxSeats,
       issuedAtMs: nowMs,
       expiresAtMs,
       serverTimeMs: nowMs,
@@ -303,9 +313,12 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       licenseId,
       clientName: cleanOwner,
       hwid: cleanHwid,
-      planLabel: planConfig.planLabel,
+      edition,
+      validity: validityOption,
+      editionBadge,
+      planLabel: editionBadge,
       expiryLabel:
-        planConfig.validityDays >= 9999
+        validityMeta.validityDays >= 9999
           ? 'Lifetime (31 Dec 2099)'
           : new Date(expiresAtMs).toISOString().split('T')[0],
       issuedAtIso: new Date(nowMs).toISOString(),
@@ -317,7 +330,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       `🎉 *HisabVeda ERP Commercial License Activated*`,
       ``,
       `*Business / Owner:* ${item.clientName}`,
-      `*Plan:* ${item.planLabel}`,
+      `*Edition & Plan:* ${item.editionBadge}`,
       `*Valid Until:* ${item.expiryLabel}`,
       `*Machine ID:* ${item.hwid}`,
       ``,
@@ -539,16 +552,51 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 </div>
 
                 <div>
+                  <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isHindi ? 'एडिशन चुनें (Select Edition)' : 'Select Edition'}</span>
+                  </label>
+                  <select
+                    value={edition}
+                    onChange={(e) => setEdition(e.target.value as LicenseEdition)}
+                    className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none cursor-pointer"
+                  >
+                    <option value="STARTER">
+                      Starter Edition (1 User / 1 Company Profile)
+                    </option>
+                    <option value="BUSINESS">
+                      Business Pro Edition (Unlimited Companies &amp; Multi-Counter Sync, AI Scanner, Payroll, E-Way Bill)
+                    </option>
+                    <option value="ENTERPRISE">
+                      CA &amp; Enterprise Suite (All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching)
+                    </option>
+                  </select>
+                  <div className="mt-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong className="text-[var(--text-primary)]">{LICENSE_EDITION_METADATA[edition].label}:</strong>{' '}
+                      {isHindi ? LICENSE_EDITION_METADATA[edition].summaryHi : LICENSE_EDITION_METADATA[edition].summary}
+                    </span>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded hv-pill-indigo border">
+                      {LICENSE_EDITION_METADATA[edition].mode === 'SINGLE_USER'
+                        ? '1 User · 1 Company'
+                        : edition === 'ENTERPRISE'
+                          ? 'Unlimited Seats & Books'
+                          : `Up to ${LICENSE_EDITION_METADATA[edition].maxSeats} Counters`}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold text-[var(--text-secondary)] mb-2 flex items-center gap-1.5">
                     <CalendarClock className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Plan Validity</span>
+                    <span>{isHindi ? 'लाइसेंस वैधता (License Validity)' : 'License Validity'}</span>
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {(
                       [
-                        { id: '1Y', title: '1 Year', sub: '365 Days' },
-                        { id: '3Y', title: '3 Years', sub: '1095 Days' },
-                        { id: 'LIFETIME', title: 'Lifetime', sub: 'Perpetual' },
+                        { id: 'TRIAL', title: '7-Day Trial', sub: '7 Days Evaluation' },
+                        { id: 'ANNUAL', title: 'Annual License (1 Year)', sub: '365 Days Commercial' },
+                        { id: 'LIFETIME', title: 'Lifetime License (One-Time)', sub: 'Perpetual Validity' },
                       ] as const
                     ).map((opt) => {
                       const selected = validityOption === opt.id;
@@ -602,8 +650,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                         <KeyRound className="w-4 h-4" />
                         <span>License Issued for {generated.clientName}</span>
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
-                        {generated.planLabel} · Serial: <span className="font-mono">{generated.licenseId}</span>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        <span className="font-bold text-[var(--text-primary)]">{generated.editionBadge}</span> · Serial: <span className="font-mono">{generated.licenseId}</span>
                       </div>
                     </div>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded hv-pill-emerald border">

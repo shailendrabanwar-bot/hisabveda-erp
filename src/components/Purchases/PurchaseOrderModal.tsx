@@ -24,6 +24,8 @@ interface PurchaseOrderModalProps {
   onClose: () => void;
   onAddParty?: (party: PartyMaster) => void;
   onAddItem?: (item: ItemMaster) => void;
+  allowAiScanner?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
@@ -34,7 +36,9 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   onSavePO,
   onClose,
   onAddParty,
-  onAddItem
+  onAddItem,
+  allowAiScanner = true,
+  onUpgradePlan
 }) => {
   const currency = data.company.currency;
   const vendors = data.parties.filter(p => p.type === 'VENDOR' || p.type === 'BOTH');
@@ -213,11 +217,21 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
             {onAddParty && onAddItem && (
               <button
                 type="button"
-                onClick={() => setShowPdfImporter(true)}
+                onClick={() => {
+                  if (!allowAiScanner) {
+                    onUpgradePlan?.();
+                    return;
+                  }
+                  setShowPdfImporter(true);
+                }}
                 className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white hv-keep-white font-bold text-xs px-3 py-2 rounded-xl shadow transition"
+                title={!allowAiScanner ? 'Business Pro Edition Required' : undefined}
               >
                 <Sparkles className="w-4 h-4 text-indigo-100" />
                 <span>{isHindi ? '📄 PDF से PO बनाएं (AI)' : '📄 Import PDF for PO'}</span>
+                {!allowAiScanner && (
+                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">PRO</span>
+                )}
               </button>
             )}
 

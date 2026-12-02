@@ -43,6 +43,9 @@ interface CompanyManagerModalProps {
   onDeleteCompany?: (companyId: string) => void;
   onResetSoleCompany?: () => void;
   onShiftFinancialYear?: (newFYStart: string) => void;
+  allowMultiCompany?: boolean;
+  maxCompanies?: number;
+  onUpgradePlan?: () => void;
   onClose: () => void;
 }
 
@@ -56,6 +59,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   onDeleteCompany,
   onResetSoleCompany,
   onShiftFinancialYear,
+  allowMultiCompany = true,
+  maxCompanies = Infinity,
+  onUpgradePlan,
   onClose,
 }) => {
   const rbac = permissions || getRolePermissions(normalizeUserRole(activeUserRole));
@@ -521,7 +527,38 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
         )}
 
         {/* TAB 2: Create New Company */}
-        {activeTab === 'CREATE' && rbac.canManageCompanies && (
+        {activeTab === 'CREATE' && rbac.canManageCompanies && !allowMultiCompany && currentCompanies.length >= maxCompanies && (
+          <div className="hv-pill-amber border rounded-2xl p-6 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl hv-surface border border-amber-500/40 flex items-center justify-center mx-auto text-amber-500">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h4 className="text-sm font-extrabold text-[var(--text-primary)]">
+              {isHindi
+                ? 'स्टार्टर एडिशन में केवल 1 कंपनी प्रोफ़ाइल अनुमत है'
+                : 'Starter Edition Limit: 1 Company Profile'}
+            </h4>
+            <p className="text-xs text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
+              {isHindi
+                ? 'असीमित कंपनियाँ एवं मल्टी-ब्रांच अकाउंटिंग के लिए Business Pro Edition या CA & Enterprise Suite में अपग्रेड करें।'
+                : 'Upgrade to Business Pro Edition or CA & Enterprise Suite to create Unlimited Companies & Client Books.'}
+            </p>
+            {onUpgradePlan && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onUpgradePlan();
+                }}
+                className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-5 py-2.5 rounded-xl shadow transition cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{isHindi ? 'लाइसेंस अपग्रेड / एक्टिवेट करें' : 'Upgrade / Activate License'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'CREATE' && rbac.canManageCompanies && (allowMultiCompany || currentCompanies.length < maxCompanies) && (
           <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs animate-fadeIn">
             {/* 1. Country, Currency & Number Formatting */}
             <div className="p-4 hv-pill-indigo border rounded-xl space-y-3">

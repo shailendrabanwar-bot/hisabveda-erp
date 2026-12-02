@@ -67,6 +67,8 @@ interface BankStatementImportUtilityProps {
   onImportStatementLines: (lines: BankStatementLine[]) => void;
   onPostBankVouchersBatch?: (lines: BankStatementLine[], bankAccountId: string) => void;
   onCreateBankLedgerQuick?: (bankName: string, accountNumber?: string) => void;
+  allowAiScanner?: boolean;
+  onUpgradePlan?: () => void;
   onClose: () => void;
 }
 
@@ -78,6 +80,8 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
   onImportStatementLines,
   onPostBankVouchersBatch,
   onCreateBankLedgerQuick,
+  allowAiScanner = true,
+  onUpgradePlan,
   onClose
 }) => {
   // Navigation & State
@@ -561,6 +565,10 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
 
   // 2. Parse PDF File
   const handleProcessPdfFile = async (fileToProcess: File, pwd?: string) => {
+    if (!allowAiScanner) {
+      onUpgradePlan?.();
+      return;
+    }
     setIsProcessing(true);
     setProcessingStatus(isHindi ? 'PDF डॉक्युमेंट एवं 100% टेबल स्ट्रक्चर का विश्लेषण जारी है...' : 'Reading multi-page PDF structure & tables...');
     setErrorMessage(null);
@@ -1025,7 +1033,12 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
               }`}
             >
               <FileText className="w-4 h-4" />
-              <span>{isHindi ? '1. बैंक PDF स्टेटमेंट (पासवर्ड अनलॉक समर्थित)' : '1. Bank PDF Statement (Password Supported)'}</span>
+              <span>{isHindi ? '1. बैंक PDF स्टेटमेंट (AI स्कैनर)' : '1. Bank PDF Statement (AI Scanner)'}</span>
+              {!allowAiScanner && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 border border-amber-500/40 font-black">
+                  PRO
+                </span>
+              )}
             </button>
 
             <button
@@ -1054,7 +1067,43 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
           </div>
 
           {/* TAB 1: PDF STATEMENT UPLOAD */}
-          {activeSourceTab === 'PDF' && (
+          {activeSourceTab === 'PDF' && !allowAiScanner && (
+            <div className="hv-elevated border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-black text-[var(--text-primary)]">
+                {isHindi
+                  ? 'AI PDF बैंक स्टेटमेंट स्कैनर — Business Pro Edition फीचर'
+                  : 'AI PDF Bank Statement Scanner Requires Business Pro Edition'}
+              </h4>
+              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+                {isHindi
+                  ? 'आपके सक्रिय Starter Edition में Excel/CSV व Copy-Paste इम्पोर्ट शामिल है। AI PDF स्कैनर के लिए Business Pro Edition या CA & Enterprise Suite में अपग्रेड करें।'
+                  : 'Your active Starter Edition includes Excel/CSV and Paste Text imports. Upgrade to Business Pro Edition or CA & Enterprise Suite to unlock AI PDF Bank Statement scanning.'}
+              </p>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                {onUpgradePlan && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePlan}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
+                  >
+                    {isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveSourceTab('EXCEL')}
+                  className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-surface)] font-bold text-xs transition cursor-pointer"
+                >
+                  {isHindi ? 'Excel / CSV उपयोग करें' : 'Use Excel / CSV Instead'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeSourceTab === 'PDF' && allowAiScanner && (
             <div className="space-y-4">
               <div 
                 onDragOver={(e) => e.preventDefault()}

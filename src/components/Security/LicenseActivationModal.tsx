@@ -18,9 +18,10 @@ import {
   User,
   MessageCircle,
   PlayCircle,
-  KeyRound
+  KeyRound,
+  Layers
 } from 'lucide-react';
-import { AppData, LicenseInfo } from '../../types';
+import { AppData, LicenseEdition, LicenseInfo } from '../../types';
 import { 
   getTrialStatus, 
   getOrGenerateMachineId,
@@ -32,7 +33,13 @@ import {
   computeDataIntegrityHash,
   isDesktopAppRuntime,
   persistLicenseToAllLocalLayers,
-  saveLicenseToDesktopPersistence
+  saveLicenseToDesktopPersistence,
+  formatLicenseEditionBadge,
+  getEditionEntitlements,
+  parseAndVerifySignedLicense,
+  resolveEditionFromPayload,
+  resolveValidityFromPayload,
+  LICENSE_EDITION_METADATA
 } from '../../utils/license';
 import { resolveApiUrl } from '../../utils/apiBase';
 
@@ -89,16 +96,35 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   const [activationCode, setActivationCode] = useState('');
   const [ownerName, setOwnerName] = useState(initialOwnerName || data.license?.registeredOwner || data.company.name || '');
   const [ownerPin, setOwnerPin] = useState(data.license?.ownerPin || '');
-  const [licenseMode, setLicenseMode] = useState<'SINGLE_USER' | 'MULTI_USER'>(data.license?.licenseMode || 'SINGLE_USER');
-  const [maxSeats, setMaxSeats] = useState<number>(data.license?.maxSeats || (licenseMode === 'SINGLE_USER' ? 1 : 5));
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isActivating, setIsActivating] = useState(false);
   const [copiedHwid, setCopiedHwid] = useState(false);
+
+  const activeEntitlements = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
+  const activeEditionBadge = trialStatus.isLicensed
+    ? (trialStatus.editionBadge || activeEntitlements.badgeText)
+    : null;
+
+  const pastedCertPreview = (() => {
+    const trimmed = inputKey.trim();
+    if (!trimmed.startsWith('HV-LIC-V3.')) return null;
+    const check = parseAndVerifySignedLicense(trimmed, machineId, Date.now(), { skipMachineCheck: true, skipExpiryCheck: true });
+    if (!check.isValid || !check.payload) return null;
+    const ed = resolveEditionFromPayload(check.payload);
+    const val = resolveValidityFromPayload(check.payload);
+    return {
+      edition: ed,
+      validity: val,
+      badge: formatLicenseEditionBadge(ed, val, isHindi),
+      summary: isHindi ? LICENSE_EDITION_METADATA[ed].summaryHi : LICENSE_EDITION_METADATA[ed].summary,
+    };
+  })();
 
   // Customer "Request License Certificate on Email" form state
   const [reqFullName, setReqFullName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
   const [reqMobile, setReqMobile] = useState('');
+  const [reqEdition, setReqEdition] = useState<LicenseEdition>('BUSINESS');
   const [reqPlan, setReqPlan] = useState<'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL'>('STANDARD_ANNUAL');
   const [requestStatus, setRequestStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -168,14 +194,11 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
     const planLabel =
       reqPlan === 'TRIAL'
-        ? 'Trial (7 Days)'
+        ? '7-Day Trial'
         : reqPlan === 'PRO_PERPETUAL'
-          ? 'Lifetime (Perpetual License)'
-          : 'Annual (1 Year Commercial)';
-    const modeLabel =
-      licenseMode === 'MULTI_USER'
-        ? `Multi-User (${maxSeats} Seats)`
-        : 'Single User (1 PC)';
+          ? 'Lifetime License (One-Time)'
+          : 'Annual License (1 Year)';
+    const editionMeta = LICENSE_EDITION_METADATA[reqEdition];
 
     const subject = `HisabVeda ERP License Certificate Request - ${cleanName}`;
     const body = [
@@ -186,8 +209,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
       `Full Name / Business Name: ${cleanName}`,
       `Customer Email Address: ${cleanEmail}`,
       `Mobile Number: ${cleanMobile}`,
-      `Plan Type: ${planLabel}`,
-      `License Mode: ${modeLabel}`,
+      `Selected Edition: ${editionMeta.label} (${editionMeta.summary})`,
+      `License Validity: ${planLabel}`,
       `Hardware Machine ID: ${machineId}`,
       '',
       'Thank you.',
@@ -264,8 +287,6 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
         registeredOwner: ownerName || data.company.name,
         currentMachineId: machineId,
         ownerPin,
-        licenseMode,
-        maxSeats,
         existingLicense: data.license,
         issuedLicenses: issuedList,
         nowMs: effectiveNowMs,
@@ -278,6 +299,11 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
         await saveLicenseToDesktopPersistence(updatedLicense).catch(() => false);
 
         onSaveLicense(updatedLicense);
+        const activatedBadge = formatLicenseEditionBadge(
+          updatedLicense.licenseEdition || 'BUSINESS',
+          updatedLicense.licenseValidity || ((updatedLicense.validityDays || 0) >= 9999 ? 'LIFETIME' : 'ANNUAL'),
+          isHindi
+        );
         const validitySummary =
           (updatedLicense.validityDays || 0) >= 9999
             ? (isHindi ? 'आजीवन (Lifetime)' : 'Lifetime Perpetual')
@@ -285,8 +311,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
         setStatusMessage({
           type: 'success',
           text: isHindi
-            ? `Ed25519 लाइसेंस इस PC (${machineId}) से लॉक होकर सक्रिय हो गया है · अवधि: ${validitySummary}`
-            : `Ed25519 license verified & locked to PC (${machineId}) · Validity: ${validitySummary}`
+            ? `${activatedBadge} सक्रिय हो गया है (PC: ${machineId}) · अवधि: ${validitySummary}`
+            : `${activatedBadge} activated & locked to PC (${machineId}) · Validity: ${validitySummary}`
         });
 
         if (onClose && !isForcedLock) {
@@ -320,11 +346,11 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-sm md:text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <h2 className="text-sm md:text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                 <span>{isHindi ? 'सॉफ्टवेयर लाइसेंस एवं सुरक्षा केंद्र' : 'Software Licensing & Commercial Security Center'}</span>
-                {trialStatus.isLicensed && (
-                  <span className="text-[11px] text-emerald-500 font-mono font-bold">
-                    · {trialStatus.daysRemaining >= 9000 ? 'PERPETUAL' : `${trialStatus.daysRemaining}D ACTIVE`}
+                {trialStatus.isLicensed && activeEditionBadge && (
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full hv-pill-emerald border font-bold">
+                    {activeEditionBadge}
                   </span>
                 )}
               </h2>
@@ -519,37 +545,60 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                   </span>
                 </div>
 
-                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg hv-surface border border-[var(--border-primary)] text-[var(--text-primary)] tabular-nums">
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg hv-surface border border-[var(--border-primary)] text-[var(--text-primary)] tabular-nums">
                   {trialStatus.isLicensed
-                    ? `${data.license?.licenseType || 'PRO'} · ${trialStatus.daysRemaining >= 9000 ? 'Lifetime' : `${trialStatus.daysRemaining} Days Left`}`
+                    ? (activeEditionBadge || `${data.license?.licenseType || 'PRO'} · ${trialStatus.daysRemaining >= 9000 ? 'Lifetime' : `${trialStatus.daysRemaining} Days Left`}`)
                     : `Day ${Math.min(7, trialStatus.daysElapsed + 1)}/7 · ${trialStatus.vouchersUsed}/${trialStatus.maxTrialVouchers} Vouchers`}
                 </span>
               </div>
 
               {trialStatus.isLicensed ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-xs">
-                  <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
-                    <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'सक्रिय तिथि' : 'Activated On'}</div>
-                    <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5 tabular-nums">
-                      {data.license?.activatedDate || (data.license?.activatedAtIso ? data.license.activatedAtIso.split('T')[0] : 'Today')}
+                <div className="space-y-2.5 pt-1">
+                  <div className="hv-surface border border-emerald-500/40 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <div>
+                        <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                          {activeEditionBadge}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {activeEntitlements.editionSummary}
+                        </div>
+                      </div>
                     </div>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-emerald border uppercase">
+                      {activeEntitlements.edition === 'STARTER'
+                        ? '1 User · 1 Company'
+                        : activeEntitlements.edition === 'ENTERPRISE'
+                          ? 'Unlimited Books & Live Sync'
+                          : 'Unlimited Companies · Multi-Counter'}
+                    </span>
                   </div>
-                  <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
-                    <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'समाप्ति तिथि' : 'Valid Until'}</div>
-                    <div className="font-mono font-bold text-emerald-500 mt-0.5 tabular-nums">
-                      {trialStatus.daysRemaining >= 9000 ? 'Lifetime (No Expiry)' : (data.license?.expiryDate || 'Active')}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
+                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'सक्रिय तिथि' : 'Activated On'}</div>
+                      <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5 tabular-nums">
+                        {data.license?.activatedDate || (data.license?.activatedAtIso ? data.license.activatedAtIso.split('T')[0] : 'Today')}
+                      </div>
                     </div>
-                  </div>
-                  <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
-                    <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'शेष समय' : 'Countdown Remaining'}</div>
-                    <div className="font-mono font-bold text-amber-500 mt-0.5 tabular-nums">
-                      {trialStatus.daysRemaining >= 9000 ? 'Unlimited' : `${trialStatus.daysRemaining} Days (${trialStatus.hoursRemaining || 0}h)`}
+                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
+                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'समाप्ति तिथि' : 'Valid Until'}</div>
+                      <div className="font-mono font-bold text-emerald-500 mt-0.5 tabular-nums">
+                        {trialStatus.daysRemaining >= 9000 ? 'Lifetime (No Expiry)' : (data.license?.expiryDate || 'Active')}
+                      </div>
                     </div>
-                  </div>
-                  <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
-                    <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'बाउंड मशीन ID' : 'Locked Machine'}</div>
-                    <div className="font-mono font-bold text-indigo-500 mt-0.5 truncate" title={trialStatus.boundMachineId || machineId}>
-                      {trialStatus.boundMachineId || machineId}
+                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
+                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'शेष समय' : 'Countdown Remaining'}</div>
+                      <div className="font-mono font-bold text-amber-500 mt-0.5 tabular-nums">
+                        {trialStatus.daysRemaining >= 9000 ? 'Unlimited' : `${trialStatus.daysRemaining} Days (${trialStatus.hoursRemaining || 0}h)`}
+                      </div>
+                    </div>
+                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
+                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'बाउंड मशीन ID' : 'Locked Machine'}</div>
+                      <div className="font-mono font-bold text-indigo-500 mt-0.5 truncate" title={trialStatus.boundMachineId || machineId}>
+                        {trialStatus.boundMachineId || machineId}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -660,81 +709,33 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
         {activeTab === 'activate' && (
           <>
-            {/* License Mode Selector: Single User vs Multi User */}
-            <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
-              <label className="block text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                <Cpu className="w-4 h-4 text-amber-500" />
-                <span>{isHindi ? 'लाइसेंस मोड चुनें (License Type):' : 'Select License User Mode:'}</span>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLicenseMode('SINGLE_USER');
-                    setMaxSeats(1);
-                  }}
-                  className={`p-3 rounded-xl border text-left transition flex items-start gap-3 cursor-pointer ${
-                    licenseMode === 'SINGLE_USER'
-                      ? 'hv-pill-indigo'
-                      : 'hv-surface border-[var(--border-primary)] text-[var(--text-muted)] hover:border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="p-2 hv-pill-indigo border rounded-lg shrink-0 mt-0.5">
-                    💻
+            {/* Verified Signed Edition Preview (auto-detected from active license or pasted HV-LIC-V3 certificate — read-only) */}
+            {(pastedCertPreview || activeEditionBadge) && (
+              <div className="hv-pill-indigo p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl hv-surface border border-[var(--border-subtle)] shrink-0">
+                    <Layers className="w-4 h-4 text-indigo-500" />
                   </div>
                   <div>
-                    <strong className="block text-xs font-bold text-[var(--text-primary)]">
-                      {isHindi ? 'सिंगल यूजर लाइसेंस' : 'Single User License'}
-                    </strong>
-                    <span className="text-[10px] text-[var(--text-muted)] block mt-0.5">
-                      {isHindi ? '1 PC / 1 यूजर के लिए वैधानिक एक्सेस' : 'Licensed for 1 PC / Standalone Desktop'}
-                    </span>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--text-muted)]">
+                      {pastedCertPreview
+                        ? (isHindi ? 'सर्टिफिकेट से पहचाना गया एडिशन (Verified Tier)' : 'Signed Certificate Edition (Verified & Locked)')
+                        : (isHindi ? 'सक्रिय लाइसेंस एडिशन' : 'Active Licensed Edition')}
+                    </div>
+                    <div className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {pastedCertPreview ? pastedCertPreview.badge : activeEditionBadge}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {pastedCertPreview ? pastedCertPreview.summary : activeEntitlements.editionSummary}
+                    </div>
                   </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLicenseMode('MULTI_USER');
-                    if (maxSeats < 2) setMaxSeats(5);
-                  }}
-                  className={`p-3 rounded-xl border text-left transition flex items-start gap-3 cursor-pointer ${
-                    licenseMode === 'MULTI_USER'
-                      ? 'hv-pill-emerald'
-                      : 'hv-surface border-[var(--border-primary)] text-[var(--text-muted)] hover:border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="p-2 hv-pill-emerald border rounded-lg shrink-0 mt-0.5">
-                    🌐
-                  </div>
-                  <div>
-                    <strong className="block text-xs font-bold text-[var(--text-primary)]">
-                      {isHindi ? 'मल्टी यूजर लाइसेंस (Multi-User)' : 'Multi-User License'}
-                    </strong>
-                    <span className="text-[10px] text-[var(--text-muted)] block mt-0.5">
-                      {isHindi ? 'LAN / क्लाउड मल्टी-कंप्यूटर नेटवर्क' : 'Multi-PC Network & User Accounts'}
-                    </span>
-                  </div>
-                </button>
-              </div>
-
-              {licenseMode === 'MULTI_USER' && (
-                <div className="flex items-center gap-3 pt-1">
-                  <label className="text-xs text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'अनुमत कंप्यूटर/यूजर संख्या (Max Seats):' : 'Max Allowed PC Seats:'}
-                  </label>
-                  <input
-                    type="number"
-                    min={2}
-                    max={50}
-                    value={maxSeats}
-                    onChange={(e) => setMaxSeats(parseInt(e.target.value) || 2)}
-                    className="w-24 hv-input border rounded-lg px-3 py-1 text-xs text-amber-500 font-mono font-bold"
-                  />
                 </div>
-              )}
-            </div>
+                <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full hv-surface border border-[var(--border-subtle)] text-emerald-500 flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  <span>Ed25519 Signed Tier</span>
+                </span>
+              </div>
+            )}
 
             {/* Status Message Notification */}
             {statusMessage && (
@@ -940,17 +941,33 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1 flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>{isHindi ? 'एडिशन चुनें (Edition)' : 'Select Edition'}</span>
+                </label>
+                <select
+                  value={reqEdition}
+                  onChange={(e) => setReqEdition(e.target.value as LicenseEdition)}
+                  className="w-full hv-input border rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:border-emerald-500 outline-none cursor-pointer"
+                >
+                  <option value="STARTER">Starter Edition (1 User / 1 Company Profile)</option>
+                  <option value="BUSINESS">Business Pro Edition (Unlimited Companies, AI, Payroll, E-Way)</option>
+                  <option value="ENTERPRISE">CA &amp; Enterprise Suite (All Pro + Multi-Device Sync &amp; TDS/2B)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1 flex items-center gap-1">
                   <Sparkles className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>{isHindi ? 'प्लान चुनें (Plan Type)' : 'Plan Type'}</span>
+                  <span>{isHindi ? 'वैधता चुनें (Validity)' : 'License Validity'}</span>
                 </label>
                 <select
                   value={reqPlan}
                   onChange={(e) => setReqPlan(e.target.value as 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL')}
                   className="w-full hv-input border rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:border-emerald-500 outline-none cursor-pointer"
                 >
-                  <option value="TRIAL">{isHindi ? 'ट्रायल (7 Days Trial)' : 'Trial (7 Days)'}</option>
-                  <option value="STANDARD_ANNUAL">{isHindi ? 'वार्षिक प्लान (Annual - 1 Year)' : 'Annual (1 Year Commercial)'}</option>
-                  <option value="PRO_PERPETUAL">{isHindi ? 'आजीवन प्लान (Lifetime Perpetual)' : 'Lifetime (Perpetual License)'}</option>
+                  <option value="TRIAL">{isHindi ? '7-दिवसीय ट्रायल (7-Day Trial)' : '7-Day Trial'}</option>
+                  <option value="STANDARD_ANNUAL">{isHindi ? 'वार्षिक लाइसेंस (Annual - 1 Year)' : 'Annual License (1 Year)'}</option>
+                  <option value="PRO_PERPETUAL">{isHindi ? 'आजीवन लाइसेंस (Lifetime One-Time)' : 'Lifetime License (One-Time)'}</option>
                 </select>
               </div>
             </div>
