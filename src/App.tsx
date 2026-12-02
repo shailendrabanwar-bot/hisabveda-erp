@@ -462,7 +462,12 @@ export default function App() {
   const [showWebAuthScreen, setShowWebAuthScreen] = useState<boolean>(() => {
     if (isDesktopRuntime) return true;
     try {
-      const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+      const hashRoute = window.location.hash.startsWith('#/')
+        ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase() || '/'
+        : '';
+      const normalizedPath =
+        hashRoute ||
+        (window.location.protocol === 'file:' ? '/' : window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/');
       if (
         [
           '/terms',
@@ -699,7 +704,10 @@ export default function App() {
   const [showAdminLicenseGenModal, setShowAdminLicenseGenModal] = useState<boolean>(() => {
     if (IS_DESKTOP_COMPILED_BUILD || isDesktopRuntime) return false;
     try {
-      const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      const hashRoute = window.location.hash.startsWith('#/')
+        ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase()
+        : '';
+      const normalizedPath = hashRoute || window.location.pathname.replace(/\/+$/, '').toLowerCase();
       return urlParams.get('admin') === 'license' || normalizedPath === '/admin/license';
     } catch {
       return false;

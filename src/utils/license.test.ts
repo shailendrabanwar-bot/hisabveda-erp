@@ -959,3 +959,17 @@ test('Encodes Starter / Business Pro / CA & Enterprise editions & validities ins
     assert.equal(entEnt.allowTdsAndGstr2b, true);
   });
 });
+
+test('Electron startup bundle resolution includes ../dist/index.html, app.asar fallbacks, HashRouter safety, and vite.config base ./', () => {
+  const viteConfig = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.match(viteConfig, /base:\s*['"]\.\/['"]/);
+
+  const mainJs = fs.readFileSync(path.resolve(process.cwd(), 'electron/main.js'), 'utf8');
+  assert.match(mainJs, /function resolveLocalIndexHtmlCandidates\(/);
+  assert.match(mainJs, /path\.join\(__dirname,\s*['"]\.\.\/dist\/index\.html['"]\)/);
+  assert.match(mainJs, /app\.asar/);
+  assert.match(mainJs, /loadFile\(localPath,\s*\{\s*hash:\s*['"]\/['"]\s*\}\)/);
+  assert.match(mainJs, /https:\/\/hisabveda\.com/);
+  assert.match(mainJs, /if\s*\(isMainFrame\s*===\s*false\)\s*return;/);
+});
+

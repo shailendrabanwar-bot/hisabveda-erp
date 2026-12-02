@@ -91,9 +91,21 @@ const LEGAL_DOC_PATHS: Record<Exclude<LegalDocType, null>, string> = {
   ABOUT: '/about',
 };
 
+function resolveNormalizedLocationPath(): string {
+  if (typeof window === 'undefined') return '/';
+  const rawHash = window.location.hash || '';
+  if (rawHash.startsWith('#/')) {
+    return rawHash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase() || '/';
+  }
+  if (window.location.protocol === 'file:') {
+    return '/';
+  }
+  return window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+}
+
 function resolveLegalDocFromLocation(): LegalDocType {
   if (typeof window === 'undefined') return null;
-  const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  const normalizedPath = resolveNormalizedLocationPath();
   return LEGAL_PATH_MAP[normalizedPath] || null;
 }
 
@@ -108,16 +120,19 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
 
   const openLegalDoc = (docType: LegalDocType) => {
     setActiveLegalDoc(docType);
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      const targetUrl = docType ? LEGAL_DOC_PATHS[docType] : '/';
-      if (window.location.pathname !== targetUrl) {
-        window.history.pushState({ legalDoc: docType }, '', targetUrl);
-      }
+    if (typeof window === 'undefined') return;
+    const targetUrl = docType ? LEGAL_DOC_PATHS[docType] : '/';
+    if (window.location.protocol === 'file:' || window.location.protocol === 'app:') {
+      window.location.hash = `#${targetUrl}`;
+      return;
+    }
+    if (window.history?.pushState && window.location.pathname !== targetUrl) {
+      window.history.pushState({ legalDoc: docType }, '', targetUrl);
     }
   };
 
   useEffect(() => {
-    const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    const normalizedPath = resolveNormalizedLocationPath();
     if (normalizedPath === '/pricing') {
       setTimeout(() => {
         document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
@@ -127,7 +142,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
       setActiveLegalDoc(resolveLegalDocFromLocation());
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
   }, []);
 
   // Configurable Windows Desktop (.exe) installer state

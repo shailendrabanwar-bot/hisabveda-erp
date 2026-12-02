@@ -55,6 +55,7 @@ const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
 const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest';
 const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
+const PRIMARY_LIVE_WEB_URL = 'https://hisabveda.com';
 
 let downloadStallWatchdog = null;
 let currentDownloadCancellationToken = null;
@@ -69,6 +70,8 @@ let downloadedInstallerPath = null;
 let activeWindowLoadMode = 'local-bundle';
 let activeLoadedUrl = '';
 let hasFallenBackToLocal = false;
+let isTryingLocalRecovery = false;
+let hasRetriedLocalOrLiveFallback = false;
 
 function compareSemverSimple(a, b) {
   const pa = String(a || '')
@@ -227,9 +230,9 @@ function getLiveWebCandidates() {
   const projectId = readFirebaseProjectId();
   const candidates = [
     process.env.HISABVEDA_LIVE_WEB_URL,
+    PRIMARY_LIVE_WEB_URL,
     projectId ? `https://${projectId}.web.app` : '',
     'https://hisabveda-erp.web.app',
-    'https://hisabveda.com',
   ]
     .map((u) => String(u || '').trim().replace(/\/+$/, ''))
     .filter(Boolean);
@@ -303,25 +306,138 @@ async function resolveReachableLiveWebUrl() {
   return null;
 }
 
-function loadLocalBundle() {
-  if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
-  activeWindowLoadMode = 'local-bundle';
-  const localPath = app.isPackaged
-    ? path.join(app.getAppPath(), 'dist', 'index.html')
-    : path.join(__dirname, '../dist/index.html');
-  activeLoadedUrl = localPath;
-  return mainWindow.loadFile(localPath).then(() => true).catch(() => false);
+function resolveLocalIndexHtmlCandidates() {
+  let appPath = '';
+  try {
+    appPath = app.getAppPath();
+  } catch {
+    appPath = '';
+  }
+  const resourcesPath = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
+  const candidates = [
+    path.join(__dirname, '../dist/index.html'),
+    appPath ? path.join(appPath, 'dist', 'index.html') : '',
+    resourcesPath ? path.join(resourcesPath, 'app.asar', 'dist', 'index.html') : '',
+    resourcesPath ? path.join(resourcesPath, 'app.asar.unpacked', 'dist', 'index.html') : '',
+    resourcesPath ? path.join(resourcesPath, 'app', 'dist', 'index.html') : '',
+    resourcesPath ? path.join(resourcesPath, 'dist', 'index.html') : '',
+    path.resolve(process.cwd(), 'dist', 'index.html'),
+  ]
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
+  return Array.from(new Set(candidates));
+}
+
+function resolveLocalDistDir() {
+  for (const indexCandidate of resolveLocalIndexHtmlCandidates()) {
+    try {
+      if (fs.existsSync(indexCandidate)) {
+        return path.dirname(indexCandidate);
+      }
+    } catch {
+      // ignore fs probe error
+    }
+  }
+  const resourcesPath = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
+  let appPath = '';
+  try {
+    appPath = app.getAppPath();
+  } catch {
+    appPath = '';
+  }
+  const dirCandidates = [
+    path.resolve(__dirname, '../dist'),
+    appPath ? path.join(appPath, 'dist') : '',
+    resourcesPath ? path.join(resourcesPath, 'app.asar', 'dist') : '',
+    resourcesPath ? path.join(resourcesPath, 'app', 'dist') : '',
+    resourcesPath ? path.join(resourcesPath, 'dist') : '',
+  ].filter(Boolean);
+  for (const dirPath of dirCandidates) {
+    try {
+      if (fs.existsSync(dirPath)) return dirPath;
+    } catch {
+      // ignore fs probe error
+    }
+  }
+  return path.resolve(__dirname, '../dist');
+}
+
+async function loadLocalBundle(options = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const allowRemoteFallback = options.allowRemoteFallback !== false;
+  const candidates = resolveLocalIndexHtmlCandidates();
+  const existingCandidates = candidates.filter((candidatePath) => {
+    try {
+      return fs.existsSync(candidatePath);
+    } catch {
+      return false;
+    }
+  });
+
+  isTryingLocalRecovery = true;
+  try {
+    for (const localPath of existingCandidates) {
+      try {
+        activeWindowLoadMode = 'local-bundle';
+        activeLoadedUrl = localPath;
+        await mainWindow.loadFile(localPath, { hash: '/' });
+        return true;
+      } catch (err) {
+        console.warn('loadFile fallback failed for candidate:', localPath, err?.message || err);
+      }
+    }
+
+    const distDir = resolveLocalDistDir();
+    if (fs.existsSync(path.join(distDir, 'index.html'))) {
+      try {
+        activeWindowLoadMode = 'local-bundle';
+        activeLoadedUrl = 'app://hisabveda/index.html#/';
+        await mainWindow.loadURL('app://hisabveda/index.html#/');
+        return true;
+      } catch (err) {
+        console.warn('app://hisabveda/index.html#/ fallback failed:', err?.message || err);
+      }
+    }
+
+    if (allowRemoteFallback) {
+      const liveOrigin = (await resolveReachableLiveWebUrl()) || PRIMARY_LIVE_WEB_URL;
+      if (liveOrigin && mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          activeWindowLoadMode = 'live-web';
+          activeLoadedUrl = liveOrigin;
+          await mainWindow.loadURL(liveOrigin, {
+            extraHeaders:
+              'Cache-Control: no-cache, no-store, must-revalidate\nPragma: no-cache\nExpires: 0\n',
+          });
+          return true;
+        } catch (err) {
+          console.warn('Live web fallback failed:', liveOrigin, err?.message || err);
+        }
+      }
+    }
+
+    return false;
+  } finally {
+    isTryingLocalRecovery = false;
+  }
 }
 
 async function loadLiveWebOrFallback(forceClearCache = false) {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return { mode: 'local-bundle', url: '' };
   }
+  hasFallenBackToLocal = false;
+  hasRetriedLocalOrLiveFallback = false;
+
   if (process.env.ELECTRON_START_URL) {
     activeWindowLoadMode = 'dev-server';
     activeLoadedUrl = process.env.ELECTRON_START_URL;
-    await mainWindow.loadURL(process.env.ELECTRON_START_URL).catch(() => {});
-    return { mode: 'dev-server', url: process.env.ELECTRON_START_URL };
+    try {
+      await mainWindow.loadURL(process.env.ELECTRON_START_URL);
+      return { mode: 'dev-server', url: process.env.ELECTRON_START_URL };
+    } catch {
+      // fall through to local bundle fallback
+    }
   }
   if (forceClearCache) {
     try {
@@ -335,7 +451,6 @@ async function loadLiveWebOrFallback(forceClearCache = false) {
   }
   const liveOrigin = await resolveReachableLiveWebUrl();
   if (liveOrigin && mainWindow && !mainWindow.isDestroyed()) {
-    hasFallenBackToLocal = false;
     activeWindowLoadMode = 'live-web';
     activeLoadedUrl = liveOrigin;
     try {
@@ -348,8 +463,8 @@ async function loadLiveWebOrFallback(forceClearCache = false) {
       // fall through to local bundle
     }
   }
-  await loadLocalBundle();
-  return { mode: 'local-bundle', url: activeLoadedUrl };
+  await loadLocalBundle({ allowRemoteFallback: false });
+  return { mode: activeWindowLoadMode, url: activeLoadedUrl };
 }
 
 async function performInstantWebReload() {
@@ -365,12 +480,14 @@ async function performInstantWebReload() {
   } catch {
     // ignore cache cleanup error
   }
-  if (activeWindowLoadMode === 'live-web' || activeWindowLoadMode === 'dev-server') {
+  const currentHref = mainWindow.webContents.getURL() || '';
+  const isOnRecoveryPage = currentHref.startsWith('data:');
+  if (!isOnRecoveryPage && (activeWindowLoadMode === 'live-web' || activeWindowLoadMode === 'dev-server')) {
     mainWindow.webContents.reloadIgnoringCache();
     return { reloaded: true, mode: activeWindowLoadMode, url: activeLoadedUrl };
   }
   const res = await loadLiveWebOrFallback(false);
-  if (res.mode !== 'live-web' && mainWindow && !mainWindow.isDestroyed()) {
+  if (!isOnRecoveryPage && res.mode !== 'live-web' && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.reloadIgnoringCache();
   }
   return { reloaded: true, mode: res.mode, url: res.url };
@@ -2252,18 +2369,29 @@ function createWindow() {
 
   const allowedLiveOrigins = getAllowedLiveOrigins();
 
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    console.error('Renderer failed to load:', errorCode, errorDescription, validatedURL);
+  mainWindow.webContents.on('did-fail-load', async (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    console.error('Renderer failed to load:', errorCode, errorDescription, validatedURL, { isMainFrame });
     if (errorCode === -3) return; // Ignore intentional ERR_ABORTED navigations
-    const isRemoteHttp = /^https?:\/\//i.test(String(validatedURL || ''));
+    if (isMainFrame === false) return; // Never replace app UI on sub-resource / iframe load errors
+    if (isTryingLocalRecovery) return;
+
+    const failedUrl = String(validatedURL || '');
+    const isRemoteHttp = /^https?:\/\//i.test(failedUrl);
     if (isRemoteHttp && !hasFallenBackToLocal) {
       hasFallenBackToLocal = true;
-      loadLocalBundle();
-      return;
+      const loadedLocal = await loadLocalBundle({ allowRemoteFallback: false });
+      if (loadedLocal) return;
     }
+
+    if (!isRemoteHttp && !hasRetriedLocalOrLiveFallback) {
+      hasRetriedLocalOrLiveFallback = true;
+      const recovered = await loadLocalBundle({ allowRemoteFallback: true });
+      if (recovered) return;
+    }
+
     if (mainWindow && !mainWindow.isDestroyed()) {
       const safeErr = String(errorDescription || 'Load failed').replace(/[<>&"]/g, '');
-      const fallbackHtml = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:460px;padding:28px;border:1px solid #334155;border-radius:16px;background:#1e293b;text-align:center;"><h2 style="margin:0 0 10px;color:#fff;">HisabVeda ERP Startup Recovery</h2><p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">Unable to load desktop interface (${errorCode}: ${safeErr}).</p><button onclick="location.reload()" style="background:#4f46e5;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Reload App</button></div></body></html>`;
+      const fallbackHtml = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:460px;padding:28px;border:1px solid #334155;border-radius:16px;background:#1e293b;text-align:center;"><h2 style="margin:0 0 10px;color:#fff;">HisabVeda ERP Startup Recovery</h2><p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">Unable to load desktop interface (${errorCode}: ${safeErr}).</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;"><button onclick="if(window.hisabvedaDesktop&&window.hisabvedaDesktop.instantWebReload){window.hisabvedaDesktop.instantWebReload();}else{location.href='app://hisabveda/index.html#/';}" style="background:#4f46e5;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Reload App</button><button onclick="location.href='https://hisabveda.com'" style="background:#059669;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Open Live Web App</button></div></div></body></html>`;
       mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fallbackHtml)}`).catch(() => {});
     }
   });
@@ -2272,13 +2400,13 @@ function createWindow() {
     console.error('Renderer process crashed:', details?.reason);
     if (mainWindow && !mainWindow.isDestroyed()) {
       const reason = String(details?.reason || 'unknown').replace(/[<>&"]/g, '');
-      const fallbackHtml = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:460px;padding:28px;border:1px solid #334155;border-radius:16px;background:#1e293b;text-align:center;"><h2 style="margin:0 0 10px;color:#fff;">HisabVeda ERP Recovery</h2><p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">Display process stopped (${reason}). Click below to restart.</p><button onclick="location.href='app://hisabveda/index.html'" style="background:#4f46e5;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Restart Workspace</button></div></body></html>`;
+      const fallbackHtml = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:460px;padding:28px;border:1px solid #334155;border-radius:16px;background:#1e293b;text-align:center;"><h2 style="margin:0 0 10px;color:#fff;">HisabVeda ERP Recovery</h2><p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">Display process stopped (${reason}). Click below to restart.</p><button onclick="location.href='app://hisabveda/index.html#/'" style="background:#4f46e5;color:#fff;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;">Restart Workspace</button></div></body></html>`;
       mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fallbackHtml)}`).catch(() => {});
     }
   });
 
   loadLiveWebOrFallback(false).catch(() => {
-    loadLocalBundle();
+    loadLocalBundle({ allowRemoteFallback: true });
   });
 
   // Runtime DevTools, Inspect-Element, Navigation Lockdown & Zoom Shortcuts
@@ -2376,12 +2504,9 @@ function getMimeTypeForExt(filePath) {
 }
 
 function registerDistProtocol() {
-  const distDir = app.isPackaged
-    ? path.join(app.getAppPath(), 'dist')
-    : path.resolve(__dirname, '../dist');
-
   protocol.handle('app', async (request) => {
     try {
+      const distDir = resolveLocalDistDir();
       const reqUrl = new URL(request.url);
       let relPath = decodeURIComponent(reqUrl.pathname || '/');
       relPath = relPath.replace(/^\/+/, '');
