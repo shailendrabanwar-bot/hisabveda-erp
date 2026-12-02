@@ -65,6 +65,7 @@ jobs:
             echo "Syncing package.json version from ${CURRENT_PKG_VER} to ${VERSION}"
             npm version "${VERSION}" --no-git-tag-version --allow-same-version
           fi
+          node -e "const fs=require('fs'),v=process.argv[1]; fs.mkdirSync('public',{recursive:true}); fs.writeFileSync('public/version.json', JSON.stringify({version:v,tag:'v'+v},null,2)+'\n'); if(fs.existsSync('src/utils/version.ts')){let s=fs.readFileSync('src/utils/version.ts','utf8'); s=s.replace(/(: ')[0-9]+\.[0-9]+\.[0-9]+(')/, '\$1'+v+'\$2'); fs.writeFileSync('src/utils/version.ts',s);}" "$VERSION"
           TAG="v${VERSION}"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Resolved release tag: ${TAG} (package.json=$(node -p "require('./package.json').version" | tr -d '\r\n'))"

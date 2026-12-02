@@ -4,7 +4,7 @@ declare const __HISABVEDA_BUILD_TIMESTAMP__: string | undefined;
 export const APP_VERSION =
   typeof __HISABVEDA_PKG_VERSION__ !== 'undefined' && String(__HISABVEDA_PKG_VERSION__).trim()
     ? String(__HISABVEDA_PKG_VERSION__).trim()
-    : '2.4.15';
+    : '2.4.21';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_ID =
   typeof __HISABVEDA_BUILD_TIMESTAMP__ !== 'undefined' && String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
@@ -26,7 +26,9 @@ export function normalizeVersionTag(raw?: string | null): string {
 
 export function getDisplayAppVersion(): string {
   if (typeof window !== 'undefined') {
-    const rawDesktop = (window as any).hisabvedaDesktop?.getAppVersion?.();
+    const rawDesktop =
+      (window as any).hisabvedaDesktop?.getAppVersion?.() ??
+      (window as any).electronAPI?.getAppVersion?.();
     if (rawDesktop && String(rawDesktop).trim()) {
       return normalizeVersionTag(String(rawDesktop));
     }

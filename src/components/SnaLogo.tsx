@@ -1,5 +1,5 @@
 import React from 'react';
-import { APP_VERSION_TAG } from '../utils/version';
+import { getDisplayAppVersion, normalizeVersionTag } from '../utils/version';
 
 export const HISABVEDA_LOGO_PATH = '/assets/aistudio/HISAB_VEDA_ERP_accounting_logo_58b6a0fc.png';
 
@@ -8,14 +8,19 @@ interface HisabvedaLogoProps {
   showText?: boolean;
   variant?: 'badge' | 'full';
   className?: string;
+  softwareVersion?: string;
 }
 
 export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
   size = 'md',
   showText = true,
   variant = 'badge',
-  className = ''
+  className = '',
+  softwareVersion
 }) => {
+  const displayVersionTag = softwareVersion
+    ? normalizeVersionTag(softwareVersion)
+    : getDisplayAppVersion();
   const sizeMap = {
     sm: { box: 'w-9 h-9', fullBox: 'w-14 h-14', text: 'text-sm', sub: 'text-[9px]' },
     md: { box: 'w-11 h-11', fullBox: 'w-20 h-20', text: 'text-base', sub: 'text-[10px]' },
@@ -88,7 +93,7 @@ export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="hv-logo-badge text-[9px] font-mono text-emerald-300 font-bold bg-emerald-500/15 px-1.5 py-0.5 rounded border border-emerald-500/40">
-              ERP {APP_VERSION_TAG}
+              ERP {displayVersionTag}
             </span>
           </div>
         </div>

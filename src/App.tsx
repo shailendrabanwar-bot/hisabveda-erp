@@ -4693,6 +4693,7 @@ export default function App() {
         onSelectAccount={(accId) => navigateToTab('ledger', accId)}
         onOpenMobileModal={() => setShowMobileModal(true)}
         onOpenUserManual={() => setShowUserManualModal(true)}
+        softwareVersion={getDisplayAppVersion()}
         availableFinancialYears={availableFinancialYears}
         activeFinancialYearStart={selectedFYStart}
         onChangeFinancialYear={handleChangeFinancialYear}
@@ -5697,15 +5698,16 @@ export default function App() {
           }
           onClose={() => setShowSoftwareUpdateModal(false)}
           onApplyUpdate={() => {
+            const currentVerTag = getDisplayAppVersion();
             const updated = {
               ...data,
-              softwareVersion: APP_VERSION_TAG
+              softwareVersion: currentVerTag
             };
             setData(updated);
             saveAppData(updated, sessionUser?.id, { immediate: true });
             const msg = isHindi
-              ? `🎉 सॉफ़्टवेयर सफलतापूर्वक ${APP_VERSION_TAG} में अपडेट हो चुका है! सभी नए फीचर्स सक्रिय हैं।`
-              : `🎉 Software updated to ${APP_VERSION_TAG} successfully! All latest features are active.`;
+              ? `🎉 सॉफ़्टवेयर सफलतापूर्वक ${currentVerTag} में अपडेट हो चुका है! सभी नए फीचर्स सक्रिय हैं।`
+              : `🎉 Software updated to ${currentVerTag} successfully! All latest features are active.`;
             setToastMessage(msg);
             setTimeout(() => setToastMessage(null), 4000);
           }}

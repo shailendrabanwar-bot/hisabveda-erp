@@ -102,6 +102,7 @@ interface HeaderProps {
   onOpenUserManual?: () => void;
   appConfig?: AppConfiguration;
   onOpenFeaturesModal?: () => void;
+  softwareVersion?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -146,7 +147,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenShortcutsModal,
   onOpenUserManual,
   appConfig,
-  onOpenFeaturesModal
+  onOpenFeaturesModal,
+  softwareVersion
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -1007,7 +1009,7 @@ export const Header: React.FC<HeaderProps> = ({
         
         {/* SECTION 1: BRANDING & COMPANY BADGE */}
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <SnaLogo size="sm" showText={true} />
+          <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
 
           <div className="h-5 w-[1px] bg-[var(--border-primary)] my-auto hidden lg:block shrink-0"></div>
 

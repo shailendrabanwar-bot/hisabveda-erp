@@ -59,6 +59,7 @@ jobs:
             if [ "$CURRENT_PKG_VER" != "$VERSION" ]; then
               npm version "${VERSION}" --no-git-tag-version --allow-same-version || true
             fi
+            node -e "const fs=require('fs'),v=process.argv[1]; fs.mkdirSync('public',{recursive:true}); fs.writeFileSync('public/version.json', JSON.stringify({version:v,tag:'v'+v},null,2)+'\n'); if(fs.existsSync('src/utils/version.ts')){let s=fs.readFileSync('src/utils/version.ts','utf8'); s=s.replace(/(: ')[0-9]+\.[0-9]+\.[0-9]+(')/, '\$1'+v+'\$2'); fs.writeFileSync('src/utils/version.ts',s);}" "$VERSION"
           else
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
               BUMP_TYPE="${{ inputs.bump || 'patch' }}"
@@ -77,8 +78,10 @@ jobs:
               fi
             done
 
-            TAG_NAME="v$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')"
-            git add package.json
+            VERSION=$(node -p "require('./package.json').version.replace(/^v+/i, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')" | tr -d '\r\n')
+            TAG_NAME="v${VERSION}"
+            node -e "const fs=require('fs'),v=process.argv[1]; fs.mkdirSync('public',{recursive:true}); fs.writeFileSync('public/version.json', JSON.stringify({version:v,tag:'v'+v},null,2)+'\n'); if(fs.existsSync('src/utils/version.ts')){let s=fs.readFileSync('src/utils/version.ts','utf8'); s=s.replace(/(: ')[0-9]+\.[0-9]+\.[0-9]+(')/, '\$1'+v+'\$2'); fs.writeFileSync('src/utils/version.ts',s);}" "$VERSION"
+            git add package.json public/version.json src/utils/version.ts
             if [ -f package-lock.json ]; then
               git add package-lock.json
             fi

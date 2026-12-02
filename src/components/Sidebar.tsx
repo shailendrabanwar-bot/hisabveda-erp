@@ -28,7 +28,7 @@ import { SnaLogo } from './SnaLogo';
 import { UserRole } from '../types';
 import { canAccessTab, normalizeUserRole, ROLE_METADATA } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
-import { APP_VERSION_TAG } from '../utils/version';
+import { getDisplayAppVersion } from '../utils/version';
 
 export type NavTab = 
   | 'dashboard'
@@ -376,7 +376,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Drawer Header */}
           <div className="hv-sidebar-card flex items-center justify-between p-4 border-b shrink-0">
             <div className="flex items-center gap-2.5">
-              <SnaLogo size="sm" showText={true} />
+              <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
               <span className="text-xs bg-indigo-500/25 text-indigo-200 font-bold px-2.5 py-0.5 rounded-full border border-indigo-400/40">
                 ERP Navigator
               </span>
@@ -601,7 +601,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenAdminLicenseGenerator ? 'cursor-pointer select-none hover:border-indigo-400' : ''
                 }`}
               >
-                {softwareVersion || APP_VERSION_TAG}
+                {softwareVersion || getDisplayAppVersion()}
               </span>
             </p>
             <div className="flex items-center justify-center">
