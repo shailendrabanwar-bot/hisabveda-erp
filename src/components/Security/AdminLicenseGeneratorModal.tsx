@@ -135,8 +135,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
 
   // License generation form state
   const [hwidInput, setHwidInput] = useState('');
-  const [ownerName, setOwnerName] = useState('');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [ownerName, setOwnerName] = useState(prefillOwnerName?.trim() || 'HisabVeda Infotech');
+  const [whatsappNumber, setWhatsappNumber] = useState(prefillWhatsapp?.trim() || '918109955303');
   const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
   const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
   const [formError, setFormError] = useState('');
@@ -148,7 +148,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   useEffect(() => {
     if (!isOpen) return;
     if (prefillHwid) setHwidInput(prefillHwid.trim().toUpperCase());
-    if (prefillOwnerName) setOwnerName(prefillOwnerName.trim());
+    if (prefillOwnerName) {
+      setOwnerName(prefillOwnerName.trim());
+    } else if (!ownerName.trim() || ownerName.trim() === 'HisabVeda Technologies & Trading Pvt Ltd') {
+      setOwnerName('HisabVeda Infotech');
+    }
     if (prefillWhatsapp) setWhatsappNumber(prefillWhatsapp.trim());
   }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp]);
 
@@ -357,6 +361,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       `1. Open HisabVeda ERP -> Click *Activate License*`,
       `2. Enter Business Name: *${item.clientName}*`,
       `3. Paste *Signed License Certificate* AND *Activation Code*, then click *Activate*.`,
+      ``,
+      `Issued by: HisabVeda Infotech | +91 8109955303 | https://hisabveda.com`,
     ].join('\n');
 
   const handleCopy = async (text: string, target: 'cert' | 'code' | 'msg') => {
@@ -543,7 +549,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                         setOwnerName(e.target.value);
                         setFormError('');
                       }}
-                      placeholder="e.g., Sharma Traders Pvt Ltd"
+                      placeholder="e.g., HisabVeda Infotech"
                       className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs outline-none"
                       required
                     />

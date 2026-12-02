@@ -48,13 +48,24 @@ export const OFFICIAL_RECEIPT_ISSUER = {
   issuerName: 'HisabVeda Infotech',
   address:
     'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh',
-  phone: '+91 7489655303',
+  phone: '+91 8109955303',
   website: 'https://hisabveda.com',
-  contactLine: '+91 7489655303 | Website: https://hisabveda.com',
-  upiId: '7489655303@hdfcbank',
+  contactLine: '+91 8109955303 | Website: https://hisabveda.com',
+  upiId: '8109955303@upi',
   upiPayeeName: 'Shailendra Banwar',
-  whatsappNumber: '917489655303',
+  whatsappNumber: '918109955303',
 } as const;
+
+export const LEGACY_PLACEHOLDER_COMPANY_NAME = 'HisabVeda Technologies & Trading Pvt Ltd';
+
+export function normalizePortalEntityName(raw?: string | null): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  if (clean.toLowerCase() === LEGACY_PLACEHOLDER_COMPANY_NAME.toLowerCase()) {
+    return OFFICIAL_RECEIPT_ISSUER.issuerName;
+  }
+  return clean;
+}
 
 export const MAX_SELF_SERVICE_HWID_RESETS_PER_YEAR = 2;
 
@@ -330,7 +341,9 @@ export async function fetchUserPortalLicenses(
           licenseSerial: serial,
           certificate: cert,
           activationCode: deriveActivationCode(cert, hwid),
-          registeredOwner: p.clientName || String(rec.registeredOwner || rec.clientName || 'Licensed Business'),
+          registeredOwner:
+            normalizePortalEntityName(p.clientName || String(rec.registeredOwner || rec.clientName || '')) ||
+            OFFICIAL_RECEIPT_ISSUER.issuerName,
           edition,
           validity,
           editionBadge: formatLicenseEditionBadge(edition, validity, false),
@@ -391,7 +404,8 @@ export async function fetchUserPortalLicenses(
         certificate: cert,
         activationCode: deriveActivationCode(cert, hwid),
         registeredOwner:
-          parsed.payload?.clientName || activeLocalLicense.registeredOwner || 'Registered Business',
+          normalizePortalEntityName(parsed.payload?.clientName || activeLocalLicense.registeredOwner) ||
+          OFFICIAL_RECEIPT_ISSUER.issuerName,
         edition,
         validity,
         editionBadge: formatLicenseEditionBadge(edition, validity, false),
@@ -422,7 +436,9 @@ export async function fetchUserPortalLicenses(
       id: 'trial_active',
       licenseSerial: 'TRIAL-EVALUATION',
       certificate: '',
-      registeredOwner: activeLocalLicense?.registeredOwner || 'Trial Workspace',
+      registeredOwner:
+        normalizePortalEntityName(activeLocalLicense?.registeredOwner) ||
+        OFFICIAL_RECEIPT_ISSUER.issuerName,
       edition: 'BUSINESS',
       validity: 'TRIAL',
       editionBadge: '7-Day Free Trial (Evaluation)',
@@ -571,10 +587,14 @@ export function buildMergedOrdersList(
       id: `lic_rec_${sanitizeFirestoreId(lic.licenseSerial, 'ord')}`,
       ownerUid: profile.ownerUid,
       ownerEmail: profile.ownerEmail,
-      customerName: profile.customerName || lic.registeredOwner,
-      businessName: profile.businessName || lic.registeredOwner,
-      phone: profile.phone || '',
-      address: profile.address || '',
+      customerName:
+        normalizePortalEntityName(profile.customerName || lic.registeredOwner) ||
+        OFFICIAL_RECEIPT_ISSUER.issuerName,
+      businessName:
+        normalizePortalEntityName(profile.businessName || lic.registeredOwner) ||
+        OFFICIAL_RECEIPT_ISSUER.issuerName,
+      phone: profile.phone || OFFICIAL_RECEIPT_ISSUER.phone,
+      address: profile.address || OFFICIAL_RECEIPT_ISSUER.address,
       customerGstin: profile.customerGstin || '',
       edition: lic.edition,
       validity: lic.validity,

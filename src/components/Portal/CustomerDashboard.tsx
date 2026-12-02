@@ -78,6 +78,7 @@ import {
   listAllDeviceTransferRequestsForAdmin,
   listAllOrdersForAdmin,
   listAllSupportTicketsForAdmin,
+  normalizePortalEntityName,
   OFFICIAL_RECEIPT_ISSUER,
   PORTAL_PLAN_CATALOG,
   replySupportTicketAsAdmin,
@@ -220,13 +221,41 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [adminTickets, setAdminTickets] = useState<SupportTicket[]>([]);
   const [loadingAdminQueue, setLoadingAdminQueue] = useState(false);
 
-  // Profile form state
-  const [fullName, setFullName] = useState(sessionUser.name || '');
-  const [businessName, setBusinessName] = useState(
-    sessionUser.businessName || companyDetails.name || ''
+  // Profile form state (with clean HisabVeda Infotech fallback for admin & legacy placeholders)
+  const sanitizeAdminDisplayName = (rawName?: string | null): string => {
+    const normalized = normalizePortalEntityName(rawName);
+    if (
+      isSuperAdmin &&
+      (!normalized ||
+        normalized.toLowerCase() === 'shailendrabanwar' ||
+        normalized.toLowerCase() === 'admin user' ||
+        normalized.toLowerCase() === 'administrator')
+    ) {
+      return OFFICIAL_RECEIPT_ISSUER.issuerName;
+    }
+    return normalized;
+  };
+
+  const [fullName, setFullName] = useState(
+    sanitizeAdminDisplayName(sessionUser.name) || (isSuperAdmin ? OFFICIAL_RECEIPT_ISSUER.issuerName : '')
   );
-  const [phone, setPhone] = useState(sessionUser.phone || companyDetails.phone || '');
-  const [address, setAddress] = useState(sessionUser.address || companyDetails.address || '');
+  const [businessName, setBusinessName] = useState(
+    normalizePortalEntityName(sessionUser.businessName) ||
+      normalizePortalEntityName(companyDetails.name) ||
+      (isSuperAdmin ? OFFICIAL_RECEIPT_ISSUER.issuerName : '')
+  );
+  const [phone, setPhone] = useState(
+    sessionUser.phone ||
+      (companyDetails.phone && companyDetails.phone !== '+91 98765 43210' ? companyDetails.phone : '') ||
+      (isSuperAdmin ? OFFICIAL_RECEIPT_ISSUER.phone : '')
+  );
+  const [address, setAddress] = useState(
+    sessionUser.address ||
+      (companyDetails.address && !companyDetails.address.includes('Cyber Hub, New Delhi')
+        ? companyDetails.address
+        : '') ||
+      (isSuperAdmin ? OFFICIAL_RECEIPT_ISSUER.address : '')
+  );
   const [gstin, setGstin] = useState(sessionUser.gstin || companyDetails.gstin || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -303,8 +332,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       ]);
 
       if (remoteProfile) {
-        setFullName((prev) => remoteProfile.name || prev);
-        setBusinessName((prev) => remoteProfile.businessName || prev);
+        setFullName((prev) => sanitizeAdminDisplayName(remoteProfile.name) || prev);
+        setBusinessName((prev) => normalizePortalEntityName(remoteProfile.businessName) || prev);
         setPhone((prev) => remoteProfile.phone || prev);
         setAddress((prev) => remoteProfile.address || prev);
         setGstin((prev) => remoteProfile.gstin || prev);
@@ -674,10 +703,10 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           <SnaLogo size="sm" showText={false} />
           <div className="min-w-0">
             <div className="text-sm font-extrabold text-slate-900 truncate">
-              HisabVeda Portal
+              {OFFICIAL_RECEIPT_ISSUER.issuerName}
             </div>
             <div className="text-[11px] font-medium text-slate-500 truncate">
-              Customer &amp; License Hub
+              Customer &amp; License Portal
             </div>
           </div>
         </div>
@@ -821,7 +850,10 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 <span className="text-slate-900 font-bold truncate">{activeNavTitle}</span>
               </div>
               <div className="text-[11px] text-slate-500 truncate">
-                {businessName || fullName} ({firebaseUser.email || sessionUser.email})
+                {normalizePortalEntityName(businessName) ||
+                  sanitizeAdminDisplayName(fullName) ||
+                  OFFICIAL_RECEIPT_ISSUER.issuerName}{' '}
+                ({firebaseUser.email || sessionUser.email})
               </div>
             </div>
           </div>
@@ -945,7 +977,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-                        Welcome back, {fullName.split(' ')[0] || 'Customer'}
+                        Welcome back,{' '}
+                        {isSuperAdmin &&
+                        (!fullName || fullName === OFFICIAL_RECEIPT_ISSUER.issuerName)
+                          ? OFFICIAL_RECEIPT_ISSUER.issuerName
+                          : fullName.split(' ')[0] || OFFICIAL_RECEIPT_ISSUER.issuerName}
                       </h1>
                       <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                         Manage your HisabVeda ERP licenses, hardware IDs, Windows downloads, and official receipts.
@@ -1151,7 +1187,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         <div className="space-y-2 text-xs">
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
                             <span className="text-slate-500">Registered Owner</span>
-                            <span className="font-bold text-slate-900">{primaryLicense.registeredOwner}</span>
+                            <span className="font-bold text-slate-900">
+                              {normalizePortalEntityName(primaryLicense.registeredOwner) ||
+                                normalizePortalEntityName(businessName) ||
+                                OFFICIAL_RECEIPT_ISSUER.issuerName}
+                            </span>
                           </div>
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
                             <span className="text-slate-500">Edition</span>
@@ -1171,7 +1211,22 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-slate-500">No license activated yet.</p>
+                        <div className="space-y-2 text-xs">
+                          <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="text-slate-500">Registered Owner</span>
+                            <span className="font-bold text-slate-900">
+                              {normalizePortalEntityName(businessName) || OFFICIAL_RECEIPT_ISSUER.issuerName}
+                            </span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="text-slate-500">Issued By</span>
+                            <span className="font-bold text-slate-900">{OFFICIAL_RECEIPT_ISSUER.issuerName}</span>
+                          </div>
+                          <div className="flex justify-between py-1.5">
+                            <span className="text-slate-500">Support</span>
+                            <span className="font-mono text-slate-700">{OFFICIAL_RECEIPT_ISSUER.phone}</span>
+                          </div>
+                        </div>
                       )}
                     </div>
 
@@ -1287,7 +1342,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-1">
-                              Owner: <span className="font-semibold text-slate-800">{lic.registeredOwner}</span> · {lic.editionBadge}
+                              Owner:{' '}
+                              <span className="font-semibold text-slate-800">
+                                {normalizePortalEntityName(lic.registeredOwner) ||
+                                  OFFICIAL_RECEIPT_ISSUER.issuerName}
+                              </span>{' '}
+                              · {lic.editionBadge}
                             </p>
                           </div>
 
@@ -1882,7 +1942,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           value={businessName}
                           onChange={(e) => setBusinessName(e.target.value)}
                           maxLength={160}
-                          placeholder="e.g., Sharma Traders Pvt Ltd"
+                          placeholder="e.g., HisabVeda Infotech"
                           className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-indigo-500"
                         />
                       </div>
@@ -2636,6 +2696,28 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             </>
           )}
         </main>
+
+        {/* Official Issuer Portal Footer */}
+        <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 py-4 text-[11px] text-slate-500">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="font-bold text-slate-800">{OFFICIAL_RECEIPT_ISSUER.issuerName}</span>
+              {' · '}
+              <span>{OFFICIAL_RECEIPT_ISSUER.address}</span>
+            </div>
+            <div className="font-mono tabular-nums shrink-0 text-slate-600">
+              {OFFICIAL_RECEIPT_ISSUER.phone} |{' '}
+              <a
+                href={OFFICIAL_RECEIPT_ISSUER.website}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-indigo-600 hover:underline font-sans font-semibold"
+              >
+                {OFFICIAL_RECEIPT_ISSUER.website}
+              </a>
+            </div>
+          </div>
+        </footer>
       </div>
 
       {/* Printable / PDF Official Payment & License Receipt Modal */}

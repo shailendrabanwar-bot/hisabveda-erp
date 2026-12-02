@@ -5,6 +5,7 @@ import {
   computeReceiptTaxSummary,
   computeSelfServiceTransferQuota,
   getPlanPriceInr,
+  normalizePortalEntityName,
   OFFICIAL_RECEIPT_ISSUER,
 } from './customerPortal';
 
@@ -15,7 +16,7 @@ test('OFFICIAL_RECEIPT_ISSUER matches required HisabVeda Infotech details', () =
     OFFICIAL_RECEIPT_ISSUER.address,
     'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh'
   );
-  assert.ok(OFFICIAL_RECEIPT_ISSUER.contactLine.includes('+91 7489655303'));
+  assert.ok(OFFICIAL_RECEIPT_ISSUER.contactLine.includes('+91 8109955303'));
   assert.ok(OFFICIAL_RECEIPT_ISSUER.contactLine.includes('https://hisabveda.com'));
 });
 
@@ -88,4 +89,13 @@ test('getPlanPriceInr and buildMergedOrdersList synthesize receipt for verified 
   assert.equal(orders[0].amountInr, 8999);
   assert.equal(orders[0].status, 'PAID');
   assert.equal(orders[0].isSynthesizedFromLicense, true);
+});
+
+test('normalizePortalEntityName replaces legacy placeholder with HisabVeda Infotech', () => {
+  assert.equal(
+    normalizePortalEntityName('HisabVeda Technologies & Trading Pvt Ltd'),
+    'HisabVeda Infotech'
+  );
+  assert.equal(normalizePortalEntityName('  HisabVeda Infotech  '), 'HisabVeda Infotech');
+  assert.equal(normalizePortalEntityName(''), '');
 });

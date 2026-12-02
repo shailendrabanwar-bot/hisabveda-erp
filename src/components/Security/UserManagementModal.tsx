@@ -33,7 +33,7 @@ interface UserManagementModalProps {
 export const defaultUserProfiles: UserProfile[] = [
   {
     id: 'usr_admin',
-    name: 'Shailendra Banwar (Admin)',
+    name: 'HisabVeda Infotech (Admin)',
     role: 'ADMIN',
     email: 'shailendrabanwar@gmail.com',
     pin: '',

@@ -33,6 +33,10 @@ import {
   loadPreImportSnapshot,
   clearPreImportSnapshot,
   OWNER_ADMIN_EMAIL,
+  OFFICIAL_OWNER_COMPANY_NAME,
+  OFFICIAL_OWNER_ADDRESS,
+  OFFICIAL_OWNER_PHONE,
+  sanitizeLegacyBrandName,
   isOwnerEmail,
   setActiveNumberFormat,
   resolveAuthoritativeLicense,
@@ -300,7 +304,26 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (parsed?.id && parsed?.email) {
           setActiveStorageUserId(parsed.id);
-          return parsed;
+          if (isOwnerEmail(parsed.email)) {
+            const cleanName = sanitizeLegacyBrandName(parsed.name);
+            const cleanBiz = sanitizeLegacyBrandName(parsed.businessName);
+            return {
+              ...parsed,
+              name:
+                !cleanName || cleanName.toLowerCase() === 'shailendrabanwar'
+                  ? OFFICIAL_OWNER_COMPANY_NAME
+                  : cleanName,
+              businessName: cleanBiz || OFFICIAL_OWNER_COMPANY_NAME,
+              phone: parsed.phone || OFFICIAL_OWNER_PHONE,
+              address: parsed.address || OFFICIAL_OWNER_ADDRESS,
+            };
+          }
+          return {
+            ...parsed,
+            ...(parsed.businessName
+              ? { businessName: sanitizeLegacyBrandName(parsed.businessName) }
+              : {}),
+          };
         }
       } catch {
         return null;
@@ -653,19 +676,50 @@ export default function App() {
           'ADMIN'
       );
 
+      const isOwnerAccount = isOwnerEmail(fbUser.email || remoteProfile?.email);
+      const rawProfileName = sanitizeLegacyBrandName(
+        remoteProfile?.name ||
+          fbUser.displayName ||
+          (isOwnerAccount ? OFFICIAL_OWNER_COMPANY_NAME : fbUser.email?.split('@')[0]) ||
+          'Admin User'
+      );
+      const resolvedName =
+        isOwnerAccount &&
+        (!rawProfileName ||
+          rawProfileName.toLowerCase() === 'shailendrabanwar' ||
+          rawProfileName.toLowerCase() === 'admin user' ||
+          rawProfileName.toLowerCase() === 'administrator')
+          ? OFFICIAL_OWNER_COMPANY_NAME
+          : rawProfileName;
+      const resolvedBusinessName =
+        sanitizeLegacyBrandName(remoteProfile?.businessName) ||
+        (isOwnerAccount ? OFFICIAL_OWNER_COMPANY_NAME : undefined);
+
       if (
         !currentSession ||
         currentSession.id !== fbUser.uid ||
         (fbUser.email && currentSession.email !== fbUser.email) ||
-        (remoteProfile?.role && currentSession.role !== resolvedRole)
+        (remoteProfile?.role && currentSession.role !== resolvedRole) ||
+        (isOwnerAccount &&
+          (!currentSession.businessName ||
+            currentSession.businessName === 'HisabVeda Technologies & Trading Pvt Ltd' ||
+            currentSession.name === 'shailendrabanwar'))
       ) {
         const verifiedProfile: UserProfile = {
           id: fbUser.uid,
-          name: remoteProfile?.name || fbUser.displayName || fbUser.email?.split('@')[0] || 'Admin User',
+          name: resolvedName,
           role: resolvedRole,
           email: fbUser.email || remoteProfile?.email || '',
           companyId: remoteProfile?.companyId || `cmp_${fbUser.uid}`,
-          pin: remoteProfile?.pin || ''
+          pin: remoteProfile?.pin || '',
+          ...(resolvedBusinessName ? { businessName: resolvedBusinessName } : {}),
+          ...(remoteProfile?.phone || isOwnerAccount
+            ? { phone: remoteProfile?.phone || OFFICIAL_OWNER_PHONE }
+            : {}),
+          ...(remoteProfile?.address || isOwnerAccount
+            ? { address: remoteProfile?.address || OFFICIAL_OWNER_ADDRESS }
+            : {}),
+          ...(remoteProfile?.gstin ? { gstin: remoteProfile.gstin } : {}),
         };
         localStorage.setItem('sna_auth_session', JSON.stringify(verifiedProfile));
         setSessionUser(verifiedProfile);

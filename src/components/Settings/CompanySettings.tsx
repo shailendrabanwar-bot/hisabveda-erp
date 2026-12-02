@@ -217,7 +217,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const hwInfo = getHardwareBindingInfo();
   const machineId = hwInfo.machineId || getOrGenerateMachineId();
   const appVersionLabel = getDisplayAppVersion();
-  const whatsappLicenseHref = `https://wa.me/917489655303?text=${encodeURIComponent(
+  const whatsappLicenseHref = `https://wa.me/918109955303?text=${encodeURIComponent(
     `Hello HisabVeda Team, please issue my Signed License Certificate (HV-LIC-V3) & Unique Activation Code.\n\nHardware Machine ID: ${machineId}`
   )}`;
 

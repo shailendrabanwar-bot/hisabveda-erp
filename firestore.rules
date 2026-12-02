@@ -185,7 +185,7 @@ service cloud.firestore {
         && data.amountInr >= 0
         && data.amountInr <= 500000
         && data.paymentMethod is string
-        && data.paymentMethod in ['UPI', 'BANK_TRANSFER', 'DIRECT_INVOICE', 'UPGRADE_REQUEST']
+        && data.paymentMethod in ['UPI', 'BANK_TRANSFER', 'DIRECT_INVOICE', 'UPGRADE_REQUEST', 'RAZORPAY']
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
         && data.receiptNumber is string
         && data.receiptNumber.size() >= 3

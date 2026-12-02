@@ -719,7 +719,7 @@ export interface PortalOrder {
   edition: LicenseEdition;
   validity: LicenseValidity;
   amountInr: number;
-  paymentMethod: 'UPI' | 'BANK_TRANSFER' | 'DIRECT_INVOICE' | 'UPGRADE_REQUEST';
+  paymentMethod: 'UPI' | 'BANK_TRANSFER' | 'DIRECT_INVOICE' | 'UPGRADE_REQUEST' | 'RAZORPAY';
   paymentReference?: string;
   receiptNumber: string;
   status: 'PAID' | 'PENDING_VERIFICATION' | 'CANCELLED';

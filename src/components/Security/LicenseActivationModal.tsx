@@ -131,7 +131,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   const whatsappMachineIdText = encodeURIComponent(
     `Hello HisabVeda Team, please issue my Signed License Certificate (HV-LIC-V3) & Unique Activation Code.\n\n${ownerName.trim() ? `Business / Company Name: ${ownerName.trim()}\n` : ''}Hardware Machine ID: ${machineId}`
   );
-  const whatsappMachineIdHref = `https://wa.me/917489655303?text=${whatsappMachineIdText}`;
+  const whatsappMachineIdHref = `https://wa.me/918109955303?text=${whatsappMachineIdText}`;
 
   const handleSendWhatsApp = () => {
     window.open(whatsappMachineIdHref, '_blank', 'noopener,noreferrer');

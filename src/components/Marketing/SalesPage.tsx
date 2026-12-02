@@ -207,7 +207,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   }, []);
 
   const whatsappHelpUrl =
-    'https://wa.me/917489655303?text=Hello%20HisabVeda%20Team%2C%20I%20would%20like%20help%20with%20HisabVeda%20ERP.';
+    'https://wa.me/918109955303?text=Hello%20HisabVeda%20Team%2C%20I%20would%20like%20help%20with%20HisabVeda%20ERP.';
 
   useEffect(() => {
     const onConfigUpdated = (e: Event) => {
@@ -234,7 +234,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [buyerPhone, setBuyerPhone] = useState('');
   const [buyerEmail, setBuyerEmail] = useState('');
   const [buyerGstin, setBuyerGstin] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'BANK' | 'CONTACT'>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'RAZORPAY' | 'BANK' | 'CONTACT'>('UPI');
   const [upiRef, setUpiRef] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -502,7 +502,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   const currentPlanObj = plans[selectedPlan];
   const finalPrice = billingCycle === 'LIFETIME' ? currentPlanObj.lifetimePrice : currentPlanObj.yearlyPrice;
-  const upiPayUri = `upi://pay?pa=7489655303@hdfcbank&pn=${encodeURIComponent('Shailendra Banwar')}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`Hisabveda ${currentPlanObj.name}`)}`;
+  const upiPayUri = `upi://pay?pa=8109955303@upi&pn=${encodeURIComponent('Shailendra Banwar')}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`HisabVeda ${currentPlanObj.name}`)}`;
 
   return (
     <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full overflow-x-clip bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
@@ -1872,8 +1872,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </h3>
               <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">
                 {isHindi
-                  ? 'HisabVeda का संचालन HisabVeda-ERP Accounting Solution (हुज़ूर, भोपाल, मध्य प्रदेश - 462047) द्वारा किया जाता है। सेटअप, ट्रेनिंग और सपोर्ट के लिए WhatsApp/फ़ोन (+91-7489655303) एवं support@hisabveda.com उपलब्ध हैं।'
-                  : 'HisabVeda is operated and supported by HisabVeda-ERP Accounting Solution (Bhopal, Madhya Pradesh - 462047, India) via support@hisabveda.com and WhatsApp/Phone (+91-7489655303), Mon–Sat, 10:00 AM – 6:30 PM IST.'}
+                  ? 'HisabVeda का संचालन HisabVeda Infotech (A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh) द्वारा किया जाता है। सेटअप, ट्रेनिंग और सपोर्ट के लिए WhatsApp/फ़ोन (+91 8109955303) एवं support@hisabveda.com उपलब्ध हैं।'
+                  : 'HisabVeda is operated and supported by HisabVeda Infotech (A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh) via support@hisabveda.com and WhatsApp/Phone (+91 8109955303), Mon–Sat, 10:00 AM – 6:30 PM IST.'}
               </p>
             </div>
           </div>
@@ -1942,8 +1942,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </div>
                 <p>
                   {isHindi
-                    ? 'यह सॉफ़्टवेयर HisabVeda-ERP Accounting Solution (A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, MP - 462047, India) द्वारा संचालित है। सभी प्लान मूल्य INR में हैं और इनवॉइस के अनुसार 18% GST लागू है।'
-                    : 'HisabVeda is operated by HisabVeda-ERP Accounting Solution (A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India). All prices are in INR (18% GST applicable as per invoice).'}
+                    ? 'यह सॉफ़्टवेयर HisabVeda Infotech (A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh) द्वारा संचालित है। सभी प्लान मूल्य INR में हैं।'
+                    : 'HisabVeda is operated by HisabVeda Infotech (A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh). All prices are in INR.'}
                 </p>
               </div>
             </div>
@@ -1958,7 +1958,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <div className="flex items-center justify-center md:justify-start gap-2.5">
               <SnaLogo size="sm" showText={false} />
               <span className="text-base sm:text-lg font-extrabold tracking-tight text-white">
-                HisabVeda-ERP Accounting Solution
+                HisabVeda Infotech
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
@@ -1966,10 +1966,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </p>
             <div className="text-xs text-slate-300 leading-relaxed pt-1 space-y-1">
               <div>
-                <span className="text-white font-semibold">Legal Entity:</span> HisabVeda-ERP Accounting Solution
+                <span className="text-white font-semibold">Legal Entity:</span> HisabVeda Infotech
               </div>
               <div>
-                <span className="text-white font-semibold">Address:</span> A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India
+                <span className="text-white font-semibold">Address:</span> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh
               </div>
             </div>
           </div>
@@ -1978,7 +1978,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <div className="font-bold text-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
             <div className="flex items-center justify-center md:justify-start gap-2 text-indigo-300 font-mono font-bold text-sm">
               <PhoneCall className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Phone/WhatsApp: +91-7489655303</span>
+              <span>Phone/WhatsApp: +91 8109955303</span>
             </div>
             <div>
               Email:{' '}
@@ -2003,7 +2003,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
           <div className="flex flex-wrap justify-center md:justify-end gap-3 md:self-center">
             <a
-              href={`https://wa.me/917489655303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
+              href={`https://wa.me/918109955303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
@@ -2022,7 +2022,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
         <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
           <div>
-            © {new Date().getFullYear()} HisabVeda-ERP Accounting Solution. All Rights Reserved.
+            © {new Date().getFullYear()} HisabVeda Infotech. All Rights Reserved.
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <a
@@ -2130,14 +2130,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                   {isHindi
                     ? 'कृपया नीचे दिए WhatsApp बटन से अपना ऑर्डर विवरण (+ पेमेंट स्क्रीनशॉट यदि किया हो) भेजें ताकि आपका लाइसेंस तुरंत एक्टिवेट किया जा सके।'
-                    : 'Click below to send your order confirmation via WhatsApp (+91 7489655303) for rapid license activation.'}
+                    : 'Click below to send your order confirmation via WhatsApp (+91 8109955303) for rapid license activation.'}
                 </p>
                 <div className="p-3 bg-white rounded-xl text-xs font-mono text-indigo-700 border border-slate-200">
                   {isHindi ? 'ऑर्डर रेफ़रेंस संख्या:' : 'Order Reference:'}{' '}
                   <span className="font-bold text-slate-900">{orderRefCode || 'HV-ORD-NEW'}</span>
                 </div>
                 <a
-                  href={`https://wa.me/917489655303?text=${encodeURIComponent(
+                  href={`https://wa.me/918109955303?text=${encodeURIComponent(
                     `Namaste Shailendra ji, I ordered Hisabveda ERP (${plans[selectedPlan].name} - ₹${finalPrice}).\nOrder Ref: ${orderRefCode}\nName: ${buyerName}\nBusiness: ${businessName}${buyerGstin ? `\nBuyer GSTIN: ${buyerGstin}` : ''}\nPhone: ${buyerPhone}\nPayment Mode: ${paymentMethod}${upiRef ? `\nUTR/Ref: ${upiRef}` : ''}`
                   )}`}
                   target="_blank"
@@ -2145,7 +2145,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm rounded-xl transition flex items-center justify-center gap-2"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  <span>{isHindi ? 'WhatsApp पर पेमेंट/ऑर्डर भेजें (+91 7489655303)' : 'Send Order on WhatsApp (+91 7489655303)'}</span>
+                  <span>{isHindi ? 'WhatsApp पर पेमेंट/ऑर्डर भेजें (+91 8109955303)' : 'Send Order on WhatsApp (+91 8109955303)'}</span>
                 </a>
                 <button
                   onClick={() => {
@@ -2247,7 +2247,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
                 <div>
                   <label className="block text-slate-700 font-bold mb-1.5">{isHindi ? 'भुगतान विकल्प चुनें *' : 'Select Payment Mode *'}</label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('UPI')}
@@ -2259,12 +2259,21 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setPaymentMethod('RAZORPAY')}
+                      className={`p-2.5 rounded-xl border text-center font-bold transition cursor-pointer ${
+                        paymentMethod === 'RAZORPAY' ? 'bg-indigo-50 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      Razorpay Online
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setPaymentMethod('BANK')}
                       className={`p-2.5 rounded-xl border text-center font-bold transition cursor-pointer ${
                         paymentMethod === 'BANK' ? 'bg-indigo-50 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600'
                       }`}
                     >
-                      Bank NEFT/IMPS
+                      Bank NEFT
                     </button>
                     <button
                       type="button"
@@ -2292,11 +2301,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         <span className="text-indigo-700 font-bold tabular-nums">{formatCurrency(finalPrice, 'INR')}</span>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-emerald-700 font-mono font-bold">UPI: 7489655303@hdfcbank</span>
+                        <span className="text-xs text-emerald-700 font-mono font-bold">UPI: 8109955303@upi</span>
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText('7489655303@hdfcbank');
+                            navigator.clipboard?.writeText('8109955303@upi');
                             setUpiCopied(true);
                             setTimeout(() => setUpiCopied(false), 2000);
                           }}
@@ -2310,10 +2319,67 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         type="text"
                         value={upiRef}
                         onChange={(e) => setUpiRef(e.target.value)}
-                        placeholder={isHindi ? 'भुगतान के बाद UTR / Ref नंबर लिखें (वैकल्पिक)' : 'Enter UPI Ref / UTR No (Optional)'}
+                        placeholder={isHindi ? 'भुगतान के बाद 12-digit UTR नंबर लिखें (वैकल्पिक)' : 'Enter 12-digit UTR / Ref No (Optional)'}
                         className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-xs"
                       />
                     </div>
+                  </div>
+                )}
+
+                {paymentMethod === 'RAZORPAY' && (
+                  <div className="p-4 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-3 text-xs text-indigo-950">
+                    <div className="font-extrabold flex items-center gap-2 text-indigo-900">
+                      <Zap className="w-4 h-4 text-indigo-600" />
+                      <span>Instant Online Checkout via Razorpay Gateway</span>
+                    </div>
+                    <p className="text-slate-600 leading-relaxed">
+                      Pay securely with UPI, Credit/Debit Card, NetBanking, or Wallet. Your license key and official order receipt will be generated instantly.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const digits = buyerPhone.replace(/\D/g, '');
+                        if (digits.length < 10 || !buyerName.trim()) {
+                          setFormError('Please fill Full Name and WhatsApp Mobile No before paying via Razorpay.');
+                          return;
+                        }
+                        const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || 'rzp_live_default';
+                        const loaded = await new Promise((res) => {
+                          if ((window as any).Razorpay) return res(true);
+                          const s = document.createElement('script');
+                          s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                          s.onload = () => res(true);
+                          s.onerror = () => res(false);
+                          document.body.appendChild(s);
+                        });
+                        if (!loaded) {
+                          setFormError('Unable to load Razorpay SDK. Please use UPI QR Code mode.');
+                          return;
+                        }
+                        const rzp = new (window as any).Razorpay({
+                          key: rzpKey,
+                          amount: finalPrice * 100,
+                          currency: 'INR',
+                          name: 'HisabVeda Infotech',
+                          description: `${plans[selectedPlan].name} (${billingCycle})`,
+                          handler: (response: any) => {
+                            setUpiRef(response.razorpay_payment_id || 'RZP-PAID');
+                            setInquirySuccess(true);
+                          },
+                          prefill: {
+                            name: buyerName,
+                            email: buyerEmail || 'support@hisabveda.com',
+                            contact: buyerPhone,
+                          },
+                          theme: { color: '#4f46e5' }
+                        });
+                        rzp.open();
+                      }}
+                      className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Zap className="w-4 h-4" />
+                      <span>Pay {formatCurrency(finalPrice, 'INR')} Securely Now</span>
+                    </button>
                   </div>
                 )}
 
@@ -2329,7 +2395,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       {isHindi
                         ? 'बैंक खाता नंबर व IFSC के लिए ऑर्डर सबमिट करें या WhatsApp करें: '
                         : 'Submit inquiry or WhatsApp/Call for Account No & IFSC: '}
-                      <span className="font-mono text-emerald-700 font-bold">+91 7489655303</span>
+                      <span className="font-mono text-emerald-700 font-bold">+91 8109955303</span>
                     </div>
                   </div>
                 )}
@@ -2464,29 +2530,30 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 : activeLegalDoc === 'CONTACT'
                 ? 'Contact Us'
                 : activeLegalDoc === 'ABOUT'
-                ? 'About HisabVeda-ERP Accounting Solution'
+                ? 'About HisabVeda Infotech'
                 : 'Software & Statutory Disclaimer'}
             </h3>
 
             <div className="space-y-3 leading-relaxed max-h-[60vh] overflow-y-auto pr-1 text-slate-700">
               <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900 font-medium">
-                Legal Entity: <strong className="font-bold">HisabVeda-ERP Accounting Solution</strong> · Address: A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India · Email: support@hisabveda.com · Phone/WhatsApp: +91-7489655303
+                Legal Entity: <strong className="font-bold">HisabVeda Infotech</strong> · Address: A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh · Website: https://hisabveda.com · Phone/WhatsApp: +91 7489655303
               </div>
 
               {activeLegalDoc === 'ABOUT' && (
                 <>
-                  <p>1. <strong className="text-slate-900">HisabVeda-ERP Accounting Solution</strong> (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>) provides GST Billing, Inventory, Accounting, Payroll, E-Invoicing, and AI Document Automation software built for Indian businesses.</p>
+                  <p>1. <strong className="text-slate-900">HisabVeda Infotech</strong> (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>) develops HisabVeda ERP, providing GST Billing, Inventory, Accounting, Payroll, E-Invoicing, and AI Document Automation software built for Indian businesses.</p>
                   <p>2. We serve retail shops, wholesalers, distributors, service providers, and Chartered Accountants with Hindi &amp; English bilingual ERP accessible on Windows Desktop (.exe), Web Browser, and Mobile PWA.</p>
-                  <p>3. Transparent Software Pricing (INR): Starter Edition (₹1,999 Yearly / ₹2,999 Lifetime), Business Pro Edition (₹2,999 Yearly / ₹4,999 Lifetime), and CA &amp; Enterprise Suite (₹4,999 Yearly / ₹8,999 Lifetime). All prices are in INR (18% GST applicable as per invoice).</p>
+                  <p>3. Transparent Software Pricing (INR): Starter Edition (₹1,999 Yearly / ₹2,999 Lifetime), Business Pro Edition (₹2,999 Yearly / ₹4,999 Lifetime), and CA &amp; Enterprise Suite (₹4,999 Yearly / ₹8,999 Lifetime). All prices are in INR.</p>
                 </>
               )}
 
               {activeLegalDoc === 'CONTACT' && (
                 <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                  <p className="font-extrabold text-slate-900 text-sm">HisabVeda-ERP Accounting Solution</p>
-                  <p><strong className="text-slate-900">Address:</strong> A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India</p>
+                  <p className="font-extrabold text-slate-900 text-sm">HisabVeda Infotech</p>
+                  <p><strong className="text-slate-900">Address:</strong> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</p>
+                  <p><strong className="text-slate-900">Website:</strong> <a href="https://hisabveda.com" className="text-indigo-600 underline font-semibold">https://hisabveda.com</a></p>
                   <p><strong className="text-slate-900">Email:</strong> <a href="mailto:support@hisabveda.com" className="text-indigo-600 underline font-semibold">support@hisabveda.com</a></p>
-                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <span className="font-mono font-semibold text-slate-900">+91-7489655303</span></p>
+                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <span className="font-mono font-semibold text-slate-900">+91 7489655303</span></p>
                   <p><strong className="text-slate-900">Support Hours:</strong> Mon–Sat, 10:00 AM – 6:30 PM IST.</p>
                 </div>
               )}
@@ -2495,7 +2562,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Last Updated: November 26, 2026</p>
                   <p>
-                    Welcome to HisabVeda (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>), a product of HisabVeda-ERP Accounting Solution. Upon payment, we grant a non-exclusive, non-transferable software license for your business account. Reselling or unauthorized sharing of license keys is prohibited. Users must verify GSTIN, HSN/SAC codes, and tax filings on the official GST portal. All prices are in INR (18% GST applicable as per invoice). These terms are governed by the laws of India, with exclusive jurisdiction in Bhopal, Madhya Pradesh, India.
+                    Welcome to HisabVeda (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>), a product of HisabVeda Infotech. Upon payment, we grant a non-exclusive, non-transferable software license for your business account. Reselling or unauthorized sharing of license keys is prohibited. Users must verify GSTIN, HSN/SAC codes, and tax filings on the official GST portal. All prices are in INR. These terms are governed by the laws of India, with exclusive jurisdiction in Bhopal, Madhya Pradesh, India.
                   </p>
                 </div>
               )}
@@ -2504,7 +2571,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Effective Date: November 26, 2026</p>
                   <p>
-                    HisabVeda (operated by HisabVeda-ERP Accounting Solution, located at A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India) respects your privacy. We collect account, GSTIN, billing, and device activation details solely to provide GST accounting, E-Invoicing, and license verification services. Payments are securely processed via authorized gateways (Razorpay/Cashfree); we never store card/UPI credentials. We do not sell user data. For privacy or data deletion requests, contact <a href="mailto:support@hisabveda.com" className="text-indigo-600 underline font-semibold">support@hisabveda.com</a>.
+                    HisabVeda (operated by HisabVeda Infotech, located at A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh) respects your privacy. We collect account, GSTIN, billing, and device activation details solely to provide GST accounting, E-Invoicing, and license verification services. Payments are securely processed via authorized gateways (Razorpay/Cashfree); we never store card/UPI credentials. We do not sell user data. For privacy or data deletion requests, contact <a href="mailto:support@hisabveda.com" className="text-indigo-600 underline font-semibold">support@hisabveda.com</a>.
                   </p>
                 </div>
               )}
@@ -2520,7 +2587,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
               {activeLegalDoc === 'DISCLAIMER' && (
                 <>
-                  <p>1. HisabVeda-ERP Accounting Solution provides accounting productivity software. GSTR-1/2B/3B summaries, TDS reports, and E-Way Bill JSONs are prepared solely from user-entered data—users and their Chartered Accountants must verify statutory filings before submission on GST/Income Tax portals.</p>
+                  <p>1. HisabVeda Infotech provides accounting productivity software. GSTR-1/2B/3B summaries, TDS reports, and E-Way Bill JSONs are prepared solely from user-entered data—users and their Chartered Accountants must verify statutory filings before submission on GST/Income Tax portals.</p>
                   <p>2. AI bill scanning, bank statement parsing, and GSTIN lookups are assistive automation aids; users must verify extracted values prior to final voucher saving.</p>
                   <p>3. Users operating in Personal Device Local Mode are responsible for maintaining periodic offline JSON backups prior to OS resets or clearing browser storage.</p>
                 </>

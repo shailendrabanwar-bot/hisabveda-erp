@@ -2,20 +2,20 @@ import { AppData } from '../types';
 
 export const initialSampleData: AppData = {
   company: {
-    name: 'HisabVeda Technologies & Trading Pvt Ltd',
-    tagline: 'Enterprise Financial & Commercial Solutions',
+    name: 'HisabVeda Infotech',
+    tagline: 'Smart Indian GST Accounting & Business ERP Solution',
     gstin: '07AAAAA0000A1Z4',
     pan: 'AAAAA0000A',
-    email: 'finance@hisabveda.in',
-    phone: '+91 98765 43210',
-    address: 'Plot 42, Commercial Complex, Sector 18, Cyber Hub, New Delhi - 110001',
+    email: 'support@hisabveda.com',
+    phone: '+91 8109955303',
+    address: 'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh',
     state: 'Delhi',
     stateCode: '07',
     bankName: 'HDFC Bank Ltd',
     accountNumber: '50200012345678',
     ifscCode: 'HDFC0000123',
-    branch: 'Connaught Place, New Delhi',
-    upiId: 'apexsolutions@hdfcbank',
+    branch: 'Misrod Branch, Bhopal',
+    upiId: '8109955303@upi',
     terms: '1. Payment due within 15 days from invoice date.\n2. Interest @ 18% p.a. will be charged on overdue payments.\n3. Goods once sold will not be taken back.',
     currency: 'INR'
   },
@@ -626,7 +626,7 @@ export const initialSampleData: AppData = {
     trialStartDate: new Date().toISOString(),
     isLicensed: false,
     licenseKey: '',
-    registeredOwner: 'HisabVeda Technologies & Trading Pvt Ltd',
+    registeredOwner: 'HisabVeda Infotech',
     machineId: '',
     licenseType: 'TRIAL'
   },

@@ -253,10 +253,11 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
               <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800">3. Payment Details</span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {(
                       [
                         { id: 'UPI', label: 'Instant UPI QR' },
+                        { id: 'RAZORPAY', label: 'Razorpay Online' },
                         { id: 'BANK_TRANSFER', label: 'Bank / NEFT' },
                         { id: 'UPGRADE_REQUEST', label: 'Request Callback' },
                       ] as const
@@ -276,6 +277,72 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {paymentMethod === 'RAZORPAY' && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                    <div className="font-extrabold text-slate-900 flex items-center gap-1.5 text-indigo-700">
+                      <Sparkles className="w-4 h-4 text-indigo-600" />
+                      <span>Instant Online Upgrade via Razorpay</span>
+                    </div>
+                    <p className="text-slate-600 leading-relaxed">
+                      Pay securely with UPI, Card, NetBanking, or Wallet. Your portal upgrade order and license certificate will be marked Paid instantly.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setSubmitting(true);
+                        try {
+                          const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || 'rzp_live_default';
+                          const loaded = await new Promise((res) => {
+                            if ((window as any).Razorpay) return res(true);
+                            const s = document.createElement('script');
+                            s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                            s.onload = () => res(true);
+                            s.onerror = () => res(false);
+                            document.body.appendChild(s);
+                          });
+                          if (!loaded) {
+                            setErrorMsg('Unable to load Razorpay SDK. Please use UPI QR Code mode.');
+                            setSubmitting(false);
+                            return;
+                          }
+                          const rzp = new (window as any).Razorpay({
+                            key: rzpKey,
+                            amount: amountInr * 100,
+                            currency: 'INR',
+                            name: 'HisabVeda Infotech',
+                            description: `HisabVeda ERP - ${planMeta.title} (${selectedValidity})`,
+                            handler: async (response: any) => {
+                              const refId = response.razorpay_payment_id || 'RZP-PAID';
+                              const order = await onSubmitUpgradeOrder({
+                                edition: selectedEdition,
+                                validity: selectedValidity,
+                                paymentMethod: 'RAZORPAY',
+                                paymentReference: refId,
+                              });
+                              setCreatedOrder(order);
+                              setSubmitting(false);
+                            },
+                            prefill: {
+                              name: defaultCustomerName,
+                              email: defaultEmail,
+                              contact: defaultPhone,
+                            },
+                            theme: { color: '#4f46e5' }
+                          });
+                          rzp.open();
+                        } catch (err: any) {
+                          setErrorMsg(err?.message || 'Razorpay payment error');
+                          setSubmitting(false);
+                        }
+                      }}
+                      className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      <span>Pay {formatInrAmount(amountInr)} Securely Now</span>
+                    </button>
+                  </div>
+                )}
 
                 {paymentMethod === 'UPI' && (
                   <div className="flex flex-col sm:flex-row items-center gap-4 bg-white border border-slate-200 rounded-xl p-4">

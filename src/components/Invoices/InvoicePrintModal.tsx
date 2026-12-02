@@ -33,18 +33,18 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   onClose
 }) => {
   const company: CompanyDetails = propCompany || data?.company || {
-    name: 'HisabVeda-ERP Accounting Solution',
+    name: 'HisabVeda Infotech',
     tagline: 'Smart GST & Financial Accounting Software',
-    address: 'A3 401, Fortune Somya Heritage, 4th Floor, Behind IPS School, Huzur, Bhopal, Madhya Pradesh - 462047, India',
+    address: 'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh',
     gstin: '23AAAAA0000A1Z5',
     stateCode: '23',
     email: 'support@hisabveda.com',
-    phone: '+91-7489655303',
+    phone: '+91 8109955303',
     bankName: 'HDFC Bank Ltd',
     accountNumber: '50200012345678',
     ifscCode: 'HDFC0000123',
-    branch: 'Main Branch',
-    upiId: 'hisabveda@upi',
+    branch: 'Misrod Branch, Bhopal',
+    upiId: '8109955303@upi',
     currency: 'INR' as Currency,
     terms: '1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. charged if payment delayed beyond due date.'
   };

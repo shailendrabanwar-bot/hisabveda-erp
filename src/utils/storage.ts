@@ -17,6 +17,20 @@ import {
 } from './license';
 
 export const OWNER_ADMIN_EMAIL = 'shailendrabanwar@gmail.com';
+export const LEGACY_BRAND_PLACEHOLDER = 'HisabVeda Technologies & Trading Pvt Ltd';
+export const OFFICIAL_OWNER_COMPANY_NAME = 'HisabVeda Infotech';
+export const OFFICIAL_OWNER_ADDRESS =
+  'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh';
+export const OFFICIAL_OWNER_PHONE = '+91 8109955303';
+
+export function sanitizeLegacyBrandName(name?: string | null): string {
+  const clean = (name || '').trim();
+  if (!clean) return '';
+  if (clean.toLowerCase() === LEGACY_BRAND_PLACEHOLDER.toLowerCase()) {
+    return OFFICIAL_OWNER_COMPANY_NAME;
+  }
+  return clean;
+}
 
 const BASE_STORAGE_KEY = 'apex_accounting_data_v2';
 const BASE_STORAGE_MODE_KEY = 'sna_storage_mode';
@@ -420,13 +434,14 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     ? new Date(Math.min(...candidateStarts)).toISOString()
     : (candidateLicense?.trialStartDate || nowIso);
 
-  const resolvedBusinessName =
+  const resolvedBusinessName = sanitizeLegacyBrandName(
     chosenLicensed?.registeredOwner ||
-    candidateLicense?.registeredOwner ||
-    diskLicenseSync?.registeredOwner ||
-    (!sealedCheck.tampered ? sealedCheck.envelope?.trialBusinessName : undefined) ||
-    boot?.vault?.trialBusinessName ||
-    '';
+      candidateLicense?.registeredOwner ||
+      diskLicenseSync?.registeredOwner ||
+      (!sealedCheck.tampered ? sealedCheck.envelope?.trialBusinessName : undefined) ||
+      boot?.vault?.trialBusinessName ||
+      ''
+  );
 
   const resolvedTrialMobile =
     candidateLicense?.trialMobile ||
@@ -468,6 +483,7 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     }
     return {
       ...chosenLicensed,
+      registeredOwner: sanitizeLegacyBrandName(chosenLicensed.registeredOwner) || chosenLicensed.registeredOwner,
       trialActivated: true,
       trialStartDate: earliestTrialStart,
       machineId: chosenLicensed.machineId || boot?.machineId || liveMachineId,
@@ -750,9 +766,19 @@ export function createFreshAppData(
       ...ownerData,
       company: {
         ...ownerData.company,
+        name: companyName || OFFICIAL_OWNER_COMPANY_NAME,
+        address: OFFICIAL_OWNER_ADDRESS,
+        phone: OFFICIAL_OWNER_PHONE,
+        email: userEmail || 'support@hisabveda.com',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        upiId: '8109955303@upi',
         ...(companyId ? { id: companyId } : {}),
-        ...(companyName ? { name: companyName } : {}),
-      }
+      },
+      license: {
+        ...ownerData.license,
+        registeredOwner: sanitizeLegacyBrandName(ownerData.license?.registeredOwner) || OFFICIAL_OWNER_COMPANY_NAME,
+      },
     };
   }
 
@@ -960,6 +986,13 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       company: {
         ...baseline.company,
         ...(parsed.company || {}),
+        name:
+          sanitizeLegacyBrandName(parsed.company?.name) ||
+          baseline.company.name,
+        ...(parsed.company?.address ===
+        'Plot 42, Commercial Complex, Sector 18, Cyber Hub, New Delhi - 110001'
+          ? { address: OFFICIAL_OWNER_ADDRESS, phone: OFFICIAL_OWNER_PHONE }
+          : {}),
         ...(userId ? { id: `cmp_${userId}` } : {}),
       },
       accountGroups: Array.isArray(parsed.accountGroups) ? parsed.accountGroups : baseline.accountGroups,
