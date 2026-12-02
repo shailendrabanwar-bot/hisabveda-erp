@@ -30,6 +30,7 @@ import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
 
 interface AuthScreenProps {
   isHindi: boolean;
+  portalMode?: boolean;
   onLoginSuccess: (user: UserProfile) => void;
   registeredUsers: UserProfile[];
   onRegisterUser: (user: UserProfile) => void;
@@ -40,6 +41,7 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   isHindi,
+  portalMode = false,
   onLoginSuccess,
   onRegisterUser,
   onBackToWebsite
@@ -323,9 +325,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="flex justify-center mb-1">
             <SnaLogo size="xl" variant="full" showText={false} />
           </div>
-          <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">HisabVeda ERP</h1>
+          <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
+            {portalMode ? 'HisabVeda Customer Portal' : 'HisabVeda ERP'}
+          </h1>
           <p className="text-xs text-[var(--text-muted)]">
-            {isHindi ? 'सुरक्षित मल्टी-यूजर क्लाउड अकाउंटिंग पोर्टल' : 'Secure Multi-Tenant Cloud Accounting Portal'}
+            {portalMode
+              ? isHindi
+                ? 'लाइसेंस, HWID ट्रांसफर, रसीदें एवं सपोर्ट पोर्टल'
+                : 'Manage Licenses, HWID Resets, Downloads & Official Receipts'
+              : isHindi
+                ? 'सुरक्षित मल्टी-यूजर क्लाउड अकाउंटिंग पोर्टल'
+                : 'Secure Multi-Tenant Cloud Accounting Portal'}
           </p>
         </div>
 

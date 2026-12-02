@@ -1,0 +1,1197 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { jsPDF } from 'jspdf';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirestoreQuotaError,
+  isFirestoreQuotaPaused,
+  OperationType,
+  pauseFirestoreForQuota,
+} from '../lib/firebase';
+import {
+  DeviceTransferRequest,
+  LicenseEdition,
+  LicenseInfo,
+  LicenseValidity,
+  PortalLicenseItem,
+  PortalOrder,
+  SupportTicket,
+  SupportTicketCategory,
+  SupportTicketPriority,
+  UserProfile,
+  UserRole,
+} from '../types';
+import {
+  deriveActivationCode,
+  formatLicenseEditionBadge,
+  getOrGenerateMachineId,
+  LICENSE_EDITION_METADATA,
+  parseAndVerifySignedLicense,
+  resolveEditionFromPayload,
+  resolveValidityFromPayload,
+  TrialStatus,
+} from './license';
+import { APP_VERSION, GITHUB_RELEASES_API_URL, GITHUB_RELEASES_REPO } from './version';
+
+export const OFFICIAL_RECEIPT_ISSUER = {
+  documentTitle: 'Official Payment & License Receipt',
+  issuerName: 'HisabVeda Infotech',
+  address:
+    'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh',
+  phone: '+91 7489655303',
+  website: 'https://hisabveda.com',
+  contactLine: '+91 7489655303 | Website: https://hisabveda.com',
+  upiId: '7489655303@hdfcbank',
+  upiPayeeName: 'Shailendra Banwar',
+  whatsappNumber: '917489655303',
+} as const;
+
+export const MAX_SELF_SERVICE_HWID_RESETS_PER_YEAR = 2;
+
+const RECEIPT_ISSUER_GSTIN_KEY = 'hv_portal_issuer_gstin_v1';
+
+export interface PortalPlanCatalogEntry {
+  edition: LicenseEdition;
+  title: string;
+  tagline: string;
+  annualPriceInr: number;
+  lifetimePriceInr: number;
+  maxSeatsLabel: string;
+  highlights: string[];
+}
+
+export const PORTAL_PLAN_CATALOG: Record<LicenseEdition, PortalPlanCatalogEntry> = {
+  STARTER: {
+    edition: 'STARTER',
+    title: 'Starter Edition',
+    tagline: '1 User / 1 Company Profile',
+    annualPriceInr: 1999,
+    lifetimePriceInr: 2999,
+    maxSeatsLabel: '1 Device / 1 Company',
+    highlights: [
+      '1 User / 1 Company Profile',
+      'Unlimited GST Billing, Purchases & UPI QR',
+      'Inventory, HSN Summary & Low-Stock Alerts',
+      'GSTR-1 & GSTR-3B Summary + JSON Export',
+    ],
+  },
+  BUSINESS: {
+    edition: 'BUSINESS',
+    title: 'Business Pro Edition',
+    tagline: 'Unlimited Companies & Multi-Counter Sync, AI Scanner, Payroll, E-Way Bill',
+    annualPriceInr: 2999,
+    lifetimePriceInr: 4999,
+    maxSeatsLabel: 'Up to 5 Counters',
+    highlights: [
+      'Unlimited Companies & Multi-Counter Sync',
+      'AI Purchase Bill PDF/Photo Auto-Scanner',
+      'AI Bank Statement Parser & Auto BRS',
+      'Employee Payroll & E-Way Bill JSON Export',
+    ],
+  },
+  ENTERPRISE: {
+    edition: 'ENTERPRISE',
+    title: 'CA & Enterprise Suite',
+    tagline: 'All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching',
+    annualPriceInr: 4999,
+    lifetimePriceInr: 8999,
+    maxSeatsLabel: 'Unlimited Devices & Client Books',
+    highlights: [
+      'All Business Pro AI & Cloud Sync Features',
+      'Multi-Device Live Sync & Offline JSON Backups',
+      'Unlimited Client Books & Advanced MIS Exports',
+      'TDS Register, Budgeting & GSTR-2B Matching',
+    ],
+  },
+};
+
+export function getPlanPriceInr(edition: LicenseEdition, validity: LicenseValidity): number {
+  if (validity === 'TRIAL') return 0;
+  const entry = PORTAL_PLAN_CATALOG[edition] || PORTAL_PLAN_CATALOG.BUSINESS;
+  return validity === 'LIFETIME' ? entry.lifetimePriceInr : entry.annualPriceInr;
+}
+
+export function loadIssuerGstinSetting(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (localStorage.getItem(RECEIPT_ISSUER_GSTIN_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+export function saveIssuerGstinSetting(gstin: string): string {
+  const clean = gstin.trim().toUpperCase().slice(0, 20);
+  if (typeof window !== 'undefined') {
+    try {
+      if (clean) {
+        localStorage.setItem(RECEIPT_ISSUER_GSTIN_KEY, clean);
+      } else {
+        localStorage.removeItem(RECEIPT_ISSUER_GSTIN_KEY);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }
+  return clean;
+}
+
+export function sanitizeFirestoreId(raw: string, prefix = 'rec'): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
+  if (cleaned) return cleaned;
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function generatePortalRecordId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return sanitizeFirestoreId(`${prefix}_${Date.now()}_${rand}`, prefix);
+}
+
+export interface SelfServiceQuotaSummary {
+  yearKey: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  requiresAdminApproval: boolean;
+}
+
+export function computeSelfServiceTransferQuota(
+  transfers: Pick<DeviceTransferRequest, 'yearKey' | 'requestType' | 'status'>[],
+  now: Date = new Date()
+): SelfServiceQuotaSummary {
+  const yearKey = String(now.getUTCFullYear());
+  const used = transfers.filter(
+    (t) =>
+      t.yearKey === yearKey &&
+      t.requestType === 'SELF_SERVICE' &&
+      t.status !== 'REJECTED'
+  ).length;
+  const remaining = Math.max(0, MAX_SELF_SERVICE_HWID_RESETS_PER_YEAR - used);
+  return {
+    yearKey,
+    used,
+    limit: MAX_SELF_SERVICE_HWID_RESETS_PER_YEAR,
+    remaining,
+    requiresAdminApproval: remaining <= 0,
+  };
+}
+
+export function formatInrAmount(amount: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+export function formatReceiptDate(isoOrMs: string | number): string {
+  const dt = new Date(isoOrMs);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export async function fetchUserPortalProfile(uid: string): Promise<Partial<UserProfile> | null> {
+  if (!uid || isFirestoreQuotaPaused()) return null;
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as Partial<UserProfile>;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return null;
+    }
+    throw handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveUserPortalProfile(
+  uid: string,
+  params: {
+    name: string;
+    email: string;
+    role: UserRole;
+    companyId?: string;
+    pin?: string;
+    businessName?: string;
+    phone?: string;
+    address?: string;
+    gstin?: string;
+  }
+): Promise<UserProfile> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const payload: Record<string, any> = {
+    id: uid,
+    name: params.name.trim().slice(0, 120) || 'Customer',
+    email: params.email.trim().slice(0, 200),
+    role: params.role || 'ADMIN',
+    companyId: (params.companyId || `cmp_${uid}`).slice(0, 140),
+    pin: String(params.pin || '').slice(0, 10),
+    businessName: (params.businessName || '').trim().slice(0, 160),
+    phone: (params.phone || '').trim().slice(0, 30),
+    address: (params.address || '').trim().slice(0, 400),
+    gstin: (params.gstin || '').trim().toUpperCase().slice(0, 20),
+    updatedAtMs: now,
+    updatedAtIso: nowIso,
+  };
+
+  const path = `users/${uid}`;
+  try {
+    const existing = await getDoc(doc(db, 'users', uid));
+    if (existing.exists()) {
+      const existingData = existing.data() || {};
+      const safeRole = (existingData.role as UserRole) || payload.role;
+      const updatePayload = {
+        ...payload,
+        role: safeRole,
+        companyId: existingData.companyId || payload.companyId,
+      };
+      await updateDoc(doc(db, 'users', uid), updatePayload);
+      return updatePayload as UserProfile;
+    } else {
+      await setDoc(doc(db, 'users', uid), payload);
+      return payload as UserProfile;
+    }
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    throw handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchUserPortalLicenses(
+  uid: string,
+  activeLocalLicense?: LicenseInfo | null,
+  trialStatus?: TrialStatus
+): Promise<PortalLicenseItem[]> {
+  const results: PortalLicenseItem[] = [];
+  const seenKeys = new Set<string>();
+  const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
+
+  if (uid && !isFirestoreQuotaPaused() && auth.currentUser?.emailVerified) {
+    try {
+      const q = query(collection(db, 'licenses'), where('ownerUid', '==', uid));
+      const snap = await getDocs(q);
+      for (const docSnap of snap.docs) {
+        const rec = docSnap.data() || {};
+        const cert = String(
+          rec.licenseKey ||
+            rec.certificate ||
+            rec.key ||
+            rec.signedCertificate ||
+            rec.license?.licenseKey ||
+            ''
+        ).trim();
+        if (!cert.startsWith('HV-LIC-V3.')) continue;
+
+        const parsed = parseAndVerifySignedLicense(cert, liveHwid, Date.now(), {
+          skipMachineCheck: true,
+          skipExpiryCheck: true,
+        });
+        if (!parsed.isValid || !parsed.payload) continue;
+
+        const p = parsed.payload;
+        const serial = p.licenseId || docSnap.id;
+        seenKeys.add(cert);
+        seenKeys.add(serial);
+
+        const edition = resolveEditionFromPayload(p);
+        const validity = resolveValidityFromPayload(p);
+        const hwid = (p.hwid || liveHwid).trim().toUpperCase();
+        const isRevoked = String(rec.status || '').toUpperCase() === 'REVOKED';
+        const isExpired = p.expiresAtMs <= Date.now();
+        const daysRemaining =
+          validity === 'LIFETIME'
+            ? 9999
+            : Math.max(0, Math.ceil((p.expiresAtMs - Date.now()) / 86400000));
+
+        results.push({
+          id: docSnap.id,
+          licenseSerial: serial,
+          certificate: cert,
+          activationCode: deriveActivationCode(cert, hwid),
+          registeredOwner: p.clientName || String(rec.registeredOwner || rec.clientName || 'Licensed Business'),
+          edition,
+          validity,
+          editionBadge: formatLicenseEditionBadge(edition, validity, false),
+          hwid,
+          activatedDate: new Date(p.issuedAtMs || Date.now()).toISOString().split('T')[0],
+          expiryDate:
+            validity === 'LIFETIME'
+              ? 'Never Expires'
+              : new Date(p.expiresAtMs).toISOString().split('T')[0],
+          status: isRevoked ? 'REVOKED' : isExpired ? 'EXPIRED' : 'ACTIVE',
+          isLicensed: !isRevoked && !isExpired,
+          daysRemaining,
+          maxSeats: p.maxSeats || LICENSE_EDITION_METADATA[edition].maxSeats,
+          source: 'CLOUD',
+        });
+      }
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) {
+        void pauseFirestoreForQuota();
+      } else {
+        console.warn('Customer Portal cloud license fetch error:', err);
+      }
+    }
+  }
+
+  // Merge active local / session commercial license if not already listed from cloud
+  if (activeLocalLicense?.isLicensed && activeLocalLicense.licenseKey) {
+    const cert = activeLocalLicense.licenseKey.trim();
+    const parsed = parseAndVerifySignedLicense(cert, liveHwid, Date.now(), {
+      skipMachineCheck: true,
+      skipExpiryCheck: true,
+    });
+    const serial = parsed.payload?.licenseId || activeLocalLicense.licenseSerial || 'local_active';
+    if (!seenKeys.has(cert) && !seenKeys.has(serial)) {
+      const edition: LicenseEdition = parsed.payload
+        ? resolveEditionFromPayload(parsed.payload)
+        : activeLocalLicense.licenseEdition || 'BUSINESS';
+      const validity: LicenseValidity = parsed.payload
+        ? resolveValidityFromPayload(parsed.payload)
+        : activeLocalLicense.licenseValidity || 'LIFETIME';
+      const hwid = (
+        parsed.payload?.hwid ||
+        activeLocalLicense.machineId ||
+        liveHwid
+      )
+        .trim()
+        .toUpperCase();
+      const expiresAtMs = parsed.payload?.expiresAtMs || Date.parse(activeLocalLicense.expiresAtIso || '') || Date.UTC(2099, 11, 31);
+      const isExpired = expiresAtMs <= Date.now();
+      const daysRemaining =
+        validity === 'LIFETIME'
+          ? 9999
+          : Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 86400000));
+
+      results.unshift({
+        id: serial,
+        licenseSerial: serial,
+        certificate: cert,
+        activationCode: deriveActivationCode(cert, hwid),
+        registeredOwner:
+          parsed.payload?.clientName || activeLocalLicense.registeredOwner || 'Registered Business',
+        edition,
+        validity,
+        editionBadge: formatLicenseEditionBadge(edition, validity, false),
+        hwid,
+        activatedDate:
+          activeLocalLicense.activatedDate ||
+          new Date(parsed.payload?.issuedAtMs || Date.now()).toISOString().split('T')[0],
+        expiryDate:
+          validity === 'LIFETIME'
+            ? 'Never Expires'
+            : new Date(expiresAtMs).toISOString().split('T')[0],
+        status: isExpired ? 'EXPIRED' : 'ACTIVE',
+        isLicensed: !isExpired,
+        daysRemaining,
+        maxSeats:
+          parsed.payload?.maxSeats ||
+          activeLocalLicense.maxSeats ||
+          LICENSE_EDITION_METADATA[edition].maxSeats,
+        source: 'LOCAL',
+      });
+    }
+  }
+
+  // If no commercial license yet and trial is active, surface clear trial card metadata
+  if (results.length === 0 && trialStatus) {
+    const startIso = activeLocalLicense?.trialStartDate || new Date().toISOString();
+    results.push({
+      id: 'trial_active',
+      licenseSerial: 'TRIAL-EVALUATION',
+      certificate: '',
+      registeredOwner: activeLocalLicense?.registeredOwner || 'Trial Workspace',
+      edition: 'BUSINESS',
+      validity: 'TRIAL',
+      editionBadge: '7-Day Free Trial (Evaluation)',
+      hwid: liveHwid,
+      activatedDate: startIso.split('T')[0],
+      expiryDate: trialStatus.isTrialExpired ? 'Expired' : `${trialStatus.daysRemaining} day(s) left`,
+      status: trialStatus.isTrialExpired ? 'EXPIRED' : 'TRIAL',
+      isLicensed: false,
+      daysRemaining: trialStatus.daysRemaining,
+      maxSeats: 1,
+      source: 'TRIAL',
+    });
+  }
+
+  return results;
+}
+
+export async function fetchUserDeviceTransferRequests(uid: string): Promise<DeviceTransferRequest[]> {
+  if (!uid || isFirestoreQuotaPaused()) return [];
+  const path = 'deviceTransferRequests';
+  try {
+    const q = query(collection(db, path), where('ownerUid', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as DeviceTransferRequest)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function submitDeviceTransferRequest(params: {
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName?: string;
+  licenseId: string;
+  edition?: LicenseEdition;
+  validity?: LicenseValidity;
+  oldHwid: string;
+  newHwid: string;
+  reason: string;
+  existingTransfers: DeviceTransferRequest[];
+}): Promise<DeviceTransferRequest> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const cleanReason = params.reason.trim();
+  if (cleanReason.length < 3) {
+    throw new Error('Please enter a brief reason (at least 3 characters) for resetting or transferring HWID.');
+  }
+
+  const nowDate = new Date();
+  const quota = computeSelfServiceTransferQuota(params.existingTransfers, nowDate);
+  const requestType: DeviceTransferRequest['requestType'] = quota.requiresAdminApproval
+    ? 'ADMIN_APPROVAL'
+    : 'SELF_SERVICE';
+  const status: DeviceTransferRequest['status'] =
+    requestType === 'SELF_SERVICE' ? 'COMPLETED_SELF_SERVICE' : 'PENDING_ADMIN';
+
+  const now = nowDate.getTime();
+  const nowIso = nowDate.toISOString();
+  const id = generatePortalRecordId('hwid');
+
+  const record: DeviceTransferRequest = {
+    id,
+    ownerUid: params.ownerUid,
+    ownerEmail: params.ownerEmail.trim().slice(0, 200),
+    ownerName: (params.ownerName || '').trim().slice(0, 120) || 'Customer',
+    licenseId: (params.licenseId || 'TRIAL-EVALUATION').trim().slice(0, 128),
+    edition: params.edition || 'BUSINESS',
+    validity: params.validity || 'LIFETIME',
+    oldHwid: (params.oldHwid || 'UNKNOWN').trim().toUpperCase().slice(0, 128),
+    newHwid: (params.newHwid.trim() || 'PENDING_NEW_PC').toUpperCase().slice(0, 128),
+    reason: cleanReason.slice(0, 500),
+    requestType,
+    status,
+    yearKey: quota.yearKey,
+    createdAtMs: now,
+    createdAtIso: nowIso,
+    updatedAtMs: now,
+    updatedAtIso: nowIso,
+  };
+
+  const path = `deviceTransferRequests/${id}`;
+  try {
+    await setDoc(doc(db, 'deviceTransferRequests', id), record);
+    return record;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    throw handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchUserOrders(uid: string): Promise<PortalOrder[]> {
+  if (!uid || isFirestoreQuotaPaused()) return [];
+  const path = 'orders';
+  try {
+    const q = query(collection(db, path), where('ownerUid', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as PortalOrder)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export function buildMergedOrdersList(
+  cloudOrders: PortalOrder[],
+  licenses: PortalLicenseItem[],
+  profile: {
+    ownerUid: string;
+    ownerEmail: string;
+    customerName?: string;
+    businessName?: string;
+    phone?: string;
+    address?: string;
+    customerGstin?: string;
+  }
+): PortalOrder[] {
+  const merged = [...cloudOrders];
+  const coveredLicenseIds = new Set(
+    cloudOrders.map((o) => o.licenseId).filter((v): v is string => Boolean(v))
+  );
+
+  for (const lic of licenses) {
+    if (!lic.isLicensed || lic.validity === 'TRIAL') continue;
+    if (coveredLicenseIds.has(lic.licenseSerial) || coveredLicenseIds.has(lic.id)) continue;
+
+    const createdMs = Date.parse(lic.activatedDate) || Date.now();
+    const createdIso = new Date(createdMs).toISOString();
+    const amountInr = getPlanPriceInr(lic.edition, lic.validity);
+    const shortSerial = lic.licenseSerial.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '001';
+
+    merged.push({
+      id: `lic_rec_${sanitizeFirestoreId(lic.licenseSerial, 'ord')}`,
+      ownerUid: profile.ownerUid,
+      ownerEmail: profile.ownerEmail,
+      customerName: profile.customerName || lic.registeredOwner,
+      businessName: profile.businessName || lic.registeredOwner,
+      phone: profile.phone || '',
+      address: profile.address || '',
+      customerGstin: profile.customerGstin || '',
+      edition: lic.edition,
+      validity: lic.validity,
+      amountInr,
+      paymentMethod: 'DIRECT_INVOICE',
+      paymentReference: `LIC-${shortSerial}`,
+      receiptNumber: `HV-RCPT-${new Date(createdMs).getUTCFullYear()}-${shortSerial}`,
+      status: 'PAID',
+      licenseId: lic.licenseSerial,
+      isSynthesizedFromLicense: true,
+      createdAtMs: createdMs,
+      createdAtIso: createdIso,
+      updatedAtMs: createdMs,
+      updatedAtIso: createdIso,
+    });
+  }
+
+  return merged.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+}
+
+export async function createUpgradeOrderRequest(params: {
+  ownerUid: string;
+  ownerEmail: string;
+  customerName?: string;
+  businessName?: string;
+  phone?: string;
+  address?: string;
+  customerGstin?: string;
+  edition: LicenseEdition;
+  validity: LicenseValidity;
+  paymentMethod: PortalOrder['paymentMethod'];
+  paymentReference?: string;
+}): Promise<PortalOrder> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const id = generatePortalRecordId('ord');
+  const receiptSuffix = String(now).slice(-6);
+  const amountInr = getPlanPriceInr(params.edition, params.validity);
+
+  const order: PortalOrder = {
+    id,
+    ownerUid: params.ownerUid,
+    ownerEmail: params.ownerEmail.trim().slice(0, 200),
+    customerName: (params.customerName || '').trim().slice(0, 120) || 'Customer',
+    businessName: (params.businessName || '').trim().slice(0, 160),
+    phone: (params.phone || '').trim().slice(0, 30),
+    address: (params.address || '').trim().slice(0, 400),
+    customerGstin: (params.customerGstin || '').trim().toUpperCase().slice(0, 20),
+    edition: params.edition,
+    validity: params.validity,
+    amountInr,
+    paymentMethod: params.paymentMethod,
+    paymentReference: (params.paymentReference || '').trim().slice(0, 120),
+    receiptNumber: `HV-RCPT-${new Date(now).getUTCFullYear()}-${receiptSuffix}`,
+    status: 'PENDING_VERIFICATION',
+    createdAtMs: now,
+    createdAtIso: nowIso,
+    updatedAtMs: now,
+    updatedAtIso: nowIso,
+  };
+
+  const path = `orders/${id}`;
+  try {
+    await setDoc(doc(db, 'orders', id), order);
+    return order;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    throw handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchUserSupportTickets(uid: string): Promise<SupportTicket[]> {
+  if (!uid || isFirestoreQuotaPaused()) return [];
+  const path = 'supportTickets';
+  try {
+    const q = query(collection(db, path), where('ownerUid', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as SupportTicket)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createSupportTicket(params: {
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName?: string;
+  phone?: string;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  subject: string;
+  description: string;
+}): Promise<SupportTicket> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const cleanSubject = params.subject.trim();
+  const cleanDesc = params.description.trim();
+  if (cleanSubject.length < 3) {
+    throw new Error('Subject must be at least 3 characters long.');
+  }
+  if (cleanDesc.length < 5) {
+    throw new Error('Description must be at least 5 characters long.');
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const id = generatePortalRecordId('tkt');
+
+  const ticket: SupportTicket = {
+    id,
+    ownerUid: params.ownerUid,
+    ownerEmail: params.ownerEmail.trim().slice(0, 200),
+    ownerName: (params.ownerName || '').trim().slice(0, 120) || 'Customer',
+    phone: (params.phone || '').trim().slice(0, 30),
+    category: params.category,
+    priority: params.priority,
+    subject: cleanSubject.slice(0, 180),
+    description: cleanDesc.slice(0, 2000),
+    status: 'OPEN',
+    createdAtMs: now,
+    createdAtIso: nowIso,
+    updatedAtMs: now,
+    updatedAtIso: nowIso,
+  };
+
+  const path = `supportTickets/${id}`;
+  try {
+    await setDoc(doc(db, 'supportTickets', id), ticket);
+    return ticket;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    throw handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function resolveOwnSupportTicket(ticketId: string): Promise<void> {
+  if (isFirestoreQuotaPaused()) return;
+  const now = Date.now();
+  const path = `supportTickets/${ticketId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      status: 'RESOLVED',
+      updatedAtMs: now,
+      updatedAtIso: new Date(now).toISOString(),
+    });
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return;
+    }
+    throw handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Super Admin Portal Management Helpers (only guarded by Super Admin UI & Rules)
+// ---------------------------------------------------------------------------
+
+export async function listAllDeviceTransferRequestsForAdmin(): Promise<DeviceTransferRequest[]> {
+  if (isFirestoreQuotaPaused()) return [];
+  const path = 'deviceTransferRequests';
+  try {
+    const snap = await getDocs(collection(db, path));
+    return snap.docs
+      .map((d) => d.data() as DeviceTransferRequest)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function reviewDeviceTransferRequestAsAdmin(
+  requestId: string,
+  status: 'APPROVED' | 'REJECTED',
+  adminNote: string,
+  replacementCertificate?: string,
+  replacementActivationCode?: string
+): Promise<void> {
+  if (isFirestoreQuotaPaused()) return;
+  const now = Date.now();
+  const path = `deviceTransferRequests/${requestId}`;
+  const updateBody: Record<string, any> = {
+    status,
+    adminNote: adminNote.trim().slice(0, 400),
+    updatedAtMs: now,
+    updatedAtIso: new Date(now).toISOString(),
+  };
+  if (replacementCertificate && replacementCertificate.trim()) {
+    updateBody.replacementCertificate = replacementCertificate.trim().slice(0, 4096);
+  }
+  if (replacementActivationCode && replacementActivationCode.trim()) {
+    updateBody.replacementActivationCode = replacementActivationCode.trim().slice(0, 40);
+  }
+  try {
+    await updateDoc(doc(db, 'deviceTransferRequests', requestId), updateBody);
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return;
+    }
+    throw handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function listAllOrdersForAdmin(): Promise<PortalOrder[]> {
+  if (isFirestoreQuotaPaused()) return [];
+  const path = 'orders';
+  try {
+    const snap = await getDocs(collection(db, path));
+    return snap.docs
+      .map((d) => d.data() as PortalOrder)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function updateOrderStatusAsAdmin(
+  orderId: string,
+  status: PortalOrder['status'],
+  paymentReference?: string,
+  licenseId?: string
+): Promise<void> {
+  if (isFirestoreQuotaPaused()) return;
+  const now = Date.now();
+  const path = `orders/${orderId}`;
+  const payload: Record<string, any> = {
+    status,
+    updatedAtMs: now,
+    updatedAtIso: new Date(now).toISOString(),
+  };
+  if (paymentReference !== undefined) {
+    payload.paymentReference = paymentReference.trim().slice(0, 120);
+  }
+  if (licenseId !== undefined) {
+    payload.licenseId = licenseId.trim().slice(0, 128);
+  }
+  try {
+    await updateDoc(doc(db, 'orders', orderId), payload);
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return;
+    }
+    throw handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function listAllSupportTicketsForAdmin(): Promise<SupportTicket[]> {
+  if (isFirestoreQuotaPaused()) return [];
+  const path = 'supportTickets';
+  try {
+    const snap = await getDocs(collection(db, path));
+    return snap.docs
+      .map((d) => d.data() as SupportTicket)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return [];
+    }
+    throw handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function replySupportTicketAsAdmin(
+  ticketId: string,
+  status: SupportTicket['status'],
+  adminReply: string
+): Promise<void> {
+  if (isFirestoreQuotaPaused()) return;
+  const now = Date.now();
+  const path = `supportTickets/${ticketId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      status,
+      adminReply: adminReply.trim().slice(0, 1500),
+      updatedAtMs: now,
+      updatedAtIso: new Date(now).toISOString(),
+    });
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+      return;
+    }
+    throw handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Official Payment & License Receipt PDF Generator (jsPDF)
+// ---------------------------------------------------------------------------
+
+export function computeReceiptTaxSummary(
+  amountInr: number,
+  issuerGstin?: string
+): {
+  hasIssuerGstin: boolean;
+  issuerGstin: string;
+  baseAmountInr: number;
+  gstAmountInr: number;
+  totalAmountInr: number;
+} {
+  const cleanGstin = (issuerGstin || '').trim().toUpperCase();
+  if (!cleanGstin) {
+    return {
+      hasIssuerGstin: false,
+      issuerGstin: '',
+      baseAmountInr: amountInr,
+      gstAmountInr: 0,
+      totalAmountInr: amountInr,
+    };
+  }
+  const base = Math.round((amountInr / 1.18) * 100) / 100;
+  const gst = Math.round((amountInr - base) * 100) / 100;
+  return {
+    hasIssuerGstin: true,
+    issuerGstin: cleanGstin,
+    baseAmountInr: base,
+    gstAmountInr: gst,
+    totalAmountInr: amountInr,
+  };
+}
+
+export function generateOrderReceiptPdf(order: PortalOrder, issuerGstin?: string): void {
+  const docPdf = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = docPdf.internal.pageSize.getWidth();
+  const margin = 44;
+  const contentWidth = pageWidth - margin * 2;
+  const editionLabel = PORTAL_PLAN_CATALOG[order.edition]?.title || order.edition;
+  const validityLabel =
+    order.validity === 'LIFETIME'
+      ? 'Lifetime License (Perpetual)'
+      : order.validity === 'ANNUAL'
+        ? 'Annual License (1 Year)'
+        : '7-Day Trial';
+  const taxSummary = computeReceiptTaxSummary(order.amountInr, issuerGstin);
+
+  // Header band
+  docPdf.setFillColor(15, 23, 42);
+  docPdf.rect(0, 0, pageWidth, 118, 'F');
+
+  docPdf.setTextColor(255, 255, 255);
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(18);
+  docPdf.text(OFFICIAL_RECEIPT_ISSUER.issuerName, margin, 42);
+
+  docPdf.setFont('helvetica', 'normal');
+  docPdf.setFontSize(9.5);
+  docPdf.setTextColor(203, 213, 225);
+  const addressLines = docPdf.splitTextToSize(OFFICIAL_RECEIPT_ISSUER.address, 330);
+  docPdf.text(addressLines, margin, 58);
+  docPdf.text(OFFICIAL_RECEIPT_ISSUER.contactLine, margin, 90);
+  if (taxSummary.hasIssuerGstin) {
+    docPdf.text(`Issuer GSTIN: ${taxSummary.issuerGstin}`, margin, 104);
+  }
+
+  // Document label right side
+  docPdf.setTextColor(129, 140, 248);
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(11);
+  docPdf.text(OFFICIAL_RECEIPT_ISSUER.documentTitle.toUpperCase(), pageWidth - margin, 42, {
+    align: 'right',
+  });
+  docPdf.setTextColor(255, 255, 255);
+  docPdf.setFontSize(10);
+  docPdf.text(`Receipt No: ${order.receiptNumber}`, pageWidth - margin, 62, { align: 'right' });
+  docPdf.setFont('helvetica', 'normal');
+  docPdf.text(`Date: ${formatReceiptDate(order.createdAtMs)}`, pageWidth - margin, 78, {
+    align: 'right',
+  });
+  docPdf.text(`Status: ${order.status}`, pageWidth - margin, 94, { align: 'right' });
+
+  // Customer section
+  let y = 148;
+  docPdf.setTextColor(100, 116, 139);
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(9);
+  docPdf.text('ISSUED TO / LICENSEE', margin, y);
+
+  y += 16;
+  docPdf.setTextColor(15, 23, 42);
+  docPdf.setFontSize(12);
+  docPdf.text(order.businessName || order.customerName || order.ownerEmail, margin, y);
+
+  y += 15;
+  docPdf.setFont('helvetica', 'normal');
+  docPdf.setFontSize(10);
+  docPdf.setTextColor(51, 65, 85);
+  if (order.customerName) {
+    docPdf.text(`Contact Person: ${order.customerName}`, margin, y);
+    y += 14;
+  }
+  docPdf.text(`Email: ${order.ownerEmail}`, margin, y);
+  y += 14;
+  if (order.phone) {
+    docPdf.text(`Mobile: ${order.phone}`, margin, y);
+    y += 14;
+  }
+  if (order.address) {
+    const custAddr = docPdf.splitTextToSize(`Address: ${order.address}`, contentWidth);
+    docPdf.text(custAddr, margin, y);
+    y += custAddr.length * 13;
+  }
+  if (order.customerGstin) {
+    docPdf.text(`Customer GSTIN: ${order.customerGstin}`, margin, y);
+    y += 14;
+  }
+
+  // Table header
+  y += 18;
+  docPdf.setFillColor(241, 245, 249);
+  docPdf.rect(margin, y, contentWidth, 26, 'F');
+  docPdf.setDrawColor(203, 213, 225);
+  docPdf.rect(margin, y, contentWidth, 26, 'S');
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(9.5);
+  docPdf.setTextColor(30, 41, 59);
+  docPdf.text('Description / Software Edition', margin + 10, y + 17);
+  docPdf.text('Validity', margin + 285, y + 17);
+  docPdf.text('Amount (INR)', pageWidth - margin - 10, y + 17, { align: 'right' });
+
+  // Table row
+  y += 26;
+  docPdf.rect(margin, y, contentWidth, 44, 'S');
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(10.5);
+  docPdf.setTextColor(15, 23, 42);
+  docPdf.text(`HisabVeda ERP — ${editionLabel}`, margin + 10, y + 18);
+  docPdf.setFont('helvetica', 'normal');
+  docPdf.setFontSize(9);
+  docPdf.setTextColor(100, 116, 139);
+  docPdf.text(
+    `Payment Mode: ${order.paymentMethod}${order.paymentReference ? ` | Ref: ${order.paymentReference}` : ''}`,
+    margin + 10,
+    y + 33
+  );
+  docPdf.setTextColor(15, 23, 42);
+  docPdf.setFontSize(9.5);
+  docPdf.text(validityLabel, margin + 285, y + 24);
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.text(`INR ${taxSummary.totalAmountInr.toLocaleString('en-IN')}.00`, pageWidth - margin - 10, y + 24, {
+    align: 'right',
+  });
+
+  // Totals
+  y += 64;
+  if (taxSummary.hasIssuerGstin) {
+    docPdf.setFont('helvetica', 'normal');
+    docPdf.setFontSize(10);
+    docPdf.setTextColor(51, 65, 85);
+    docPdf.text('Taxable Value:', pageWidth - margin - 170, y);
+    docPdf.text(`INR ${taxSummary.baseAmountInr.toFixed(2)}`, pageWidth - margin, y, { align: 'right' });
+    y += 16;
+    docPdf.text('IGST / CGST+SGST (18%):', pageWidth - margin - 170, y);
+    docPdf.text(`INR ${taxSummary.gstAmountInr.toFixed(2)}`, pageWidth - margin, y, { align: 'right' });
+    y += 20;
+  }
+
+  docPdf.setFillColor(238, 242, 255);
+  docPdf.rect(pageWidth - margin - 230, y - 14, 230, 28, 'F');
+  docPdf.setFont('helvetica', 'bold');
+  docPdf.setFontSize(11);
+  docPdf.setTextColor(49, 46, 129);
+  docPdf.text('Total Amount Paid:', pageWidth - margin - 220, y + 4);
+  docPdf.text(`INR ${taxSummary.totalAmountInr.toLocaleString('en-IN')}.00`, pageWidth - margin - 8, y + 4, {
+    align: 'right',
+  });
+
+  // Footer note
+  y += 56;
+  docPdf.setDrawColor(226, 232, 240);
+  docPdf.line(margin, y, pageWidth - margin, y);
+  y += 18;
+  docPdf.setFont('helvetica', 'normal');
+  docPdf.setFontSize(9);
+  docPdf.setTextColor(100, 116, 139);
+  docPdf.text(
+    taxSummary.hasIssuerGstin
+      ? 'This is a computer-generated Official Payment & License Receipt.'
+      : 'This is a computer-generated Official Payment & License Receipt. No separate GST is charged on this non-GST receipt.',
+    margin,
+    y
+  );
+  y += 14;
+  docPdf.text(
+    `${OFFICIAL_RECEIPT_ISSUER.issuerName} · ${OFFICIAL_RECEIPT_ISSUER.contactLine}`,
+    margin,
+    y
+  );
+
+  docPdf.save(`${order.receiptNumber}.pdf`);
+}
+
+// ---------------------------------------------------------------------------
+// GitHub Desktop Release Metadata & Fallback Notes
+// ---------------------------------------------------------------------------
+
+export interface DesktopReleaseNoteItem {
+  version: string;
+  tagName: string;
+  publishedAt: string;
+  title: string;
+  exeUrl: string;
+  exeName: string;
+  exeSizeMb?: number;
+  notes: string[];
+}
+
+const FALLBACK_RELEASES: DesktopReleaseNoteItem[] = [
+  {
+    version: APP_VERSION,
+    tagName: `v${APP_VERSION}`,
+    publishedAt: '2026-12-01',
+    title: `HisabVeda ERP v${APP_VERSION} — Desktop & Customer Portal Sync`,
+    exeUrl: `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`,
+    exeName: `HisabVeda-ERP-Setup-${APP_VERSION}.exe`,
+    notes: [
+      'Fixed packaged Electron startup interface resolution with automatic dist/index.html fallback.',
+      'Synced Starter, Business Pro, and CA & Enterprise Suite licensing certificates across Desktop & Web.',
+      'Native Chromium download manager auto-updater with SHA-512 checksum consistency.',
+    ],
+  },
+  {
+    version: '2.4.20',
+    tagName: 'v2.4.20',
+    publishedAt: '2026-11-24',
+    title: 'HisabVeda ERP v2.4.20 — GST Filing & Multi-Godown Stability',
+    exeUrl: `https://github.com/${GITHUB_RELEASES_REPO}/releases`,
+    exeName: 'HisabVeda-ERP-Setup-2.4.20.exe',
+    notes: [
+      'Enhanced GSTR-1, GSTR-2B reconciliation & E-Way Bill JSON generator.',
+      'Improved AI Purchase PDF Scanner freight & round-off ledger allocation.',
+    ],
+  },
+];
+
+export async function fetchDesktopReleasesList(): Promise<DesktopReleaseNoteItem[]> {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_RELEASES_REPO}/releases?per_page=5`, {
+      headers: { Accept: 'application/vnd.github.v3+json' },
+    });
+    if (!res.ok) {
+      const latestRes = await fetch(GITHUB_RELEASES_API_URL, {
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      });
+      if (!latestRes.ok) return FALLBACK_RELEASES;
+      const latest = await latestRes.json();
+      return [mapGithubReleaseToItem(latest)];
+    }
+    const list = await res.json();
+    if (!Array.isArray(list) || list.length === 0) return FALLBACK_RELEASES;
+    return list.map(mapGithubReleaseToItem);
+  } catch {
+    return FALLBACK_RELEASES;
+  }
+}
+
+function mapGithubReleaseToItem(raw: any): DesktopReleaseNoteItem {
+  const tag = String(raw?.tag_name || `v${APP_VERSION}`).trim();
+  const version = tag.replace(/^v/i, '') || APP_VERSION;
+  const assets = Array.isArray(raw?.assets) ? raw.assets : [];
+  const exeAsset =
+    assets.find(
+      (a: any) =>
+        typeof a?.name === 'string' &&
+        !a.name.toLowerCase().includes('portable') &&
+        a.name.toLowerCase().includes('setup') &&
+        a.name.toLowerCase().endsWith('.exe')
+    ) ||
+    assets.find(
+      (a: any) =>
+        typeof a?.name === 'string' &&
+        !a.name.toLowerCase().includes('portable') &&
+        a.name.toLowerCase().endsWith('.exe')
+    ) ||
+    assets.find((a: any) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.exe'));
+
+  const bodyLines = String(raw?.body || '')
+    .split('\n')
+    .map((line) => line.replace(/^[-*#>\s]+/, '').trim())
+    .filter((line) => line.length > 4)
+    .slice(0, 5);
+
+  return {
+    version,
+    tagName: tag.startsWith('v') ? tag : `v${tag}`,
+    publishedAt: raw?.published_at ? String(raw.published_at).split('T')[0] : 'Latest',
+    title: String(raw?.name || `HisabVeda ERP v${version}`),
+    exeUrl: exeAsset?.browser_download_url || raw?.html_url || `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`,
+    exeName: exeAsset?.name || `HisabVeda-ERP-Setup-${version}.exe`,
+    exeSizeMb: typeof exeAsset?.size === 'number' ? Math.round((exeAsset.size / (1024 * 1024)) * 10) / 10 : undefined,
+    notes:
+      bodyLines.length > 0
+        ? bodyLines
+        : ['Signed Windows NSIS installer with GST Billing, Inventory & Cloud Sync support.'],
+  };
+}

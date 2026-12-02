@@ -667,6 +667,115 @@ export interface UserProfile {
   pin: string;
   permissions?: string[];
   companyId?: string;
+  businessName?: string;
+  phone?: string;
+  address?: string;
+  gstin?: string;
+  updatedAtMs?: number;
+  updatedAtIso?: string;
+}
+
+export type PortalTabId =
+  | 'overview'
+  | 'licenses'
+  | 'downloads'
+  | 'billing'
+  | 'profile'
+  | 'support'
+  | 'admin';
+
+export interface DeviceTransferRequest {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName?: string;
+  licenseId: string;
+  edition?: LicenseEdition;
+  validity?: LicenseValidity;
+  oldHwid: string;
+  newHwid: string;
+  reason: string;
+  requestType: 'SELF_SERVICE' | 'ADMIN_APPROVAL';
+  status: 'COMPLETED_SELF_SERVICE' | 'PENDING_ADMIN' | 'APPROVED' | 'REJECTED';
+  yearKey: string;
+  adminNote?: string;
+  replacementCertificate?: string;
+  replacementActivationCode?: string;
+  createdAtMs: number;
+  createdAtIso: string;
+  updatedAtMs: number;
+  updatedAtIso: string;
+}
+
+export interface PortalOrder {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  customerName?: string;
+  businessName?: string;
+  phone?: string;
+  address?: string;
+  customerGstin?: string;
+  edition: LicenseEdition;
+  validity: LicenseValidity;
+  amountInr: number;
+  paymentMethod: 'UPI' | 'BANK_TRANSFER' | 'DIRECT_INVOICE' | 'UPGRADE_REQUEST';
+  paymentReference?: string;
+  receiptNumber: string;
+  status: 'PAID' | 'PENDING_VERIFICATION' | 'CANCELLED';
+  licenseId?: string;
+  isSynthesizedFromLicense?: boolean;
+  createdAtMs: number;
+  createdAtIso: string;
+  updatedAtMs: number;
+  updatedAtIso: string;
+}
+
+export type SupportTicketCategory =
+  | 'BILLING_GST'
+  | 'LICENSE_HWID'
+  | 'CLOUD_SYNC'
+  | 'DESKTOP_APP'
+  | 'ACCOUNTING_HELP'
+  | 'OTHER';
+
+export type SupportTicketPriority = 'NORMAL' | 'HIGH' | 'URGENT';
+
+export interface SupportTicket {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName?: string;
+  phone?: string;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  subject: string;
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  adminReply?: string;
+  createdAtMs: number;
+  createdAtIso: string;
+  updatedAtMs: number;
+  updatedAtIso: string;
+}
+
+export interface PortalLicenseItem {
+  id: string;
+  licenseSerial: string;
+  certificate: string;
+  activationCode?: string;
+  registeredOwner: string;
+  edition: LicenseEdition;
+  validity: LicenseValidity;
+  editionBadge: string;
+  hwid: string;
+  activatedDate: string;
+  expiryDate: string;
+  status: 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'TRIAL';
+  isLicensed: boolean;
+  daysRemaining: number;
+  maxSeats: number;
+  source: 'CLOUD' | 'LOCAL' | 'TRIAL';
 }
 
 export interface GstrPortalPurchaseEntry {

@@ -59,6 +59,8 @@ import {
 interface SalesPageProps {
   isHindi: boolean;
   onLaunchDemo: () => void;
+  onOpenCustomerPortal?: () => void;
+  isSignedInPortal?: boolean;
   onOpenInstallerSettings?: () => void;
   onToggleLanguage?: () => void;
 }
@@ -109,7 +111,14 @@ function resolveLegalDocFromLocation(): LegalDocType {
   return LEGAL_PATH_MAP[normalizedPath] || null;
 }
 
-export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onOpenInstallerSettings, onToggleLanguage }) => {
+export const SalesPage: React.FC<SalesPageProps> = ({
+  isHindi,
+  onLaunchDemo,
+  onOpenCustomerPortal,
+  isSignedInPortal = false,
+  onOpenInstallerSettings,
+  onToggleLanguage,
+}) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>('BUSINESS');
   const [billingCycle, setBillingCycle] = useState<'LIFETIME' | 'YEARLY'>('LIFETIME');
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
@@ -545,11 +554,28 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
             </a>
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Customer Login & Primary App CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenCustomerPortal || onLaunchDemo}
+              className="px-3 sm:px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>
+                {isSignedInPortal
+                  ? isHindi
+                    ? 'कस्टमर पोर्टल'
+                    : 'Customer Portal'
+                  : isHindi
+                    ? 'कस्टमर लॉगिन'
+                    : 'Customer Login'}
+              </span>
+            </button>
+
             <button
               onClick={onLaunchDemo}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Laptop className="w-4 h-4 shrink-0" />
               <span>{isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}</span>
@@ -582,9 +608,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({ isHindi, onLaunchDemo, onO
               {isHindi ? 'प्लान्स' : 'Pricing'}
             </a>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#contact" className="hover:text-indigo-600 whitespace-nowrap shrink-0">
-              {isHindi ? 'संपर्क' : 'Contact'}
-            </a>
+            <button
+              type="button"
+              onClick={onOpenCustomerPortal || onLaunchDemo}
+              className="text-indigo-600 font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isHindi ? 'कस्टमर लॉगिन' : 'Customer Login'}
+            </button>
           </div>
 
           <div className="text-center max-w-4xl mx-auto space-y-5">

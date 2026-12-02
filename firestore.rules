@@ -32,6 +32,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isSuperAdminEmail() {
+      return isVerifiedSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email in ['shailendrabanwar@gmail.com', 'ShailendraBanwar@gmail.com'];
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -59,10 +65,13 @@ service cloud.firestore {
       );
     }
 
-    // Validation Blueprint: User Profile
+    // Validation Blueprint: User Profile + Customer Portal Metadata
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['id', 'email', 'companyId'])
-        && data.keys().hasOnly(['id', 'name', 'email', 'role', 'companyId', 'pin'])
+        && data.keys().hasOnly([
+          'id', 'name', 'email', 'role', 'companyId', 'pin',
+          'businessName', 'phone', 'address', 'gstin', 'updatedAtMs', 'updatedAtIso'
+        ])
         && data.id is string
         && data.id.size() <= 128
         && isValidId(data.id)
@@ -76,7 +85,165 @@ service cloud.firestore {
         && data.email.size() <= 200
         && (!('name' in data) || (data.name is string && data.name.size() <= 120))
         && (!('role' in data) || (data.role is string && data.role in ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING', 'AUDITOR', 'VIEWER']))
-        && (!('pin' in data) || (data.pin is string && data.pin.size() <= 10));
+        && (!('pin' in data) || (data.pin is string && data.pin.size() <= 10))
+        && (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 20))
+        && (!('updatedAtMs' in data) || data.updatedAtMs is number)
+        && (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 40));
+    }
+
+    // Validation Blueprint: Hardware ID Device Transfer / Reset Request
+    function isValidDeviceTransferRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerEmail', 'licenseId', 'oldHwid', 'newHwid',
+          'reason', 'requestType', 'status', 'yearKey',
+          'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'ownerName', 'licenseId',
+          'edition', 'validity', 'oldHwid', 'newHwid', 'reason',
+          'requestType', 'status', 'yearKey',
+          'adminNote', 'replacementCertificate', 'replacementActivationCode',
+          'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == requestId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 3
+        && data.ownerEmail.size() <= 200
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120))
+        && data.licenseId is string
+        && data.licenseId.size() >= 1
+        && data.licenseId.size() <= 128
+        && (!('edition' in data) || (data.edition is string && data.edition in ['STARTER', 'BUSINESS', 'ENTERPRISE']))
+        && (!('validity' in data) || (data.validity is string && data.validity in ['TRIAL', 'ANNUAL', 'LIFETIME']))
+        && data.oldHwid is string
+        && data.oldHwid.size() <= 128
+        && data.newHwid is string
+        && data.newHwid.size() <= 128
+        && data.reason is string
+        && data.reason.size() >= 3
+        && data.reason.size() <= 500
+        && data.requestType is string
+        && data.requestType in ['SELF_SERVICE', 'ADMIN_APPROVAL']
+        && data.status is string
+        && data.status in ['COMPLETED_SELF_SERVICE', 'PENDING_ADMIN', 'APPROVED', 'REJECTED']
+        && data.yearKey is string
+        && data.yearKey.size() == 4
+        && data.yearKey.matches('^20[2-9][0-9]$')
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400))
+        && (!('replacementCertificate' in data) || (data.replacementCertificate is string && data.replacementCertificate.size() <= 4096))
+        && (!('replacementActivationCode' in data) || (data.replacementActivationCode is string && data.replacementActivationCode.size() <= 40))
+        && data.createdAtMs is number
+        && data.createdAtIso is string
+        && data.createdAtIso.size() <= 40
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
+    }
+
+    // Validation Blueprint: Customer Billing & Order Receipt
+    function isValidPortalOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerEmail', 'edition', 'validity',
+          'amountInr', 'paymentMethod', 'receiptNumber', 'status',
+          'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'customerName', 'businessName',
+          'phone', 'address', 'customerGstin', 'edition', 'validity',
+          'amountInr', 'paymentMethod', 'paymentReference', 'receiptNumber',
+          'status', 'licenseId', 'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == orderId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 3
+        && data.ownerEmail.size() <= 200
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120))
+        && (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('customerGstin' in data) || (data.customerGstin is string && data.customerGstin.size() <= 20))
+        && data.edition is string
+        && data.edition in ['STARTER', 'BUSINESS', 'ENTERPRISE']
+        && data.validity is string
+        && data.validity in ['TRIAL', 'ANNUAL', 'LIFETIME']
+        && data.amountInr is number
+        && data.amountInr >= 0
+        && data.amountInr <= 500000
+        && data.paymentMethod is string
+        && data.paymentMethod in ['UPI', 'BANK_TRANSFER', 'DIRECT_INVOICE', 'UPGRADE_REQUEST']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
+        && data.receiptNumber is string
+        && data.receiptNumber.size() >= 3
+        && data.receiptNumber.size() <= 64
+        && data.status is string
+        && data.status in ['PAID', 'PENDING_VERIFICATION', 'CANCELLED']
+        && (!('licenseId' in data) || (data.licenseId is string && data.licenseId.size() <= 128))
+        && data.createdAtMs is number
+        && data.createdAtIso is string
+        && data.createdAtIso.size() <= 40
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
+    }
+
+    // Validation Blueprint: Support Ticket
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerEmail', 'category', 'priority',
+          'subject', 'description', 'status',
+          'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'ownerName', 'phone',
+          'category', 'priority', 'subject', 'description', 'status',
+          'adminReply', 'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == ticketId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 3
+        && data.ownerEmail.size() <= 200
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.category is string
+        && data.category in ['BILLING_GST', 'LICENSE_HWID', 'CLOUD_SYNC', 'DESKTOP_APP', 'ACCOUNTING_HELP', 'OTHER']
+        && data.priority is string
+        && data.priority in ['NORMAL', 'HIGH', 'URGENT']
+        && data.subject is string
+        && data.subject.size() >= 3
+        && data.subject.size() <= 180
+        && data.description is string
+        && data.description.size() >= 5
+        && data.description.size() <= 2000
+        && data.status is string
+        && data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED']
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1500))
+        && data.createdAtMs is number
+        && data.createdAtIso is string
+        && data.createdAtIso.size() <= 40
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
     }
 
     // Validation Blueprint: Company RBAC Member
@@ -230,6 +397,90 @@ service cloud.firestore {
       }
     }
 
+    // Customer Hardware Transfer & Reset Requests (up to 2 self-service resets/year, escalated admin approval beyond)
+    match /deviceTransferRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow list: if isSignedIn()
+        && (resource.data.ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow create: if isValidId(requestId)
+        && isVerifiedSignedIn()
+        && isValidDeviceTransferRequest(incoming(), requestId)
+        && incoming().ownerUid == request.auth.uid
+        && !('adminNote' in incoming())
+        && !('replacementCertificate' in incoming())
+        && !('replacementActivationCode' in incoming())
+        && (
+          (incoming().requestType == 'SELF_SERVICE' && incoming().status == 'COMPLETED_SELF_SERVICE') ||
+          (incoming().requestType == 'ADMIN_APPROVAL' && incoming().status == 'PENDING_ADMIN')
+        );
+      allow update: if isValidId(requestId)
+        && isSuperAdminEmail()
+        && isValidDeviceTransferRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'replacementCertificate', 'replacementActivationCode', 'updatedAtMs', 'updatedAtIso'
+        ]);
+      allow delete: if false;
+    }
+
+    // Customer Subscription Orders & Receipts
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId)
+        && isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow list: if isSignedIn()
+        && (resource.data.ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow create: if isValidId(orderId)
+        && isVerifiedSignedIn()
+        && isValidPortalOrder(incoming(), orderId)
+        && (
+          isSuperAdminEmail() ||
+          (incoming().ownerUid == request.auth.uid && incoming().status == 'PENDING_VERIFICATION')
+        );
+      allow update: if isValidId(orderId)
+        && isSuperAdminEmail()
+        && isValidPortalOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'amountInr', 'paymentReference', 'receiptNumber', 'licenseId', 'updatedAtMs', 'updatedAtIso'
+        ]);
+      allow delete: if false;
+    }
+
+    // Customer Support Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId)
+        && isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow list: if isSignedIn()
+        && (resource.data.ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow create: if isValidId(ticketId)
+        && isVerifiedSignedIn()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'OPEN'
+        && !('adminReply' in incoming());
+      allow update: if isValidId(ticketId)
+        && isVerifiedSignedIn()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && existing().status != 'RESOLVED'
+        && (
+          (isSuperAdminEmail() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminReply', 'updatedAtMs', 'updatedAtIso'
+          ])) ||
+          (incoming().ownerUid == request.auth.uid && incoming().status == 'RESOLVED' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'updatedAtMs', 'updatedAtIso'
+          ]))
+        );
+      allow delete: if false;
+    }
+
     // User profile documents: strictly isolated per verified user with anti-escalation guard
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -245,7 +496,10 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().companyId == existing().companyId
         && (!('role' in existing()) || incoming().role == existing().role)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['id', 'name', 'email', 'role', 'companyId', 'pin']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'id', 'name', 'email', 'role', 'companyId', 'pin',
+          'businessName', 'phone', 'address', 'gstin', 'updatedAtMs', 'updatedAtIso'
+        ]);
       allow delete: if false;
     }
 

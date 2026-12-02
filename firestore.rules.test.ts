@@ -53,3 +53,18 @@ test('Dirty Dozen #6-#11: Enforces verified email, tenant isolation, role immuta
   assert.ok(rulesText.includes('data.keys().hasOnly('));
   assert.equal(/allow\s+list:\s*if\s+isSignedIn\(\)\s*;/.test(rulesText), false, 'Blanket list queries must never exist');
 });
+
+test('Customer Portal Collections: enforce owner scoping, verified admin gates, terminal state locks, and anti-forgery guards', () => {
+  assert.ok(rulesText.includes('match /deviceTransferRequests/{requestId}'));
+  assert.ok(rulesText.includes('isValidDeviceTransferRequest(incoming(), requestId)'));
+  assert.ok(rulesText.includes("!('replacementCertificate' in incoming())"));
+
+  assert.ok(rulesText.includes('match /orders/{orderId}'));
+  assert.ok(rulesText.includes('isValidPortalOrder(incoming(), orderId)'));
+  assert.ok(rulesText.includes("incoming().status == 'PENDING_VERIFICATION'"));
+
+  assert.ok(rulesText.includes('match /supportTickets/{ticketId}'));
+  assert.ok(rulesText.includes('isValidSupportTicket(incoming(), ticketId)'));
+  assert.ok(rulesText.includes("existing().status != 'RESOLVED'"));
+});
+

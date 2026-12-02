@@ -24,5 +24,19 @@
 11. **Tier-2 Billing Role Privilege Creep**: `BILLING` member attempts to modify `company` details or `securityPin` on `/companies/cmp_<uid>` -> Denied (Tier 2 `affectedKeys().hasOnly(...)` restricts to shard manifest & sync metadata only).
 12. **Blanket Query Scraping on `/licenses` or `/companies`**: Unauthenticated or cross-tenant `getDocs(collection(db, 'licenses'))` without `where('ownerUid', '==', uid)` -> Denied (`resource.data.ownerUid == request.auth.uid` on `list`, and `list: if false` on `/companies`, `/users`, `/members`).
 
-## 3. Test Runner
-See `firestore.rules.test.ts` for automated verification of all 12 adversarial payloads and valid accounting sync workflows against the Firestore Rules test harness.
+## 3. Customer Portal Collections (`/portal` & `/account`)
+1. **`/users/{userId}`**: Extended with optional bounded profile metadata (`businessName`, `phone`, `address`, `gstin`, `updatedAtMs`, `updatedAtIso`) while enforcing `id == userId == request.auth.uid`, `companyId == 'cmp_' + request.auth.uid`, and immutable `role`.
+2. **`/deviceTransferRequests/{requestId}`**:
+   - Owner-scoped `get`/`list` (`ownerUid == request.auth.uid || isSuperAdminEmail()`).
+   - Verified owner `create` restricted strictly to `SELF_SERVICE` (`COMPLETED_SELF_SERVICE`) or `ADMIN_APPROVAL` (`PENDING_ADMIN`), blocking `adminNote`, `replacementCertificate`, and `replacementActivationCode` injection on creation.
+   - `update` restricted exclusively to `isSuperAdminEmail()` (verified email in allowlist) on review fields (`status`, `adminNote`, `replacementCertificate`, `replacementActivationCode`, `updatedAtMs`, `updatedAtIso`).
+3. **`/orders/{orderId}`**:
+   - Owner-scoped `get`/`list` (`ownerUid == request.auth.uid || isSuperAdminEmail()`).
+   - Verified user `create` strictly locked to `status == 'PENDING_VERIFICATION'` (only `isSuperAdminEmail()` may create or update an order to `PAID`).
+4. **`/supportTickets/{ticketId}`**:
+   - Owner-scoped `get`/`list`, verified user `create` locked to `status == 'OPEN'` without `adminReply`.
+   - Ticket owners can only close open tickets (`status == 'RESOLVED'`); only `isSuperAdminEmail()` may write `adminReply` or mark `IN_PROGRESS`/`RESOLVED`.
+
+## 4. Test Runner
+See `firestore.rules.test.ts` for automated verification of all 12 adversarial payloads, customer portal guards, and valid accounting sync workflows against the Firestore Rules test harness (`npx eslint firestore.rules && npx tsx --test firestore.rules.test.ts`).
+

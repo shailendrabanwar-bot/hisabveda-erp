@@ -104,6 +104,7 @@ interface HeaderProps {
   onOpenFeaturesModal?: () => void;
   softwareVersion?: string;
   onOpenAdminLicenseGenerator?: () => void;
+  onOpenCustomerPortal?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -150,7 +151,8 @@ export const Header: React.FC<HeaderProps> = ({
   appConfig,
   onOpenFeaturesModal,
   softwareVersion,
-  onOpenAdminLicenseGenerator
+  onOpenAdminLicenseGenerator,
+  onOpenCustomerPortal
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -1886,6 +1888,23 @@ export const Header: React.FC<HeaderProps> = ({
                         </span>
                       </button>
                     </div>
+
+                    {onOpenCustomerPortal && !isDesktopApp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenCustomerPortal();
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
+                      >
+                        <span className="flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 shrink-0" />
+                          <span>{isHindi ? 'कस्टमर पोर्टल, लाइसेंस & रसीदें' : 'Customer Portal, Licenses & Receipts'}</span>
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    )}
 
                     {onOpenAdminLicenseGenerator && !isDesktopApp && (
                       <button

@@ -321,6 +321,35 @@
           "type": "string",
           "maxLength": 10,
           "description": "Optional screen lock PIN"
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Customer registered business or firm name"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Customer mobile or WhatsApp contact number"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Customer full billing address"
+        },
+        "gstin": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional 15-character Indian GSTIN"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp of last profile update"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO-8601 timestamp of last profile update"
         }
       },
       "required": ["id", "email", "companyId"]
@@ -415,12 +444,311 @@
         }
       },
       "required": ["deviceHash", "licenseId", "ownerUid", "activatedAtMs"]
+    },
+    "DeviceTransferRequest": {
+      "title": "Hardware ID Device Transfer & Reset Record",
+      "description": "Tracks up to 2 annual self-service HWID device resets per user or admin-approved hardware transfer requests beyond the annual limit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Transfer request ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Owner verified email address"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Owner display or business name"
+        },
+        "licenseId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Target license serial or ID"
+        },
+        "edition": {
+          "type": "string",
+          "enum": ["STARTER", "BUSINESS", "ENTERPRISE"],
+          "description": "License edition"
+        },
+        "validity": {
+          "type": "string",
+          "enum": ["TRIAL", "ANNUAL", "LIFETIME"],
+          "description": "License validity tier"
+        },
+        "oldHwid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Previous bound Hardware ID"
+        },
+        "newHwid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Target replacement Hardware ID"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Reason for PC reset or hardware transfer"
+        },
+        "requestType": {
+          "type": "string",
+          "enum": ["SELF_SERVICE", "ADMIN_APPROVAL"],
+          "description": "Self-service quota reset or escalated admin approval"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETED_SELF_SERVICE", "PENDING_ADMIN", "APPROVED", "REJECTED"],
+          "description": "Workflow status"
+        },
+        "yearKey": {
+          "type": "string",
+          "maxLength": 4,
+          "pattern": "^20[2-9][0-9]$",
+          "description": "Calendar year bucket for 2/year quota tracking"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional note recorded by Super Admin"
+        },
+        "replacementCertificate": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Optional re-issued HV-LIC-V3 certificate added by Super Admin"
+        },
+        "replacementActivationCode": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional ACT-XXXX-XXXX single-use code added by Super Admin"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Creation epoch ms"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch ms"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Last update ISO timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "licenseId", "oldHwid", "newHwid", "reason", "requestType", "status", "yearKey", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
+    },
+    "PortalOrder": {
+      "title": "Customer Subscription Order & Payment Receipt",
+      "description": "Subscription order and official receipt records scoped per customer UID. Only Super Admin may mark orders PAID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Order document ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Customer Firebase Auth UID"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Customer email"
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Customer full name"
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Customer business name"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Customer phone number"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Customer address"
+        },
+        "customerGstin": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional customer GSTIN"
+        },
+        "edition": {
+          "type": "string",
+          "enum": ["STARTER", "BUSINESS", "ENTERPRISE"],
+          "description": "Purchased plan edition"
+        },
+        "validity": {
+          "type": "string",
+          "enum": ["TRIAL", "ANNUAL", "LIFETIME"],
+          "description": "Purchased plan validity"
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Consolidated INR amount paid"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["UPI", "BANK_TRANSFER", "DIRECT_INVOICE", "UPGRADE_REQUEST"],
+          "description": "Payment channel"
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "UTR / Bank transaction reference"
+        },
+        "receiptNumber": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Official receipt reference number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PAID", "PENDING_VERIFICATION", "CANCELLED"],
+          "description": "Payment verification status"
+        },
+        "licenseId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Linked license ID"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Creation epoch ms"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch ms"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Last update ISO timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "edition", "validity", "amountInr", "paymentMethod", "receiptNumber", "status", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
+    },
+    "SupportTicket": {
+      "title": "Customer Support Ticket",
+      "description": "Customer helpdesk ticket persisted in Firestore with strict owner/admin access isolation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Ticket document ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Customer Firebase Auth UID"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Customer email"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Customer name"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Customer phone number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BILLING_GST", "LICENSE_HWID", "CLOUD_SYNC", "DESKTOP_APP", "ACCOUNTING_HELP", "OTHER"],
+          "description": "Support topic category"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["NORMAL", "HIGH", "URGENT"],
+          "description": "Ticket urgency"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Short issue summary"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Detailed support query"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"],
+          "description": "Current resolution status"
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Response from HisabVeda Support / Super Admin"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Creation epoch ms"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch ms"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Last update ISO timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "category", "priority", "subject", "description", "status", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "Authenticated user profile with strict UID-scoped tenant company ID and immutable self-role update guard."
+      "description": "Authenticated user profile with strict UID-scoped tenant company ID, customer portal metadata, and immutable self-role update guard."
     },
     "/companies/{companyId}": {
       "schema": "CompanyData",
@@ -441,6 +769,18 @@
     "/licenses/{licenseId}/devices/{deviceHash}": {
       "schema": "LicenseDeviceBinding",
       "description": "Read-only-to-owner hardware device seat bindings; all client writes strictly blocked."
+    },
+    "/deviceTransferRequests/{requestId}": {
+      "schema": "DeviceTransferRequest",
+      "description": "Self-service HWID resets (up to 2/year) and admin-approved hardware transfer queue."
+    },
+    "/orders/{orderId}": {
+      "schema": "PortalOrder",
+      "description": "Customer subscription purchase history and upgrade payment verifications."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": "SupportTicket",
+      "description": "Customer portal support tickets and admin replies."
     }
   }
 }

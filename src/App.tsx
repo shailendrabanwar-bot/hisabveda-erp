@@ -244,6 +244,7 @@ const ConfigureSettingsModal = lazyNamed(() => import('./components/Settings/Con
 const CloudSyncModal = lazyNamed(() => import('./components/Settings/CloudSyncModal'), 'CloudSyncModal');
 const KeyboardShortcutsModal = lazyNamed(() => import('./components/Common/KeyboardShortcutsModal'), 'KeyboardShortcutsModal');
 const UserManualModal = lazyNamed(() => import('./components/Help/UserManualModal'), 'UserManualModal');
+const CustomerDashboard = lazyNamed(() => import('./components/Portal/CustomerDashboard'), 'CustomerDashboard');
 
 declare const __HISABVEDA_DESKTOP_BUILD__: boolean | undefined;
 const IS_DESKTOP_COMPILED_BUILD =
@@ -459,8 +460,30 @@ export default function App() {
   const isCustomerView = true;
   const isDesktopRuntime = isElectronDesktopRuntime();
 
+  const isPortalRouteRequested = (): boolean => {
+    if (isDesktopRuntime || typeof window === 'undefined') return false;
+    try {
+      const hashRoute = window.location.hash.startsWith('#/')
+        ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase() || '/'
+        : '';
+      const normalizedPath =
+        hashRoute ||
+        (window.location.protocol === 'file:' ? '/' : window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/');
+      if (normalizedPath === '/portal' || normalizedPath === '/account') return true;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('portal') === '1') return true;
+    } catch {
+      // ignore URL read errors
+    }
+    return false;
+  };
+
+  const [showCustomerPortal, setShowCustomerPortal] = useState<boolean>(() => isPortalRouteRequested());
+  const [portalAuthMode, setPortalAuthMode] = useState<boolean>(() => isPortalRouteRequested());
+
   const [showWebAuthScreen, setShowWebAuthScreen] = useState<boolean>(() => {
     if (isDesktopRuntime) return true;
+    if (isPortalRouteRequested()) return true;
     try {
       const hashRoute = window.location.hash.startsWith('#/')
         ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase() || '/'
@@ -504,6 +527,59 @@ export default function App() {
     }
     return false;
   });
+
+  useEffect(() => {
+    if (isDesktopRuntime || typeof window === 'undefined') return;
+    const syncRouteFromLocation = () => {
+      const portalWanted = isPortalRouteRequested();
+      if (portalWanted) {
+        setShowCustomerPortal(true);
+        setPortalAuthMode(true);
+        setShowWebAuthScreen(true);
+      }
+    };
+    window.addEventListener('popstate', syncRouteFromLocation);
+    window.addEventListener('hashchange', syncRouteFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncRouteFromLocation);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
+    };
+  }, [isDesktopRuntime]);
+
+  const navigatePortalPath = (targetPath: '/' | '/portal') => {
+    if (isDesktopRuntime || typeof window === 'undefined') return;
+    if (window.location.protocol === 'file:' || window.location.protocol === 'app:') return;
+    try {
+      if (window.history?.pushState && window.location.pathname !== targetPath) {
+        window.history.pushState({ route: targetPath }, '', targetPath);
+      }
+    } catch {
+      // ignore pushState errors
+    }
+  };
+
+  const openCustomerPortalView = () => {
+    if (isDesktopRuntime) return;
+    setPortalAuthMode(true);
+    setShowCustomerPortal(true);
+    setShowWebAuthScreen(true);
+    navigatePortalPath('/portal');
+  };
+
+  const enterWebErpFromPortal = (targetTab: NavTab = 'dashboard') => {
+    setShowCustomerPortal(false);
+    setPortalAuthMode(false);
+    setShowWebAuthScreen(true);
+    setActiveTab(targetTab);
+    navigatePortalPath('/');
+  };
+
+  const backToWebsiteFromPortal = () => {
+    setShowCustomerPortal(false);
+    setPortalAuthMode(false);
+    setShowWebAuthScreen(false);
+    navigatePortalPath('/');
+  };
 
   // Storage Mode ('cloud' vs 'local')
   const [storageMode, setStorageModeState] = useState<'cloud' | 'local'>(() => getStorageMode(sessionUser?.id));
@@ -713,6 +789,11 @@ export default function App() {
       return false;
     }
   });
+  const [adminLicenseGenPrefill, setAdminLicenseGenPrefill] = useState<{
+    hwid?: string;
+    ownerName?: string;
+    whatsapp?: string;
+  } | null>(null);
   const [eWayBillInvoiceIds, setEWayBillInvoiceIds] = useState<string[]>([]);
   const [autoInvoiceNotice, setAutoInvoiceNotice] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -4563,7 +4644,13 @@ export default function App() {
         <AdminLicenseGeneratorModal
           isOpen={true}
           isHindi={isHindi}
-          onClose={() => setShowAdminLicenseGenModal(false)}
+          prefillHwid={adminLicenseGenPrefill?.hwid}
+          prefillOwnerName={adminLicenseGenPrefill?.ownerName}
+          prefillWhatsapp={adminLicenseGenPrefill?.whatsapp}
+          onClose={() => {
+            setShowAdminLicenseGenModal(false);
+            setAdminLicenseGenPrefill(null);
+          }}
         />
       </React.Suspense>
     ) : null;
@@ -4584,7 +4671,13 @@ export default function App() {
       <>
         <SalesPage
           isHindi={isHindi}
-          onLaunchDemo={() => setShowWebAuthScreen(true)}
+          onLaunchDemo={() => {
+            setPortalAuthMode(false);
+            setShowCustomerPortal(false);
+            setShowWebAuthScreen(true);
+          }}
+          onOpenCustomerPortal={openCustomerPortalView}
+          isSignedInPortal={Boolean(sessionUser && firebaseUser)}
           onToggleLanguage={() => setIsHindi((prev) => !prev)}
         />
         {renderAdminLicenseGeneratorModal()}
@@ -4612,12 +4705,73 @@ export default function App() {
         <React.Suspense fallback={routeSuspenseFallback}>
           <AuthScreen
             isHindi={isHindi}
+            portalMode={portalAuthMode || showCustomerPortal}
             onLoginSuccess={handleLoginSuccess}
             registeredUsers={registeredUsers}
             onRegisterUser={handleRegisterUser}
             masterPin={data.securityPin}
             onResetPassword={handleResetUserPassword}
-            onBackToWebsite={!isDesktopRuntime ? () => setShowWebAuthScreen(false) : undefined}
+            onBackToWebsite={!isDesktopRuntime ? backToWebsiteFromPortal : undefined}
+          />
+        </React.Suspense>
+        {renderAdminLicenseGeneratorModal()}
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
+  // Customer Account & Licensing Portal (/portal or /account — Web Browser Only)
+  if (!isDesktopRuntime && showCustomerPortal) {
+    return (
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <CustomerDashboard
+            firebaseUser={firebaseUser}
+            sessionUser={sessionUser}
+            companyDetails={data.company}
+            activeLicense={data.license}
+            trialStatus={trialStatus}
+            isSuperAdmin={isOwner}
+            canOpenAdminLicenseGenerator={isWebBrowserAdminGeneratorEnabled}
+            onOpenWebErp={() => enterWebErpFromPortal('dashboard')}
+            onOpenErpAdminPanel={
+              isOwner ? () => enterWebErpFromPortal('settings') : undefined
+            }
+            onOpenAdminLicenseGenerator={
+              isWebBrowserAdminGeneratorEnabled
+                ? (prefill) => {
+                    setAdminLicenseGenPrefill(prefill || null);
+                    setShowAdminLicenseGenModal(true);
+                  }
+                : undefined
+            }
+            onOpenMarketingHome={backToWebsiteFromPortal}
+            onProfileSynced={(updatedProfile) => {
+              setSessionUser((prev) => (prev ? { ...prev, ...updatedProfile } : updatedProfile));
+              setActiveUser((prev) =>
+                prev && prev.id === updatedProfile.id ? { ...prev, ...updatedProfile } : prev
+              );
+              setData((prev) => {
+                const nextData: AppData = {
+                  ...prev,
+                  company: {
+                    ...prev.company,
+                    name: updatedProfile.businessName || prev.company.name,
+                    phone: updatedProfile.phone || prev.company.phone,
+                    address: updatedProfile.address || prev.company.address,
+                    gstin: updatedProfile.gstin !== undefined ? updatedProfile.gstin : prev.company.gstin,
+                  },
+                };
+                saveAppData(nextData, sessionUserRef.current?.id);
+                return nextData;
+              });
+            }}
+            onLogout={() => {
+              setShowCustomerPortal(false);
+              setPortalAuthMode(false);
+              navigatePortalPath('/');
+              handleLogout();
+            }}
           />
         </React.Suspense>
         {renderAdminLicenseGeneratorModal()}
@@ -4762,6 +4916,9 @@ export default function App() {
         onOpenFeaturesModal={() => openConfigureModal('features')}
         onOpenAdminLicenseGenerator={
           isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
+        }
+        onOpenCustomerPortal={
+          !isDesktopRuntime ? openCustomerPortalView : undefined
         }
       />
 

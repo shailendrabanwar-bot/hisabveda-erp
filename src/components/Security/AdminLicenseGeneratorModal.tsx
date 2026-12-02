@@ -39,6 +39,9 @@ interface AdminLicenseGeneratorModalProps {
   isOpen: boolean;
   isHindi?: boolean;
   onClose: () => void;
+  prefillHwid?: string;
+  prefillOwnerName?: string;
+  prefillWhatsapp?: string;
 }
 
 interface GeneratedLicenseBundle {
@@ -113,6 +116,9 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   isOpen,
   isHindi = false,
   onClose,
+  prefillHwid,
+  prefillOwnerName,
+  prefillWhatsapp,
 }) => {
   // Never run inside Desktop Electron runtime
   const isElectronRuntime =
@@ -138,6 +144,13 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   // Generated result + copy feedback
   const [generated, setGenerated] = useState<GeneratedLicenseBundle | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'cert' | 'code' | 'msg' | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (prefillHwid) setHwidInput(prefillHwid.trim().toUpperCase());
+    if (prefillOwnerName) setOwnerName(prefillOwnerName.trim());
+    if (prefillWhatsapp) setWhatsappNumber(prefillWhatsapp.trim());
+  }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp]);
 
   // Restore session-scoped key ONLY from sessionStorage if valid against hardcoded public key
   useEffect(() => {
