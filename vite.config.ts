@@ -128,9 +128,9 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
-          globIgnores: ['**/version.json'],
+          globIgnores: ['**/version.json', '**/robots.txt', '**/sitemap.xml'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/],
+          navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/, /\/robots\.txt$/, /\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: /\/version\.json/i,
