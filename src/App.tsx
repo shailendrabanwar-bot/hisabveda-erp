@@ -238,6 +238,7 @@ const AuthScreen = lazyNamed(() => import('./components/Security/AuthScreen'), '
 const DebitCreditNoteModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNoteModal'), 'DebitCreditNoteModal');
 const DebitCreditNotePrintModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNotePrintModal'), 'DebitCreditNotePrintModal');
 const MISReports = lazyNamed(() => import('./components/Reports/MISReports'), 'MISReports');
+const CaAuditCenter = lazyNamed(() => import('./components/Reports/CaAuditCenter'), 'CaAuditCenter');
 const UtilitiesModule = lazyNamed(() => import('./components/Utilities/UtilitiesModule'), 'UtilitiesModule');
 const SoftwareUpdateModal = lazyNamed(() => import('./components/Settings/SoftwareUpdateModal'), 'SoftwareUpdateModal');
 const AiComplianceCopilot = lazyNamed(() => import('./components/Common/AiComplianceCopilot'), 'AiComplianceCopilot');
@@ -1344,6 +1345,7 @@ export default function App() {
       l: 'nav_ledger',
       f: 'nav_statements',
       m: 'nav_mis',
+      c: 'nav_ca_audit',
       t: 'nav_tax',
       u: 'nav_parties',
       r: 'nav_banking',
@@ -4865,6 +4867,7 @@ export default function App() {
     activeTab === 'ledger' ||
     activeTab === 'statements' ||
     activeTab === 'mis-reports' ||
+    activeTab === 'ca-audit' ||
     activeTab === 'tax' ||
     activeTab === 'reconciliation' ||
     activeTab === 'payroll' ||
@@ -5770,6 +5773,17 @@ export default function App() {
                     setDebitCreditNoteDefaultType('DEBIT_NOTE');
                     setShowDebitCreditNoteModal(true);
                   }}
+                />
+              )}
+
+              {activeTab === 'ca-audit' && (
+                <CaAuditCenter
+                  data={fyData}
+                  masterData={data}
+                  activeFyRange={activeFyRange}
+                  isHindi={isHindi}
+                  activeUserRole={effectiveRole}
+                  permissions={rbac}
                 />
               )}
             </div>

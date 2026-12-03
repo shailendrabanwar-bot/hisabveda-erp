@@ -19,7 +19,8 @@ import {
   MessageCircle,
   PlayCircle,
   KeyRound,
-  Layers
+  Layers,
+  Eye
 } from 'lucide-react';
 import { AppData, LicenseEdition, LicenseInfo } from '../../types';
 import { 
@@ -54,6 +55,7 @@ interface LicenseActivationModalProps {
   isSoftwareOwner?: boolean;
   initialKey?: string;
   initialOwnerName?: string;
+  onOpenCaAuditorMode?: () => void;
 }
 
 export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
@@ -66,7 +68,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   isCustomerView = false,
   isSoftwareOwner = false,
   initialKey = '',
-  initialOwnerName = ''
+  initialOwnerName = '',
+  onOpenCaAuditorMode
 }) => {
   const trialStatus = getTrialStatus(data.license, data);
   const hwInfo = getHardwareBindingInfo();
@@ -345,6 +348,31 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
             }`}>
               <ShieldCheck className="w-6 h-6" />
             </div>
+
+        {/* Free CA / Auditor Read-Only Viewer Entry (Always Accessible Without License Key) */}
+        {onOpenCaAuditorMode && (
+          <div className="hv-elevated border border-emerald-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Eye className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>{isHindi ? 'चार्टर्ड अकाउंटेंट (CA) / ऑडिटर के लिए नि:शुल्क व्यूअर' : 'Inspecting Client Books as a Chartered Accountant / Auditor?'}</span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {isHindi
+                  ? 'बिना किसी लाइसेंस कुंजी के .hvbackup या डेटाबेस फ़ाइल रीड-ओनली खोलें और Tally XML / Excel एक्सपोर्ट करें।'
+                  : 'Open any .hvbackup or database file in strict Read-Only mode with Tally XML & Excel export — zero license key needed.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCaAuditorMode}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs flex items-center justify-center gap-2 shadow cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Open as CA / Auditor (Free Read-Only Viewer)</span>
+            </button>
+          </div>
+        )}
             <div>
               <h2 className="text-sm md:text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                 <span>{isHindi ? 'सॉफ्टवेयर लाइसेंस एवं सुरक्षा केंद्र' : 'Software Licensing & Commercial Security Center'}</span>

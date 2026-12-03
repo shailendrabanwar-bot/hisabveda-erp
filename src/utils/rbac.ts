@@ -251,6 +251,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'tax',
     'statements',
     'mis-reports',
+    'ca-audit',
     'payroll',
     'budgeting',
     'audit',
@@ -270,6 +271,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'tax',
     'statements',
     'mis-reports',
+    'ca-audit',
     'payroll',
     'budgeting',
     'audit',
@@ -289,6 +291,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'tax',
     'statements',
     'mis-reports',
+    'ca-audit',
     'payroll',
     'budgeting',
     'audit',
@@ -308,11 +311,12 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'tax',
     'statements',
     'mis-reports',
+    'ca-audit',
     'payroll',
     'budgeting',
     'audit'
   ]),
-  VIEWER: new Set(['dashboard', 'invoices', 'parties', 'items', 'statements', 'mis-reports'])
+  VIEWER: new Set(['dashboard', 'invoices', 'parties', 'items', 'statements', 'mis-reports', 'ca-audit'])
 };
 
 export function canAccessTab(

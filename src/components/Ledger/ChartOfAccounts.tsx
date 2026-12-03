@@ -542,7 +542,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {onMergeDuplicateLedgers && (
+          {onMergeDuplicateLedgers && !perms.isReadOnly && perms.canCreateEditMasters && (
             <button
               type="button"
               onClick={openDupAuditModal}

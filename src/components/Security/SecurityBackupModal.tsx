@@ -27,7 +27,8 @@ import {
   Shield
 } from 'lucide-react';
 import { AppData, UserRole } from '../../types';
-import { exportBackupJSON } from '../../utils/storage';
+import { exportBackupJSON, exportClientHvBackup } from '../../utils/storage';
+import { parseClientBackupOrDatabaseFile } from '../../utils/caAuditorLoader';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { 
   exportInvoicesCSV, 
@@ -240,20 +241,21 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (parsed.company && parsed.invoices && parsed.vouchers) {
+        const parsedFile = parseClientBackupOrDatabaseFile(event.target?.result as string, file.name);
+        if (parsedFile.workspaces.length > 0) {
+          const restored = parsedFile.workspaces[0].data;
           if (onRestoreData) {
-            onRestoreData(parsed);
+            onRestoreData(restored);
           } else if (onUpdateData) {
-            onUpdateData(parsed);
+            onUpdateData(restored);
           }
           setPinSuccessMsg(isHindi ? 'डेटा सफलतापूर्वक पुनर्स्थापित (Restore) कर दिया गया है!' : 'Accounting data restored successfully!');
           onClose();
         } else {
-          setPinErrorMsg(isHindi ? 'अमान्य बैकअप फ़ाइल स्वरूप!' : 'Invalid backup JSON file structure.');
+          setPinErrorMsg(isHindi ? 'अमान्य बैकअप फ़ाइल स्वरूप!' : 'Invalid backup file structure.');
         }
-      } catch (err) {
-        setPinErrorMsg(isHindi ? 'फ़ाइल पढ़ने में त्रुटि!' : 'Failed to parse backup JSON file.');
+      } catch (err: any) {
+        setPinErrorMsg(err?.message || (isHindi ? 'फ़ाइल पढ़ने में त्रुटि!' : 'Failed to parse backup file.'));
       }
     };
     reader.readAsText(file);
@@ -564,20 +566,30 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
                   <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
                     <h4 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                       <Download className="w-4 h-4 text-emerald-500" />
-                      <span>{isHindi ? 'डेटा बैकअप डाउनलोड (JSON)' : 'Full Data Backup (JSON)'}</span>
+                      <span>{isHindi ? 'डेटा बैकअप डाउनलोड (.hvbackup / .json)' : 'Full Data Backup (.hvbackup / .json)'}</span>
                     </h4>
                     <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
                       {isHindi 
-                        ? 'अपनी कंपनी की सभी प्रविष्टियों, इनवॉइस, वाउचर और लेजर का 1-क्लिक पूर्ण एन्क्रिप्टेड JSON बैकअप सहेजें।' 
-                        : 'Download a complete encrypted JSON snapshot of your companies, invoices, vouchers, and accounts.'}
+                        ? 'अपनी कंपनी की सभी प्रविष्टियों, इनवॉइस, वाउचर और लेजर का CA ऑडिट बैकअप (.hvbackup) या JSON बैकअप सहेजें।' 
+                        : 'Download a CA-ready .hvbackup archive or full JSON snapshot of your companies, invoices, vouchers, and accounts.'}
                     </p>
-                    <button
-                      onClick={() => exportBackupJSON(data)}
-                      className="w-full bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold py-2 px-4 rounded-xl shadow transition flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>{isHindi ? 'पूर्ण बैकअप डाउनलोड करें' : 'Download Complete Backup'}</span>
-                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => exportClientHvBackup(data)}
+                        className="w-full bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold py-2 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>{isHindi ? 'CA बैकअप (.hvbackup)' : 'CA File (.hvbackup)'}</span>
+                      </button>
+                      <button
+                        onClick={() => exportBackupJSON(data)}
+                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold py-2 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>{isHindi ? 'JSON बैकअप' : 'JSON Backup'}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -589,13 +601,13 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
                     </h4>
                     <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
                       {isHindi 
-                        ? 'पहले डाउनलोड की गई बैकअप JSON फ़ाइल अपलोड करके अपना संपूर्ण डेटा तुरंत पुनर्स्थापित करें।' 
-                        : 'Upload a previously exported JSON backup file to instantly restore all business records.'}
+                        ? 'पहले डाउनलोड की गई .hvbackup या JSON बैकअप फ़ाइल अपलोड करके अपना संपूर्ण डेटा तुरंत पुनर्स्थापित करें।' 
+                        : 'Upload a previously exported .hvbackup or JSON backup file to instantly restore all business records.'}
                     </p>
                     <label className="w-full hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] border-dashed font-bold py-2 px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer">
                       <Upload className="w-4 h-4 text-amber-500" />
-                      <span>{isHindi ? 'बैकअप फ़ाइल चुनें (.json)' : 'Select Backup File (.json)'}</span>
-                      <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
+                      <span>{isHindi ? 'बैकअप फ़ाइल चुनें (.hvbackup / .json)' : 'Select Backup File (.hvbackup / .json)'}</span>
+                      <input type="file" accept=".hvbackup,.json" onChange={handleFileUpload} className="hidden" />
                     </label>
                   </div>
                 )}

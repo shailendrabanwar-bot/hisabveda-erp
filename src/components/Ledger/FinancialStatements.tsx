@@ -1574,7 +1574,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </button>
                     <div className="flex items-center gap-2">
-                      {onUpdateCompany && (
+                      {onUpdateCompany && !perms.isReadOnly && perms.canCreateEditVouchers && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1590,7 +1590,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
                     </div>
                   </div>
-                  {editingClosingStock && onUpdateCompany && (
+                  {editingClosingStock && onUpdateCompany && !perms.isReadOnly && perms.canCreateEditVouchers && (
                     <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-2 pt-1 hv-elevated border-t border-[var(--border-primary)] text-xs">
                       <span className="text-[var(--text-muted)]">
                         {isHindi ? `ऑटो स्टॉक: ${formatCurrency(autoComputedClosingStock, currency)}` : `Auto Stock Value: ${formatCurrency(autoComputedClosingStock, currency)}`}
@@ -2899,9 +2899,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           isEditModalOpen={isEditModalOpen}
           onClose={() => setDetailModalPayload(null)}
           onInspectAccountOrParty={(id, name, preferredKind) => setDrillAccountTarget({ id, name, preferredKind })}
-          onEditInvoice={onEditInvoice}
-          onEditPurchaseBill={onEditPurchaseBill}
-          onEditVoucher={onEditVoucher}
+          onEditInvoice={!perms.isReadOnly ? onEditInvoice : undefined}
+          onEditPurchaseBill={!perms.isReadOnly ? onEditPurchaseBill : undefined}
+          onEditVoucher={!perms.isReadOnly ? onEditVoucher : undefined}
         />
       )}
 
@@ -2916,9 +2916,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           reportTitle={activeReportTitle}
           isEditModalOpen={isEditModalOpen}
           onClose={() => setDrillAccountTarget(null)}
-          onEditInvoice={onEditInvoice}
-          onEditPurchaseBill={onEditPurchaseBill}
-          onEditVoucher={onEditVoucher}
+          onEditInvoice={!perms.isReadOnly ? onEditInvoice : undefined}
+          onEditPurchaseBill={!perms.isReadOnly ? onEditPurchaseBill : undefined}
+          onEditVoucher={!perms.isReadOnly ? onEditVoucher : undefined}
         />
       )}
     </div>

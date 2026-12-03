@@ -22,7 +22,8 @@ import {
   Sparkles,
   ScanBarcode,
   ToggleRight,
-  KeyRound
+  KeyRound,
+  FolderArchive
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { UserRole } from '../types';
@@ -42,6 +43,7 @@ export type NavTab =
   | 'ledger'
   | 'statements'
   | 'mis-reports'
+  | 'ca-audit'
   | 'budgeting'
   | 'audit'
   | 'items'
@@ -265,6 +267,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconColor: 'text-cyan-400',
       badge: 'PDF/XLS',
       badgeColor: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40'
+    },
+    {
+      id: 'ca-audit',
+      label: isHindi ? 'CA एवं ऑडिट एक्सपोर्ट' : 'CA & Audit Center',
+      category: 'reports',
+      categoryLabelHindi: 'टैक्स, पेरोल व रिपोर्ट्स (Tax & Reports)',
+      categoryLabelEng: 'Tax, Payroll & Reports',
+      icon: FolderArchive,
+      iconColor: 'text-emerald-400',
+      badge: 'XML/ZIP',
+      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
     },
     {
       id: 'payroll',

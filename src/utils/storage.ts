@@ -51,6 +51,24 @@ let pendingSaveTask: {
   options?: { suppressCloudEvent?: boolean; immediate?: boolean };
 } | null = null;
 let webUnloadFlushAttached = false;
+let storageReadOnlyMode = false;
+
+export function setStorageReadOnlyMode(enabled: boolean): void {
+  storageReadOnlyMode = Boolean(enabled);
+  if (storageReadOnlyMode) {
+    if (pendingSaveTimer !== null) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    pendingSaveTask = null;
+    lastFlushedData = null;
+    lastFlushedStorageKey = null;
+  }
+}
+
+export function isStorageReadOnlyMode(): boolean {
+  return storageReadOnlyMode;
+}
 
 export function isElectronDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && Boolean(window.hisabvedaDesktop?.isDesktopApp);
@@ -61,6 +79,7 @@ function executeSaveToStorageNow(
   data: AppData,
   options?: { suppressCloudEvent?: boolean; immediate?: boolean }
 ): void {
+  if (storageReadOnlyMode) return;
   const nowIso = new Date().toISOString();
   const safeLicense = data.license?.isLicensed
     ? data.license
@@ -117,6 +136,14 @@ function executeSaveToStorageNow(
 }
 
 export function flushPendingAppDataSave(): void {
+  if (storageReadOnlyMode) {
+    if (pendingSaveTimer !== null) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    pendingSaveTask = null;
+    return;
+  }
   if (pendingSaveTimer !== null) {
     clearTimeout(pendingSaveTimer);
     pendingSaveTimer = null;
@@ -839,6 +866,7 @@ export function createFreshAppData(
 }
 
 export function clearUserLocalData(userId?: string | null): void {
+  if (storageReadOnlyMode) return;
   try {
     const key = getStorageKey(userId);
     if (pendingSaveTask?.storageKey === key) {
@@ -1030,6 +1058,7 @@ export function saveAppData(
   userId?: string | null,
   options?: { suppressCloudEvent?: boolean; immediate?: boolean }
 ): void {
+  if (storageReadOnlyMode) return;
   try {
     ensureWebUnloadFlushAttached();
     const storageKey = getStorageKey(userId);
@@ -1072,6 +1101,9 @@ export function saveAppData(
 }
 
 export function logAuditAction(data: AppData, action: string, details: string, user = 'Admin'): AppData {
+  if (storageReadOnlyMode) {
+    return data;
+  }
   const newLog = {
     id: 'log_' + Date.now(),
     timestamp: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' }),
@@ -1133,6 +1165,33 @@ export function exportBackupJSON(data: AppData) {
   downloadAnchor.remove();
 }
 
+export function exportClientHvBackup(data: AppData): { fileName: string } {
+  const safeName = (data.company?.name || 'HisabVeda_Client')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48) || 'HisabVeda_Client';
+  const dateStr = new Date().toISOString().split('T')[0];
+  const fileName = `${safeName}_${dateStr}.hvbackup`;
+  const envelope = {
+    format: 'HISABVEDA_HVBACKUP',
+    hvbackupVersion: 1,
+    exportedAt: new Date().toISOString(),
+    companyName: data.company?.name || '',
+    gstin: data.company?.gstin || '',
+    data,
+  };
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { fileName };
+}
+
 export interface PreImportSnapshot {
   id: string;
   label: string;
@@ -1152,6 +1211,7 @@ export function savePreImportSnapshot(
   software = 'ERP XML',
   userId?: string | null
 ): PreImportSnapshot | null {
+  if (storageReadOnlyMode) return null;
   try {
     const snapshot: PreImportSnapshot = {
       id: `snap_${Date.now()}`,
@@ -1185,6 +1245,7 @@ export function loadPreImportSnapshot(userId?: string | null): PreImportSnapshot
 }
 
 export function clearPreImportSnapshot(userId?: string | null): void {
+  if (storageReadOnlyMode) return;
   try {
     const snapKey = getPreImportSnapshotKey(userId);
     localStorage.removeItem(snapKey);

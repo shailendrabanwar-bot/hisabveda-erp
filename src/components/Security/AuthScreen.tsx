@@ -12,7 +12,8 @@ import {
   X,
   Send,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  Eye
 } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
@@ -37,6 +38,7 @@ interface AuthScreenProps {
   masterPin?: string | null;
   onResetPassword?: (userEmail: string, newPass: string) => void;
   onBackToWebsite?: () => void;
+  onOpenCaAuditorMode?: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -44,7 +46,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   portalMode = false,
   onLoginSuccess,
   onRegisterUser,
-  onBackToWebsite
+  onBackToWebsite,
+  onOpenCaAuditorMode
 }) => {
   const [activeTab, setActiveTab] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
   const [isLoading, setIsLoading] = useState(false);
@@ -586,6 +589,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
             </button>
           </form>
+        )}
+
+        {onOpenCaAuditorMode && !portalMode && (
+          <div className="pt-3 border-t border-[var(--border-primary)] space-y-2">
+            <button
+              type="button"
+              onClick={onOpenCaAuditorMode}
+              className="w-full py-2.5 px-4 rounded-xl hv-pill-emerald border font-extrabold text-xs flex items-center justify-center gap-2 transition hover:brightness-95 cursor-pointer shadow-sm"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Open as CA / Auditor (Free Read-Only Viewer)</span>
+            </button>
+            <p className="text-[11px] text-center text-[var(--text-muted)]">
+              {isHindi
+                ? 'बिना किसी लाइसेंस कुंजी के क्लाइंट .hvbackup / डेटाबेस देखें और Tally XML या Excel में एक्सपोर्ट करें'
+                : 'No license key required · Load client .hvbackup / database files & export Tally XML or Excel'}
+            </p>
+          </div>
         )}
       </div>
 

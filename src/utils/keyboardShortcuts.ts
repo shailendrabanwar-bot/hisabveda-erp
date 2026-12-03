@@ -119,6 +119,17 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
     tabTarget: 'mis-reports'
   },
   {
+    id: 'nav_ca_audit',
+    keys: 'Alt + C',
+    category: 'NAVIGATION',
+    labelEn: 'CA & Audit Export Center',
+    labelHi: 'CA व ऑडिट एक्सपोर्ट केंद्र',
+    descEn: 'Export Tally XML & Complete CA Audit Pack (.zip)',
+    descHi: 'टैली XML व संपूर्ण CA ऑडिट पैक (.zip) डाउनलोड करें',
+    actionType: 'NAV',
+    tabTarget: 'ca-audit'
+  },
+  {
     id: 'nav_tax',
     keys: 'Alt + T',
     category: 'NAVIGATION',

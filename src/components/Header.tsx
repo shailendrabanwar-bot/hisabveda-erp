@@ -105,6 +105,9 @@ interface HeaderProps {
   softwareVersion?: string;
   onOpenAdminLicenseGenerator?: () => void;
   onOpenCustomerPortal?: () => void;
+  isCaAuditorMode?: boolean;
+  onOpenCaClientLoader?: () => void;
+  onExitCaAuditorMode?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -152,7 +155,10 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenFeaturesModal,
   softwareVersion,
   onOpenAdminLicenseGenerator,
-  onOpenCustomerPortal
+  onOpenCustomerPortal,
+  isCaAuditorMode = false,
+  onOpenCaClientLoader,
+  onExitCaAuditorMode
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -894,7 +900,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Clean Non-Cramped Mobile Actions */}
         <div className="flex items-center gap-1 shrink-0">
-          {trialStatus && !trialStatus.isLicensed && (
+          {!isCaAuditorMode && trialStatus && !trialStatus.isLicensed && (
             <button
               type="button"
               onClick={onOpenLicenseModal}
@@ -1442,7 +1448,7 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* 3.2b NON-INTRUSIVE FREE TRIAL UPGRADE / ACTIVATE BADGE */}
-          {trialStatus && !trialStatus.isLicensed && (
+          {!isCaAuditorMode && trialStatus && !trialStatus.isLicensed && (
             <button
               type="button"
               onClick={onOpenLicenseModal}
@@ -1476,36 +1482,46 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* 3.3 CLOUD LIVE SYNC / LOCAL MODE STATUS PILL */}
-          <button
-            type="button"
-            onClick={onOpenCloudSyncModal || onRefreshData}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer text-xs lg:text-sm font-bold shadow-sm whitespace-nowrap hover:brightness-95 ${
-              cloudSyncStatus === 'local'
-                ? 'hv-pill-amber'
-                : cloudSyncStatus === 'error'
-                  ? 'hv-pill-rose'
-                  : 'hv-pill-emerald'
-            }`}
-            title={
-              cloudSyncStatus === 'local'
-                ? (isHindi ? 'पर्सनल डिवाइस मोड (केवल इसी डिवाइस में डेटा सुरक्षित)' : 'Personal Device Only Mode (100% Local Storage)')
-                : (isHindi ? 'मल्टी-सिस्टम क्लाउड लाइव सिंक (क्लिक करके मोड बदलें)' : 'Multi-System Cloud Live Sync (Click to configure)')
-            }
-          >
-            <Cloud className="w-4 h-4 shrink-0" />
-            <span className="hidden 2xl:inline">
-              {cloudSyncStatus === 'local'
-                ? (isHindi ? 'डिवाइस मोड' : 'Local Only')
-                : (isHindi ? 'क्लाउड सिंक' : 'Cloud Sync')}
-            </span>
-            <span className={`w-2 h-2 rounded-full shrink-0 ${
-              cloudSyncStatus === 'local'
-                ? 'bg-amber-500 ring-2 ring-amber-400/35'
-                : cloudSyncStatus === 'error'
-                  ? 'bg-rose-500 ring-2 ring-rose-400/35'
-                  : 'bg-emerald-500 ring-2 ring-emerald-400/35 animate-pulse'
-            }`} />
-          </button>
+          {isCaAuditorMode ? (
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border hv-pill-emerald text-xs font-bold shadow-sm whitespace-nowrap shrink-0"
+              title={isHindi ? 'CA ऑडिटर रीड-ओनली सत्र (डिस्क/क्लाउड पर कोई परिवर्तन नहीं)' : 'CA Auditor Read-Only Session (Zero Disk/Cloud Writes)'}
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span className="hidden xl:inline">{isHindi ? 'रीड-ओनली ऑडिट' : 'Read-Only Viewer'}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCloudSyncModal || onRefreshData}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer text-xs lg:text-sm font-bold shadow-sm whitespace-nowrap hover:brightness-95 ${
+                cloudSyncStatus === 'local'
+                  ? 'hv-pill-amber'
+                  : cloudSyncStatus === 'error'
+                    ? 'hv-pill-rose'
+                    : 'hv-pill-emerald'
+              }`}
+              title={
+                cloudSyncStatus === 'local'
+                  ? (isHindi ? 'पर्सनल डिवाइस मोड (केवल इसी डिवाइस में डेटा सुरक्षित)' : 'Personal Device Only Mode (100% Local Storage)')
+                  : (isHindi ? 'मल्टी-सिस्टम क्लाउड लाइव सिंक (क्लिक करके मोड बदलें)' : 'Multi-System Cloud Live Sync (Click to configure)')
+              }
+            >
+              <Cloud className="w-4 h-4 shrink-0" />
+              <span className="hidden 2xl:inline">
+                {cloudSyncStatus === 'local'
+                  ? (isHindi ? 'डिवाइस मोड' : 'Local Only')
+                  : (isHindi ? 'क्लाउड सिंक' : 'Cloud Sync')}
+              </span>
+              <span className={`w-2 h-2 rounded-full shrink-0 ${
+                cloudSyncStatus === 'local'
+                  ? 'bg-amber-500 ring-2 ring-amber-400/35'
+                  : cloudSyncStatus === 'error'
+                    ? 'bg-rose-500 ring-2 ring-rose-400/35'
+                    : 'bg-emerald-500 ring-2 ring-emerald-400/35 animate-pulse'
+              }`} />
+            </button>
+          )}
 
           {/* 3.4 LANGUAGE SWITCHER */}
           <button
@@ -1519,8 +1535,16 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* 3.6 USER PROFILE PILL */}
           <button
-            onClick={onOpenUserModal}
-            className="px-2.5 py-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs lg:text-sm flex items-center gap-1.5 text-[var(--text-primary)] transition cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+            type="button"
+            disabled={isCaAuditorMode || !rbac.canManageUsersAndPin}
+            onClick={() => {
+              if (!isCaAuditorMode && rbac.canManageUsersAndPin && onOpenUserModal) {
+                onOpenUserModal();
+              }
+            }}
+            className={`px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs lg:text-sm flex items-center gap-1.5 text-[var(--text-primary)] transition shadow-sm whitespace-nowrap shrink-0 ${
+              isCaAuditorMode || !rbac.canManageUsersAndPin ? 'cursor-default' : 'hover:bg-[var(--hover-surface)] cursor-pointer'
+            }`}
             title={isHindi ? `सक्रिय भूमिका: ${roleMeta.labelHi}` : `Active Role: ${roleMeta.labelEn}`}
           >
             <div className="w-5 h-5 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center text-xs font-bold shrink-0">
@@ -1625,7 +1649,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>{isHindi ? 'मदद गाइड' : 'Help Guide'}</span>
                     </button>
                   )}
-                  {trialStatus && !trialStatus.isLicensed && (
+                  {!isCaAuditorMode && trialStatus && !trialStatus.isLicensed && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2003,6 +2027,22 @@ export const Header: React.FC<HeaderProps> = ({
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
+                  {isCaAuditorMode && onOpenCaClientLoader && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenCaClientLoader();
+                        setShowMoreMenu(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download className="w-4 h-4" />
+                        <span>{isHindi ? 'अन्य क्लाइंट फ़ाइल खोलें (.hvbackup / .json)' : 'Load Another Client File (.hvbackup / .json)'}</span>
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {/* 5. SYSTEM ACTIONS & LOGOUT */}
@@ -2030,13 +2070,18 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => {
                       setShowMoreMenu(false);
-                      if (onLogout) onLogout();
+                      if (isCaAuditorMode && onExitCaAuditorMode) onExitCaAuditorMode();
+                      else if (onLogout) onLogout();
                       else onLockSession();
                     }}
                     className="px-3 py-1.5 hv-pill-rose hover:!bg-rose-600 hover:!text-white rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'लॉगआउट' : 'Logout Session'}</span>
+                    <span>
+                      {isCaAuditorMode
+                        ? (isHindi ? 'ऑडिटर मोड बंद करें' : 'Exit Auditor Mode')
+                        : (isHindi ? 'लॉगआउट' : 'Logout Session')}
+                    </span>
                   </button>
                 </div>
           </div>
