@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ArrowLeft, Printer, Trash2, Edit, Eye, AlertTriangle, Settings2, X, Calendar, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Printer, Trash2, Edit, Eye, AlertTriangle, Settings2, X, Calendar, MessageCircle, FileSpreadsheet } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { AppData, SalesInvoice, PurchaseInvoice, Voucher, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getCurrentFinancialYearStart } from '../../utils/fiscalYear';
