@@ -186,9 +186,9 @@ export const Budgeting: React.FC<BudgetingProps> = ({
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto text-[var(--text-primary)]">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-4 max-w-7xl mx-auto w-full md:overflow-hidden text-[var(--text-primary)]">
       {/* Top Banner & Action Controls */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-5 shadow-md flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div className="shrink-0 bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 shadow-md flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl hv-pill-indigo border flex items-center justify-center font-bold">
@@ -246,6 +246,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
         </div>
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-5 pr-1">
       {/* Overview Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Budgeted Limit */}
@@ -730,6 +731,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Budget Form Modal */}
       {showModal && (

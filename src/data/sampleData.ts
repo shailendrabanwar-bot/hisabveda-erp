@@ -15,7 +15,7 @@ export const initialSampleData: AppData = {
     accountNumber: '50200012345678',
     ifscCode: 'HDFC0000123',
     branch: 'Misrod Branch, Bhopal',
-    upiId: '8109955303@upi',
+    upiId: '',
     terms: '1. Payment due within 15 days from invoice date.\n2. Interest @ 18% p.a. will be charged on overdue payments.\n3. Goods once sold will not be taken back.',
     currency: 'INR'
   },

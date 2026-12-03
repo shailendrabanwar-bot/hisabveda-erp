@@ -353,9 +353,9 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 max-w-7xl mx-auto w-full md:overflow-hidden">
       {/* Top Banner */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-5 rounded-2xl shadow-xl">
+      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-4 rounded-2xl shadow-xl">
         <div>
           <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
             <Briefcase className="w-5 h-5 text-indigo-400" />
@@ -382,7 +382,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
         <button
           onClick={() => setActiveTab('PROCESSING')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
@@ -422,9 +422,9 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
       {/* TAB 1: MONTHLY PROCESSING */}
       {activeTab === 'PROCESSING' && (
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
           {/* Month, Statutory Switches & Settlement Controls */}
-          <div className="hv-surface p-4 rounded-2xl space-y-4">
+          <div className="shrink-0 hv-surface p-3.5 md:p-4 rounded-2xl space-y-3">
             <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
@@ -574,10 +574,10 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
           </div>
 
           {/* Table */}
-          <div className="hv-surface rounded-2xl overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+          <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl overflow-hidden shadow-xl">
+            <div className="flex-1 min-h-0 overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] shadow-sm">
                   <tr className="hv-elevated border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
                     <th className="p-3">Employee</th>
                     <th className="p-3 text-center">Working / LOP Days</th>
@@ -744,8 +744,8 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
       {/* TAB 2: SALARY SLIPS & HISTORY */}
       {activeTab === 'SLIPS' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between gap-4">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
               <input
@@ -758,10 +758,10 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
             </div>
           </div>
 
-          <div className="hv-surface rounded-2xl overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+          <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl overflow-hidden shadow-xl">
+            <div className="flex-1 min-h-0 overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] shadow-sm">
                   <tr className="hv-elevated border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
                     <th className="p-3">Month</th>
                     <th className="p-3">Employee Name</th>
@@ -837,8 +837,8 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
       {/* TAB 3: EMPLOYEES DIRECTORY */}
       {activeTab === 'EMPLOYEES' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between gap-4">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
               <input
@@ -851,6 +851,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
             </div>
           </div>
 
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredEmployees.map((emp) => (
               <div key={emp.id} className="hv-surface rounded-2xl p-5 space-y-4 shadow-lg hover:border-[var(--border-subtle)] transition">
@@ -919,6 +920,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                 </div>
               </div>
             ))}
+          </div>
           </div>
         </div>
       )}

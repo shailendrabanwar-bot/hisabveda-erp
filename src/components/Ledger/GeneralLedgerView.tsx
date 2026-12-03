@@ -74,10 +74,14 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
   const [showReclassifyModal, setShowReclassifyModal] = useState<boolean>(false);
   const [targetReclassifyAccountId, setTargetReclassifyAccountId] = useState<string>('acc_suspense');
 
-  // Display Toggles (User defaults: narration hidden by default)
-  const [showNarration, setShowNarration] = useState<boolean>(false);
-  const [showBankRef, setShowBankRef] = useState<boolean>(true);
+  // Display Toggles (structured horizontal columns + compact/full control)
+  const [showVoucherType, setShowVoucherType] = useState<boolean>(true);
   const [showOpposingLedger, setShowOpposingLedger] = useState<boolean>(true);
+  const [showPartyName, setShowPartyName] = useState<boolean>(true);
+  const [showBankRef, setShowBankRef] = useState<boolean>(true);
+  const [showInvoiceRef, setShowInvoiceRef] = useState<boolean>(true);
+  const [showNarration, setShowNarration] = useState<boolean>(false);
+  const [showRunningBal, setShowRunningBal] = useState<boolean>(true);
 
   // Date Range / Period Filter States
   const [fromDate, setFromDate] = useState<string>('');
@@ -292,6 +296,141 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
     setShowPrintModal(false);
   };
 
+  const getRowPartyName = (r: (typeof rows)[number]): string => {
+    const rawParty = r.rawObj?.partyName;
+    if (typeof rawParty === 'string' && rawParty.trim()) return rawParty.trim();
+    return r.particulars || '';
+  };
+
+  const getRowInvoiceRef = (r: (typeof rows)[number]): string => {
+    if (r.sourceType === 'SALES_INVOICE') return r.rawObj?.invoiceNumber || r.voucherNo || '';
+    if (r.sourceType === 'PURCHASE_BILL') return r.rawObj?.supplierInvoiceNo || r.rawObj?.billNumber || '';
+    if (r.sourceType === 'DEBIT_CREDIT_NOTE') return r.rawObj?.originalInvoiceNo || r.rawObj?.noteNumber || '';
+    return r.rawObj?.referenceNo || '';
+  };
+
+  const handleExportExcel = () => {
+    const ledgerName = party ? party.name : account?.name || 'Ledger';
+    const ledgerCode = party ? party.code : account?.code || '';
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    const periodDebit = round2(rows.reduce((sum, r) => sum + (r.debit || 0), 0));
+    const periodCredit = round2(rows.reduce((sum, r) => sum + (r.credit || 0), 0));
+
+    const wsData: any[][] = [
+      [`Ledger Statement: ${ledgerName} (${ledgerCode})`],
+      [`Period: ${fromDate || 'Beginning'} to ${toDate || 'Present'} | Currency: ${currency}`],
+      [],
+      [
+        'Date',
+        'Voucher No.',
+        'Voucher Type',
+        'Opposing / Counter Ledger',
+        'Party / Account Name',
+        'Ref / UTR / Cheque No.',
+        'Invoice / Bill Ref',
+        'Narration / Remarks',
+        'Debit',
+        'Credit',
+        'Running Balance',
+        'Dr/Cr'
+      ],
+      [
+        fromDate || 'Opening',
+        '-',
+        'Opening',
+        '-',
+        'Opening Balance Brought Forward',
+        '-',
+        '-',
+        '-',
+        periodOpeningBal >= 0 ? round2(periodOpeningBal) : 0,
+        periodOpeningBal < 0 ? round2(Math.abs(periodOpeningBal)) : 0,
+        round2(Math.abs(periodOpeningBal)),
+        periodOpeningBal >= 0 ? 'DR' : 'CR'
+      ]
+    ];
+
+    rows.forEach((r) => {
+      wsData.push([
+        r.date,
+        r.voucherNo,
+        r.voucherType,
+        r.opposingLedger || '',
+        getRowPartyName(r),
+        r.bankRef || '',
+        getRowInvoiceRef(r),
+        r.narration || '',
+        round2(r.debit),
+        round2(r.credit),
+        round2(r.runningBalance),
+        r.runningType
+      ]);
+    });
+
+    wsData.push([
+      'Closing Total',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      periodDebit,
+      periodCredit,
+      round2(statement.closingBalance),
+      statement.closingType
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    ws['!cols'] = [
+      { wch: 13 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 26 },
+      { wch: 24 },
+      { wch: 20 },
+      { wch: 18 },
+      { wch: 28 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 8 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ledger Statement');
+    XLSX.writeFile(wb, `Ledger_${ledgerName.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
+  };
+
+  const isFullColumnsMode =
+    showVoucherType &&
+    showOpposingLedger &&
+    showPartyName &&
+    showBankRef &&
+    showInvoiceRef &&
+    showNarration &&
+    showRunningBal;
+
+  const toggleCompactFullColumns = () => {
+    if (isFullColumnsMode) {
+      setShowVoucherType(true);
+      setShowOpposingLedger(true);
+      setShowPartyName(true);
+      setShowBankRef(false);
+      setShowInvoiceRef(false);
+      setShowNarration(false);
+      setShowRunningBal(true);
+    } else {
+      setShowVoucherType(true);
+      setShowOpposingLedger(true);
+      setShowPartyName(true);
+      setShowBankRef(true);
+      setShowInvoiceRef(true);
+      setShowNarration(true);
+      setShowRunningBal(true);
+    }
+  };
+
   return (
     <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 w-full md:overflow-hidden">
       {/* Top Header */}
@@ -393,13 +532,23 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
           )}
 
           {perms.canExportData && (
-            <button
-              onClick={handleOpenPrintModal}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl transition shadow-lg shadow-indigo-600/30 whitespace-nowrap shrink-0"
-            >
-              <Printer className="w-4 h-4" />
-              <span>{isHindi ? 'प्रिंट / PDF ऑप्शन' : 'Print / Export'}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/25 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel (.xlsx)'}</span>
+              </button>
+              <button
+                onClick={handleOpenPrintModal}
+                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl transition shadow-lg shadow-indigo-600/30 whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{isHindi ? 'प्रिंट / PDF ऑप्शन' : 'Print / Export PDF'}</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -492,7 +641,17 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
           <Settings2 className="w-4 h-4 text-indigo-500" />
           <span>{isHindi ? 'व्यू सेटिंग्स (Display Toggles):' : 'Ledger View Options:'}</span>
         </div>
-        <div className="flex items-center gap-4 flex-wrap">
+        <div className="flex items-center gap-3.5 flex-wrap">
+          <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+            <input
+              type="checkbox"
+              checked={showVoucherType}
+              onChange={(e) => setShowVoucherType(e.target.checked)}
+              className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+            />
+            <span>{isHindi ? 'वाउचर प्रकार' : 'Voucher Type'}</span>
+          </label>
+
           <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
             <input
               type="checkbox"
@@ -500,7 +659,17 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
               onChange={(e) => setShowOpposingLedger(e.target.checked)}
               className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
             />
-            <span>{isHindi ? 'विरोधी लेजर (Debited/Credited Ledger)' : 'Opposing Counter Ledger'}</span>
+            <span>{isHindi ? 'विरोधी लेजर' : 'Opposing Ledger'}</span>
+          </label>
+
+          <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+            <input
+              type="checkbox"
+              checked={showPartyName}
+              onChange={(e) => setShowPartyName(e.target.checked)}
+              className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+            />
+            <span>{isHindi ? 'पार्टी / खाता नाम' : 'Party Name'}</span>
           </label>
 
           <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
@@ -510,7 +679,17 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
               onChange={(e) => setShowBankRef(e.target.checked)}
               className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
             />
-            <span>{isHindi ? 'बैंक रिफ. / UTR सं.' : 'Bank Ref / UTR No.'}</span>
+            <span>{isHindi ? 'बैंक रिफ. / UTR' : 'Bank Ref / UTR'}</span>
+          </label>
+
+          <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+            <input
+              type="checkbox"
+              checked={showInvoiceRef}
+              onChange={(e) => setShowInvoiceRef(e.target.checked)}
+              className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+            />
+            <span>{isHindi ? 'बिल / इनवॉइस रिफ.' : 'Invoice Ref'}</span>
           </label>
 
           <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
@@ -520,8 +699,28 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
               onChange={(e) => setShowNarration(e.target.checked)}
               className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
             />
-            <span>{isHindi ? 'नैरेशन दिखाएँ (Show Narration)' : 'Show Narration'}</span>
+            <span>{isHindi ? 'नैरेशन' : 'Narration'}</span>
           </label>
+
+          <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+            <input
+              type="checkbox"
+              checked={showRunningBal}
+              onChange={(e) => setShowRunningBal(e.target.checked)}
+              className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+            />
+            <span>{isHindi ? 'रनिंग बैलेंस' : 'Running Balance'}</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={toggleCompactFullColumns}
+            className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold cursor-pointer"
+          >
+            {isFullColumnsMode
+              ? (isHindi ? 'कॉम्पैक्ट कॉलम्स' : 'Compact Columns')
+              : (isHindi ? 'सभी कॉलम्स दिखाएँ' : 'Full Columns')}
+          </button>
         </div>
       </div>
 
@@ -607,26 +806,45 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
                     />
                   </th>
                 )}
-                <th className="p-3">Date</th>
-                <th className="p-3">Voucher #</th>
-                <th className="p-3">Type</th>
-                <th className="p-3">Particulars & Opposing Ledger</th>
-                <th className="p-3 text-right">Debit (नामे)</th>
-                <th className="p-3 text-right">Credit (जमा)</th>
-                <th className="p-3 text-right">Running Balance</th>
-                <th className="p-3 text-center">Actions</th>
+                <th className="p-3 whitespace-nowrap">Date</th>
+                <th className="p-3 whitespace-nowrap">Voucher No.</th>
+                {showVoucherType && <th className="p-3 whitespace-nowrap">Voucher Type</th>}
+                {showOpposingLedger && <th className="p-3 whitespace-nowrap">Opposing / Counter Ledger</th>}
+                {showPartyName && <th className="p-3 whitespace-nowrap">Party / Account Name</th>}
+                {showBankRef && <th className="p-3 whitespace-nowrap">Ref / UTR / Cheque No.</th>}
+                {showInvoiceRef && <th className="p-3 whitespace-nowrap">Invoice / Bill Ref</th>}
+                {showNarration && <th className="p-3 whitespace-nowrap">Narration / Remarks</th>}
+                <th className="p-3 text-right whitespace-nowrap">Debit ({currency})</th>
+                <th className="p-3 text-right whitespace-nowrap">Credit ({currency})</th>
+                {showRunningBal && <th className="p-3 text-right whitespace-nowrap">Running Balance</th>}
+                <th className="p-3 text-center whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-primary)]">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={(perms.canDeleteRecords || perms.canBulkReclassify) ? 9 : 8} className="p-8 text-center text-[var(--text-muted)]">
+                  <td
+                    colSpan={
+                      5 +
+                      ((perms.canDeleteRecords || perms.canBulkReclassify) ? 1 : 0) +
+                      (showVoucherType ? 1 : 0) +
+                      (showOpposingLedger ? 1 : 0) +
+                      (showPartyName ? 1 : 0) +
+                      (showBankRef ? 1 : 0) +
+                      (showInvoiceRef ? 1 : 0) +
+                      (showNarration ? 1 : 0) +
+                      (showRunningBal ? 1 : 0)
+                    }
+                    className="p-8 text-center text-[var(--text-muted)]"
+                  >
                     {isHindi ? 'इस खाते में कोई ट्रांजैक्शन नहीं है।' : 'No transactions posted to this ledger account yet.'}
                   </td>
                 </tr>
               ) : (
                 rows.map((r) => {
                   const isSelected = selectedIds.includes(r.id);
+                  const rowPartyName = getRowPartyName(r);
+                  const rowInvoiceRef = getRowInvoiceRef(r);
                   return (
                     <tr key={r.id} className={`transition ${isSelected ? 'bg-indigo-500/15' : 'hover:bg-[var(--hover-surface)]'}`}>
                       {(perms.canDeleteRecords || perms.canBulkReclassify) && (
@@ -641,39 +859,55 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
                       )}
                       <td className="p-3 text-[var(--text-secondary)] font-mono whitespace-nowrap">{r.date}</td>
                       <td className="p-3 font-bold text-indigo-500 font-mono whitespace-nowrap">{r.voucherNo}</td>
-                      <td className="p-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded text-xs font-bold hv-pill-slate border">
-                          {r.voucherType}
-                        </span>
-                      </td>
-                      <td className="p-3 font-medium text-[var(--text-primary)]">
-                        {showOpposingLedger && (
-                          <div className="font-bold text-indigo-500 text-sm flex items-center gap-1">
-                            <span className="text-[var(--text-muted)]">↳</span>
-                            <span>{r.opposingLedger}</span>
-                          </div>
-                        )}
-                        <div className="text-[var(--text-secondary)] text-sm mt-0.5">{r.particulars}</div>
-                        {showBankRef && r.bankRef && (
-                          <div className="text-xs font-mono mt-0.5 hv-pill-cyan px-1.5 py-0.5 rounded border inline-block">
-                            Ref/UTR: {r.bankRef}
-                          </div>
-                        )}
-                        {showNarration && r.narration && (
-                          <div className="text-xs text-[var(--text-muted)] italic mt-0.5 border-l-2 border-indigo-500/40 pl-1.5">
-                            Note: {r.narration}
-                          </div>
-                        )}
-                      </td>
+                      {showVoucherType && (
+                        <td className="p-3 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded text-xs font-bold hv-pill-slate border">
+                            {r.voucherType}
+                          </span>
+                        </td>
+                      )}
+                      {showOpposingLedger && (
+                        <td className="p-3 font-semibold text-indigo-500 whitespace-nowrap max-w-[240px] truncate" title={r.opposingLedger}>
+                          {r.opposingLedger || '-'}
+                        </td>
+                      )}
+                      {showPartyName && (
+                        <td className="p-3 text-[var(--text-primary)] font-medium max-w-[240px] truncate" title={rowPartyName}>
+                          {rowPartyName || '-'}
+                        </td>
+                      )}
+                      {showBankRef && (
+                        <td className="p-3 font-mono text-xs whitespace-nowrap">
+                          {r.bankRef ? (
+                            <span className="hv-pill-cyan px-1.5 py-0.5 rounded border">
+                              {r.bankRef}
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      )}
+                      {showInvoiceRef && (
+                        <td className="p-3 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                          {rowInvoiceRef || '-'}
+                        </td>
+                      )}
+                      {showNarration && (
+                        <td className="p-3 text-xs text-[var(--text-muted)] italic max-w-[260px] truncate" title={r.narration}>
+                          {r.narration || '-'}
+                        </td>
+                      )}
                       <td className="p-3 text-right font-mono tabular-nums text-emerald-500 font-semibold whitespace-nowrap">
                         {r.debit > 0 ? formatCurrency(r.debit, currency) : '-'}
                       </td>
                       <td className="p-3 text-right font-mono tabular-nums text-rose-500 font-semibold whitespace-nowrap">
                         {r.credit > 0 ? formatCurrency(r.credit, currency) : '-'}
                       </td>
-                      <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)] whitespace-nowrap">
-                        {formatCurrency(r.runningBalance, currency)} ({r.runningType})
-                      </td>
+                      {showRunningBal && (
+                        <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)] whitespace-nowrap">
+                          {formatCurrency(r.runningBalance, currency)} ({r.runningType})
+                        </td>
+                      )}
                       <td className="p-3 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           {/* Print / View */}

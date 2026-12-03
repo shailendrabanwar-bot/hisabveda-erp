@@ -365,6 +365,32 @@ service cloud.firestore {
         && data.updatedAtIso.size() <= 40;
     }
 
+    // Validation Blueprint: Public Checkout Payment Config (Super Admin managed)
+    function isValidCheckoutPaymentConfig(data, settingId) {
+      return data.keys().hasAll(['id', 'upiId', 'upiPayeeName', 'updatedAtMs', 'updatedAtIso'])
+        && data.keys().hasOnly([
+          'id', 'upiId', 'upiPayeeName', 'upiQrImageDataUrl', 'razorpayKeyId', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 64
+        && isValidId(data.id)
+        && data.id == settingId
+        && data.id == 'checkoutPayment'
+        && data.upiId is string
+        && data.upiId.size() <= 120
+        && data.upiPayeeName is string
+        && data.upiPayeeName.size() <= 120
+        && (!('upiQrImageDataUrl' in data) || (
+          data.upiQrImageDataUrl is string &&
+          data.upiQrImageDataUrl.size() <= 262144 &&
+          (data.upiQrImageDataUrl == '' || data.upiQrImageDataUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$'))
+        ))
+        && (!('razorpayKeyId' in data) || (data.razorpayKeyId is string && data.razorpayKeyId.size() <= 100))
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
+    }
+
     // Read-only startup connection diagnostics checks
     match /test/connection {
       allow get: if true;
@@ -374,6 +400,17 @@ service cloud.firestore {
     match /companies/connection_health_check {
       allow get: if true;
       allow list, create, update, delete: if false;
+    }
+
+    // Public checkout payment settings (active bank-linked UPI ID, uploaded QR, Razorpay key) managed strictly by Super Admin
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'checkoutPayment';
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && settingId == 'checkoutPayment'
+        && isSuperAdminEmail()
+        && isValidCheckoutPaymentConfig(incoming(), settingId);
+      allow delete: if false;
     }
 
     // Dedicated Server-Only License Records: clients may ONLY read their own licenses; all client writes strictly blocked

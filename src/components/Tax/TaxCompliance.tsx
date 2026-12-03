@@ -26,6 +26,7 @@ import {
   BookOpenCheck,
   Lock
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { AppData, GstPortalData, SalesInvoice, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -655,50 +656,65 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  // GSTR-3B CSV Export
-  const handleExportGstr3bCsv = () => {
+  // GSTR-3B Excel (.xlsx) Export
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+  const handleExportGstr3bExcel = () => {
     const periodCode = getReturnPeriodCode();
     const periodTitle = getPeriodDisplayLabel();
-    const rows = [
-      ['GSTR-3B STATUTORY GST RETURN SUMMARY', data.company.name, `GSTIN: ${data.company.gstin}`, `Period: ${periodTitle}`],
+    const wb = XLSX.utils.book_new();
+
+    const t3Rows: (string | number)[][] = [
+      ['Company', data.company.name, 'GSTIN', data.company.gstin || '', 'Period', periodTitle],
       [],
-      ['TABLE 3.1: DETAILS OF OUTWARD SUPPLIES & INWARD SUPPLIES LIABLE TO REVERSE CHARGE'],
-      ['Nature of Supplies', 'Total Taxable Value (INR)', 'Integrated Tax (IGST)', 'Central Tax (CGST)', 'State/UT Tax (SGST)', 'Cess (INR)'],
-      ['3.1(a) Outward taxable supplies (other than zero rated, nil rated, exempted)', totalB2BSales, totalIGST, totalCGST, totalSGST, totalOutwardCess],
+      ['Nature of Supplies', 'Total Taxable Value', 'Integrated Tax (IGST)', 'Central Tax (CGST)', 'State/UT Tax (SGST)', 'Cess'],
+      ['3.1(a) Outward taxable supplies (other than zero rated, nil rated, exempted)', round2(totalB2BSales), round2(totalIGST), round2(totalCGST), round2(totalSGST), round2(totalOutwardCess)],
       ['3.1(b) Outward taxable supplies (zero rated)', 0, 0, 0, 0, 0],
       ['3.1(c) Other outward supplies (Nil rated, exempted)', 0, 0, 0, 0, 0],
       ['3.1(d) Inward supplies liable to reverse charge', 0, 0, 0, 0, 0],
       ['3.1(e) Non-GST outward supplies', 0, 0, 0, 0, 0],
-      ['TOTAL OUTWARD TAX LIABILITY', totalB2BSales, totalIGST, totalCGST, totalSGST, totalOutwardCess],
-      [],
-      ['TABLE 4: ELIGIBLE INPUT TAX CREDIT (ITC) FROM INWARD SUPPLIES & VOUCHERS'],
-      ['Details', 'Integrated Tax (IGST)', 'Central Tax (CGST)', 'State/UT Tax (SGST)', 'Cess (INR)'],
-      ['4(A)(5) All Other ITC (From Purchases/Vouchers)', itcIgst, itcCgst, itcSgst, itcCess],
-      ['4(B) ITC Reversed', 0, 0, 0, 0],
-      ['4(C) NET ITC AVAILABLE', itcIgst, itcCgst, itcSgst, itcCess],
-      [],
-      ['TABLE 6: PAYMENT OF TAX & NET TAX LIABILITY SETTLEMENT'],
-      ['Description', 'Total Tax Payable', 'Paid via IGST ITC', 'Paid via CGST ITC', 'Paid via SGST ITC', 'Net Cash Payable (INR)'],
-      ['Integrated Tax (IGST)', outputIgst, igstPaidViaIgstItc, igstPaidViaCgstItc, igstPaidViaSgstItc, cashPayableIgst],
-      ['Central Tax (CGST)', outputCgst, cgstPaidViaIgstItc, cgstPaidViaCgstItc, 0, cashPayableCgst],
-      ['State/UT Tax (SGST)', outputSgst, sgstPaidViaIgstItc, 0, sgstPaidViaSgstItc, cashPayableSgst],
-      ['TOTAL NET TAX PAYABLE', totalOutputGST, totalItcUtilized, '', '', totalNetCashPayable]
+      ['TOTAL OUTWARD TAX LIABILITY', round2(totalB2BSales), round2(totalIGST), round2(totalCGST), round2(totalSGST), round2(totalOutwardCess)]
     ];
+    const ws3 = XLSX.utils.aoa_to_sheet(t3Rows);
+    ws3['!cols'] = [{ wch: 52 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, ws3, 'GSTR3B_Table_3_1');
 
-    const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `GSTR3B_Filing_Summary_${data.company.name.replace(/\s+/g, '_')}_${periodCode}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    const t4Rows: (string | number)[][] = [
+      ['Details', 'Integrated Tax (IGST)', 'Central Tax (CGST)', 'State/UT Tax (SGST)', 'Cess'],
+      ['4(A)(5) All Other ITC (From Purchases/Vouchers)', round2(itcIgst), round2(itcCgst), round2(itcSgst), round2(itcCess)],
+      ['4(B) ITC Reversed', 0, 0, 0, 0],
+      ['4(C) NET ITC AVAILABLE', round2(itcIgst), round2(itcCgst), round2(itcSgst), round2(itcCess)]
+    ];
+    const ws4 = XLSX.utils.aoa_to_sheet(t4Rows);
+    ws4['!cols'] = [{ wch: 44 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, ws4, 'GSTR3B_Table_4_ITC');
+
+    const t6Rows: (string | number)[][] = [
+      ['Tax Head', 'Total Tax Payable', 'Paid via IGST ITC', 'Paid via CGST ITC', 'Paid via SGST ITC', 'Total ITC Set-Off', 'Net Cash Payable'],
+      ['Integrated Tax (IGST)', round2(outputIgst), round2(igstPaidViaIgstItc), round2(igstPaidViaCgstItc), round2(igstPaidViaSgstItc), round2(igstPaidViaIgstItc + igstPaidViaCgstItc + igstPaidViaSgstItc), round2(cashPayableIgst)],
+      ['Central Tax (CGST)', round2(outputCgst), round2(cgstPaidViaIgstItc), round2(cgstPaidViaCgstItc), 0, round2(cgstPaidViaIgstItc + cgstPaidViaCgstItc), round2(cashPayableCgst)],
+      ['State/UT Tax (SGST)', round2(outputSgst), round2(sgstPaidViaIgstItc), 0, round2(sgstPaidViaSgstItc), round2(sgstPaidViaIgstItc + sgstPaidViaSgstItc), round2(cashPayableSgst)],
+      ['TOTAL NET TAX PAYABLE', round2(totalOutputGST), round2(igstPaidViaIgstItc + cgstPaidViaIgstItc + sgstPaidViaIgstItc), round2(igstPaidViaCgstItc + cgstPaidViaCgstItc), round2(igstPaidViaSgstItc + sgstPaidViaSgstItc), round2(totalItcUtilized), round2(totalNetCashPayable)]
+    ];
+    const ws6 = XLSX.utils.aoa_to_sheet(t6Rows);
+    ws6['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws6, 'GSTR3B_Table_6_SetOff');
+
+    const inwardRows: (string | number)[][] = [
+      ['Voucher No', 'Date', 'Type', 'Party Name', 'Narration', 'Amount'],
+      ...inwardVouchersList.map(v => [v.voucherNumber, v.date, v.type, v.partyName || '', v.narration || '', round2(v.amount)])
+    ];
+    const wsInw = XLSX.utils.aoa_to_sheet(inwardRows);
+    wsInw['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 36 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsInw, 'GSTR3B_Inward_Vouchers');
+
+    XLSX.writeFile(wb, `GSTR3B_Filing_Summary_${(data.company.name || 'Company').replace(/\s+/g, '_')}_${periodCode}.xlsx`);
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3 w-full md:overflow-hidden">
       {/* Top Header Banner */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
+      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg">
         <div>
           <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
             <FileCheck2 className="w-5 h-5 text-emerald-500" />
@@ -752,127 +768,128 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
         </div>
       </div>
 
-      {/* Statutory Return Due Date Alerts Banner */}
-      {taxProfile.gstEnabled && <StatutoryDueDateAlerts isHindi={isHindi} activeFy={activeFyLabel} />}
+      {/* Pinned Statutory Notices & Pending Liability Summary */}
+      <div className="shrink-0 space-y-2.5">
+        {/* Statutory Return Due Date Alerts Banner */}
+        {taxProfile.gstEnabled && <StatutoryDueDateAlerts isHindi={isHindi} activeFy={activeFyLabel} />}
 
-      {/* Non-GST / Composition Dealer Mode Summary */}
-      {taxProfile.isNonGst && (
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-amber-500">
-              {isHindi ? 'गैर-जीएसटी / अंतर्राष्ट्रीय व्यवसाय मोड सक्रिय है' : 'Non-GST / International Business Mode Active'}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {isHindi
-                ? `${data.company.name} के लिए GST अक्षम है (${taxProfile.country} • ${currency})। सभी बिक्री बिल ऑफ सप्लाई (0% GST) के रूप में जारी हो रहे हैं।`
-                : `GST collection is disabled for ${data.company.name} (${taxProfile.country} • ${currency}). Invoices print as Bill of Supply / Retail Invoice without mandatory GST fields.`}
-            </p>
-          </div>
-          <span className="text-xs font-mono font-bold hv-pill-slate border px-3 py-1.5 rounded-xl shrink-0">
-            Non-GST Mode
-          </span>
-        </div>
-      )}
-
-      {taxProfile.isComposition && (
-        <div className="hv-surface border border-amber-500/40 rounded-2xl p-5 shadow-xl space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
-            <div>
-              <h3 className="text-sm font-black text-amber-500 uppercase tracking-wider">
-                {isHindi ? 'कंपोज़िशन डीलर टर्नओवर एवं कर गणना (Form CMP-08)' : 'Composition Scheme Turnover Tax Summary (Form CMP-08)'}
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+        {/* Non-GST / Composition Dealer Mode Summary */}
+        {taxProfile.isNonGst && (
+          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-500">
+                {isHindi ? 'गैर-जीएसटी / अंतर्राष्ट्रीय व्यवसाय मोड सक्रिय है' : 'Non-GST / International Business Mode Active'}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
                 {isHindi
-                  ? 'ग्राहक से 0% GST वसूला जाता है; नीचे कुल बिक्री टर्नओवर पर देय कंपोज़िशन कर दर्शाया गया है (ITC अनुमन्य नहीं)।'
-                  : '0% GST collected from buyers on Bills of Supply. Quarterly composition tax is calculated flat on net taxable turnover (ITC ineligible).'}
+                  ? `${data.company.name} के लिए GST अक्षम है (${taxProfile.country} • ${currency})। सभी बिक्री बिल ऑफ सप्लाई (0% GST) के रूप में जारी हो रहे हैं।`
+                  : `GST collection is disabled for ${data.company.name} (${taxProfile.country} • ${currency}). Invoices print as Bill of Supply / Retail Invoice without mandatory GST fields.`}
               </p>
             </div>
-            <span className="text-xs font-mono font-bold hv-pill-amber border px-2.5 py-1 rounded-lg shrink-0">
-              Rate: {compositionSummary.compositionTaxRate}% Flat
+            <span className="text-xs font-mono font-bold hv-pill-slate border px-3 py-1 rounded-xl shrink-0">
+              Non-GST Mode
             </span>
           </div>
+        )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-3">
-              <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase block">
-                {isHindi ? 'कुल बिल संख्या / अवधि' : 'Bills of Supply (Period)'}
-              </span>
-              <span className="text-xl font-black text-[var(--text-primary)] font-mono tabular-nums">
-                {compositionSummary.invoiceCount}
+        {taxProfile.isComposition && (
+          <div className="hv-surface border border-amber-500/40 rounded-2xl p-3.5 shadow-xl space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2">
+              <div>
+                <h3 className="text-xs font-black text-amber-500 uppercase tracking-wider">
+                  {isHindi ? 'कंपोज़िशन डीलर टर्नओवर एवं कर गणना (Form CMP-08)' : 'Composition Scheme Turnover Tax Summary (Form CMP-08)'}
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {isHindi
+                    ? 'ग्राहक से 0% GST वसूला जाता है; नीचे कुल बिक्री टर्नओवर पर देय कंपोज़िशन कर दर्शाया गया है (ITC अनुमन्य नहीं)।'
+                    : '0% GST collected from buyers on Bills of Supply. Quarterly composition tax is calculated flat on net taxable turnover (ITC ineligible).'}
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold hv-pill-amber border px-2.5 py-1 rounded-lg shrink-0">
+                Rate: {compositionSummary.compositionTaxRate}% Flat
               </span>
             </div>
-            <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-3">
-              <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase block">
-                {isHindi ? 'कुल कर-योग्य टर्नओवर' : 'Aggregate Taxable Turnover'}
-              </span>
-              <span className="text-xl font-black text-emerald-500 font-mono tabular-nums">
-                {formatCurrency(compositionSummary.taxableTurnover, currency)}
-              </span>
-            </div>
-            <div className="hv-elevated border border-amber-500/40 rounded-xl p-3">
-              <span className="text-[11px] font-bold text-amber-500 uppercase block">
-                {isHindi ? `देय कंपोज़िशन कर (${compositionSummary.compositionTaxRate}%)` : `Composition Tax Payable (${compositionSummary.compositionTaxRate}%)`}
-              </span>
-              <span className="text-xl font-black text-amber-500 font-mono tabular-nums">
-                {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Total Statutory Tax Payable Summary Card (Matching Dashboard Figure) */}
-      <div className="hv-surface border border-amber-500/35 rounded-2xl p-4 md:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider hv-pill-amber px-2.5 py-1 rounded-lg border">
-              {isHindi ? 'डैशबोर्ड कुल देय कर मिलान (Total Tax Payable Summary)' : 'Total Pending Statutory Tax Liability'}
-            </span>
-          </div>
-          <div className="text-2xl font-black text-amber-500 font-mono pt-1">
-            {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            {isHindi 
-              ? 'यह राशि आपके डैशबोर्ड के कुल देय कर से 100% सटीक मेल खाती है।'
-              : 'Consolidated pending tax liabilities across GST, Composition, TDS, and statutory duties.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-3 text-center min-w-[140px]">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
-              {taxProfile.isComposition ? (isHindi ? 'कंपोज़िशन कर देय' : 'Composition Tax') : (isHindi ? 'जीएसटी नकद देय' : 'Net GST Cash Payable')}
-            </span>
-            <span className="text-sm font-black text-amber-500 font-mono">
-              {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : totalNetCashPayable, currency)}
-            </span>
-          </div>
-
-          {taxProfile.tdsTcsEnabled && (
-            <>
-              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-3 text-center min-w-[140px]">
-                <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">{isHindi ? 'टीडीएस देयता (TDS)' : 'TDS Liability'}</span>
-                <span className="text-sm font-black text-indigo-500 font-mono">
-                  {formatCurrency(Math.max(0, summary.totalTaxPayable - totalNetCashPayable), currency)}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                  {isHindi ? 'कुल बिल संख्या / अवधि' : 'Bills of Supply'}
+                </span>
+                <span className="text-base font-black text-[var(--text-primary)] font-mono tabular-nums">
+                  {compositionSummary.invoiceCount}
                 </span>
               </div>
+              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                  {isHindi ? 'कुल कर-योग्य टर्नओवर' : 'Taxable Turnover'}
+                </span>
+                <span className="text-base font-black text-emerald-500 font-mono tabular-nums">
+                  {formatCurrency(compositionSummary.taxableTurnover, currency)}
+                </span>
+              </div>
+              <div className="hv-elevated border border-amber-500/40 rounded-xl p-2.5 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-amber-500 uppercase">
+                  {isHindi ? `देय कर (${compositionSummary.compositionTaxRate}%)` : `Tax (${compositionSummary.compositionTaxRate}%)`}
+                </span>
+                <span className="text-base font-black text-amber-500 font-mono tabular-nums">
+                  {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('TDS')}
-                className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>{isHindi ? 'टीडीएस विवरण देखें' : 'Manage TDS Returns'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
+        {/* Total Statutory Tax Payable Summary Card (Matching Dashboard Figure) */}
+        <div className="hv-surface border border-amber-500/35 rounded-2xl p-3.5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-[11px] font-black uppercase tracking-wider hv-pill-amber px-2.5 py-1 rounded-lg border">
+              {isHindi ? 'कुल देय कर मिलान (Total Tax Payable)' : 'Total Pending Statutory Tax Liability'}
+            </span>
+            <div className="text-xl font-black text-amber-500 font-mono">
+              {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] hidden xl:block">
+              {isHindi
+                ? 'डैशबोर्ड के कुल देय कर से 100% सटीक मिलान'
+                : 'Consolidated across GST, Composition & TDS duties'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-center">
+              <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                {taxProfile.isComposition ? (isHindi ? 'कंपोज़िशन कर देय' : 'Composition Tax') : (isHindi ? 'जीएसटी नकद देय' : 'Net GST Cash Payable')}
+              </span>
+              <span className="text-xs font-black text-amber-500 font-mono">
+                {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : totalNetCashPayable, currency)}
+              </span>
+            </div>
+
+            {taxProfile.tdsTcsEnabled && (
+              <>
+                <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-center">
+                  <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">{isHindi ? 'टीडीएस देयता (TDS)' : 'TDS Liability'}</span>
+                  <span className="text-xs font-black text-indigo-500 font-mono">
+                    {formatCurrency(Math.max(0, summary.totalTaxPayable - totalNetCashPayable), currency)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('TDS')}
+                  className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{isHindi ? 'टीडीएस विवरण देखें' : 'Manage TDS Returns'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 hv-surface p-1.5 rounded-2xl border border-[var(--border-primary)]">
+      <div className="shrink-0 flex flex-wrap items-center gap-1.5 hv-surface p-1.5 rounded-2xl border border-[var(--border-primary)]">
         <button
           type="button"
           title="Alt + 1"
@@ -1013,6 +1030,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
         </button>
       </div>
 
+      {/* Scrollable Active Statutory Tab Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-5">
       {/* TAB: GSTR-9 ANNUAL RETURN FILING */}
       {activeTab === 'GSTR9' && (
         <div className="animate-fadeIn">
@@ -1288,11 +1307,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
               {perms.canExportData && (
                 <button
-                  onClick={handleExportGstr3bCsv}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-1.5 rounded-xl shadow transition flex items-center gap-1.5 self-start sm:self-auto"
+                  onClick={handleExportGstr3bExcel}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-1.5 rounded-xl shadow transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Export GSTR-3B CSV Audit</span>
+                  <span>Export GSTR-3B Excel (.xlsx)</span>
                 </button>
               )}
             </div>
@@ -1568,6 +1587,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Return Filing Period Selector Modal */}
       {showPeriodModal && (

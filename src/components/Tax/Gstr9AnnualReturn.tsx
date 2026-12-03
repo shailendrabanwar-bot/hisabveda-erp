@@ -349,7 +349,7 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-            <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[11px] border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[11px] border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3">Table</th>
                 <th className="p-3">Nature of Supplies</th>
@@ -554,9 +554,9 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
           <h3 className="text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-primary)] pb-2">
             Table 17: HSN Summary of Outward Supplies ({gstr9.hsnOutward.length})
           </h3>
-          <div className="overflow-x-auto max-h-64">
+          <div className="overflow-auto max-h-64">
             <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-              <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
                 <tr>
                   <th className="p-2.5">HSN</th>
                   <th className="p-2.5">UQC</th>
@@ -590,9 +590,9 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
           <h3 className="text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-primary)] pb-2">
             Table 18: HSN Summary of Inward Supplies ({gstr9.hsnInward.length})
           </h3>
-          <div className="overflow-x-auto max-h-64">
+          <div className="overflow-auto max-h-64">
             <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-              <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
                 <tr>
                   <th className="p-2.5">HSN</th>
                   <th className="p-2.5">UQC</th>

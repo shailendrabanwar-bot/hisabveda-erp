@@ -467,7 +467,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   };
 
   return (
-    <div className="hv-canvas min-h-screen text-[var(--text-primary)] font-sans text-xs flex flex-col selection:bg-amber-400 selection:text-slate-900 space-y-4 p-4 md:p-6">
+    <div className="hv-canvas text-[var(--text-primary)] font-sans text-xs flex flex-col selection:bg-amber-400 selection:text-slate-900 space-y-4 p-1">
       
       {/* Top Header Bar */}
       <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
@@ -593,9 +593,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
         </div>
 
         {/* Table View */}
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
           <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-            <thead className="hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-extrabold border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-extrabold border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 font-sans">Table / Particulars</th>
                 <th className="p-3 text-center">Invoices Count</th>
@@ -731,9 +731,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
               <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-                <thead className="hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-2">HSN / SAC</th>
                     <th className="p-2 font-sans">Description</th>
@@ -797,9 +797,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           </div>
         ) : currentRowObj.noteList ? (
           /* Credit / Debit Notes Drilldown */
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
             <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-              <thead className="hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
                 <tr>
                   <th className="p-2">Note #</th>
                   <th className="p-2">Type</th>
@@ -841,9 +841,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           </div>
         ) : (
           /* Invoices List Drilldown */
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
             <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-              <thead className="hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
                 <tr>
                   <th className="p-2">Invoice #</th>
                   <th className="p-2">Date</th>

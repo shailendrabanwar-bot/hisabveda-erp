@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   Globe2
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -236,28 +237,24 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     ? activeFyRangeBadge
     : `${startDate || '...'} ${isHindi ? 'से' : 'to'} ${endDate || '...'}`;
 
-  // Helper: Export to Excel / CSV
-  const exportToExcel = (filename: string, headers: string[], rows: (string | number)[][]) => {
-    let csvContent = '\uFEFF';
-    csvContent += headers.map(h => `"${String(h).replace(/"/g, '""')}"`).join(',') + '\n';
+  // Helper: Export to Excel (.xlsx) with atomic numeric values
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
 
-    rows.forEach(row => {
-      const line = row.map(val => {
-        const str = String(val ?? '');
-        return `"${str.replace(/"/g, '""')}"`;
-      }).join(',');
-      csvContent += line + '\n';
+  const exportToExcel = (filename: string, headers: string[], rows: (string | number)[][], sheetName: string = 'Report') => {
+    const cleanRows = rows.map(row =>
+      row.map(val => (typeof val === 'number' ? round2(val) : (val ?? '')))
+    );
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...cleanRows]);
+    worksheet['!cols'] = headers.map((h, colIdx) => {
+      const maxLen = Math.max(
+        h.length,
+        ...cleanRows.map(r => String(r[colIdx] ?? '').length)
+      );
+      return { wch: Math.min(Math.max(maxLen + 3, 12), 42) };
     });
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `${filename}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
+    XLSX.writeFile(workbook, `${filename}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
   // Helper: Print / Export PDF
@@ -828,76 +825,79 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       const headers = ['Invoice No', 'Date', 'Type', 'Party Name', 'GSTIN', 'Taxable Subtotal', 'CGST', 'SGST', 'IGST', 'Grand Total', 'Amount Paid', 'Status'];
       const rows = salesInvoices.map(inv => [
         inv.invoiceNumber, inv.date, inv.invoiceType, inv.partyName, inv.partyGstin || '',
-        inv.subtotal, inv.cgstAmount, inv.sgstAmount, inv.igstAmount, inv.grandTotal, inv.amountPaid, inv.status
+        Number(inv.subtotal || 0), Number(inv.cgstAmount || 0), Number(inv.sgstAmount || 0), Number(inv.igstAmount || 0),
+        Number(inv.grandTotal || 0), Number(inv.amountPaid || 0), inv.status
       ]);
-      exportToExcel('Sales_Register_Report', headers, rows);
+      exportToExcel('Sales_Register_Report', headers, rows, 'Sales_Register');
     } else if (activeReport === 'PURCHASE') {
       const headers = ['Bill No', 'Supplier Inv No', 'Date', 'Party Name', 'GSTIN', 'Subtotal', 'Tax Amount', 'Grand Total', 'Paid Amount', 'Status'];
       const rows = purchaseInvoices.map(pur => [
         pur.billNumber, pur.supplierInvoiceNo || '', pur.date, pur.partyName, pur.partyGstin || '',
-        pur.subtotal, pur.totalTax, pur.grandTotal, pur.amountPaid, pur.status
+        Number(pur.subtotal || 0), Number(pur.totalTax || 0), Number(pur.grandTotal || 0), Number(pur.amountPaid || 0), pur.status
       ]);
-      exportToExcel('Purchase_Register_Report', headers, rows);
+      exportToExcel('Purchase_Register_Report', headers, rows, 'Purchase_Register');
     } else if (activeReport === 'DAYBOOK') {
-      const headers = ['Voucher / Doc No', 'Type', 'Date', 'Party / Reference', 'Ledgers', 'Narration', 'Amount'];
+      const headers = ['Voucher / Doc No', 'Type', 'Date', 'Party / Reference', 'Ledgers', 'Narration', 'Cash Inflow', 'Cash Outflow', 'Amount'];
       const rows = daybookEntries.map(row => [
         row.docNumber, row.typeLabel, row.date, row.partyName || row.referenceNo || '',
         row.accountSummary.map(e => `${e.side} ${e.name}`).join(' | '),
-        row.narration, row.amount
+        row.narration, Number(row.cashInflow || 0), Number(row.cashOutflow || 0), Number(row.amount || 0)
       ]);
-      exportToExcel('Daybook_Report', headers, rows);
+      exportToExcel('Daybook_Report', headers, rows, 'Daybook');
     } else if (activeReport === 'OUTSTANDING') {
       if (outstandingSubTab === 'PARTY_WISE') {
-        const headers = ['Party Name', 'Type', 'GSTIN', 'Phone', 'Opening Balance', 'Total Invoiced', 'Total Paid', 'Current Outstanding', 'Balance Type'];
+        const headers = ['Party Name', 'Type', 'GSTIN', 'Phone', 'Opening Balance', 'Opening Dr/Cr', 'Total Invoiced', 'Total Paid', 'Current Outstanding', 'Closing Dr/Cr'];
         const rows = filteredParties.map(p => {
           const out = calculatePartyOutstanding(p, data);
           return [
             p.name, p.type, p.gstin || '', p.phone || '',
-            `${p.openingBalance} ${p.balanceType}`, out.totalInvoiced, out.totalPaid, out.netBalance, out.balanceType
+            Number(p.openingBalance || 0), p.balanceType || 'DR',
+            Number(out.totalInvoiced || 0), Number(out.totalPaid || 0), Number(out.netBalance || 0), out.balanceType
           ];
         });
-        exportToExcel('Party_Outstanding_Report', headers, rows);
+        exportToExcel('Party_Outstanding_Report', headers, rows, 'Party_Outstanding');
       } else {
         const headers = ['Doc No', 'Date', 'Kind', 'Type', 'Party Name', 'Bill Amount', 'Paid', 'Pending Amount'];
         const rows = pendingBills.map(b => [
-          b.docNumber, b.date, b.kind, b.typeLabel, b.partyName, b.grandTotal, b.amountPaid, b.pending
+          b.docNumber, b.date, b.kind, b.typeLabel, b.partyName, Number(b.grandTotal || 0), Number(b.amountPaid || 0), Number(b.pending || 0)
         ]);
-        exportToExcel('Bill_Wise_Pending_Report', headers, rows);
+        exportToExcel('Bill_Wise_Pending_Report', headers, rows, 'Bill_Wise_Pending');
       }
     } else if (activeReport === 'GST') {
       const headers = ['Doc No', 'Date', 'Return Section', 'Party Name', 'GSTIN', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total Tax', 'Invoice Total'];
       const rows = gstStats.registerRows.map(r => [
-        r.docNo, r.date, r.supplyType, r.partyName, r.gstin, r.taxable, r.cgst, r.sgst, r.igst, r.totalTax, r.grandTotal
+        r.docNo, r.date, r.supplyType, r.partyName, r.gstin,
+        Number(r.taxable || 0), Number(r.cgst || 0), Number(r.sgst || 0), Number(r.igst || 0), Number(r.totalTax || 0), Number(r.grandTotal || 0)
       ]);
-      exportToExcel('GST_Returns_Summary_Report', headers, rows);
+      exportToExcel('GST_Returns_Summary_Report', headers, rows, 'GST_Summary');
     } else if (activeReport === 'STOCK') {
       const headers = ['Item Code', 'Item Name', 'Category', 'HSN/SAC', 'Current Stock', 'Unit', 'Purchase Rate', 'Sales Rate', 'Cost Valuation', 'Sales Valuation'];
       const rows = filteredItems.map(it => [
         it.code, it.name, it.category || 'General', it.hsnSacCode || '',
-        it.currentStock, it.unit, it.purchasePrice, it.salesPrice,
-        getItemClosingStockValue(it), it.currentStock * it.salesPrice
+        Number(it.currentStock || 0), it.unit, Number(it.purchasePrice || 0), Number(it.salesPrice || 0),
+        Number(getItemClosingStockValue(it) || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
       ]);
-      exportToExcel('Stock_Inventory_Valuation_Report', headers, rows);
+      exportToExcel('Stock_Inventory_Valuation_Report', headers, rows, 'Stock_Valuation');
     } else if (activeReport === 'PROFIT_LOSS') {
       const headers = ['Particulars', 'Category', 'Amount'];
       const rows: (string | number)[][] = [
-        ['Total Sales & Direct Revenues (Net)', 'INCOME', plStats.grossSales],
-        ...plStats.otherIncomeItems.map(i => [i.name, 'INDIRECT INCOME', i.amount]),
-        ['Opening Stock', 'TRADING', plStats.openingStock],
-        ['Total Direct Expenses & Purchases (Net)', 'COGS', plStats.totalPurchases],
-        ['Closing Stock', 'TRADING', plStats.closingStock],
-        ['Gross Profit / Loss', 'SUMMARY', plStats.grossProfit],
-        ...plStats.expenseItems.map(e => [e.name, 'INDIRECT EXPENSE', e.amount]),
-        ['Net Profit / Loss', 'SUMMARY', plStats.netProfit]
+        ['Total Sales & Direct Revenues (Net)', 'INCOME', Number(plStats.grossSales || 0)],
+        ...plStats.otherIncomeItems.map(i => [i.name, 'INDIRECT INCOME', Number(i.amount || 0)]),
+        ['Opening Stock', 'TRADING', Number(plStats.openingStock || 0)],
+        ['Total Direct Expenses & Purchases (Net)', 'COGS', Number(plStats.totalPurchases || 0)],
+        ['Closing Stock', 'TRADING', Number(plStats.closingStock || 0)],
+        ['Gross Profit / Loss', 'SUMMARY', Number(plStats.grossProfit || 0)],
+        ...plStats.expenseItems.map(e => [e.name, 'INDIRECT EXPENSE', Number(e.amount || 0)]),
+        ['Net Profit / Loss', 'SUMMARY', Number(plStats.netProfit || 0)]
       ];
-      exportToExcel('Profit_And_Loss_Summary', headers, rows);
+      exportToExcel('Profit_And_Loss_Summary', headers, rows, 'Profit_And_Loss');
     } else if (activeReport === 'DEBIT_CREDIT_NOTES') {
       const headers = ['Note No', 'Type', 'Date', 'Party Name', 'Orig Inv No', 'Reason', 'Subtotal', 'Tax', 'Grand Total'];
       const rows = debitCreditNotes.map(dcn => [
         dcn.noteNumber, dcn.type, dcn.date, dcn.partyName, dcn.originalInvoiceNo || '',
-        dcn.reason, dcn.subtotal, dcn.totalTax, dcn.grandTotal
+        dcn.reason, Number(dcn.subtotal || 0), Number(dcn.totalTax || 0), Number(dcn.grandTotal || 0)
       ]);
-      exportToExcel('Debit_Credit_Notes_Report', headers, rows);
+      exportToExcel('Debit_Credit_Notes_Report', headers, rows, 'Debit_Credit_Notes');
     }
   };
 
@@ -1146,9 +1146,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const lowStockCount = filteredItems.filter(it => (it.currentStock || 0) <= (it.minStockLevel || 0)).length;
 
   return (
-    <div className="p-4 md:p-6 space-y-5 max-w-7xl mx-auto text-[var(--text-primary)]">
+    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3 w-full md:overflow-hidden text-[var(--text-primary)]">
       {/* Header Banner + Global Period Search with OK Button */}
-      <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 hv-surface p-5 rounded-2xl border border-[var(--border-primary)] shadow-xl">
+      <div className="shrink-0 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3 hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-xl">
         <div className="flex items-center gap-3">
           <div className="p-3 bg-gradient-to-tr from-emerald-600 to-indigo-600 rounded-2xl text-white hv-keep-white shadow-lg shadow-emerald-500/20 shrink-0">
             <FileSpreadsheet className="w-7 h-7" />
@@ -1295,7 +1295,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       </div>
 
       {/* Reports Nav Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
         {reportTabs.map((tab, idx) => {
           const Icon = tab.icon;
           const isActive = activeReport === tab.id;
@@ -1305,7 +1305,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               type="button"
               title={`Alt + ${idx + 1}`}
               onClick={() => setActiveReport(tab.id)}
-              className={`p-3 rounded-xl border text-xs font-bold text-left transition flex flex-col justify-between gap-2 cursor-pointer ${
+              className={`p-2.5 rounded-xl border text-xs font-bold text-left transition flex flex-col justify-between gap-1.5 cursor-pointer ${
                 isActive
                   ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white hv-keep-white border-indigo-500 shadow-lg shadow-indigo-600/30'
                   : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
@@ -1322,9 +1322,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       </div>
 
       {/* Active Report View Panel */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 space-y-4 shadow-xl">
+      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 gap-3 shadow-xl md:overflow-hidden">
         {/* Top Control Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-4">
+        <div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-3">
           <div className="flex items-center gap-2 w-full sm:w-96">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
@@ -1367,7 +1367,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{isHindi ? 'Excel (CSV) एक्सपोर्ट' : 'Export to Excel'}</span>
+                  <span>{isHindi ? 'Excel (.xlsx) एक्सपोर्ट' : 'Export to Excel (.xlsx)'}</span>
                 </button>
                 <button
                   type="button"
@@ -1384,34 +1384,34 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 1. SALES REGISTER REPORT */}
         {activeReport === 'SALES' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री बिल' : 'Total Invoices'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{salesInvoices.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कर योग्य राशि (Taxable)' : 'Taxable Value'}</p>
                 <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{formatCurrency(salesTotalTaxable, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल जीएसटी कर' : 'Total Output GST'}</p>
                 <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(salesTotalTax, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री (Grand Total)' : 'Gross Sales Total'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(salesGrandTotal, currency)}</p>
               </div>
             </div>
 
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <Receipt className="w-4 h-4 text-emerald-500" />
               <span>{isHindi ? 'बिक्री इनवॉइस रजिस्टर (Sales Register Summary)' : 'Sales Invoices Register'}</span>
             </h3>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'इनवॉइस सं.' : 'Invoice No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -1480,7 +1480,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   )}
                 </tbody>
                 {salesInvoices.length > 0 && (
-                  <tfoot className="hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
+                  <tfoot className="sticky bottom-0 z-10 hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
                     <tr>
                       <td colSpan={4} className="p-3 font-sans">{isHindi ? 'कुल योग (Total)' : 'Total'}</td>
                       <td className="p-3 text-right">{formatCurrency(salesTotalTaxable, currency)}</td>
@@ -1498,34 +1498,34 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 2. PURCHASE REGISTER REPORT */}
         {activeReport === 'PURCHASE' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल खरीद बिल' : 'Total Purchase Bills'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{purchaseInvoices.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कर योग्य खरीद' : 'Taxable Purchases'}</p>
                 <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{formatCurrency(purTotalTaxable, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'इनपुट जीएसटी (ITC)' : 'Total Input GST'}</p>
                 <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(purTotalTax, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल खरीद राशि' : 'Gross Purchase Total'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(purGrandTotal, currency)}</p>
               </div>
             </div>
 
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-rose-500" />
               <span>{isHindi ? 'खरीद इनवॉइस रजिस्टर (Purchase Register Summary)' : 'Purchase Bills Register'}</span>
             </h3>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल सं.' : 'Bill No'}</th>
                     <th className="p-3">{isHindi ? 'विक्रेता इनवॉइस सं.' : 'Supplier Inv No'}</th>
@@ -1594,7 +1594,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   )}
                 </tbody>
                 {purchaseInvoices.length > 0 && (
-                  <tfoot className="hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
+                  <tfoot className="sticky bottom-0 z-10 hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
                     <tr>
                       <td colSpan={4} className="p-3 font-sans">{isHindi ? 'कुल योग (Total)' : 'Total'}</td>
                       <td className="p-3 text-right">{formatCurrency(purTotalTaxable, currency)}</td>
@@ -1612,34 +1612,34 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 3. DAYBOOK REPORT */}
         {activeReport === 'DAYBOOK' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल प्रविष्टियाँ' : 'Total Transactions'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{daybookEntries.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'नकद / बैंक आवक (Inflow)' : 'Cash/Bank Inflow (Receipts)'}</p>
                 <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(daybookReceipts, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'नकद / बैंक जावक (Outflow)' : 'Cash/Bank Outflow (Payments)'}</p>
                 <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(daybookPayments, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल डे-बुक वॉल्यूम' : 'Total Daybook Volume'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(daybookTotalAmt, currency)}</p>
               </div>
             </div>
 
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <Calendar className="w-4 h-4 text-indigo-500" />
               <span>{isHindi ? 'दैनिक रोखड़ एवं बैंक बही (Day Book)' : 'Day Book & Cash/Bank Transaction Log'}</span>
             </h3>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'दस्तावेज़ सं.' : 'Doc / Voucher No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -1711,7 +1711,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   )}
                 </tbody>
                 {daybookEntries.length > 0 && (
-                  <tfoot className="hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
+                  <tfoot className="sticky bottom-0 z-10 hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
                     <tr>
                       <td colSpan={6} className="p-3 font-sans">{isHindi ? 'कुल डे-बुक राशि (Total)' : 'Total Daybook Amount'}</td>
                       <td className="p-3 text-right text-emerald-500">{formatCurrency(daybookTotalAmt, currency)}</td>
@@ -1725,27 +1725,27 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 4. OUTSTANDING AGING & BILL-WISE BREAKDOWN */}
         {activeReport === 'OUTSTANDING' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल पार्टियाँ' : 'Parties Matched'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{filteredParties.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'लेने योग्य (Total Receivable DR)' : 'Total Receivable (DR)'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(totalReceivableDR, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'देने योग्य (Total Payable CR)' : 'Total Payable (CR)'}</p>
                 <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(totalPayableCR, currency)}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'अवधि में लंबित बिल' : 'Pending Bills (Period)'}</p>
                 <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{pendingBills.length}</p>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
+            <div className="shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <Users className="w-4 h-4 text-amber-500" />
                 <span>{isHindi ? 'पार्टी एवं बिल-वार बकाया रिपोर्ट (Customer & Vendor Outstanding)' : 'Customer & Vendor Outstanding Details'}</span>
@@ -1778,9 +1778,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </div>
 
             {outstandingSubTab === 'PARTY_WISE' ? (
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+              <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
                 <table className="w-full text-left text-xs">
-                  <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                     <tr>
                       <th className="p-3">{isHindi ? 'पार्टी नाम' : 'Party Name'}</th>
                       <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -1846,9 +1846,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 </table>
               </div>
             ) : (
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+              <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
                 <table className="w-full text-left text-xs">
-                  <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                     <tr>
                       <th className="p-3">{isHindi ? 'बिल नं.' : 'Bill / Invoice #'}</th>
                       <th className="p-3">{isHindi ? 'तिथि' : 'Date'}</th>
@@ -1947,34 +1947,34 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 5. GST RETURN SUMMARY (Full CGST/SGST/IGST Split + Transaction Table) */}
         {activeReport === 'GST' && (
-          <div className="space-y-4">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <FileCheck2 className="w-4 h-4 text-emerald-500" />
               <span>{isHindi ? 'जीएसटी विवरणी समरी (GSTR-1 & GSTR-3B Tax Liability)' : 'GST Returns Summary (GSTR-1 & GSTR-3B)'}</span>
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-mono">
-              <div className="p-4 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-2">
+            <div className="shrink-0 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
+              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">{isHindi ? '1. आउटवर्ड सप्लाई टैक्स (Output GST)' : 'Outward Sales GST (GSTR-1)'}</p>
                 <p className="text-lg font-bold text-emerald-500">{formatCurrency(gstStats.totalOutTax, currency)}</p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
                   <span>CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outCgst, currency)}</b></span>
                   <span>SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outSgst, currency)}</b></span>
                   <span>IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outIgst, currency)}</b></span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-2">
+              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">{isHindi ? '2. इनपुट टैक्स क्रेडिट (Eligible ITC)' : 'Inward Purchase ITC (GSTR-2B)'}</p>
                 <p className="text-lg font-bold text-rose-500">{formatCurrency(gstStats.totalInTax, currency)}</p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
                   <span>CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inCgst, currency)}</b></span>
                   <span>SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inSgst, currency)}</b></span>
                   <span>IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inIgst, currency)}</b></span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-2">
+              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">
                   {gstStats.netTaxPayable > 0
                     ? (isHindi ? '3. शुद्ध देय जीएसटी (Net Payable)' : 'Net GST Cash Payable')
@@ -1983,7 +1983,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 <p className="text-lg font-bold text-amber-500">
                   {formatCurrency(gstStats.netTaxPayable > 0 ? gstStats.netTaxPayable : gstStats.itcCarryForward, currency)}
                 </p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
                   <span>Net CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netCgst, currency)}</b></span>
                   <span>Net SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netSgst, currency)}</b></span>
                   <span>Net IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netIgst, currency)}</b></span>
@@ -1991,9 +1991,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
             </div>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल / इनवॉइस सं.' : 'Doc No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -2054,13 +2054,13 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 6. STOCK & INVENTORY VALUATION */}
         {activeReport === 'STOCK' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल आइटम (SKUs)' : 'Total Items'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{filteredItems.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल स्टॉक यूनिट्स' : 'Total Units in Hand'}</p>
                 <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{stockTotalUnits}</p>
               </div>
@@ -2073,13 +2073,13 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   subtitle: periodLabel,
                   accInventoryOpening: plStats.openingStock
                 })}
-                className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] hover:border-emerald-500/50 text-left transition cursor-pointer"
+                className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)] hover:border-emerald-500/50 text-left transition cursor-pointer"
                 title={isHindi ? 'सभी आइटम का विस्तृत मूल्यांकन देखें' : 'Click to view item-wise stock valuation'}
               >
                 <p className="text-[var(--text-muted)] underline decoration-[var(--border-subtle)]">{isHindi ? 'क्रय स्टॉक वैल्यू (Cost)' : 'Stock Cost Value'}</p>
                 <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(stockCostValue, currency)}</p>
               </button>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'अनुमानित बिक्री मूल्य' : 'Potential Sales Value'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5 flex items-center gap-2 flex-wrap">
                   <span>{formatCurrency(stockSalesValue, currency)}</span>
@@ -2092,14 +2092,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
             </div>
 
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <Package className="w-4 h-4 text-indigo-500" />
               <span>{isHindi ? 'इन्वेंट्री एवं स्टॉक मूल्यांकन (Stock Inventory Valuation)' : 'Stock Valuation & Physical Inventory'}</span>
             </h3>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'आइटम कोड' : 'Code'}</th>
                     <th className="p-3">{isHindi ? 'आइटम नाम व श्रेणी' : 'Item Name & Category'}</th>
@@ -2159,7 +2159,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   )}
                 </tbody>
                 {filteredItems.length > 0 && (
-                  <tfoot className="hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
+                  <tfoot className="sticky bottom-0 z-10 hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
                     <tr>
                       <td colSpan={3} className="p-3 font-sans">{isHindi ? 'कुल स्टॉक मूल्य (Total Valuation)' : 'Total Stock Valuation'}</td>
                       <td className="p-3 text-right text-indigo-500">{stockTotalUnits}</td>
@@ -2175,13 +2175,13 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 7. PROFIT & LOSS SUMMARY (Full Trading + Indirect Expense Ledger Breakdown) */}
         {activeReport === 'PROFIT_LOSS' && (
-          <div className="space-y-4">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <PieChart className="w-4 h-4 text-emerald-500" />
               <span>{isHindi ? 'लाभ-हानि खाता एवं वित्तीय सारांश (P&L Statement)' : 'Profit & Loss Statement Summary'}</span>
             </h3>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs font-mono">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs font-mono content-start">
               {/* Trading & Gross Profit Account */}
               <div className="p-5 rounded-2xl hv-elevated border border-[var(--border-subtle)] space-y-2">
                 <p className="font-sans text-xs font-extrabold uppercase tracking-wider text-indigo-500 border-b border-[var(--border-subtle)] pb-2 flex items-center justify-between">
@@ -2361,25 +2361,25 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
         {/* 8. DEBIT & CREDIT NOTES REPORT */}
         {activeReport === 'DEBIT_CREDIT_NOTES' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल नोट्स' : 'Total Notes'}</p>
                 <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{debitCreditNotes.length}</p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'डेबिट नोट्स (Purchase Return)' : 'Debit Notes Total'}</p>
                 <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.filter(n => n.type === 'DEBIT_NOTE').reduce((s, n) => s + n.grandTotal, 0), currency)}
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'क्रेडिट नोट्स (Sales Return)' : 'Credit Notes Total'}</p>
                 <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.filter(n => n.type === 'CREDIT_NOTE').reduce((s, n) => s + n.grandTotal, 0), currency)}
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल टैक्स समायोजन' : 'Total Tax Adjusted'}</p>
                 <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.reduce((s, n) => s + n.totalTax, 0), currency)}
@@ -2387,14 +2387,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
             </div>
 
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <ArrowRightLeft className="w-4 h-4 text-amber-500" />
               <span>{isHindi ? 'डेबिट व क्रेडिट नोट रजिस्टर (Debit & Credit Notes Log)' : 'Debit & Credit Notes Register'}</span>
             </h3>
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead className="hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-3">{isHindi ? 'नोट सं.' : 'Note No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>

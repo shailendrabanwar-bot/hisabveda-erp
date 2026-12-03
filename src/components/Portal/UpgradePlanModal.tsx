@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowRight,
@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import { LicenseEdition, LicenseValidity, PortalOrder } from '../../types';
 import {
+  CheckoutPaymentConfig,
+  fetchPublicPaymentConfig,
   formatInrAmount,
   getPlanPriceInr,
+  loadCachedPaymentConfig,
   OFFICIAL_RECEIPT_ISSUER,
   PORTAL_PLAN_CATALOG,
 } from '../../utils/customerPortal';
@@ -57,20 +60,50 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [createdOrder, setCreatedOrder] = useState<PortalOrder | null>(null);
+  const [paymentConfig, setPaymentConfig] = useState<CheckoutPaymentConfig>(() =>
+    loadCachedPaymentConfig()
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void fetchPublicPaymentConfig().then((cfg) => {
+      if (active) setPaymentConfig(cfg);
+    });
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<CheckoutPaymentConfig>).detail;
+      if (detail) setPaymentConfig(detail);
+    };
+    window.addEventListener('hv_payment_config_updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('hv_payment_config_updated', onUpdated);
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const amountInr = getPlanPriceInr(selectedEdition, selectedValidity);
   const planMeta = PORTAL_PLAN_CATALOG[selectedEdition];
-  const upiUri = `upi://pay?pa=${OFFICIAL_RECEIPT_ISSUER.upiId}&pn=${encodeURIComponent(
-    OFFICIAL_RECEIPT_ISSUER.upiPayeeName
-  )}&am=${amountInr}&cu=INR&tn=${encodeURIComponent(
-    `HisabVeda ${planMeta.title} ${selectedValidity}`
-  )}`;
+  const configuredUpiId = paymentConfig.upiId.trim();
+  const configuredQrDataUrl = paymentConfig.upiQrImageDataUrl.trim();
+  const hasConfiguredUpi = Boolean(configuredUpiId || configuredQrDataUrl);
+  const payeeDisplayName = paymentConfig.upiPayeeName.trim() || OFFICIAL_RECEIPT_ISSUER.issuerName;
+  const rzpKey =
+    paymentConfig.razorpayKeyId.trim() ||
+    ((import.meta as any).env?.VITE_RAZORPAY_KEY_ID || '').trim();
+  const upiUri = configuredUpiId
+    ? `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
+        payeeDisplayName
+      )}&am=${amountInr}&cu=INR&tn=${encodeURIComponent(
+        `HisabVeda ${planMeta.title} ${selectedValidity}`
+      )}`
+    : '';
 
   const handleCopyUpi = async () => {
+    if (!configuredUpiId) return;
     try {
-      await navigator.clipboard.writeText(OFFICIAL_RECEIPT_ISSUER.upiId);
+      await navigator.clipboard.writeText(configuredUpiId);
       setUpiCopied(true);
       setTimeout(() => setUpiCopied(false), 2000);
     } catch {
@@ -81,8 +114,8 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (paymentMethod === 'UPI' && paymentRef.trim().length < 4) {
-      setErrorMsg('Please enter your UPI UTR / Transaction Reference ID or choose Request Direct Invoice.');
+    if (paymentMethod === 'UPI' && hasConfiguredUpi && paymentRef.trim().length < 4) {
+      setErrorMsg('Please enter your UPI UTR / Transaction Reference ID or choose Request Callback.');
       return;
     }
     setSubmitting(true);
@@ -174,7 +207,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                   className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  <span>Confirm on WhatsApp (+91 7489655303)</span>
+                  <span>Confirm on WhatsApp ({OFFICIAL_RECEIPT_ISSUER.phone})</span>
                 </a>
                 <button
                   type="button"
@@ -284,93 +317,145 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                       <Sparkles className="w-4 h-4 text-indigo-600" />
                       <span>Instant Online Upgrade via Razorpay</span>
                     </div>
-                    <p className="text-slate-600 leading-relaxed">
-                      Pay securely with UPI, Card, NetBanking, or Wallet. Your portal upgrade order and license certificate will be marked Paid instantly.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setSubmitting(true);
-                        try {
-                          const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || 'rzp_live_default';
-                          const loaded = await new Promise((res) => {
-                            if ((window as any).Razorpay) return res(true);
-                            const s = document.createElement('script');
-                            s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-                            s.onload = () => res(true);
-                            s.onerror = () => res(false);
-                            document.body.appendChild(s);
-                          });
-                          if (!loaded) {
-                            setErrorMsg('Unable to load Razorpay SDK. Please use UPI QR Code mode.');
-                            setSubmitting(false);
-                            return;
-                          }
-                          const rzp = new (window as any).Razorpay({
-                            key: rzpKey,
-                            amount: amountInr * 100,
-                            currency: 'INR',
-                            name: 'HisabVeda Infotech',
-                            description: `HisabVeda ERP - ${planMeta.title} (${selectedValidity})`,
-                            handler: async (response: any) => {
-                              const refId = response.razorpay_payment_id || 'RZP-PAID';
-                              const order = await onSubmitUpgradeOrder({
-                                edition: selectedEdition,
-                                validity: selectedValidity,
-                                paymentMethod: 'RAZORPAY',
-                                paymentReference: refId,
+                    {rzpKey ? (
+                      <>
+                        <p className="text-slate-600 leading-relaxed">
+                          Pay securely with UPI, Card, NetBanking, or Wallet. Your portal upgrade order and license certificate will be recorded automatically.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setSubmitting(true);
+                            try {
+                              const loaded = await new Promise((res) => {
+                                if ((window as any).Razorpay) return res(true);
+                                const s = document.createElement('script');
+                                s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                                s.onload = () => res(true);
+                                s.onerror = () => res(false);
+                                document.body.appendChild(s);
                               });
-                              setCreatedOrder(order);
+                              if (!loaded) {
+                                setErrorMsg('Unable to load Razorpay SDK. Please use WhatsApp payment link or Request Callback.');
+                                setSubmitting(false);
+                                return;
+                              }
+                              const rzp = new (window as any).Razorpay({
+                                key: rzpKey,
+                                amount: amountInr * 100,
+                                currency: 'INR',
+                                name: 'HisabVeda Infotech',
+                                description: `HisabVeda ERP - ${planMeta.title} (${selectedValidity})`,
+                                handler: async (response: any) => {
+                                  const refId = response.razorpay_payment_id || 'RZP-PAID';
+                                  const order = await onSubmitUpgradeOrder({
+                                    edition: selectedEdition,
+                                    validity: selectedValidity,
+                                    paymentMethod: 'RAZORPAY',
+                                    paymentReference: refId,
+                                  });
+                                  setCreatedOrder(order);
+                                  setSubmitting(false);
+                                },
+                                prefill: {
+                                  name: defaultCustomerName,
+                                  email: defaultEmail,
+                                  contact: defaultPhone,
+                                },
+                                theme: { color: '#4f46e5' },
+                              });
+                              rzp.open();
+                            } catch (err: any) {
+                              setErrorMsg(err?.message || 'Razorpay payment error');
                               setSubmitting(false);
-                            },
-                            prefill: {
-                              name: defaultCustomerName,
-                              email: defaultEmail,
-                              contact: defaultPhone,
-                            },
-                            theme: { color: '#4f46e5' }
-                          });
-                          rzp.open();
-                        } catch (err: any) {
-                          setErrorMsg(err?.message || 'Razorpay payment error');
-                          setSubmitting(false);
-                        }
-                      }}
-                      className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                      <span>Pay {formatInrAmount(amountInr)} Securely Now</span>
-                    </button>
+                            }
+                          }}
+                          className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                          <span>Pay {formatInrAmount(amountInr)} Securely Now</span>
+                        </button>
+                      </>
+                    ) : (
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2 text-amber-950">
+                        <p className="font-semibold">
+                          Contact +91 8109955303 on WhatsApp for instant payment link.
+                        </p>
+                        <a
+                          href={`https://wa.me/${OFFICIAL_RECEIPT_ISSUER.whatsappNumber}?text=${encodeURIComponent(
+                            `Hello HisabVeda Team, please share an instant payment link for ${planMeta.title} (${selectedValidity} - ${formatInrAmount(amountInr)}). Account: ${defaultEmail}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Message on WhatsApp (+91 8109955303)</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {paymentMethod === 'UPI' && (
-                  <div className="flex flex-col sm:flex-row items-center gap-4 bg-white border border-slate-200 rounded-xl p-4">
-                    <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
-                      <QRCodeSVG value={upiUri} size={112} level="M" />
+                  hasConfiguredUpi ? (
+                    <div className="flex flex-col sm:flex-row items-center gap-4 bg-white border border-slate-200 rounded-xl p-4">
+                      <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
+                        {configuredQrDataUrl ? (
+                          <img
+                            src={configuredQrDataUrl}
+                            alt="HisabVeda Bank UPI QR Code"
+                            className="w-28 h-28 object-contain rounded-lg"
+                          />
+                        ) : (
+                          <QRCodeSVG value={upiUri} size={112} level="M" />
+                        )}
+                      </div>
+                      <div className="space-y-2 text-xs flex-1">
+                        <div className="font-bold text-slate-900">
+                          Scan &amp; Pay {formatInrAmount(amountInr)} via GPay / PhonePe / Paytm
+                        </div>
+                        {configuredUpiId && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <code className="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-slate-900 font-semibold">
+                              {configuredUpiId}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={handleCopyUpi}
+                              className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              {upiCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              <span>{upiCopied ? 'Copied' : 'Copy UPI'}</span>
+                            </button>
+                          </div>
+                        )}
+                        <p className="text-[11px] text-slate-500">
+                          Payee: {payeeDisplayName} ({OFFICIAL_RECEIPT_ISSUER.issuerName})
+                        </p>
+                      </div>
                     </div>
-                    <div className="space-y-2 text-xs flex-1">
-                      <div className="font-bold text-slate-900">
-                        Scan &amp; Pay {formatInrAmount(amountInr)} via GPay / PhonePe / Paytm
+                  ) : (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2.5 text-xs text-amber-950">
+                      <div className="font-extrabold text-slate-900">
+                        Instant UPI Payment Link via Official Desk
                       </div>
-                      <div className="flex items-center gap-2">
-                        <code className="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-slate-900 font-semibold">
-                          {OFFICIAL_RECEIPT_ISSUER.upiId}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={handleCopyUpi}
-                          className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          {upiCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          <span>{upiCopied ? 'Copied' : 'Copy UPI'}</span>
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        Payee: {OFFICIAL_RECEIPT_ISSUER.upiPayeeName} ({OFFICIAL_RECEIPT_ISSUER.issuerName})
+                      <p className="font-semibold text-amber-900">
+                        Contact +91 8109955303 on WhatsApp for instant payment link.
                       </p>
+                      <a
+                        href={`https://wa.me/${OFFICIAL_RECEIPT_ISSUER.whatsappNumber}?text=${encodeURIComponent(
+                          `Hello HisabVeda Team, please send the UPI QR / instant payment link for ${planMeta.title} (${selectedValidity} - ${formatInrAmount(amountInr)}). Email: ${defaultEmail}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Get Instant Payment Link on WhatsApp (+91 8109955303)</span>
+                      </a>
                     </div>
-                  </div>
+                  )
                 )}
 
                 {paymentMethod === 'BANK_TRANSFER' && (

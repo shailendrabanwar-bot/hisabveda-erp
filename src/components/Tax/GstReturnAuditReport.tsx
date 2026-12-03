@@ -640,9 +640,9 @@ export const GstReturnAuditReport: React.FC<GstReturnAuditReportProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[55vh]">
           <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-            <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3">{isHindi ? 'माह' : 'Period'}</th>
                 <th className="p-3 text-right">{isHindi ? 'बुक्स बिक्री कर' : 'Books Sales Tax'}</th>

@@ -502,10 +502,10 @@ export const BulkImportUtility: React.FC<BulkImportUtilityProps> = ({
             </button>
           </div>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl overflow-x-auto max-h-60">
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl overflow-auto max-h-60">
             {importType === 'ITEMS' ? (
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-sm">
                   <tr className="hv-surface border-b border-[var(--border-primary)] text-[var(--text-muted)] font-bold text-[11px] uppercase">
                     <th className="p-2.5">Code</th>
                     <th className="p-2.5">Item Name</th>
@@ -534,7 +534,7 @@ export const BulkImportUtility: React.FC<BulkImportUtilityProps> = ({
               </table>
             ) : (
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-sm">
                   <tr className="hv-surface border-b border-[var(--border-primary)] text-[var(--text-muted)] font-bold text-[11px] uppercase">
                     <th className="p-2.5">Code</th>
                     <th className="p-2.5">Party Name</th>

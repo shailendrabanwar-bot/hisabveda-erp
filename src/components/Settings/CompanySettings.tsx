@@ -380,9 +380,9 @@ FOLDER CONTENTS:
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto text-[var(--text-primary)] text-xs">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 max-w-4xl mx-auto w-full md:overflow-hidden text-[var(--text-primary)] text-xs">
       {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between hv-surface p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg gap-4">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg gap-4">
         <div>
           <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
             <Settings className="w-5 h-5 text-indigo-500" />
@@ -429,7 +429,7 @@ FOLDER CONTENTS:
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
         <button
           onClick={() => setActiveTab('profile')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
@@ -505,6 +505,7 @@ FOLDER CONTENTS:
         )}
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-6">
       {/* Tab 1: Company & Bank Profile */}
       {(activeTab === 'profile' || (!rbac.canManageUsersAndPin && (activeTab === 'security' || activeTab === 'downloads')) || (!rbac.canImportData && activeTab === 'import')) && (
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -2276,6 +2277,7 @@ FOLDER CONTENTS:
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

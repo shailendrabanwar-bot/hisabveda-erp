@@ -772,7 +772,7 @@ export function createFreshAppData(
         email: userEmail || 'support@hisabveda.com',
         state: 'Madhya Pradesh',
         stateCode: '23',
-        upiId: '8109955303@upi',
+        upiId: '',
         ...(companyId ? { id: companyId } : {}),
       },
       license: {

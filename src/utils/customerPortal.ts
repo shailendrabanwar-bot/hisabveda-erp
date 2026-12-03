@@ -51,8 +51,8 @@ export const OFFICIAL_RECEIPT_ISSUER = {
   phone: '+91 8109955303',
   website: 'https://hisabveda.com',
   contactLine: '+91 8109955303 | Website: https://hisabveda.com',
-  upiId: '8109955303@upi',
-  upiPayeeName: 'Shailendra Banwar',
+  upiId: '',
+  upiPayeeName: 'HisabVeda Infotech',
   whatsappNumber: '918109955303',
 } as const;
 
@@ -155,6 +155,188 @@ export function saveIssuerGstinSetting(gstin: string): string {
     }
   }
   return clean;
+}
+
+export interface CheckoutPaymentConfig {
+  id: 'checkoutPayment';
+  upiId: string;
+  upiPayeeName: string;
+  upiQrImageDataUrl: string;
+  razorpayKeyId: string;
+  updatedAtMs: number;
+  updatedAtIso: string;
+}
+
+const CHECKOUT_PAYMENT_STORAGE_KEY = 'hv_checkout_payment_config_v1';
+
+export function getDefaultCheckoutPaymentConfig(): CheckoutPaymentConfig {
+  return {
+    id: 'checkoutPayment',
+    upiId: '',
+    upiPayeeName: OFFICIAL_RECEIPT_ISSUER.issuerName,
+    upiQrImageDataUrl: '',
+    razorpayKeyId: '',
+    updatedAtMs: 0,
+    updatedAtIso: '',
+  };
+}
+
+function sanitizeUpiIdValue(raw: unknown): string {
+  const val = typeof raw === 'string' ? raw.trim().slice(0, 120) : '';
+  if (!val || val.toLowerCase() === '8109955303@upi') return '';
+  return val;
+}
+
+export function loadCachedPaymentConfig(): CheckoutPaymentConfig {
+  const fallback = getDefaultCheckoutPaymentConfig();
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(CHECKOUT_PAYMENT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<CheckoutPaymentConfig>;
+    return {
+      id: 'checkoutPayment',
+      upiId: sanitizeUpiIdValue(parsed.upiId),
+      upiPayeeName:
+        typeof parsed.upiPayeeName === 'string' && parsed.upiPayeeName.trim()
+          ? parsed.upiPayeeName.trim().slice(0, 120)
+          : OFFICIAL_RECEIPT_ISSUER.issuerName,
+      upiQrImageDataUrl:
+        typeof parsed.upiQrImageDataUrl === 'string' &&
+        parsed.upiQrImageDataUrl.startsWith('data:image/')
+          ? parsed.upiQrImageDataUrl.slice(0, 262144)
+          : '',
+      razorpayKeyId:
+        typeof parsed.razorpayKeyId === 'string' ? parsed.razorpayKeyId.trim().slice(0, 100) : '',
+      updatedAtMs: Number(parsed.updatedAtMs) || 0,
+      updatedAtIso: typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : '',
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function cachePaymentConfigLocally(cfg: CheckoutPaymentConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(CHECKOUT_PAYMENT_STORAGE_KEY, JSON.stringify(cfg));
+    window.dispatchEvent(new CustomEvent('hv_payment_config_updated', { detail: cfg }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchPublicPaymentConfig(): Promise<CheckoutPaymentConfig> {
+  const cached = loadCachedPaymentConfig();
+  if (isFirestoreQuotaPaused()) return cached;
+  try {
+    const snap = await getDoc(doc(db, 'siteSettings', 'checkoutPayment'));
+    if (!snap.exists()) return cached;
+    const data = snap.data() || {};
+    const cfg: CheckoutPaymentConfig = {
+      id: 'checkoutPayment',
+      upiId: sanitizeUpiIdValue(data.upiId),
+      upiPayeeName:
+        typeof data.upiPayeeName === 'string' && data.upiPayeeName.trim()
+          ? data.upiPayeeName.trim().slice(0, 120)
+          : OFFICIAL_RECEIPT_ISSUER.issuerName,
+      upiQrImageDataUrl:
+        typeof data.upiQrImageDataUrl === 'string' &&
+        data.upiQrImageDataUrl.startsWith('data:image/')
+          ? data.upiQrImageDataUrl.slice(0, 262144)
+          : '',
+      razorpayKeyId:
+        typeof data.razorpayKeyId === 'string' ? data.razorpayKeyId.trim().slice(0, 100) : '',
+      updatedAtMs: Number(data.updatedAtMs) || Date.now(),
+      updatedAtIso: typeof data.updatedAtIso === 'string' ? data.updatedAtIso : '',
+    };
+    cachePaymentConfigLocally(cfg);
+    return cfg;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    return cached;
+  }
+}
+
+export async function savePublicPaymentConfigAsAdmin(params: {
+  upiId: string;
+  upiPayeeName: string;
+  upiQrImageDataUrl?: string;
+  razorpayKeyId?: string;
+}): Promise<CheckoutPaymentConfig> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const now = Date.now();
+  const payload: CheckoutPaymentConfig = {
+    id: 'checkoutPayment',
+    upiId: sanitizeUpiIdValue(params.upiId),
+    upiPayeeName:
+      params.upiPayeeName.trim().slice(0, 120) || OFFICIAL_RECEIPT_ISSUER.issuerName,
+    upiQrImageDataUrl:
+      params.upiQrImageDataUrl && params.upiQrImageDataUrl.startsWith('data:image/')
+        ? params.upiQrImageDataUrl.slice(0, 262144)
+        : '',
+    razorpayKeyId: (params.razorpayKeyId || '').trim().slice(0, 100),
+    updatedAtMs: now,
+    updatedAtIso: new Date(now).toISOString(),
+  };
+
+  const path = 'siteSettings/checkoutPayment';
+  try {
+    await setDoc(doc(db, 'siteSettings', 'checkoutPayment'), payload);
+    cachePaymentConfigLocally(payload);
+    return payload;
+  } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      void pauseFirestoreForQuota();
+    }
+    throw handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function compressQrImageToDataUrl(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Unable to read QR image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid QR image file.'));
+    el.src = dataUrl;
+  });
+
+  const maxSide = 440;
+  const scale = Math.min(1, maxSide / Math.max(img.width || maxSide, img.height || maxSide));
+  const targetW = Math.max(120, Math.round((img.width || maxSide) * scale));
+  const targetH = Math.max(120, Math.round((img.height || maxSide) * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas context unavailable for QR resize.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  let out = canvas.toDataURL('image/png');
+  if (out.length > 220000) {
+    out = canvas.toDataURL('image/jpeg', 0.85);
+  }
+  if (out.length > 255000) {
+    out = canvas.toDataURL('image/jpeg', 0.7);
+  }
+  if (out.length > 260000) {
+    throw new Error('QR image is too large even after compression. Please upload a smaller QR image.');
+  }
+  return out;
 }
 
 export function sanitizeFirestoreId(raw: string, prefix = 'rec'): string {

@@ -131,9 +131,9 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 max-w-7xl mx-auto w-full md:overflow-hidden">
       {/* Top Banner Header */}
-      <div className="hv-surface border rounded-2xl p-5 shadow-xl">
+      <div className="shrink-0 hv-surface border rounded-2xl p-4 shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl hv-pill-indigo border flex items-center justify-center shadow-sm">
@@ -229,7 +229,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="hv-surface border rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="shrink-0 hv-surface border rounded-2xl p-3.5 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
         {/* Search Input */}
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
@@ -267,8 +267,8 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       </div>
 
       {/* Chronological Audit Trail List / Table */}
-      <div className="hv-surface border rounded-2xl shadow-xl overflow-hidden">
-        <div className="p-4 border-b border-[var(--border-primary)] flex items-center justify-between bg-[var(--bg-elevated)]">
+      <div className="flex-1 min-h-0 flex flex-col hv-surface border rounded-2xl shadow-xl overflow-hidden">
+        <div className="shrink-0 p-3.5 md:p-4 border-b border-[var(--border-primary)] flex items-center justify-between bg-[var(--bg-elevated)]">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-indigo-500" />
             <h3 className="font-bold text-sm text-[var(--text-primary)]">
@@ -289,7 +289,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
             <p className="text-xs text-[var(--text-muted)]">{isHindi ? 'अपनी खोज फ़िल्टर बदलें' : 'Try adjusting your search filter or add a manual entry'}</p>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-primary)]">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border-primary)]">
             {filteredLogs.map((log) => (
               <div 
                 key={log.id} 

@@ -20,8 +20,10 @@ import {
   AlertCircle,
   GitMerge,
   Sparkles,
-  X
+  X,
+  FileSpreadsheet
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { AppData, Account, AccountCategory, AccountGroup, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { calculateAccountBalances, calculatePartyOutstanding } from '../../utils/accounting';
@@ -308,6 +310,116 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
     printHtmlDocument(html);
   };
 
+  // Export Chart of Accounts to Clean Tabular Excel (.xlsx)
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+  const handleExportChartOfAccountsExcel = () => {
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Primary & Sub-Groups Summary
+    const groupHeaders = [
+      'Group Name',
+      'Parent Group',
+      'Category',
+      'Ledgers Count',
+      'Opening Balance',
+      'Opening Dr/Cr',
+      'Current Net Balance',
+      'Current Dr/Cr'
+    ];
+    const groupRows: (string | number)[][] = Array.from(groupedMap.entries()).map(([groupName, accs]) => {
+      const matchedGroupObj = allGroups.find(g => g.name === groupName || g.id === groupName);
+      const grpCat = accs[0]?.category || matchedGroupObj?.category || 'EXPENSE';
+      let openSigned = 0;
+      let netSigned = 0;
+      accs.forEach(acc => {
+        openSigned += acc.balanceType === 'CR' ? -(acc.openingBalance || 0) : (acc.openingBalance || 0);
+        const b = balancesMap.get(acc.id);
+        if (b) {
+          netSigned += b.balanceType === 'CR' ? -b.netBalance : b.netBalance;
+        }
+      });
+      return [
+        groupName,
+        matchedGroupObj?.parentGroupName || '',
+        grpCat,
+        accs.length,
+        round2(Math.abs(openSigned)),
+        openSigned >= 0 ? 'DR' : 'CR',
+        round2(Math.abs(netSigned)),
+        netSigned >= 0 ? 'DR' : 'CR'
+      ];
+    });
+    const wsGroups = XLSX.utils.aoa_to_sheet([groupHeaders, ...groupRows]);
+    wsGroups['!cols'] = [{ wch: 30 }, { wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, wsGroups, 'Groups_Summary');
+
+    // Sheet 2: Detailed Ledgers & Party Sub-Ledgers
+    const ledgerHeaders = [
+      'Code',
+      'Ledger / Party Name',
+      'Record Kind',
+      'Category',
+      'Primary / Main Group',
+      'Sub-Group / Sub-Category',
+      'Bank A/c / GSTIN',
+      'Opening Balance',
+      'Opening Dr/Cr',
+      'Current Net Balance',
+      'Current Dr/Cr'
+    ];
+    const ledgerRows: (string | number)[][] = [];
+    Array.from(groupedMap.entries()).forEach(([groupName, accs]) => {
+      accs.forEach(acc => {
+        const balInfo = balancesMap.get(acc.id);
+        ledgerRows.push([
+          acc.code,
+          acc.name,
+          'LEDGER',
+          acc.category,
+          acc.mainGroup || groupName,
+          acc.subCategory || '',
+          acc.accountNumber || '',
+          round2(acc.openingBalance || 0),
+          acc.balanceType || 'DR',
+          round2(balInfo?.netBalance || 0),
+          balInfo?.balanceType || 'DR'
+        ]);
+      });
+
+      const grpLower = groupName.toLowerCase();
+      const isDebtorsGroup = grpLower.includes('debtor') || grpLower.includes('receivable');
+      const isCreditorsGroup = grpLower.includes('creditor') || grpLower.includes('payable');
+      if (isDebtorsGroup || isCreditorsGroup) {
+        const partyList = isDebtorsGroup
+          ? data.parties.filter(p => (p.type === 'CUSTOMER' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())))
+          : data.parties.filter(p => (p.type === 'VENDOR' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())));
+        partyList.forEach(p => {
+          const out = calculatePartyOutstanding(p, data);
+          ledgerRows.push([
+            p.code,
+            p.name,
+            isDebtorsGroup ? 'CUSTOMER_PARTY' : 'VENDOR_PARTY',
+            isDebtorsGroup ? 'ASSET' : 'LIABILITY',
+            groupName,
+            'Party Sub-Ledger',
+            p.gstin || '',
+            round2(p.openingBalance || 0),
+            p.balanceType || 'DR',
+            round2(out.netBalance || 0),
+            out.balanceType
+          ]);
+        });
+      }
+    });
+    const wsLedgers = XLSX.utils.aoa_to_sheet([ledgerHeaders, ...ledgerRows]);
+    wsLedgers['!cols'] = [{ wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 14 }, { wch: 24 }, { wch: 24 }, { wch: 20 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, wsLedgers, 'Ledgers_&_Parties');
+
+    const safeCompany = (data.company.name || 'Company').replace(/\s+/g, '_');
+    XLSX.writeFile(wb, `Chart_Of_Accounts_${safeCompany}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
   // Handle Save New Group or Sub-Group
   const handleSaveGroup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,13 +566,24 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
           )}
 
           {perms.canExportData && (
-            <button
-              onClick={handlePrintChartOfAccounts}
-              className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-emerald-500 border border-emerald-500/40 font-bold text-xs px-3.5 py-2.5 rounded-xl transition"
-            >
-              <Printer className="w-4 h-4 text-emerald-500" />
-              <span>{isHindi ? 'प्रिंट खाता सूची' : 'Print Master Chart'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleExportChartOfAccountsExcel}
+                className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>{isHindi ? 'Excel (.xlsx) एक्सपोर्ट' : 'Export Excel (.xlsx)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintChartOfAccounts}
+                className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-emerald-500 border border-emerald-500/40 font-bold text-xs px-3.5 py-2.5 rounded-xl transition cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-emerald-500" />
+                <span>{isHindi ? 'प्रिंट खाता सूची' : 'Print Master Chart'}</span>
+              </button>
+            </>
           )}
 
           {perms.canCreateEditVouchers && (
@@ -777,7 +900,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
               </div>
 
               {/* Sub-Ledgers Table */}
-              <div className="overflow-x-auto">
+              <div className="overflow-auto max-h-[420px]">
                 <table className="w-full text-left text-sm text-[var(--text-secondary)]">
                   <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
                     <tr>

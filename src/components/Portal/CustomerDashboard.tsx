@@ -63,11 +63,14 @@ import {
 } from '../../types';
 import {
   buildMergedOrdersList,
+  CheckoutPaymentConfig,
+  compressQrImageToDataUrl,
   computeSelfServiceTransferQuota,
   createSupportTicket,
   createUpgradeOrderRequest,
   DesktopReleaseNoteItem,
   fetchDesktopReleasesList,
+  fetchPublicPaymentConfig,
   fetchUserDeviceTransferRequests,
   fetchUserOrders,
   fetchUserPortalLicenses,
@@ -78,12 +81,14 @@ import {
   listAllDeviceTransferRequestsForAdmin,
   listAllOrdersForAdmin,
   listAllSupportTicketsForAdmin,
+  loadCachedPaymentConfig,
   normalizePortalEntityName,
   OFFICIAL_RECEIPT_ISSUER,
   PORTAL_PLAN_CATALOG,
   replySupportTicketAsAdmin,
   resolveOwnSupportTicket,
   reviewDeviceTransferRequestAsAdmin,
+  savePublicPaymentConfigAsAdmin,
   saveUserPortalProfile,
   submitDeviceTransferRequest,
   updateOrderStatusAsAdmin,
@@ -296,6 +301,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   >({});
   const [adminTicketReplies, setAdminTicketReplies] = useState<Record<string, string>>({});
 
+  // Super Admin Checkout Payment & UPI QR Configuration
+  const [adminPaymentCfg, setAdminPaymentCfg] = useState<CheckoutPaymentConfig>(() =>
+    loadCachedPaymentConfig()
+  );
+  const [savingPaymentCfg, setSavingPaymentCfg] = useState(false);
+
   const showSuccessToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 3200);
@@ -362,14 +373,16 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     if (!isSuperAdmin || !firebaseUser.emailVerified) return;
     setLoadingAdminQueue(true);
     try {
-      const [allTransfers, allOrders, allTickets] = await Promise.all([
+      const [allTransfers, allOrders, allTickets, payCfg] = await Promise.all([
         listAllDeviceTransferRequestsForAdmin().catch(() => []),
         listAllOrdersForAdmin().catch(() => []),
         listAllSupportTicketsForAdmin().catch(() => []),
+        fetchPublicPaymentConfig().catch(() => loadCachedPaymentConfig()),
       ]);
       setAdminTransfers(allTransfers);
       setAdminOrders(allOrders);
       setAdminTickets(allTickets);
+      setAdminPaymentCfg(payCfg);
     } finally {
       setLoadingAdminQueue(false);
     }
@@ -2414,6 +2427,158 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           <span>ERP Admin Panel</span>
                         </button>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Admin Checkout Payment & UPI QR Settings */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-extrabold text-slate-900">
+                          Checkout UPI ID, Bank QR &amp; Razorpay Settings (hisabveda.com &amp; Portal)
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Leave UPI ID &amp; QR blank until your bank-linked UPI is ready—checkout will safely ask visitors to WhatsApp +91 8109955303 for an instant payment link.
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          adminPaymentCfg.upiId || adminPaymentCfg.upiQrImageDataUrl
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {adminPaymentCfg.upiId || adminPaymentCfg.upiQrImageDataUrl
+                          ? 'Active Bank UPI Configured'
+                          : 'WhatsApp Payment Link Mode'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Active Bank-Linked UPI ID
+                        </label>
+                        <input
+                          type="text"
+                          value={adminPaymentCfg.upiId}
+                          onChange={(e) =>
+                            setAdminPaymentCfg((prev) => ({ ...prev, upiId: e.target.value }))
+                          }
+                          placeholder="e.g. hisabveda@okhdfcbank (leave empty if unlinked)"
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          UPI Payee Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={adminPaymentCfg.upiPayeeName}
+                          onChange={(e) =>
+                            setAdminPaymentCfg((prev) => ({ ...prev, upiPayeeName: e.target.value }))
+                          }
+                          placeholder="HisabVeda Infotech"
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Razorpay Key ID (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={adminPaymentCfg.razorpayKeyId}
+                          onChange={(e) =>
+                            setAdminPaymentCfg((prev) => ({ ...prev, razorpayKeyId: e.target.value }))
+                          }
+                          placeholder="rzp_live_..."
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono text-slate-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
+                      <div className="flex items-center gap-3">
+                        {adminPaymentCfg.upiQrImageDataUrl ? (
+                          <img
+                            src={adminPaymentCfg.upiQrImageDataUrl}
+                            alt="Uploaded Bank UPI QR"
+                            className="w-16 h-16 object-contain rounded-lg border border-slate-300 bg-white p-1"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-[10px] text-slate-400 text-center px-1">
+                            No QR Uploaded
+                          </div>
+                        )}
+                        <div className="space-y-1">
+                          <div className="font-bold text-slate-800">Upload Bank UPI QR Image (Optional)</div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 font-semibold text-slate-700 cursor-pointer">
+                              <span>Choose QR Image</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const compressed = await compressQrImageToDataUrl(file);
+                                    setAdminPaymentCfg((prev) => ({
+                                      ...prev,
+                                      upiQrImageDataUrl: compressed,
+                                    }));
+                                  } catch (err: any) {
+                                    setPortalError(err?.message || 'Unable to process QR image.');
+                                  } finally {
+                                    e.target.value = '';
+                                  }
+                                }}
+                              />
+                            </label>
+                            {adminPaymentCfg.upiQrImageDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAdminPaymentCfg((prev) => ({ ...prev, upiQrImageDataUrl: '' }))
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold cursor-pointer"
+                              >
+                                Remove QR
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingPaymentCfg}
+                        onClick={async () => {
+                          setSavingPaymentCfg(true);
+                          setPortalError('');
+                          try {
+                            const saved = await savePublicPaymentConfigAsAdmin({
+                              upiId: adminPaymentCfg.upiId,
+                              upiPayeeName: adminPaymentCfg.upiPayeeName,
+                              upiQrImageDataUrl: adminPaymentCfg.upiQrImageDataUrl,
+                              razorpayKeyId: adminPaymentCfg.razorpayKeyId,
+                            });
+                            setAdminPaymentCfg(saved);
+                            showSuccessToast('Checkout UPI & QR settings saved globally for hisabveda.com & Portal.');
+                          } catch (err: any) {
+                            setPortalError(err?.message || 'Failed to save checkout payment settings.');
+                          } finally {
+                            setSavingPaymentCfg(false);
+                          }
+                        }}
+                        className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        {savingPaymentCfg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Save Payment Settings</span>
+                      </button>
                     </div>
                   </div>
 

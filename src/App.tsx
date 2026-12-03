@@ -4863,7 +4863,14 @@ export default function App() {
     activeTab === 'items' ||
     activeTab === 'parties' ||
     activeTab === 'ledger' ||
-    activeTab === 'statements';
+    activeTab === 'statements' ||
+    activeTab === 'mis-reports' ||
+    activeTab === 'tax' ||
+    activeTab === 'reconciliation' ||
+    activeTab === 'payroll' ||
+    activeTab === 'budgeting' ||
+    activeTab === 'audit' ||
+    activeTab === 'settings';
 
   return (
     <React.Suspense fallback={routeSuspenseFallback}>
@@ -5330,13 +5337,13 @@ export default function App() {
               style={workspaceScaleStyle}
             >
               {activeTab === 'reconciliation' && (
-                <div className="p-3 sm:p-4 md:p-6 pb-0 max-w-7xl mx-auto w-full">
+                <div className="p-3 sm:p-4 md:px-6 md:pt-4 pb-0 max-w-7xl mx-auto w-full shrink-0">
                   <AiComplianceCopilot data={fyData} isHindi={isHindi} mode="BANK" onNavigateTab={(tab) => navigateToTab(tab as NavTab)} />
                 </div>
               )}
 
               {activeTab === 'tax' && (
-                <div className="p-4 md:px-6 md:pt-6 pb-0">
+                <div className="p-4 md:px-6 md:pt-4 pb-0 shrink-0">
                   <AiComplianceCopilot data={fyData} isHindi={isHindi} mode="TAX" onNavigateTab={(tab) => navigateToTab(tab as NavTab)} />
                 </div>
               )}

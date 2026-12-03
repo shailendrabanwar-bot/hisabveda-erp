@@ -44,7 +44,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
     accountNumber: '50200012345678',
     ifscCode: 'HDFC0000123',
     branch: 'Misrod Branch, Bhopal',
-    upiId: '8109955303@upi',
+    upiId: '',
     currency: 'INR' as Currency,
     terms: '1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. charged if payment delayed beyond due date.'
   };

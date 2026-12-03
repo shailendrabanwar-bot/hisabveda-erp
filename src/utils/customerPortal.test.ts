@@ -4,6 +4,7 @@ import {
   buildMergedOrdersList,
   computeReceiptTaxSummary,
   computeSelfServiceTransferQuota,
+  getDefaultCheckoutPaymentConfig,
   getPlanPriceInr,
   normalizePortalEntityName,
   OFFICIAL_RECEIPT_ISSUER,
@@ -18,6 +19,16 @@ test('OFFICIAL_RECEIPT_ISSUER matches required HisabVeda Infotech details', () =
   );
   assert.ok(OFFICIAL_RECEIPT_ISSUER.contactLine.includes('+91 8109955303'));
   assert.ok(OFFICIAL_RECEIPT_ISSUER.contactLine.includes('https://hisabveda.com'));
+  assert.equal(OFFICIAL_RECEIPT_ISSUER.phone, '+91 8109955303');
+  assert.equal(OFFICIAL_RECEIPT_ISSUER.whatsappNumber, '918109955303');
+  assert.equal(OFFICIAL_RECEIPT_ISSUER.upiId, '');
+});
+
+test('getDefaultCheckoutPaymentConfig leaves UPI ID empty until configured in Admin Settings', () => {
+  const cfg = getDefaultCheckoutPaymentConfig();
+  assert.equal(cfg.upiId, '');
+  assert.notEqual(cfg.upiId.toLowerCase(), '8109955303@upi');
+  assert.equal(cfg.upiPayeeName, 'HisabVeda Infotech');
 });
 
 test('computeSelfServiceTransferQuota enforces max 2 resets per calendar year', () => {

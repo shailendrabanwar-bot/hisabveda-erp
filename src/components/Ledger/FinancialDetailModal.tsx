@@ -7,6 +7,7 @@ import {
   Layers,
   Receipt,
   ChevronRight,
+  ChevronDown,
   ArrowLeft,
   ArrowUpRight,
   Info,
@@ -14,7 +15,9 @@ import {
   Calendar,
   Pencil,
   Eye,
+  FileSpreadsheet,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import {
   Account,
   AppData,
@@ -32,6 +35,11 @@ import {
   LedgerStatementRow,
   MonthlyLedgerSummaryRow,
 } from '../../utils/accounting';
+import {
+  buildSubGroupHierarchy,
+  computePartyTreeSummaries,
+  round2,
+} from '../../utils/statementTree';
 
 export interface FinancialGroupLedgerRow {
   account: Account;
@@ -164,6 +172,18 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
   const [drillStack, setDrillStack] = useState<DrillStep[]>([{ kind: 'ROOT' }]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [groupViewMode, setGroupViewMode] = useState<'SUBGROUPS' | 'LEDGERS'>('SUBGROUPS');
+  const [expandedSubGroups, setExpandedSubGroups] = useState<Record<string, boolean>>({});
+  const [expandedLedgers, setExpandedLedgers] = useState<Record<string, boolean>>({});
+
+  const toggleSubGroup = (sgName: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedSubGroups((prev) => ({ ...prev, [sgName]: !prev[sgName] }));
+  };
+
+  const toggleLedgerChildren = (ledgerId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedLedgers((prev) => ({ ...prev, [ledgerId]: !prev[ledgerId] }));
+  };
 
   // Reset stack when root payload identity changes
   useEffect(() => {
@@ -171,6 +191,8 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
     setSearch('');
     setSelectedIndex(0);
     setGroupViewMode('SUBGROUPS');
+    setExpandedSubGroups({});
+    setExpandedLedgers({});
   }, [payload]);
 
   const currentStep = drillStack[drillStack.length - 1] || { kind: 'ROOT' };
@@ -337,10 +359,36 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
     );
   }, [liveGroupAccounts, payload.kind]);
 
+  const partyTreeMap = useMemo(() => computePartyTreeSummaries(data), [data]);
+
+  const treeSubGroups = useMemo(() => {
+    if (payload.kind !== 'GROUP_LEDGERS') return [];
+    const accs = liveGroupAccounts.map((r) => r.account);
+    return buildSubGroupHierarchy(accs, data, liveBalancesMap, partyTreeMap);
+  }, [payload.kind, liveGroupAccounts, data, liveBalancesMap, partyTreeMap]);
+
+  const expandAllTree = () => {
+    const nextSg: Record<string, boolean> = {};
+    const nextL: Record<string, boolean> = {};
+    treeSubGroups.forEach((sg) => {
+      nextSg[sg.name] = true;
+      sg.ledgers.forEach((l) => {
+        if (l.children.length > 0) nextL[l.id] = true;
+      });
+    });
+    setExpandedSubGroups(nextSg);
+    setExpandedLedgers(nextL);
+  };
+
+  const collapseAllTree = () => {
+    setExpandedSubGroups({});
+    setExpandedLedgers({});
+  };
+
   const showSubGroupSummary =
     currentStep.kind === 'ROOT' &&
     payload.kind === 'GROUP_LEDGERS' &&
-    subGroupRows.length > 1 &&
+    treeSubGroups.length > 0 &&
     groupViewMode === 'SUBGROUPS' &&
     !search.trim();
 
@@ -514,11 +562,11 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
         e.preventDefault();
         setSelectedIndex((prev) => Math.max(0, prev - 1));
       } else if (e.key === 'Enter') {
-        if (showSubGroupSummary && subGroupRows.length > 0) {
-          const sg = subGroupRows[Math.min(selectedIndex, subGroupRows.length - 1)];
+        if (showSubGroupSummary && treeSubGroups.length > 0) {
+          const sg = treeSubGroups[Math.min(selectedIndex, treeSubGroups.length - 1)];
           if (sg) {
             e.preventDefault();
-            pushStep({ kind: 'SUB_GROUP_LEDGERS', subGroupName: sg.subGroupName });
+            pushStep({ kind: 'SUB_GROUP_LEDGERS', subGroupName: sg.name });
           }
         } else if (
           (currentStep.kind === 'ROOT' || currentStep.kind === 'SUB_GROUP_LEDGERS') &&
@@ -669,6 +717,178 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    let wsData: any[][] = [];
+    let sheetName = 'Report Breakdown';
+
+    if (currentStep.kind === 'MONTHLY_SUMMARY' && monthlySummary) {
+      sheetName = 'Monthly Summary';
+      wsData = [
+        [`${currentStep.name} — April–March Monthly Summary`],
+        [`FY: ${monthlySummary.fyLabel} | Currency: ${currency}`],
+        [],
+        ['Month', 'Vouchers', 'Opening Balance', 'Opening Type', 'Debit', 'Credit', 'Closing Balance', 'Closing Type'],
+        ...monthlySummary.months.map((m) => [
+          m.label,
+          m.txCount,
+          round2(m.openingBalance),
+          m.openingType,
+          round2(m.debit),
+          round2(m.credit),
+          round2(m.closingBalance),
+          m.closingType,
+        ]),
+      ];
+    } else if (currentStep.kind === 'MONTH_VOUCHERS') {
+      sheetName = 'Voucher Register';
+      wsData = [
+        [`${currentStep.name} — ${currentStep.monthLabel}`],
+        [`Currency: ${currency}`],
+        [],
+        [
+          'Date',
+          'Voucher No.',
+          'Voucher Type',
+          'Opposing Ledger',
+          'Party Name',
+          'Ref / UTR / Cheque No.',
+          'Invoice / Bill Ref',
+          'Narration',
+          'Debit',
+          'Credit',
+          'Running Balance',
+          'Dr/Cr',
+        ],
+        ...activeMonthVoucherRows.map((r) => [
+          r.date,
+          r.voucherNo,
+          r.voucherType,
+          r.opposingLedger || '',
+          typeof r.rawObj?.partyName === 'string' && r.rawObj.partyName.trim() ? r.rawObj.partyName.trim() : (r.particulars || ''),
+          r.bankRef || '',
+          r.sourceType === 'SALES_INVOICE'
+            ? r.rawObj?.invoiceNumber || r.voucherNo || ''
+            : r.sourceType === 'PURCHASE_BILL'
+            ? r.rawObj?.supplierInvoiceNo || r.rawObj?.billNumber || ''
+            : r.sourceType === 'DEBIT_CREDIT_NOTE'
+            ? r.rawObj?.originalInvoiceNo || r.rawObj?.noteNumber || ''
+            : r.rawObj?.referenceNo || '',
+          r.narration || '',
+          round2(r.debit),
+          round2(r.credit),
+          round2(r.runningBalance),
+          r.runningType,
+        ]),
+      ];
+    } else if (payload.kind === 'GROUP_LEDGERS') {
+      sheetName = 'Group Hierarchy';
+      wsData = [
+        [activeTitle],
+        [`Currency: ${currency} | Generated: ${new Date().toLocaleString()}`],
+        [],
+        [
+          'Hierarchy Level',
+          'Sub-Group',
+          'Code',
+          'Ledger / Party Account',
+          'Opening Dr',
+          'Opening Cr',
+          'Period Dr',
+          'Period Cr',
+          'Closing Dr',
+          'Closing Cr',
+          'Net Impact',
+        ],
+      ];
+      if (showSubGroupSummary) {
+        treeSubGroups.forEach((sg) => {
+          wsData.push([
+            'Sub-Group',
+            sg.name,
+            '',
+            sg.name,
+            round2(sg.openingDr),
+            round2(sg.openingCr),
+            round2(sg.periodDr),
+            round2(sg.periodCr),
+            round2(sg.closingDr),
+            round2(sg.closingCr),
+            round2(sg.signedAmount),
+          ]);
+          sg.ledgers.forEach((l) => {
+            wsData.push([
+              'Parent Ledger',
+              sg.name,
+              l.code,
+              l.name,
+              round2(l.openingDr),
+              round2(l.openingCr),
+              round2(l.periodDr),
+              round2(l.periodCr),
+              round2(l.closingDr),
+              round2(l.closingCr),
+              round2(l.signedAmount),
+            ]);
+            l.children.forEach((ch) => {
+              wsData.push([
+                ch.kind === 'PARTY' ? 'Party Sub-Ledger' : 'Sub-Ledger',
+                sg.name,
+                ch.code || '',
+                `${l.name} > ${ch.name}`,
+                round2(ch.openingDr),
+                round2(ch.openingCr),
+                round2(ch.periodDr),
+                round2(ch.periodCr),
+                round2(ch.closingDr),
+                round2(ch.closingCr),
+                round2(ch.signedAmount),
+              ]);
+            });
+          });
+        });
+      } else {
+        filteredGroupAccounts.forEach((r) => {
+          wsData.push([
+            'Ledger',
+            r.account.mainGroup || r.account.subCategory || r.account.category || '',
+            r.account.code || '',
+            r.account.name || '',
+            round2(r.openingDr),
+            round2(r.openingCr),
+            round2(r.periodDr),
+            round2(r.periodCr),
+            round2(r.closingDr),
+            round2(r.closingCr),
+            round2(r.signedAmount),
+          ]);
+        });
+      }
+    } else if (payload.kind === 'STOCK_VALUATION') {
+      sheetName = 'Stock Valuation';
+      wsData = [
+        [activeTitle],
+        [`Currency: ${currency} | Generated: ${new Date().toLocaleString()}`],
+        [],
+        ['Code', 'Item Name', 'Category', 'HSN/SAC', 'Quantity', 'Unit', 'Effective Cost Rate', 'Total Value'],
+        ...stockRows.map((r) => [
+          r.item.code || '',
+          r.item.name || '',
+          r.item.category || '',
+          r.item.hsnSacCode || '',
+          round2(r.qty),
+          r.item.unit || 'NOS',
+          round2(r.rate),
+          round2(r.value),
+        ]),
+      ];
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    XLSX.writeFile(wb, `${activeTitle.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40)}.xlsx`);
+  };
+
   const activeTitle = useMemo(() => {
     if (currentStep.kind === 'TX_DETAIL') return currentStep.title;
     if (currentStep.kind === 'MONTH_VOUCHERS') {
@@ -771,14 +991,25 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
               </button>
             )}
             {!effectiveTxStep && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="px-3 py-1.5 rounded-xl hv-pill-emerald border hover:brightness-95 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>CSV</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="px-3 py-1.5 rounded-xl hv-pill-emerald border hover:brightness-95 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow"
+                  title="Export Excel .xlsx"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel (.xlsx)</span>
+                </button>
+              </div>
             )}
             <button
               type="button"
@@ -871,40 +1102,61 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               {currentStep.kind === 'ROOT' &&
                 payload.kind === 'GROUP_LEDGERS' &&
-                subGroupRows.length > 1 && (
-                  <div className="flex items-center bg-[var(--bg-input)] p-0.5 rounded-xl border border-[var(--border-subtle)]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGroupViewMode('SUBGROUPS');
-                        setSelectedIndex(0);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
-                        groupViewMode === 'SUBGROUPS' && !search.trim()
-                          ? 'bg-indigo-600 text-white hv-keep-white'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {isHindi
-                        ? `सब-ग्रुप (${subGroupRows.length})`
-                        : `Sub-Groups (${subGroupRows.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGroupViewMode('LEDGERS');
-                        setSelectedIndex(0);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
-                        groupViewMode === 'LEDGERS' || Boolean(search.trim())
-                          ? 'bg-indigo-600 text-white hv-keep-white'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {isHindi
-                        ? `सभी लेज़र (${liveGroupAccounts.length})`
-                        : `All Ledgers (${liveGroupAccounts.length})`}
-                    </button>
+                treeSubGroups.length > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center bg-[var(--bg-input)] p-0.5 rounded-xl border border-[var(--border-subtle)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroupViewMode('SUBGROUPS');
+                          setSelectedIndex(0);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                          groupViewMode === 'SUBGROUPS' && !search.trim()
+                            ? 'bg-indigo-600 text-white hv-keep-white'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isHindi
+                          ? `ट्री दृश्य (${treeSubGroups.length})`
+                          : `Tree Hierarchy (${treeSubGroups.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroupViewMode('LEDGERS');
+                          setSelectedIndex(0);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                          groupViewMode === 'LEDGERS' || Boolean(search.trim())
+                            ? 'bg-indigo-600 text-white hv-keep-white'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isHindi
+                          ? `सभी लेज़र (${liveGroupAccounts.length})`
+                          : `All Ledgers (${liveGroupAccounts.length})`}
+                      </button>
+                    </div>
+
+                    {showSubGroupSummary && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={expandAllTree}
+                          className="px-2.5 py-1 rounded-lg font-bold hv-pill-indigo border hover:brightness-95 cursor-pointer"
+                        >
+                          {isHindi ? 'सभी खोलें' : 'Expand All'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={collapseAllTree}
+                          className="px-2.5 py-1 rounded-lg font-bold bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)] cursor-pointer"
+                        >
+                          {isHindi ? 'सभी बंद करें' : 'Collapse All'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               {currentStep.kind === 'ROOT' &&
@@ -985,7 +1237,7 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
 
         {/* Body Content */}
         <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-          {/* LAYER 1A: SUB-GROUPS BREAKDOWN */}
+          {/* LAYER 1A: MULTI-LEVEL EXPANDABLE TREE HIERARCHY (Sub-Group -> Parent Ledger -> Sub-Ledger / Party) */}
           {showSubGroupSummary && (
             <>
               <div className="text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-2">
@@ -993,8 +1245,8 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
                   <Info className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                   <span>
                     {isHindi
-                      ? 'किसी भी सब-ग्रुप पर क्लिक करके उसके सभी लेज़र, अप्रैल–मार्च सारांश और वाउचर देखें।'
-                      : 'Click any sub-group below to view its ledgers, or switch to All Ledgers.'}
+                      ? 'सब-ग्रुप खोलें → लेज़र देखें → पार्टी/उप-लेज़र पर क्लिक करके पूर्ण विवरण खोलें।'
+                      : 'Expand Sub-Groups → Parent Ledgers → Sub-Ledgers / Party Ledgers, or click any ledger to open its Statement.'}
                   </span>
                 </span>
                 <span className="hidden sm:inline text-[10px] font-mono text-[var(--text-muted)]">
@@ -1004,10 +1256,10 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
 
               <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
                 <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                  <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] font-bold sticky top-0 border-b border-[var(--border-primary)]">
+                  <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] font-bold sticky top-0 z-10 border-b border-[var(--border-primary)]">
                     <tr>
-                      <th className="p-3">Sub-Group Name</th>
-                      <th className="p-3 text-center">Ledgers</th>
+                      <th className="p-3">Hierarchy (Sub-Group → Ledger → Sub-Ledger / Party)</th>
+                      <th className="p-3 text-center">Items</th>
                       <th className="p-3 text-right">Opening Dr/Cr</th>
                       <th className="p-3 text-right">Period Debit</th>
                       <th className="p-3 text-right">Period Credit</th>
@@ -1017,65 +1269,201 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
-                    {subGroupRows.map((sg, idx) => {
+                    {treeSubGroups.map((sg, idx) => {
                       const openAmt = Math.max(sg.openingDr, sg.openingCr);
                       const openType = sg.openingDr >= sg.openingCr ? 'Dr' : 'Cr';
                       const closeAmt = Math.max(sg.closingDr, sg.closingCr);
                       const closeType = sg.closingDr >= sg.closingCr ? 'Dr' : 'Cr';
                       const isSelected = idx === selectedIndex;
+                      const isExpanded = Boolean(expandedSubGroups[sg.name]);
                       return (
-                        <tr
-                          key={sg.subGroupName}
-                          onClick={() =>
-                            pushStep({
-                              kind: 'SUB_GROUP_LEDGERS',
-                              subGroupName: sg.subGroupName,
-                            })
-                          }
-                          className={`cursor-pointer transition group ${
-                            isSelected ? 'bg-indigo-500/15' : 'hover:bg-[var(--hover-surface)]'
-                          }`}
-                        >
-                          <td className="p-3 font-bold text-[var(--text-primary)] group-hover:text-indigo-500">
-                            {sg.subGroupName}
-                          </td>
-                          <td className="p-3 text-center font-mono text-[var(--text-muted)]">
-                            <span className="px-2 py-0.5 rounded hv-pill-indigo border font-bold">
-                              {sg.ledgerCount}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                            {openAmt > 0.005
-                              ? `${formatCurrency(openAmt, currency)} ${openType}`
-                              : '-'}
-                          </td>
-                          <td className="p-3 text-right font-mono tabular-nums text-sky-500">
-                            {sg.periodDr > 0.005
-                              ? formatCurrency(sg.periodDr, currency)
-                              : '-'}
-                          </td>
-                          <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
-                            {sg.periodCr > 0.005
-                              ? formatCurrency(sg.periodCr, currency)
-                              : '-'}
-                          </td>
-                          <td className="p-3 text-right font-mono tabular-nums font-semibold text-[var(--text-secondary)]">
-                            {closeAmt > 0.005
-                              ? `${formatCurrency(closeAmt, currency)} ${closeType}`
-                              : '-'}
-                          </td>
-                          <td
-                            className={`p-3 text-right font-mono tabular-nums font-bold ${
-                              sg.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
-                            }`}
+                        <React.Fragment key={sg.id}>
+                          <tr
+                            onClick={(e) => toggleSubGroup(sg.name, e)}
+                            className={`cursor-pointer transition group ${
+                              isSelected ? 'bg-indigo-500/15' : 'hover:bg-[var(--hover-surface)]'
+                            } ${isExpanded ? 'hv-elevated' : ''}`}
                           >
-                            {sg.signedAmount < 0 ? '-' : ''}
-                            {formatCurrency(Math.abs(sg.signedAmount), currency)}
-                          </td>
-                          <td className="p-3 text-right text-[var(--text-muted)] group-hover:text-indigo-500">
-                            <ChevronRight className="w-4 h-4 inline" />
-                          </td>
-                        </tr>
+                            <td className="p-3 font-bold text-[var(--text-primary)] group-hover:text-indigo-500">
+                              <div className="flex items-center gap-2">
+                                {isExpanded ? (
+                                  <ChevronDown className="w-4 h-4 text-indigo-500 shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                                )}
+                                <span>{sg.name}</span>
+                              </div>
+                            </td>
+                            <td className="p-3 text-center font-mono text-[var(--text-muted)]">
+                              <span className="px-2 py-0.5 rounded hv-pill-indigo border font-bold">
+                                {sg.ledgers.length}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                              {openAmt > 0.005 ? `${formatCurrency(openAmt, currency)} ${openType}` : '-'}
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-sky-500 font-semibold">
+                              {sg.periodDr > 0.005 ? formatCurrency(sg.periodDr, currency) : '-'}
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-emerald-500 font-semibold">
+                              {sg.periodCr > 0.005 ? formatCurrency(sg.periodCr, currency) : '-'}
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums font-semibold text-[var(--text-secondary)]">
+                              {closeAmt > 0.005 ? `${formatCurrency(closeAmt, currency)} ${closeType}` : '-'}
+                            </td>
+                            <td
+                              className={`p-3 text-right font-mono tabular-nums font-bold ${
+                                sg.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {sg.signedAmount < 0 ? '-' : ''}
+                              {formatCurrency(Math.abs(sg.signedAmount), currency)}
+                            </td>
+                            <td className="p-3 text-right">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  pushStep({ kind: 'SUB_GROUP_LEDGERS', subGroupName: sg.name });
+                                }}
+                                className="p-1 rounded hover:bg-indigo-500/20 text-[var(--text-muted)] hover:text-indigo-500 cursor-pointer"
+                                title={isHindi ? 'सब-ग्रुप अलग पेज में खोलें' : 'Open Sub-Group Sheet'}
+                              >
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+
+                          {/* Expanded Level 2: Parent Ledgers */}
+                          {isExpanded &&
+                            sg.ledgers.map((l) => {
+                              const lOpenAmt = Math.max(l.openingDr, l.openingCr);
+                              const lOpenType = l.openingDr >= l.openingCr ? 'Dr' : 'Cr';
+                              const lCloseAmt = Math.max(l.closingDr, l.closingCr);
+                              const lCloseType = l.closingDr >= l.closingCr ? 'Dr' : 'Cr';
+                              const hasChildren = l.children.length > 0;
+                              const isLedgerExpanded = Boolean(expandedLedgers[l.id]);
+                              return (
+                                <React.Fragment key={l.id}>
+                                  <tr
+                                    onClick={() => openAccountDrilldown(l.id, l.name, 'ACCOUNT')}
+                                    className="bg-[var(--bg-surface)] hover:bg-indigo-500/10 cursor-pointer transition group"
+                                  >
+                                    <td className="py-2.5 px-3 pl-8">
+                                      <div className="flex items-center gap-2 border-l-2 border-indigo-500/35 pl-3">
+                                        {hasChildren && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => toggleLedgerChildren(l.id, e)}
+                                            className="p-0.5 rounded hover:bg-indigo-500/20 text-indigo-500 cursor-pointer shrink-0"
+                                            title={isHindi ? 'पार्टी / सब-लेज़र दिखाएँ' : 'Expand Sub-Ledgers / Parties'}
+                                          >
+                                            {isLedgerExpanded ? (
+                                              <ChevronDown className="w-3.5 h-3.5" />
+                                            ) : (
+                                              <ChevronRight className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+                                        )}
+                                        <span className="font-semibold text-[var(--text-primary)] group-hover:text-indigo-500">
+                                          {l.name}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                          ({l.code})
+                                        </span>
+                                        {hasChildren && (
+                                          <span className="text-[10px] px-1.5 py-0.5 rounded hv-pill-slate border font-mono">
+                                            {l.children.length}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center text-[10px] font-mono text-[var(--text-muted)]">
+                                      Ledger
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                                      {lOpenAmt > 0.005 ? `${formatCurrency(lOpenAmt, currency)} ${lOpenType}` : '-'}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-sky-500">
+                                      {l.periodDr > 0.005 ? formatCurrency(l.periodDr, currency) : '-'}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-500">
+                                      {l.periodCr > 0.005 ? formatCurrency(l.periodCr, currency) : '-'}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[var(--text-secondary)]">
+                                      {lCloseAmt > 0.005 ? `${formatCurrency(lCloseAmt, currency)} ${lCloseType}` : '-'}
+                                    </td>
+                                    <td
+                                      className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold ${
+                                        l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      {l.signedAmount < 0 ? '-' : ''}
+                                      {formatCurrency(Math.abs(l.signedAmount), currency)}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)] group-hover:text-indigo-500">
+                                      <ChevronRight className="w-3.5 h-3.5 inline" />
+                                    </td>
+                                  </tr>
+
+                                  {/* Expanded Level 3: Sub-Ledgers / Party Ledgers */}
+                                  {isLedgerExpanded &&
+                                    l.children.map((ch) => {
+                                      const cOpenAmt = Math.max(ch.openingDr, ch.openingCr);
+                                      const cOpenType = ch.openingDr >= ch.openingCr ? 'Dr' : 'Cr';
+                                      const cCloseAmt = Math.max(ch.closingDr, ch.closingCr);
+                                      const cCloseType = ch.closingDr >= ch.closingCr ? 'Dr' : 'Cr';
+                                      return (
+                                        <tr
+                                          key={`${l.id}_${ch.id}`}
+                                          onClick={() => openAccountDrilldown(ch.id, ch.name, ch.kind)}
+                                          className="bg-[var(--bg-elevated)]/40 hover:bg-emerald-500/10 cursor-pointer transition group text-[11px]"
+                                        >
+                                          <td className="py-2 px-3 pl-16">
+                                            <div className="flex items-center gap-2 border-l border-dashed border-emerald-500/40 pl-3">
+                                              <span className="text-emerald-500 font-medium group-hover:underline">
+                                                {ch.name}
+                                              </span>
+                                              {ch.code && (
+                                                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                                  ({ch.code})
+                                                </span>
+                                              )}
+                                            </div>
+                                          </td>
+                                          <td className="py-2 px-3 text-center text-[10px] font-mono text-[var(--text-muted)]">
+                                            {ch.kind === 'PARTY' ? 'Party' : 'Sub-Ledger'}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                                            {cOpenAmt > 0.005 ? `${formatCurrency(cOpenAmt, currency)} ${cOpenType}` : '-'}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono tabular-nums text-sky-500">
+                                            {ch.periodDr > 0.005 ? formatCurrency(ch.periodDr, currency) : '-'}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-500">
+                                            {ch.periodCr > 0.005 ? formatCurrency(ch.periodCr, currency) : '-'}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                                            {cCloseAmt > 0.005 ? `${formatCurrency(cCloseAmt, currency)} ${cCloseType}` : '-'}
+                                          </td>
+                                          <td
+                                            className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
+                                              ch.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
+                                            }`}
+                                          >
+                                            {ch.signedAmount < 0 ? '-' : ''}
+                                            {formatCurrency(Math.abs(ch.signedAmount), currency)}
+                                          </td>
+                                          <td className="py-2 px-3 text-right text-[var(--text-muted)] group-hover:text-emerald-500">
+                                            <ChevronRight className="w-3.5 h-3.5 inline" />
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                </React.Fragment>
+                              );
+                            })}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

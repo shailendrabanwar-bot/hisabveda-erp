@@ -43,6 +43,14 @@ import { printFinancialStatementReport } from '../../utils/printReport';
 import { FinancialPrintModal } from './FinancialPrintModal';
 import { FinancialDetailModal, FinancialDetailPayload, FinancialGroupLedgerRow } from './FinancialDetailModal';
 import { LedgerDrilldownModal } from './LedgerDrilldownModal';
+import {
+  buildPrimaryGroupHierarchy,
+  buildSubGroupHierarchy,
+  computePartyTreeSummaries,
+  exportFinancialStatementExcel,
+  HierarchyChildNode,
+  HierarchySubGroupNode,
+} from '../../utils/statementTree';
 import { loadAppConfig } from '../../utils/appConfig';
 import {
   ALL_FINANCIAL_YEARS,
@@ -195,6 +203,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [viewMode, setViewMode] = useState<'condensed' | 'detailed'>(() => {
     return loadAppConfig().defaultFinancialReportMode || 'condensed';
   });
+  const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
+
+  const toggleTreeNode = (nodeKey: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedTreeNodes((prev) => ({ ...prev, [nodeKey]: !prev[nodeKey] }));
+  };
 
   const activeReportTitle = useMemo(() => {
     if (activeReport === 'BS') return isHindi ? 'बैलेंस शीट (Balance Sheet)' : 'Balance Sheet';
@@ -422,6 +436,224 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   const currentAssetsTotal = otherAssetsTotal;
 
+  // Multi-Level Tally Tree Hierarchies (Group -> Sub-Group -> Parent Ledger -> Sub-Ledger / Party)
+  const partyTreeMap = useMemo(() => computePartyTreeSummaries(data), [data]);
+
+  const directExpTree = useMemo(
+    () => buildSubGroupHierarchy(directExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Direct Expenses & Purchases' }),
+    [directExpenseAccounts, data, balancesMap, partyTreeMap]
+  );
+  const salesTree = useMemo(
+    () => buildSubGroupHierarchy(salesAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Sales & Direct Revenues' }),
+    [salesAccounts, data, balancesMap, partyTreeMap]
+  );
+  const indirectExpTree = useMemo(
+    () => buildSubGroupHierarchy(indirectExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Operating Expenses' }),
+    [indirectExpenseAccounts, data, balancesMap, partyTreeMap]
+  );
+  const indirectRevTree = useMemo(
+    () => buildSubGroupHierarchy(indirectRevenueAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Incomes & Gains' }),
+    [indirectRevenueAccounts, data, balancesMap, partyTreeMap]
+  );
+
+  const equityTree = useMemo(
+    () => buildSubGroupHierarchy(equityAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Capital & Equity Accounts' }),
+    [equityAccounts, data, balancesMap, partyTreeMap]
+  );
+  const nonCurrentLiabTree = useMemo(
+    () => buildSubGroupHierarchy(nonCurrentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current Liabilities' }),
+    [nonCurrentLiabAccounts, data, balancesMap, partyTreeMap]
+  );
+  const currentLiabTree = useMemo(
+    () => buildSubGroupHierarchy(currentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Liabilities & Payables' }),
+    [currentLiabAccounts, data, balancesMap, partyTreeMap]
+  );
+  const fixedAssetTree = useMemo(
+    () => buildSubGroupHierarchy(fixedAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current / Fixed Assets' }),
+    [fixedAssetAccounts, data, balancesMap, partyTreeMap]
+  );
+  const currentAssetTree = useMemo(
+    () => buildSubGroupHierarchy(otherAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Assets & Receivables' }),
+    [otherAssetAccounts, data, balancesMap, partyTreeMap]
+  );
+  const tbPrimaryTree = useMemo(
+    () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap),
+    [allMergedAccounts, data, balancesMap, partyTreeMap]
+  );
+
+  const expandAllTreeNodes = () => {
+    const next: Record<string, boolean> = {
+      pg_direct_exp: true,
+      pg_sales_rev: true,
+      pg_indirect_exp: true,
+      pg_indirect_rev: true,
+      pg_equity: true,
+      pg_noncurr_liab: true,
+      pg_curr_liab: true,
+      pg_fixed_assets: true,
+      pg_curr_assets: true,
+    };
+    const markSubGroups = (sgs: HierarchySubGroupNode[], prefix: string) => {
+      sgs.forEach((sg) => {
+        next[`${prefix}_${sg.id}`] = true;
+        sg.ledgers.forEach((l) => {
+          next[`${prefix}_${sg.id}_l_${l.id}`] = true;
+        });
+      });
+    };
+    markSubGroups(directExpTree, 'pl');
+    markSubGroups(salesTree, 'pl');
+    markSubGroups(indirectExpTree, 'pl');
+    markSubGroups(indirectRevTree, 'pl');
+    markSubGroups(equityTree, 'bs');
+    markSubGroups(nonCurrentLiabTree, 'bs');
+    markSubGroups(currentLiabTree, 'bs');
+    markSubGroups(fixedAssetTree, 'bs');
+    markSubGroups(currentAssetTree, 'bs');
+    tbPrimaryTree.forEach((pg) => {
+      next[`tb_${pg.id}`] = true;
+      pg.subGroups.forEach((sg) => {
+        next[`tb_${pg.id}_${sg.id}`] = true;
+        sg.ledgers.forEach((l) => {
+          next[`tb_${pg.id}_${sg.id}_l_${l.id}`] = true;
+        });
+      });
+    });
+    setExpandedTreeNodes(next);
+  };
+
+  const collapseAllTreeNodes = () => {
+    setExpandedTreeNodes({});
+  };
+
+  // Helper to render inline expandable Tree Hierarchy inside Trading / P&L / Balance Sheet cards
+  const renderTreeSubGroups = (
+    subGroups: HierarchySubGroupNode[],
+    prefix: string,
+    accentClass: string
+  ) => {
+    if (subGroups.length === 0) return null;
+    return (
+      <div className="space-y-1">
+        {subGroups.map((sg) => {
+          const sgKey = `${prefix}_${sg.id}`;
+          const isSgOpen = viewMode === 'detailed'
+            ? expandedTreeNodes[sgKey] !== false
+            : Boolean(expandedTreeNodes[sgKey]);
+          return (
+            <div key={sgKey} className="rounded-lg border border-[var(--border-primary)]/60 overflow-hidden">
+              <div
+                onClick={(e) => {
+                  if (viewMode === 'detailed' && expandedTreeNodes[sgKey] === undefined) {
+                    setExpandedTreeNodes((prev) => ({ ...prev, [sgKey]: false }));
+                  } else {
+                    toggleTreeNode(sgKey, e);
+                  }
+                }}
+                className="flex justify-between items-center py-1.5 px-2 bg-[var(--bg-elevated)]/60 hover:bg-[var(--hover-surface)] cursor-pointer transition text-xs font-bold"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {isSgOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  )}
+                  <span className={`truncate ${accentClass}`}>{sg.name}</span>
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] font-normal">
+                    ({sg.ledgers.length})
+                  </span>
+                </span>
+                <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0 ml-2">
+                  {formatCurrency(sg.signedAmount, currency)}
+                </span>
+              </div>
+
+              {isSgOpen && (
+                <div className="pl-3 pr-1 py-1 space-y-0.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]/50">
+                  {sg.ledgers.map((l) => {
+                    const lKey = `${sgKey}_l_${l.id}`;
+                    const hasChildren = l.children.length > 0;
+                    const isLOpen = Boolean(expandedTreeNodes[lKey]);
+                    return (
+                      <div key={lKey}>
+                        <div
+                          onClick={() => openAccountStatement(l.account)}
+                          className="flex justify-between items-center py-1 px-2 border-l-2 border-indigo-500/35 hover:bg-indigo-500/10 rounded-r cursor-pointer transition group text-xs"
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            {hasChildren && (
+                              <button
+                                type="button"
+                                onClick={(e) => toggleTreeNode(lKey, e)}
+                                className="p-0.5 rounded hover:bg-indigo-500/20 text-indigo-500 shrink-0 cursor-pointer"
+                                title={isHindi ? 'सब-लेजर / पार्टी खोलें' : 'Expand Sub-Ledgers / Parties'}
+                              >
+                                {isLOpen ? (
+                                  <ChevronDown className="w-3 h-3" />
+                                ) : (
+                                  <ChevronRight className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
+                            <span className="truncate text-[var(--text-secondary)] group-hover:text-indigo-500 font-medium">
+                              [{l.code}] {l.name}
+                            </span>
+                            {hasChildren && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded hv-pill-slate border font-mono shrink-0">
+                                {l.children.length}
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono tabular-nums font-semibold text-[var(--text-primary)] shrink-0 ml-2">
+                            {formatCurrency(l.signedAmount, currency)}
+                          </span>
+                        </div>
+
+                        {hasChildren && isLOpen && (
+                          <div className="pl-5 py-0.5 space-y-0.5">
+                            {l.children.map((ch: HierarchyChildNode) => (
+                              <div
+                                key={`${lKey}_${ch.id}`}
+                                onClick={() =>
+                                  setDrillAccountTarget({
+                                    id: ch.id,
+                                    name: ch.name,
+                                    preferredKind: ch.kind,
+                                  })
+                                }
+                                className="flex justify-between items-center py-1 px-2 border-l border-dashed border-emerald-500/45 hover:bg-emerald-500/10 rounded-r cursor-pointer transition text-[11px]"
+                              >
+                                <span className="truncate text-emerald-500 font-medium">
+                                  {ch.name}
+                                  {ch.code ? (
+                                    <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1">
+                                      ({ch.code})
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className="font-mono tabular-nums text-[var(--text-secondary)] shrink-0 ml-2">
+                                  {formatCurrency(
+                                    Math.max(ch.closingDr, ch.closingCr),
+                                    currency
+                                  )}{' '}
+                                  {ch.closingDr >= ch.closingCr ? 'Dr' : 'Cr'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   // Trial Balance Condensed Groupings
   const condensedTbGroups = useMemo(() => {
     const tbGroupsMap = new Map<
@@ -577,11 +809,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
         <div className="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
           
-          {/* Condensed vs Detailed View Toggle */}
+          {/* Condensed vs Detailed View Toggle + Expand/Collapse Tree */}
           <div className="flex items-center hv-elevated p-1 rounded-xl border border-[var(--border-subtle)] text-xs">
             <button
               type="button"
-              onClick={() => setViewMode('condensed')}
+              onClick={() => {
+                setViewMode('condensed');
+                collapseAllTreeNodes();
+              }}
               className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 viewMode === 'condensed' 
                   ? 'bg-indigo-600 text-white hv-keep-white shadow' 
@@ -610,8 +845,59 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             </span>
           </div>
 
+          <div className="flex items-center gap-1 hv-elevated p-1 rounded-xl border border-[var(--border-subtle)] text-xs">
+            <button
+              type="button"
+              onClick={expandAllTreeNodes}
+              className="px-2.5 py-1.5 rounded-lg font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer"
+              title={isHindi ? 'सभी ग्रुप व पार्टी लेजर खोलें' : 'Expand All Groups, Sub-Groups, Ledgers & Parties'}
+            >
+              {isHindi ? 'सभी खोलें' : 'Expand All'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('condensed');
+                collapseAllTreeNodes();
+              }}
+              className="px-2.5 py-1.5 rounded-lg font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] transition cursor-pointer"
+              title={isHindi ? 'सभी ग्रुप बंद करें' : 'Collapse All Groups'}
+            >
+              {isHindi ? 'बंद करें' : 'Collapse All'}
+            </button>
+          </div>
+
           {perms.canExportData && (
             <>
+              <button
+                type="button"
+                onClick={() =>
+                  exportFinancialStatementExcel({
+                    reportType: activeReport,
+                    data,
+                    periodLabel: statementPeriodLabel,
+                    balancesMap,
+                    allMergedAccounts,
+                    openingStock,
+                    closingStock,
+                    grossProfit,
+                    netProfit,
+                    totalAssetsCalculated,
+                    totalLiabilitiesAndEquity,
+                    tbOptions: {
+                      showOpening: tbShowOpening,
+                      showTransactions: tbShowTransactions,
+                      showClosing: tbShowClosing,
+                    },
+                  })
+                }
+                className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer"
+                title={isHindi ? 'साफ़-सुथरी न्यूमेरिक Excel (.xlsx) फ़ाइल डाउनलोड करें' : 'Export clean multi-level numeric Excel (.xlsx)'}
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel (.xlsx)'}</span>
+              </button>
+
               <button
                 onClick={() => setShowPrintModal(true)}
                 className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition transform active:scale-95 cursor-pointer"
@@ -1186,39 +1472,43 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   </span>
                   <span className="font-mono font-semibold">{formatCurrency(openingStock, currency)}</span>
                 </div>
-                {viewMode === 'condensed' ? (
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
                   <div
-                    onClick={() => openGroupDrilldown(
-                      isHindi ? 'प्रत्यक्ष व्यय व खरीद लेज़र विवरण (Direct Expenses & Purchases)' : 'Direct Expenses & Purchases Breakdown',
-                      directExpenseAccounts,
-                      { metricLabel: isHindi ? 'कुल प्रत्यक्ष व्यय व खरीद' : 'Total Direct Expenses', metricValue: totalDirectExpenses }
-                    )}
-                    className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-amber-500 font-semibold hv-elevated hover:bg-amber-500/15 px-2 rounded cursor-pointer transition group"
+                    onClick={(e) => toggleTreeNode('pg_direct_exp', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-amber-500 font-semibold hv-elevated hover:bg-amber-500/15 cursor-pointer transition group"
                   >
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_direct_exp']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>To Direct Expenses & Purchases (कुल प्रत्यक्ष व्यय व खरीद)</span>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </span>
-                    <span className="font-mono font-bold">{formatCurrency(totalDirectExpenses, currency)}</span>
-                  </div>
-                ) : (
-                  directExpenseAccounts.map((acc) => {
-                    const amt = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                    return (
-                      <div
-                        key={acc.id}
-                        onClick={() => openAccountStatement(acc)}
-                        className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] text-[var(--text-secondary)] pl-2 pr-1 hover:bg-indigo-500/10 hover:text-indigo-500 rounded cursor-pointer transition group"
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'प्रत्यक्ष व्यय व खरीद लेज़र विवरण (Direct Expenses & Purchases)' : 'Direct Expenses & Purchases Breakdown',
+                            directExpenseAccounts,
+                            { metricLabel: isHindi ? 'कुल प्रत्यक्ष व्यय व खरीद' : 'Total Direct Expenses', metricValue: totalDirectExpenses }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-amber-500/40 hover:bg-amber-500/20 cursor-pointer"
                       >
-                        <span className="flex items-center gap-1">
-                          <span>To [{acc.code}] {acc.name}</span>
-                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-indigo-500" />
-                        </span>
-                        <span className="font-mono font-semibold">{formatCurrency(amt, currency)}</span>
-                      </div>
-                    );
-                  })
-                )}
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
+                      <span className="font-mono font-bold">{formatCurrency(totalDirectExpenses, currency)}</span>
+                    </div>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_direct_exp']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(directExpTree, 'pl', 'text-amber-500')}
+                    </div>
+                  )}
+                </div>
                 <div className="flex justify-between font-bold text-amber-500 pt-2 border-t border-[var(--border-subtle)] hv-elevated p-1.5 rounded">
                   <span>Total Direct Costs:</span>
                   <span className="font-mono">{formatCurrency(totalTradingDebit, currency)}</span>
@@ -1231,39 +1521,43 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   <span>Cr. Particulars (क्रेडिट बिक्री एवं अंतिम स्टॉक)</span>
                   <span>Amount ({currency})</span>
                 </div>
-                {viewMode === 'condensed' ? (
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
                   <div
-                    onClick={() => openGroupDrilldown(
-                      isHindi ? 'बिक्री एवं प्रत्यक्ष आय लेज़र विवरण (Sales & Direct Revenues)' : 'Sales & Direct Revenues Breakdown',
-                      salesAccounts,
-                      { metricLabel: isHindi ? 'कुल बिक्री एवं प्रत्यक्ष आय' : 'Total Sales Revenue', metricValue: totalSalesRevenue }
-                    )}
-                    className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 px-2 rounded cursor-pointer transition group"
+                    onClick={(e) => toggleTreeNode('pg_sales_rev', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 cursor-pointer transition group"
                   >
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_sales_rev']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>By Sales & Direct Revenues (कुल बिक्री एवं प्रत्यक्ष आय)</span>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </span>
-                    <span className="font-mono font-bold">{formatCurrency(totalSalesRevenue, currency)}</span>
-                  </div>
-                ) : (
-                  salesAccounts.map((acc) => {
-                    const amt = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                    return (
-                      <div
-                        key={acc.id}
-                        onClick={() => openAccountStatement(acc)}
-                        className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] text-[var(--text-secondary)] pl-2 pr-1 hover:bg-emerald-500/10 hover:text-emerald-500 rounded cursor-pointer transition group"
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'बिक्री एवं प्रत्यक्ष आय लेज़र विवरण (Sales & Direct Revenues)' : 'Sales & Direct Revenues Breakdown',
+                            salesAccounts,
+                            { metricLabel: isHindi ? 'कुल बिक्री एवं प्रत्यक्ष आय' : 'Total Sales Revenue', metricValue: totalSalesRevenue }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
                       >
-                        <span className="flex items-center gap-1">
-                          <span>By [{acc.code}] {acc.name}</span>
-                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                        </span>
-                        <span className="font-mono font-semibold">{formatCurrency(amt, currency)}</span>
-                      </div>
-                    );
-                  })
-                )}
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
+                      <span className="font-mono font-bold">{formatCurrency(totalSalesRevenue, currency)}</span>
+                    </div>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_sales_rev']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(salesTree, 'pl', 'text-emerald-500')}
+                    </div>
+                  )}
+                </div>
                 <div className="border-b border-[var(--border-primary)] rounded">
                   <div className="flex justify-between items-center py-1.5 text-emerald-500 font-semibold hover:bg-emerald-500/10 px-1.5 rounded transition group">
                     <button
@@ -1405,39 +1699,43 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <span className="font-mono">{formatCurrency(Math.abs(grossProfit), currency)}</span>
                   </div>
                 )}
-                {viewMode === 'condensed' ? (
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
                   <div
-                    onClick={() => openGroupDrilldown(
-                      isHindi ? 'अप्रत्यक्ष संचालन व्यय विवरण (Indirect Expenses)' : 'Indirect Operating Expenses Breakdown',
-                      indirectExpenseAccounts,
-                      { metricLabel: isHindi ? 'कुल अप्रत्यक्ष व्यय' : 'Total Indirect Expenses', metricValue: totalIndirectExpenses }
-                    )}
-                    className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-rose-500 font-semibold hv-elevated hover:bg-rose-500/15 px-2 rounded cursor-pointer transition group"
+                    onClick={(e) => toggleTreeNode('pg_indirect_exp', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold hv-elevated hover:bg-rose-500/15 cursor-pointer transition group"
                   >
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_exp']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>To Indirect Operating Expenses (कुल अप्रत्यक्ष संचालन व्यय)</span>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </span>
-                    <span className="font-mono font-bold">{formatCurrency(totalIndirectExpenses, currency)}</span>
-                  </div>
-                ) : (
-                  indirectExpenseAccounts.map((acc) => {
-                    const amt = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                    return (
-                      <div
-                        key={acc.id}
-                        onClick={() => openAccountStatement(acc)}
-                        className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] text-[var(--text-secondary)] pl-2 pr-1 hover:bg-rose-500/10 hover:text-rose-500 rounded cursor-pointer transition group"
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'अप्रत्यक्ष संचालन व्यय विवरण (Indirect Expenses)' : 'Indirect Operating Expenses Breakdown',
+                            indirectExpenseAccounts,
+                            { metricLabel: isHindi ? 'कुल अप्रत्यक्ष व्यय' : 'Total Indirect Expenses', metricValue: totalIndirectExpenses }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/40 hover:bg-rose-500/20 cursor-pointer"
                       >
-                        <span className="flex items-center gap-1">
-                          <span>To [{acc.code}] {acc.name}</span>
-                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-rose-500" />
-                        </span>
-                        <span className="font-mono font-semibold">{formatCurrency(amt, currency)}</span>
-                      </div>
-                    );
-                  })
-                )}
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
+                      <span className="font-mono font-bold">{formatCurrency(totalIndirectExpenses, currency)}</span>
+                    </div>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_exp']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(indirectExpTree, 'pl', 'text-rose-500')}
+                    </div>
+                  )}
+                </div>
                 <div className="flex justify-between font-bold text-rose-500 pt-2 border-t border-[var(--border-subtle)] hv-elevated p-1.5 rounded">
                   <span>Total P&L Debits:</span>
                   <span className="font-mono">{formatCurrency(totalPlDebits, currency)}</span>
@@ -1466,39 +1764,43 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <span className="font-mono">{formatCurrency(grossProfit, currency)}</span>
                   </div>
                 )}
-                {viewMode === 'condensed' ? (
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
                   <div
-                    onClick={() => openGroupDrilldown(
-                      isHindi ? 'अप्रत्यक्ष आय एवं लाभ विवरण (Indirect Incomes)' : 'Indirect Incomes & Other Gains Breakdown',
-                      indirectRevenueAccounts,
-                      { metricLabel: isHindi ? 'कुल अप्रत्यक्ष आय' : 'Total Indirect Income', metricValue: totalIndirectIncome }
-                    )}
-                    className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 px-2 rounded cursor-pointer transition group"
+                    onClick={(e) => toggleTreeNode('pg_indirect_rev', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 cursor-pointer transition group"
                   >
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_rev']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>By Indirect Incomes & Other Gains (कुल अप्रत्यक्ष आय व लाभ)</span>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </span>
-                    <span className="font-mono font-bold">{formatCurrency(totalIndirectIncome, currency)}</span>
-                  </div>
-                ) : (
-                  indirectRevenueAccounts.map((acc) => {
-                    const amt = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                    return (
-                      <div
-                        key={acc.id}
-                        onClick={() => openAccountStatement(acc)}
-                        className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] text-[var(--text-secondary)] pl-2 pr-1 hover:bg-emerald-500/10 hover:text-emerald-500 rounded cursor-pointer transition group"
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'अप्रत्यक्ष आय एवं लाभ विवरण (Indirect Incomes)' : 'Indirect Incomes & Other Gains Breakdown',
+                            indirectRevenueAccounts,
+                            { metricLabel: isHindi ? 'कुल अप्रत्यक्ष आय' : 'Total Indirect Income', metricValue: totalIndirectIncome }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
                       >
-                        <span className="flex items-center gap-1">
-                          <span>By [{acc.code}] {acc.name}</span>
-                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                        </span>
-                        <span className="font-mono font-semibold">{formatCurrency(amt, currency)}</span>
-                      </div>
-                    );
-                  })
-                )}
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
+                      <span className="font-mono font-bold">{formatCurrency(totalIndirectIncome, currency)}</span>
+                    </div>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_rev']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(indirectRevTree, 'pl', 'text-emerald-500')}
+                    </div>
+                  )}
+                </div>
                 <div className="flex justify-between font-bold text-emerald-500 pt-2 border-t border-[var(--border-subtle)] hv-elevated p-1.5 rounded">
                   <span>Total P&L Credits:</span>
                   <span className="font-mono">{formatCurrency(totalPlCredits, currency)}</span>
@@ -1558,121 +1860,140 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 <span>Amount ({currency})</span>
               </h4>
               <div className="space-y-2 text-sm tabular-nums">
-                {viewMode === 'condensed' ? (
-                  <>
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'पूंजी एवं आरक्षित कोष (Capital & Equity Accounts)' : 'Capital & Equity Accounts Breakdown',
-                        equityAccounts,
-                        { metricLabel: 'Total Capital & Equity', metricValue: totalCapitalEquity }
+                {/* 1. Capital & Equity Tree */}
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
+                  <div
+                    onClick={(e) => toggleTreeNode('pg_equity', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-amber-500 font-bold bg-[var(--bg-surface)] hover:bg-amber-500/15 cursor-pointer transition"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_equity']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-amber-500 font-bold bg-[var(--bg-surface)] hover:bg-amber-500/15 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>1. Capital & Equity Accounts (कुल शेयर/पार्टनर पूंजी)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
+                      <span>1. Capital & Equity Accounts (कुल शेयर/पार्टनर पूंजी)</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'पूंजी एवं आरक्षित कोष (Capital & Equity Accounts)' : 'Capital & Equity Accounts Breakdown',
+                            equityAccounts,
+                            { metricLabel: 'Total Capital & Equity', metricValue: totalCapitalEquity }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-amber-500/40 hover:bg-amber-500/20 cursor-pointer"
+                      >
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
                       <span className="font-mono text-[var(--text-primary)]">{formatCurrency(totalCapitalEquity, currency)}</span>
                     </div>
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'शुद्ध लाभ / हानि विवरण (Net Profit P&L Ledgers)' : 'Net Profit Calculation Breakdown',
-                        [...salesAccounts, ...indirectRevenueAccounts, ...directExpenseAccounts, ...indirectExpenseAccounts],
-                        { metricLabel: netProfit >= 0 ? 'Net Profit' : 'Net Loss', metricValue: netProfit }
-                      )}
-                      className="flex justify-between items-center py-1.5 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>(+) Current Period Net Profit (P&L से शुद्ध लाभ)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
-                      <span className="font-mono">{formatCurrency(netProfit, currency)}</span>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_equity']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(equityTree, 'bs', 'text-amber-500')}
                     </div>
-                    {nonCurrentLiabTotal !== 0 && (
-                      <div
-                        onClick={() => openGroupDrilldown(
-                          isHindi ? 'दीर्घकालिक देनदारियाँ (Non-Current Liabilities)' : 'Non-Current / Long-Term Liabilities Breakdown',
-                          nonCurrentLiabAccounts,
-                          { metricLabel: 'Non-Current Liabilities', metricValue: nonCurrentLiabTotal }
+                  )}
+                </div>
+
+                {/* Net Profit */}
+                <div
+                  onClick={() => openGroupDrilldown(
+                    isHindi ? 'शुद्ध लाभ / हानि विवरण (Net Profit P&L Ledgers)' : 'Net Profit Calculation Breakdown',
+                    [...salesAccounts, ...indirectRevenueAccounts, ...directExpenseAccounts, ...indirectExpenseAccounts],
+                    { metricLabel: netProfit >= 0 ? 'Net Profit' : 'Net Loss', metricValue: netProfit }
+                  )}
+                  className="flex justify-between items-center py-1.5 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition group"
+                >
+                  <span className="flex items-center gap-1">
+                    <span>(+) Current Period Net Profit (P&L से शुद्ध लाभ)</span>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                  </span>
+                  <span className="font-mono">{formatCurrency(netProfit, currency)}</span>
+                </div>
+
+                {/* 2. Non-Current Liabilities Tree */}
+                {nonCurrentLiabTotal !== 0 && (
+                  <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
+                    <div
+                      onClick={(e) => toggleTreeNode('pg_noncurr_liab', e)}
+                      className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 cursor-pointer transition"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {(viewMode === 'detailed' || expandedTreeNodes['pg_noncurr_liab']) ? (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 px-2 rounded cursor-pointer transition group"
-                      >
-                        <span className="flex items-center gap-1">
-                          <span>2. Non-Current / Long-Term Liabilities (दीर्घकालिक ऋण)</span>
-                          <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                        </span>
+                        <span>2. Non-Current / Long-Term Liabilities (दीर्घकालिक ऋण)</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openGroupDrilldown(
+                              isHindi ? 'दीर्घकालिक देनदारियाँ (Non-Current Liabilities)' : 'Non-Current / Long-Term Liabilities Breakdown',
+                              nonCurrentLiabAccounts,
+                              { metricLabel: 'Non-Current Liabilities', metricValue: nonCurrentLiabTotal }
+                            );
+                          }}
+                          className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/40 hover:bg-rose-500/20 cursor-pointer"
+                        >
+                          {isHindi ? 'डिटेल' : 'Drill'}
+                        </button>
                         <span className="font-mono">{formatCurrency(nonCurrentLiabTotal, currency)}</span>
                       </div>
+                    </div>
+                    {(viewMode === 'detailed' || expandedTreeNodes['pg_noncurr_liab']) && (
+                      <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                        {renderTreeSubGroups(nonCurrentLiabTree, 'bs', 'text-rose-500')}
+                      </div>
                     )}
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'चालू देनदारियाँ व लेनदार (Current Liabilities & Payables)' : 'Current Liabilities & Trade Payables Breakdown',
-                        currentLiabAccounts,
-                        { metricLabel: 'Current Liabilities', metricValue: currentLiabTotal }
-                      )}
-                      className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>3. Current Liabilities & Trade Payables (लेनदार व चालू देनदारियां)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
-                      <span className="font-mono">{formatCurrency(currentLiabTotal, currency)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="font-bold text-amber-500 text-[11px] uppercase pt-1">1. Capital & Equity Accounts</div>
-                    {equityAccounts.map((acc) => {
-                      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                      return (
-                        <div
-                          key={acc.id}
-                          onClick={() => openAccountStatement(acc)}
-                          className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] pl-2 pr-1 hover:bg-indigo-500/10 rounded cursor-pointer transition group"
-                        >
-                          <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                            <span>[{acc.code}] {acc.name}</span>
-                            <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-indigo-500" />
-                          </span>
-                          <span className="font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(bal, currency)}</span>
-                        </div>
-                      );
-                    })}
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'शुद्ध लाभ / हानि विवरण (Net Profit)' : 'Net Profit Calculation Breakdown',
-                        [...salesAccounts, ...indirectRevenueAccounts, ...directExpenseAccounts, ...indirectExpenseAccounts],
-                        { metricLabel: netProfit >= 0 ? 'Net Profit' : 'Net Loss', metricValue: netProfit }
-                      )}
-                      className="flex justify-between items-center py-1 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>(+) Current Period Net Profit (P&L से शुद्ध लाभ)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
-                      <span className="font-mono">{formatCurrency(netProfit, currency)}</span>
-                    </div>
-
-                    <div className="font-bold text-amber-500 text-[11px] uppercase pt-2">2. Liabilities & Payables</div>
-                    {liabilityAccounts.map((acc) => {
-                      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                      return (
-                        <div
-                          key={acc.id}
-                          onClick={() => openAccountStatement(acc)}
-                          className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] pl-2 pr-1 hover:bg-rose-500/10 rounded cursor-pointer transition group"
-                        >
-                          <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                            <span>[{acc.code}] {acc.name}</span>
-                            <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-rose-500" />
-                          </span>
-                          <span className="font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(bal, currency)}</span>
-                        </div>
-                      );
-                    })}
-                  </>
+                  </div>
                 )}
 
+                {/* 3. Current Liabilities Tree */}
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
+                  <div
+                    onClick={(e) => toggleTreeNode('pg_curr_liab', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 cursor-pointer transition"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_liab']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>3. Current Liabilities & Trade Payables (लेनदार व चालू देनदारियां)</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'चालू देनदारियाँ व लेनदार (Current Liabilities & Payables)' : 'Current Liabilities & Trade Payables Breakdown',
+                            currentLiabAccounts,
+                            { metricLabel: 'Current Liabilities', metricValue: currentLiabTotal }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-rose-500/40 hover:bg-rose-500/20 cursor-pointer"
+                      >
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
+                      <span className="font-mono">{formatCurrency(currentLiabTotal, currency)}</span>
+                    </div>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_liab']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(currentLiabTree, 'bs', 'text-rose-500')}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex justify-between text-xs font-extrabold text-[var(--text-primary)] pt-3 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 rounded-lg">
                 <span>Total Capital & Liabilities:</span>
@@ -1687,107 +2008,100 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 <span>Amount ({currency})</span>
               </h4>
               <div className="space-y-2 text-sm tabular-nums">
-                {viewMode === 'condensed' ? (
-                  <>
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'अचल संपत्तियाँ विवरण (Fixed Assets)' : 'Non-Current / Fixed Assets Breakdown',
-                        fixedAssetAccounts,
-                        { metricLabel: 'Fixed Assets', metricValue: fixedAssetsTotal }
+                {/* 1. Fixed Assets Tree */}
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
+                  <div
+                    onClick={(e) => toggleTreeNode('pg_fixed_assets', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-bold bg-[var(--bg-surface)] hover:bg-emerald-500/15 cursor-pointer transition"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_fixed_assets']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-emerald-500 font-bold bg-[var(--bg-surface)] hover:bg-emerald-500/15 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>1. Non-Current / Fixed Assets (कुल अचल संपत्तियां)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
+                      <span>1. Non-Current / Fixed Assets (कुल अचल संपत्तियां)</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'अचल संपत्तियाँ विवरण (Fixed Assets)' : 'Non-Current / Fixed Assets Breakdown',
+                            fixedAssetAccounts,
+                            { metricLabel: 'Fixed Assets', metricValue: fixedAssetsTotal }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
+                      >
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
                       <span className="font-mono text-[var(--text-primary)]">{formatCurrency(fixedAssetsTotal, currency)}</span>
                     </div>
-                    <div
-                      onClick={() => setDetailModalPayload({
-                        kind: 'STOCK_VALUATION',
-                        stockType: 'CLOSING',
-                        title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
-                        subtitle: statementPeriodLabel
-                      })}
-                      className="flex justify-between items-center py-1.5 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
-                      <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_fixed_assets']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(fixedAssetTree, 'bs', 'text-emerald-500')}
                     </div>
-                    <div
-                      onClick={() => openGroupDrilldown(
-                        isHindi ? 'चालू संपत्तियाँ, बैंक, नकद व देनदार' : 'Current Assets, Bank, Cash & Receivables Breakdown',
-                        otherAssetAccounts,
-                        { metricLabel: 'Current Assets (Excl. Stock)', metricValue: currentAssetsTotal }
+                  )}
+                </div>
+
+                {/* 2. Closing Stock */}
+                <div
+                  onClick={() => setDetailModalPayload({
+                    kind: 'STOCK_VALUATION',
+                    stockType: 'CLOSING',
+                    title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
+                    subtitle: statementPeriodLabel
+                  })}
+                  className="flex justify-between items-center py-1.5 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition group"
+                >
+                  <span className="flex items-center gap-1">
+                    <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                  </span>
+                  <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
+                </div>
+
+                {/* 3. Current Assets Tree */}
+                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
+                  <div
+                    onClick={(e) => toggleTreeNode('pg_curr_assets', e)}
+                    className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold bg-[var(--bg-surface)] hover:bg-emerald-500/15 cursor-pointer transition"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_assets']) ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      className="flex justify-between items-center py-1.5 border-b border-[var(--border-primary)] text-emerald-500 font-semibold bg-[var(--bg-surface)] hover:bg-emerald-500/15 px-2 rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>3. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
+                      <span>3. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGroupDrilldown(
+                            isHindi ? 'चालू संपत्तियाँ, बैंक, नकद व देनदार' : 'Current Assets, Bank, Cash & Receivables Breakdown',
+                            otherAssetAccounts,
+                            { metricLabel: 'Current Assets (Excl. Stock)', metricValue: currentAssetsTotal }
+                          );
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
+                      >
+                        {isHindi ? 'डिटेल' : 'Drill'}
+                      </button>
                       <span className="font-mono text-[var(--text-primary)]">{formatCurrency(currentAssetsTotal, currency)}</span>
                     </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="font-bold text-emerald-500 text-[11px] uppercase pt-1">1. Non-Current / Fixed Assets</div>
-                    {fixedAssetAccounts.map((acc) => {
-                      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                      return (
-                        <div
-                          key={acc.id}
-                          onClick={() => openAccountStatement(acc)}
-                          className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] pl-2 pr-1 hover:bg-emerald-500/10 rounded cursor-pointer transition group"
-                        >
-                          <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                            <span>[{acc.code}] {acc.name}</span>
-                            <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                          </span>
-                          <span className="font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(bal, currency)}</span>
-                        </div>
-                      );
-                    })}
-
-                    <div className="font-bold text-emerald-500 text-[11px] uppercase pt-2">2. Current Assets, Inventory & Cash</div>
-                    <div
-                      onClick={() => setDetailModalPayload({
-                        kind: 'STOCK_VALUATION',
-                        stockType: 'CLOSING',
-                        title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
-                        subtitle: statementPeriodLabel
-                      })}
-                      className="flex justify-between items-center py-1 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>Closing Stock Valuation (अंतिम स्टॉक)</span>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                      </span>
-                      <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
+                  </div>
+                  {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_assets']) && (
+                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                      {renderTreeSubGroups(currentAssetTree, 'bs', 'text-emerald-500')}
                     </div>
-                    {otherAssetAccounts.map((acc) => {
-                      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-                      return (
-                        <div
-                          key={acc.id}
-                          onClick={() => openAccountStatement(acc)}
-                          className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] pl-2 pr-1 hover:bg-emerald-500/10 rounded cursor-pointer transition group"
-                        >
-                          <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                            <span>[{acc.code}] {acc.name}</span>
-                            <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                          </span>
-                          <span className="font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(bal, currency)}</span>
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
-
+                  )}
+                </div>
               </div>
               <div className="flex justify-between text-xs font-extrabold text-[var(--text-primary)] pt-3 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 rounded-lg">
                 <span>Total Assets:</span>
@@ -2073,116 +2387,258 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
-                  {viewMode === 'condensed' ? (
-                    condensedTbGroups.map((g, idx) => {
-                      const groupMatchedAccounts = tbAccountEntries
-                        .filter((entry) => {
-                          const grp = entry.account.mainGroup || entry.account.subCategory || (
-                            entry.account.category === 'ASSET' ? 'Current Assets' :
-                            entry.account.category === 'LIABILITY' ? 'Current Liabilities' :
-                            entry.account.category === 'EQUITY' ? 'Capital & Reserves' :
-                            entry.account.category === 'REVENUE' ? 'Sales & Revenues' :
-                            'Direct & Indirect Expenses'
-                          );
-                          return grp === g.groupName;
-                        })
-                        .map((e) => e.account);
-                      return (
+                  {tbPrimaryTree.map((pg, idx) => {
+                    const pgKey = `tb_${pg.id}`;
+                    const isPgOpen = viewMode === 'detailed'
+                      ? expandedTreeNodes[pgKey] !== false
+                      : Boolean(expandedTreeNodes[pgKey]);
+                    return (
+                      <React.Fragment key={pgKey}>
                         <tr
-                          key={g.groupName}
-                          onClick={() => openGroupDrilldown(
-                            `${g.groupName} (${g.category})`,
-                            groupMatchedAccounts,
-                            { metricLabel: 'Net Closing Balance', metricValue: Math.abs(g.dr - g.cr) }
-                          )}
-                          className="hover:bg-[var(--hover-surface)] cursor-pointer transition group"
+                          onClick={(e) => {
+                            if (viewMode === 'detailed' && expandedTreeNodes[pgKey] === undefined) {
+                              setExpandedTreeNodes((prev) => ({ ...prev, [pgKey]: false }));
+                            } else {
+                              toggleTreeNode(pgKey, e);
+                            }
+                          }}
+                          className="hover:bg-[var(--hover-surface)] cursor-pointer transition group bg-[var(--bg-elevated)]/40"
                         >
                           <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>
                           <td className="p-3 font-bold text-[var(--text-primary)] flex items-center gap-2 group-hover:text-indigo-500">
-                            <span>{g.groupName}</span>
-                            <span className="text-[10px] text-[var(--text-muted)] font-normal">({g.count} accounts)</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-indigo-500" />
+                            {isPgOpen ? (
+                              <ChevronDown className="w-4 h-4 text-indigo-500 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                            )}
+                            <span>{pg.name}</span>
+                            <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                              ({pg.subGroups.length} {isHindi ? 'सब-ग्रुप' : 'sub-groups'})
+                            </span>
                           </td>
-                          <td className="p-3 text-[var(--text-muted)]">{g.category}</td>
+                          <td className="p-3 text-[var(--text-muted)]">{pg.category}</td>
                           {tbShowOpening && (
                             <>
                               <td className="p-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
-                                {g.openingDr > 0.001 ? formatCurrency(g.openingDr, currency) : '-'}
+                                {pg.openingDr > 0.001 ? formatCurrency(pg.openingDr, currency) : '-'}
                               </td>
                               <td className="p-3 text-right font-mono text-[var(--text-secondary)]">
-                                {g.openingCr > 0.001 ? formatCurrency(g.openingCr, currency) : '-'}
+                                {pg.openingCr > 0.001 ? formatCurrency(pg.openingCr, currency) : '-'}
                               </td>
                             </>
                           )}
                           {tbShowTransactions && (
                             <>
                               <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                                {g.txDebit > 0.001 ? formatCurrency(g.txDebit, currency) : '-'}
+                                {pg.periodDr > 0.001 ? formatCurrency(pg.periodDr, currency) : '-'}
                               </td>
                               <td className="p-3 text-right font-mono text-sky-500">
-                                {g.txCredit > 0.001 ? formatCurrency(g.txCredit, currency) : '-'}
+                                {pg.periodCr > 0.001 ? formatCurrency(pg.periodCr, currency) : '-'}
                               </td>
                             </>
                           )}
                           {showClosingCol && (
                             <>
                               <td className="p-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
-                                {g.dr > 0.001 ? formatCurrency(g.dr, currency) : '-'}
+                                {pg.closingDr > 0.001 ? formatCurrency(pg.closingDr, currency) : '-'}
                               </td>
                               <td className="p-3 text-right font-mono text-indigo-500 font-bold">
-                                {g.cr > 0.001 ? formatCurrency(g.cr, currency) : '-'}
+                                {pg.closingCr > 0.001 ? formatCurrency(pg.closingCr, currency) : '-'}
                               </td>
                             </>
                           )}
                         </tr>
-                      );
-                    })
-                  ) : (
-                    tbAccountEntries.map(({ account, openingDr, openingCr, txDebit, txCredit, closingDr, closingCr }) => (
-                      <tr
-                        key={account.id}
-                        onClick={() => openAccountStatement(account)}
-                        className="hover:bg-[var(--hover-surface)] cursor-pointer transition group"
-                      >
-                        <td className="p-3 font-mono font-bold text-indigo-500">{account.code}</td>
-                        <td className="p-3 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500 flex items-center gap-1.5">
-                          <span>{account.name}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-indigo-500" />
-                        </td>
-                        <td className="p-3 text-[var(--text-muted)]">{account.category} ({account.subCategory})</td>
-                        {tbShowOpening && (
-                          <>
-                            <td className="p-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
-                              {openingDr > 0.001 ? formatCurrency(openingDr, currency) : '-'}
-                            </td>
-                            <td className="p-3 text-right font-mono text-[var(--text-secondary)]">
-                              {openingCr > 0.001 ? formatCurrency(openingCr, currency) : '-'}
-                            </td>
-                          </>
-                        )}
-                        {tbShowTransactions && (
-                          <>
-                            <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                              {txDebit > 0.001 ? formatCurrency(txDebit, currency) : '-'}
-                            </td>
-                            <td className="p-3 text-right font-mono text-sky-500">
-                              {txCredit > 0.001 ? formatCurrency(txCredit, currency) : '-'}
-                            </td>
-                          </>
-                        )}
-                        {showClosingCol && (
-                          <>
-                            <td className="p-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
-                              {closingDr > 0.001 ? formatCurrency(closingDr, currency) : '-'}
-                            </td>
-                            <td className="p-3 text-right font-mono text-indigo-500 font-bold">
-                              {closingCr > 0.001 ? formatCurrency(closingCr, currency) : '-'}
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    ))
-                  )}
+
+                        {isPgOpen &&
+                          pg.subGroups.map((sg) => {
+                            const sgKey = `${pgKey}_${sg.id}`;
+                            const isSgOpen = viewMode === 'detailed'
+                              ? expandedTreeNodes[sgKey] !== false
+                              : Boolean(expandedTreeNodes[sgKey]);
+                            return (
+                              <React.Fragment key={sgKey}>
+                                <tr
+                                  onClick={(e) => {
+                                    if (viewMode === 'detailed' && expandedTreeNodes[sgKey] === undefined) {
+                                      setExpandedTreeNodes((prev) => ({ ...prev, [sgKey]: false }));
+                                    } else {
+                                      toggleTreeNode(sgKey, e);
+                                    }
+                                  }}
+                                  className="hover:bg-[var(--hover-surface)] cursor-pointer transition bg-[var(--bg-surface)]"
+                                >
+                                  <td className="py-2.5 px-3 font-mono text-[10px] text-[var(--text-muted)]">Sub</td>
+                                  <td className="py-2.5 px-3 pl-7 font-semibold text-indigo-500 flex items-center gap-1.5">
+                                    {isSgOpen ? (
+                                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>{sg.name}</span>
+                                    <span className="text-[10px] text-[var(--text-muted)] font-normal">({sg.ledgers.length})</span>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-xs text-[var(--text-muted)]">Sub-Group</td>
+                                  {tbShowOpening && (
+                                    <>
+                                      <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
+                                        {sg.openingDr > 0.001 ? formatCurrency(sg.openingDr, currency) : '-'}
+                                      </td>
+                                      <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)]">
+                                        {sg.openingCr > 0.001 ? formatCurrency(sg.openingCr, currency) : '-'}
+                                      </td>
+                                    </>
+                                  )}
+                                  {tbShowTransactions && (
+                                    <>
+                                      <td className="py-2.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                        {sg.periodDr > 0.001 ? formatCurrency(sg.periodDr, currency) : '-'}
+                                      </td>
+                                      <td className="py-2.5 px-3 text-right font-mono text-sky-500">
+                                        {sg.periodCr > 0.001 ? formatCurrency(sg.periodCr, currency) : '-'}
+                                      </td>
+                                    </>
+                                  )}
+                                  {showClosingCol && (
+                                    <>
+                                      <td className="py-2.5 px-3 text-right font-mono text-emerald-500 font-semibold border-l border-[var(--border-primary)]">
+                                        {sg.closingDr > 0.001 ? formatCurrency(sg.closingDr, currency) : '-'}
+                                      </td>
+                                      <td className="py-2.5 px-3 text-right font-mono text-indigo-500 font-semibold">
+                                        {sg.closingCr > 0.001 ? formatCurrency(sg.closingCr, currency) : '-'}
+                                      </td>
+                                    </>
+                                  )}
+                                </tr>
+
+                                {isSgOpen &&
+                                  sg.ledgers.map((l) => {
+                                    const lKey = `${sgKey}_l_${l.id}`;
+                                    const hasChildren = l.children.length > 0;
+                                    const isLOpen = Boolean(expandedTreeNodes[lKey]);
+                                    return (
+                                      <React.Fragment key={lKey}>
+                                        <tr
+                                          onClick={() => openAccountStatement(l.account)}
+                                          className="hover:bg-indigo-500/10 cursor-pointer transition group text-xs"
+                                        >
+                                          <td className="py-2 px-3 font-mono font-bold text-indigo-500">{l.code}</td>
+                                          <td className="py-2 px-3 pl-12 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500 flex items-center gap-1.5">
+                                            {hasChildren && (
+                                              <button
+                                                type="button"
+                                                onClick={(e) => toggleTreeNode(lKey, e)}
+                                                className="p-0.5 rounded hover:bg-indigo-500/20 text-indigo-500 cursor-pointer shrink-0"
+                                                title={isHindi ? 'पार्टी / सब-लेज़र खोलें' : 'Expand Sub-Ledgers / Parties'}
+                                              >
+                                                {isLOpen ? (
+                                                  <ChevronDown className="w-3.5 h-3.5" />
+                                                ) : (
+                                                  <ChevronRight className="w-3.5 h-3.5" />
+                                                )}
+                                              </button>
+                                            )}
+                                            <span>{l.name}</span>
+                                            {hasChildren && (
+                                              <span className="text-[10px] px-1.5 py-0.2 rounded hv-pill-slate border font-mono">
+                                                {l.children.length}
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="py-2 px-3 text-[var(--text-muted)]">Ledger ({l.account.category})</td>
+                                          {tbShowOpening && (
+                                            <>
+                                              <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
+                                                {l.openingDr > 0.001 ? formatCurrency(l.openingDr, currency) : '-'}
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)]">
+                                                {l.openingCr > 0.001 ? formatCurrency(l.openingCr, currency) : '-'}
+                                              </td>
+                                            </>
+                                          )}
+                                          {tbShowTransactions && (
+                                            <>
+                                              <td className="py-2 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                                {l.periodDr > 0.001 ? formatCurrency(l.periodDr, currency) : '-'}
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono text-sky-500">
+                                                {l.periodCr > 0.001 ? formatCurrency(l.periodCr, currency) : '-'}
+                                              </td>
+                                            </>
+                                          )}
+                                          {showClosingCol && (
+                                            <>
+                                              <td className="py-2 px-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
+                                                {l.closingDr > 0.001 ? formatCurrency(l.closingDr, currency) : '-'}
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono text-indigo-500 font-bold">
+                                                {l.closingCr > 0.001 ? formatCurrency(l.closingCr, currency) : '-'}
+                                              </td>
+                                            </>
+                                          )}
+                                        </tr>
+
+                                        {hasChildren &&
+                                          isLOpen &&
+                                          l.children.map((ch) => (
+                                            <tr
+                                              key={`${lKey}_${ch.id}`}
+                                              onClick={() =>
+                                                setDrillAccountTarget({
+                                                  id: ch.id,
+                                                  name: ch.name,
+                                                  preferredKind: ch.kind,
+                                                })
+                                              }
+                                              className="bg-[var(--bg-elevated)]/30 hover:bg-emerald-500/10 cursor-pointer transition text-[11px]"
+                                            >
+                                              <td className="py-1.5 px-3 font-mono text-[var(--text-muted)]">{ch.code || '-'}</td>
+                                              <td className="py-1.5 px-3 pl-16 text-emerald-500 font-medium">
+                                                └─ {ch.name}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-[var(--text-muted)]">
+                                                {ch.kind === 'PARTY' ? 'Party Sub-Ledger' : 'Sub-Ledger'}
+                                              </td>
+                                              {tbShowOpening && (
+                                                <>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)] border-l border-[var(--border-primary)]">
+                                                    {ch.openingDr > 0.001 ? formatCurrency(ch.openingDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)]">
+                                                    {ch.openingCr > 0.001 ? formatCurrency(ch.openingCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
+                                              {tbShowTransactions && (
+                                                <>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                                    {ch.periodDr > 0.001 ? formatCurrency(ch.periodDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-sky-500">
+                                                    {ch.periodCr > 0.001 ? formatCurrency(ch.periodCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
+                                              {showClosingCol && (
+                                                <>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-emerald-500 border-l border-[var(--border-primary)]">
+                                                    {ch.closingDr > 0.001 ? formatCurrency(ch.closingDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-1.5 px-3 text-right font-mono text-indigo-500">
+                                                    {ch.closingCr > 0.001 ? formatCurrency(ch.closingCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
+                                            </tr>
+                                          ))}
+                                      </React.Fragment>
+                                    );
+                                  })}
+                              </React.Fragment>
+                            );
+                          })}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
                 <tfoot className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
                   <tr>

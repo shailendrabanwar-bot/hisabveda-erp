@@ -55,6 +55,12 @@ import {
   loadAppConfig,
   resolveWindowsInstallerUrl,
 } from '../../utils/appConfig';
+import {
+  CheckoutPaymentConfig,
+  fetchPublicPaymentConfig,
+  loadCachedPaymentConfig,
+  OFFICIAL_RECEIPT_ISSUER,
+} from '../../utils/customerPortal';
 
 interface SalesPageProps {
   isHindi: boolean;
@@ -160,10 +166,29 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   // Configurable Windows Desktop (.exe) installer state
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
+  const [paymentConfig, setPaymentConfig] = useState<CheckoutPaymentConfig>(() =>
+    loadCachedPaymentConfig()
+  );
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
   const [githubVersion, setGithubVersion] = useState<string>(APP_VERSION);
   const [githubExeUrl, setGithubExeUrl] = useState<string>('');
   const [githubAssetName, setGithubAssetName] = useState<string>('HisabVeda-Setup.exe');
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicPaymentConfig().then((cfg) => {
+      if (active) setPaymentConfig(cfg);
+    });
+    const onPaymentUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<CheckoutPaymentConfig>).detail;
+      if (detail) setPaymentConfig(detail);
+    };
+    window.addEventListener('hv_payment_config_updated', onPaymentUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('hv_payment_config_updated', onPaymentUpdated);
+    };
+  }, []);
 
   useEffect(() => {
     fetch(GITHUB_RELEASES_API_URL, {
@@ -502,7 +527,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   const currentPlanObj = plans[selectedPlan];
   const finalPrice = billingCycle === 'LIFETIME' ? currentPlanObj.lifetimePrice : currentPlanObj.yearlyPrice;
-  const upiPayUri = `upi://pay?pa=8109955303@upi&pn=${encodeURIComponent('Shailendra Banwar')}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`HisabVeda ${currentPlanObj.name}`)}`;
+  const configuredUpiId = paymentConfig.upiId.trim();
+  const configuredQrDataUrl = paymentConfig.upiQrImageDataUrl.trim();
+  const hasConfiguredUpi = Boolean(configuredUpiId || configuredQrDataUrl);
+  const payeeDisplayName = paymentConfig.upiPayeeName.trim() || OFFICIAL_RECEIPT_ISSUER.issuerName;
+  const rzpKey =
+    paymentConfig.razorpayKeyId.trim() ||
+    ((import.meta as any).env?.VITE_RAZORPAY_KEY_ID || '').trim();
+  const upiPayUri = configuredUpiId
+    ? `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
+        payeeDisplayName
+      )}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`HisabVeda ${currentPlanObj.name}`)}`
+    : '';
 
   return (
     <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full overflow-x-clip bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
@@ -2288,42 +2324,74 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </div>
 
                 {paymentMethod === 'UPI' && (
-                  <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
-                    <div className="bg-white p-2 rounded-xl shrink-0 border border-slate-200 shadow-sm">
-                      <QRCodeSVG value={upiPayUri} size={104} level="M" includeMargin={false} />
+                  hasConfiguredUpi ? (
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
+                      <div className="bg-white p-2 rounded-xl shrink-0 border border-slate-200 shadow-sm">
+                        {configuredQrDataUrl ? (
+                          <img
+                            src={configuredQrDataUrl}
+                            alt="HisabVeda Bank UPI QR Code"
+                            className="w-28 h-28 object-contain rounded-lg"
+                          />
+                        ) : (
+                          <QRCodeSVG value={upiPayUri} size={104} level="M" includeMargin={false} />
+                        )}
+                      </div>
+                      <div className="space-y-1.5 flex-1 w-full">
+                        <div className="font-bold text-slate-900 text-xs">
+                          {isHindi ? 'Google Pay / PhonePe / Paytm से स्कैन करें' : 'Scan & Pay via Google Pay / PhonePe / Paytm'}
+                        </div>
+                        <div className="text-xs text-slate-600">
+                          Payee: <span className="text-slate-900 font-semibold">{payeeDisplayName}</span> · Amount:{' '}
+                          <span className="text-indigo-700 font-bold tabular-nums">{formatCurrency(finalPrice, 'INR')}</span>
+                        </div>
+                        {configuredUpiId && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs text-emerald-700 font-mono font-bold">UPI: {configuredUpiId}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(configuredUpiId);
+                                setUpiCopied(true);
+                                setTimeout(() => setUpiCopied(false), 2000);
+                              }}
+                              className="text-[11px] bg-white hover:bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-300 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{upiCopied ? 'Copied!' : 'Copy UPI'}</span>
+                            </button>
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          value={upiRef}
+                          onChange={(e) => setUpiRef(e.target.value)}
+                          placeholder={isHindi ? 'भुगतान के बाद 12-digit UTR नंबर लिखें (वैकल्पिक)' : 'Enter 12-digit UTR / Ref No (Optional)'}
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-xs"
+                        />
+                      </div>
                     </div>
-                    <div className="space-y-1.5 flex-1 w-full">
-                      <div className="font-bold text-slate-900 text-xs">
-                        {isHindi ? 'Google Pay / PhonePe / Paytm से स्कैन करें' : 'Scan & Pay via Google Pay / PhonePe / Paytm'}
+                  ) : (
+                    <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 space-y-2.5 text-xs text-amber-950">
+                      <div className="font-bold text-slate-900">
+                        {isHindi ? 'तुरंत UPI / पेमेंट लिंक प्राप्त करें' : 'Instant UPI Payment Link via Official Support'}
                       </div>
-                      <div className="text-xs text-slate-600">
-                        Payee: <span className="text-slate-900 font-semibold">Shailendra Banwar</span> · Amount:{' '}
-                        <span className="text-indigo-700 font-bold tabular-nums">{formatCurrency(finalPrice, 'INR')}</span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-emerald-700 font-mono font-bold">UPI: 8109955303@upi</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText('8109955303@upi');
-                            setUpiCopied(true);
-                            setTimeout(() => setUpiCopied(false), 2000);
-                          }}
-                          className="text-[11px] bg-white hover:bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-300 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>{upiCopied ? 'Copied!' : 'Copy UPI'}</span>
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        value={upiRef}
-                        onChange={(e) => setUpiRef(e.target.value)}
-                        placeholder={isHindi ? 'भुगतान के बाद 12-digit UTR नंबर लिखें (वैकल्पिक)' : 'Enter 12-digit UTR / Ref No (Optional)'}
-                        className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-xs"
-                      />
+                      <p className="font-semibold text-amber-900">
+                        Contact +91 8109955303 on WhatsApp for instant payment link.
+                      </p>
+                      <a
+                        href={`https://wa.me/918109955303?text=${encodeURIComponent(
+                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (${billingCycle === 'LIFETIME' ? 'Lifetime' : 'Annual'} - ₹${finalPrice}). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'WhatsApp पर पेमेंट लिंक माँगें (+91 8109955303)' : 'WhatsApp +91 8109955303 for Payment Link'}</span>
+                      </a>
                     </div>
-                  </div>
+                  )
                 )}
 
                 {paymentMethod === 'RAZORPAY' && (
@@ -2332,54 +2400,74 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       <Zap className="w-4 h-4 text-indigo-600" />
                       <span>Instant Online Checkout via Razorpay Gateway</span>
                     </div>
-                    <p className="text-slate-600 leading-relaxed">
-                      Pay securely with UPI, Credit/Debit Card, NetBanking, or Wallet. Your license key and official order receipt will be generated instantly.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const digits = buyerPhone.replace(/\D/g, '');
-                        if (digits.length < 10 || !buyerName.trim()) {
-                          setFormError('Please fill Full Name and WhatsApp Mobile No before paying via Razorpay.');
-                          return;
-                        }
-                        const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || 'rzp_live_default';
-                        const loaded = await new Promise((res) => {
-                          if ((window as any).Razorpay) return res(true);
-                          const s = document.createElement('script');
-                          s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-                          s.onload = () => res(true);
-                          s.onerror = () => res(false);
-                          document.body.appendChild(s);
-                        });
-                        if (!loaded) {
-                          setFormError('Unable to load Razorpay SDK. Please use UPI QR Code mode.');
-                          return;
-                        }
-                        const rzp = new (window as any).Razorpay({
-                          key: rzpKey,
-                          amount: finalPrice * 100,
-                          currency: 'INR',
-                          name: 'HisabVeda Infotech',
-                          description: `${plans[selectedPlan].name} (${billingCycle})`,
-                          handler: (response: any) => {
-                            setUpiRef(response.razorpay_payment_id || 'RZP-PAID');
-                            setInquirySuccess(true);
-                          },
-                          prefill: {
-                            name: buyerName,
-                            email: buyerEmail || 'support@hisabveda.com',
-                            contact: buyerPhone,
-                          },
-                          theme: { color: '#4f46e5' }
-                        });
-                        rzp.open();
-                      }}
-                      className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Zap className="w-4 h-4" />
-                      <span>Pay {formatCurrency(finalPrice, 'INR')} Securely Now</span>
-                    </button>
+                    {rzpKey ? (
+                      <>
+                        <p className="text-slate-600 leading-relaxed">
+                          Pay securely with UPI, Credit/Debit Card, NetBanking, or Wallet. Your license key and official order receipt will be generated after payment verification.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const digits = buyerPhone.replace(/\D/g, '');
+                            if (digits.length < 10 || !buyerName.trim()) {
+                              setFormError('Please fill Full Name and WhatsApp Mobile No before paying via Razorpay.');
+                              return;
+                            }
+                            const loaded = await new Promise((res) => {
+                              if ((window as any).Razorpay) return res(true);
+                              const s = document.createElement('script');
+                              s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                              s.onload = () => res(true);
+                              s.onerror = () => res(false);
+                              document.body.appendChild(s);
+                            });
+                            if (!loaded) {
+                              setFormError('Unable to load Razorpay SDK. Please contact +91 8109955303 on WhatsApp for instant payment link.');
+                              return;
+                            }
+                            const rzp = new (window as any).Razorpay({
+                              key: rzpKey,
+                              amount: finalPrice * 100,
+                              currency: 'INR',
+                              name: 'HisabVeda Infotech',
+                              description: `${plans[selectedPlan].name} (${billingCycle})`,
+                              handler: (response: any) => {
+                                setUpiRef(response.razorpay_payment_id || 'RZP-PAID');
+                                setInquirySuccess(true);
+                              },
+                              prefill: {
+                                name: buyerName,
+                                email: buyerEmail || 'support@hisabveda.com',
+                                contact: buyerPhone,
+                              },
+                              theme: { color: '#4f46e5' },
+                            });
+                            rzp.open();
+                          }}
+                          className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Zap className="w-4 h-4" />
+                          <span>Pay {formatCurrency(finalPrice, 'INR')} Securely Now</span>
+                        </button>
+                      </>
+                    ) : (
+                      <div className="p-3 bg-white rounded-xl border border-amber-200 space-y-2 text-amber-950">
+                        <p className="font-semibold">
+                          Contact +91 8109955303 on WhatsApp for instant payment link.
+                        </p>
+                        <a
+                          href={`https://wa.me/918109955303?text=${encodeURIComponent(
+                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (${billingCycle === 'LIFETIME' ? 'Lifetime' : 'Annual'} - ₹${finalPrice}).`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>WhatsApp +91 8109955303</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2536,7 +2624,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
             <div className="space-y-3 leading-relaxed max-h-[60vh] overflow-y-auto pr-1 text-slate-700">
               <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900 font-medium">
-                Legal Entity: <strong className="font-bold">HisabVeda Infotech</strong> · Address: A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh · Website: https://hisabveda.com · Phone/WhatsApp: +91 7489655303
+                Legal Entity: <strong className="font-bold">HisabVeda Infotech</strong> · Address: A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh · Website: https://hisabveda.com · Phone/WhatsApp: +91 8109955303
               </div>
 
               {activeLegalDoc === 'ABOUT' && (
@@ -2553,7 +2641,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <p><strong className="text-slate-900">Address:</strong> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</p>
                   <p><strong className="text-slate-900">Website:</strong> <a href="https://hisabveda.com" className="text-indigo-600 underline font-semibold">https://hisabveda.com</a></p>
                   <p><strong className="text-slate-900">Email:</strong> <a href="mailto:support@hisabveda.com" className="text-indigo-600 underline font-semibold">support@hisabveda.com</a></p>
-                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <span className="font-mono font-semibold text-slate-900">+91 7489655303</span></p>
+                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <span className="font-mono font-semibold text-slate-900">+91 8109955303</span></p>
                   <p><strong className="text-slate-900">Support Hours:</strong> Mon–Sat, 10:00 AM – 6:30 PM IST.</p>
                 </div>
               )}

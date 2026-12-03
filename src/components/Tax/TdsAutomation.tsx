@@ -844,9 +844,9 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-auto max-h-[50vh]">
                 <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                  <thead className="hv-elevated text-[var(--text-muted)] uppercase font-semibold border-b border-[var(--border-primary)]">
+                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase font-semibold border-b border-[var(--border-primary)]">
                     <tr>
                       <th className="px-4 py-3">Code / Name</th>
                       <th className="px-4 py-3">PAN</th>

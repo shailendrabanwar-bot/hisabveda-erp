@@ -743,6 +743,49 @@
         }
       },
       "required": ["id", "ownerUid", "ownerEmail", "category", "priority", "subject", "description", "status", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
+    },
+    "CheckoutPaymentConfig": {
+      "title": "Admin Checkout Payment Configuration",
+      "description": "Publicly readable checkout configuration managed exclusively by Super Admin (active bank-linked UPI ID, uploaded UPI QR image, and Razorpay Key ID). Contains zero customer PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Configuration document ID (checkoutPayment)"
+        },
+        "upiId": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Active bank-linked UPI ID configured by Super Admin (empty until configured)"
+        },
+        "upiPayeeName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display payee name for UPI checkout"
+        },
+        "upiQrImageDataUrl": {
+          "type": "string",
+          "maxLength": 262144,
+          "description": "Optional compressed bank UPI QR code image data URL uploaded by Super Admin"
+        },
+        "razorpayKeyId": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional public Razorpay Key ID configured by Super Admin"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch ms"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Last update ISO timestamp"
+        }
+      },
+      "required": ["id", "upiId", "upiPayeeName", "updatedAtMs", "updatedAtIso"]
     }
   },
   "firestore": {
@@ -781,6 +824,10 @@
     "/supportTickets/{ticketId}": {
       "schema": "SupportTicket",
       "description": "Customer portal support tickets and admin replies."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": "CheckoutPaymentConfig",
+      "description": "Publicly readable, Super-Admin-writable checkout payment configuration (active bank-linked UPI ID, uploaded UPI QR image, and Razorpay Key ID)."
     }
   }
 }

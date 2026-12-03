@@ -11,7 +11,10 @@ import {
   Pencil,
   ArrowLeft,
   Eye,
+  FileSpreadsheet,
+  Settings2,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import {
   AppData,
   DebitCreditNote,
@@ -79,6 +82,146 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
   const [selectedTxRow, setSelectedTxRow] = useState<LedgerStatementRow | null>(
     null
   );
+
+  // Column Visibility Toggles
+  const [showVoucherType, setShowVoucherType] = useState<boolean>(true);
+  const [showOpposingLedger, setShowOpposingLedger] = useState<boolean>(true);
+  const [showPartyName, setShowPartyName] = useState<boolean>(true);
+  const [showBankRef, setShowBankRef] = useState<boolean>(true);
+  const [showInvoiceRef, setShowInvoiceRef] = useState<boolean>(true);
+  const [showNarration, setShowNarration] = useState<boolean>(false);
+  const [showRunningBal, setShowRunningBal] = useState<boolean>(true);
+
+  const isFullColumnsMode =
+    showVoucherType &&
+    showOpposingLedger &&
+    showPartyName &&
+    showBankRef &&
+    showInvoiceRef &&
+    showNarration &&
+    showRunningBal;
+
+  const toggleCompactFullColumns = () => {
+    if (isFullColumnsMode) {
+      setShowVoucherType(true);
+      setShowOpposingLedger(true);
+      setShowPartyName(true);
+      setShowBankRef(false);
+      setShowInvoiceRef(false);
+      setShowNarration(false);
+      setShowRunningBal(true);
+    } else {
+      setShowVoucherType(true);
+      setShowOpposingLedger(true);
+      setShowPartyName(true);
+      setShowBankRef(true);
+      setShowInvoiceRef(true);
+      setShowNarration(true);
+      setShowRunningBal(true);
+    }
+  };
+
+  const getRowPartyName = (r: LedgerStatementRow): string => {
+    const rawParty = r.rawObj?.partyName;
+    if (typeof rawParty === 'string' && rawParty.trim()) return rawParty.trim();
+    return r.particulars || '';
+  };
+
+  const getRowInvoiceRef = (r: LedgerStatementRow): string => {
+    if (r.sourceType === 'SALES_INVOICE') return r.rawObj?.invoiceNumber || r.voucherNo || '';
+    if (r.sourceType === 'PURCHASE_BILL') return r.rawObj?.supplierInvoiceNo || r.rawObj?.billNumber || '';
+    if (r.sourceType === 'DEBIT_CREDIT_NOTE') return r.rawObj?.originalInvoiceNo || r.rawObj?.noteNumber || '';
+    return r.rawObj?.referenceNo || '';
+  };
+
+  const handleExportExcel = () => {
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    const wsData: any[][] = [
+      [`Account / Party Ledger Statement: ${ledgerTitle}`],
+      [`GSTIN: ${ledgerGstin || 'N/A'} | State: ${ledgerState || 'N/A'}`],
+      [`Period: ${startDate || 'Beginning'} to ${endDate || 'Present'} | Currency: ${currency}`],
+      [],
+      [
+        'Date',
+        'Voucher No.',
+        'Voucher Type',
+        'Opposing Ledger',
+        'Party Name',
+        'Bank Ref / UTR',
+        'Invoice / Bill Ref',
+        'Narration',
+        'Debit',
+        'Credit',
+        'Running Balance',
+        'Dr/Cr'
+      ],
+      [
+        startDate || 'Opening Balance',
+        '-',
+        'Opening',
+        '-',
+        'Opening Balance Brought Forward',
+        '-',
+        '-',
+        '-',
+        openingForPeriod >= 0 ? round2(openingForPeriod) : 0,
+        openingForPeriod < 0 ? round2(Math.abs(openingForPeriod)) : 0,
+        round2(Math.abs(openingForPeriod)),
+        openingForPeriod >= 0 ? 'DR' : 'CR'
+      ]
+    ];
+
+    calculatedRows.forEach(r => {
+      wsData.push([
+        r.date,
+        r.voucherNo,
+        r.voucherType,
+        r.opposingLedger || '',
+        getRowPartyName(r),
+        r.bankRef || '',
+        getRowInvoiceRef(r),
+        r.narration || '',
+        round2(r.debit),
+        round2(r.credit),
+        round2(r.runningBalance),
+        r.runningType
+      ]);
+    });
+
+    wsData.push([
+      'Closing Total',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      round2(totalDebit),
+      round2(totalCredit),
+      round2(closingBalance),
+      closingType
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    ws['!cols'] = [
+      { wch: 13 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 8 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ledger Statement');
+    XLSX.writeFile(wb, `Ledger_${ledgerTitle.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
+  };
 
   const handleFyChange = (val: 'CURRENT' | 'PREVIOUS' | 'ALL') => {
     setFyFilter(val);
@@ -644,7 +787,16 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
                 title="Export CSV"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Excel</span>
+                <span>CSV</span>
+              </button>
+
+              <button
+                onClick={handleExportExcel}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow"
+                title="Export Excel .xlsx"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel (.xlsx)</span>
               </button>
             </div>
           </div>
@@ -689,6 +841,101 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* View Display Toggles Toolbar */}
+          {viewMode === 'VOUCHERS' && (
+            <div className="shrink-0 hv-surface border-b border-[var(--border-primary)] p-2.5 px-5 flex items-center justify-between text-xs gap-3 flex-wrap">
+              <div className="flex items-center gap-2 text-[var(--text-secondary)] font-bold">
+                <Settings2 className="w-4 h-4 text-indigo-500" />
+                <span>{isHindi ? 'व्यू सेटिंग्स (Display Toggles):' : 'Ledger View Options:'}</span>
+              </div>
+              <div className="flex items-center gap-3.5 flex-wrap">
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showVoucherType}
+                    onChange={(e) => setShowVoucherType(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'वाउचर प्रकार' : 'Voucher Type'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showOpposingLedger}
+                    onChange={(e) => setShowOpposingLedger(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'विरोधी लेजर' : 'Opposing Ledger'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showPartyName}
+                    onChange={(e) => setShowPartyName(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'पार्टी नाम' : 'Party Name'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showBankRef}
+                    onChange={(e) => setShowBankRef(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'बैंक रिफ. / UTR' : 'Bank Ref / UTR'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showInvoiceRef}
+                    onChange={(e) => setShowInvoiceRef(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'बिल / इनवॉइस नं.' : 'Invoice Ref'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showNarration}
+                    onChange={(e) => setShowNarration(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'नैरेशन' : 'Narration'}</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={showRunningBal}
+                    onChange={(e) => setShowRunningBal(e.target.checked)}
+                    className="rounded bg-[var(--bg-input)] border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{isHindi ? 'रनिंग बैलेंस' : 'Running Balance'}</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={toggleCompactFullColumns}
+                  className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                    isFullColumnsMode
+                      ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                      : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isFullColumnsMode
+                    ? (isHindi ? 'कॉम्पैक्ट कॉलम' : 'Compact Columns')
+                    : (isHindi ? 'सभी कॉलम दिखाएँ' : 'Full Columns')}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Body: Monthly Summary OR Voucher Register */}
           <div className="p-4 overflow-y-auto flex-1">
@@ -788,52 +1035,51 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
             ) : (
               <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
                 <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                  <thead className="hv-elevated text-[var(--text-muted)] uppercase font-semibold text-[11px] sticky top-0 border-b border-[var(--border-primary)]">
+                  <thead className="hv-elevated text-[var(--text-muted)] uppercase font-semibold text-[11px] sticky top-0 z-10 border-b border-[var(--border-primary)]">
                     <tr>
                       <th className="p-3 w-28">Date</th>
-                      <th className="p-3 w-28">Voucher No</th>
-                      <th className="p-3 w-32">Type</th>
-                      <th className="p-3 min-w-[200px]">Particulars</th>
-                      <th className="p-3 w-28 text-right">
-                        Debit ({currency})
-                      </th>
-                      <th className="p-3 w-28 text-right">
-                        Credit ({currency})
-                      </th>
-                      <th className="p-3 w-32 text-right">Running Balance</th>
+                      <th className="p-3 w-28">Voucher No.</th>
+                      {showVoucherType && <th className="p-3 w-32">Voucher Type</th>}
+                      {showOpposingLedger && <th className="p-3 min-w-[160px]">Opposing / Counter Ledger</th>}
+                      {showPartyName && <th className="p-3 min-w-[160px]">Party / Account Name</th>}
+                      {showBankRef && <th className="p-3 w-32">Ref / UTR / Cheque No.</th>}
+                      {showInvoiceRef && <th className="p-3 w-32">Invoice / Bill Ref</th>}
+                      {showNarration && <th className="p-3 min-w-[180px]">Narration / Remarks</th>}
+                      <th className="p-3 w-28 text-right">Debit ({currency})</th>
+                      <th className="p-3 w-28 text-right">Credit ({currency})</th>
+                      {showRunningBal && <th className="p-3 w-32 text-right">Running Balance</th>}
                       <th className="p-3 w-16 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-primary)] hv-surface font-sans">
                     {/* Opening row */}
                     <tr className="hv-elevated text-[var(--text-muted)] font-semibold italic">
-                      <td className="p-2.5 font-mono">
-                        {startDate || 'Opening'}
-                      </td>
+                      <td className="p-2.5 font-mono">{startDate || 'Opening'}</td>
                       <td className="p-2.5 font-mono">-</td>
-                      <td className="p-2.5">Opening</td>
-                      <td className="p-2.5">Opening Balance Brought Forward</td>
+                      {showVoucherType && <td className="p-2.5">Opening</td>}
+                      {showOpposingLedger && <td className="p-2.5">-</td>}
+                      {showPartyName && <td className="p-2.5">Opening Balance Brought Forward</td>}
+                      {showBankRef && <td className="p-2.5">-</td>}
+                      {showInvoiceRef && <td className="p-2.5">-</td>}
+                      {showNarration && <td className="p-2.5">-</td>}
                       <td className="p-2.5 text-right font-mono tabular-nums">
-                        {openingForPeriod >= 0
-                          ? formatCurrency(openingForPeriod, currency)
-                          : '-'}
+                        {openingForPeriod >= 0 ? formatCurrency(openingForPeriod, currency) : '-'}
                       </td>
                       <td className="p-2.5 text-right font-mono tabular-nums">
-                        {openingForPeriod < 0
-                          ? formatCurrency(Math.abs(openingForPeriod), currency)
-                          : '-'}
+                        {openingForPeriod < 0 ? formatCurrency(Math.abs(openingForPeriod), currency) : '-'}
                       </td>
-                      <td className="p-2.5 text-right font-mono tabular-nums font-bold text-amber-500">
-                        {formatCurrency(Math.abs(openingForPeriod), currency)}{' '}
-                        {openingForPeriod >= 0 ? 'Dr' : 'Cr'}
-                      </td>
+                      {showRunningBal && (
+                        <td className="p-2.5 text-right font-mono tabular-nums font-bold text-amber-500">
+                          {formatCurrency(Math.abs(openingForPeriod), currency)} {openingForPeriod >= 0 ? 'Dr' : 'Cr'}
+                        </td>
+                      )}
                       <td></td>
                     </tr>
 
                     {calculatedRows.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={8}
+                          colSpan={6 + (showVoucherType ? 1 : 0) + (showOpposingLedger ? 1 : 0) + (showPartyName ? 1 : 0) + (showBankRef ? 1 : 0) + (showInvoiceRef ? 1 : 0) + (showNarration ? 1 : 0) + (showRunningBal ? 1 : 0)}
                           className="p-8 text-center text-[var(--text-muted)]"
                         >
                           {isHindi
@@ -856,40 +1102,70 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
                               isSelected ? 'bg-indigo-500/15' : 'hover:bg-[var(--hover-surface)]'
                             }`}
                           >
-                            <td className="p-2.5 font-mono tabular-nums text-[var(--text-secondary)]">
+                            <td className="p-2.5 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                               {row.date}
                             </td>
-                            <td className="p-2.5 font-mono font-bold text-indigo-500 group-hover:underline">
+                            <td className="p-2.5 font-mono font-bold text-indigo-500 group-hover:underline whitespace-nowrap">
                               {row.voucherNo}
                             </td>
-                            <td className="p-2.5 text-[var(--text-secondary)]">
-                              {row.voucherType}
+                            {showVoucherType && (
+                              <td className="p-2.5 text-[var(--text-secondary)] whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded text-xs font-bold hv-pill-slate border">
+                                  {row.voucherType}
+                                </span>
+                              </td>
+                            )}
+                            {showOpposingLedger && (
+                              <td className="p-2.5 font-bold text-indigo-500 whitespace-nowrap">
+                                {row.opposingLedger || '-'}
+                              </td>
+                            )}
+                            {showPartyName && (
+                              <td className="p-2.5 text-[var(--text-primary)] font-medium">
+                                {getRowPartyName(row) || '-'}
+                              </td>
+                            )}
+                            {showBankRef && (
+                              <td className="p-2.5 font-mono text-xs whitespace-nowrap">
+                                {row.bankRef ? (
+                                  <span className="hv-pill-cyan px-1.5 py-0.5 rounded border">
+                                    {row.bankRef}
+                                  </span>
+                                ) : (
+                                  '-'
+                                )}
+                              </td>
+                            )}
+                            {showInvoiceRef && (
+                              <td className="p-2.5 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                                {getRowInvoiceRef(row) || '-'}
+                              </td>
+                            )}
+                            {showNarration && (
+                              <td className="p-2.5 text-xs text-[var(--text-muted)] italic">
+                                {row.narration || '-'}
+                              </td>
+                            )}
+                            <td className="p-2.5 text-right font-mono tabular-nums font-bold text-sky-500 whitespace-nowrap">
+                              {row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}
                             </td>
-                            <td className="p-2.5 text-[var(--text-primary)]">
-                              {row.particulars}
+                            <td className="p-2.5 text-right font-mono tabular-nums font-bold text-emerald-500 whitespace-nowrap">
+                              {row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}
                             </td>
-                            <td className="p-2.5 text-right font-mono tabular-nums font-bold text-sky-500">
-                              {row.debit > 0
-                                ? formatCurrency(row.debit, currency)
-                                : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono tabular-nums font-bold text-emerald-500">
-                              {row.credit > 0
-                                ? formatCurrency(row.credit, currency)
-                                : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[var(--text-primary)]">
-                              {formatCurrency(row.runningBalance, currency)}{' '}
-                              <span
-                                className={
-                                  row.runningType === 'DR'
-                                    ? 'text-amber-500'
-                                    : 'text-emerald-500'
-                                }
-                              >
-                                {row.runningType === 'DR' ? 'Dr' : 'Cr'}
-                              </span>
-                            </td>
+                            {showRunningBal && (
+                              <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[var(--text-primary)] whitespace-nowrap">
+                                {formatCurrency(row.runningBalance, currency)}{' '}
+                                <span
+                                  className={
+                                    row.runningType === 'DR'
+                                      ? 'text-amber-500'
+                                      : 'text-emerald-500'
+                                  }
+                                >
+                                  {row.runningType === 'DR' ? 'Dr' : 'Cr'}
+                                </span>
+                              </td>
+                            )}
                             <td className="p-2.5 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
                                 {row.rawObj && (

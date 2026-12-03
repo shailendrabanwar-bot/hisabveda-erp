@@ -696,9 +696,9 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
 
       {/* Comparison Table */}
       <div className="hv-surface border border-[var(--border-primary)] rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[55vh]">
           <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-            <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[11px] font-bold border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[11px] font-bold border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3.5">{isHindi ? 'स्थिति' : 'Match Status'}</th>
                 <th className="p-3.5">{isHindi ? 'विक्रेता एवं GSTIN' : 'Vendor & GSTIN'}</th>
