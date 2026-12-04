@@ -40,7 +40,8 @@ import {
   isOwnerEmail,
   setActiveNumberFormat,
   resolveAuthoritativeLicense,
-  isElectronDesktopRuntime
+  isElectronDesktopRuntime,
+  setStorageReadOnlyMode
 } from './utils/storage';
 import {
   performFinancialYearShift,
@@ -75,8 +76,9 @@ import {
 } from './utils/ledgerDeduplicator';
 import { TallyImportCommitPayload, TallyLastImportBatch } from './utils/tallyXmlImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/multiSoftwareImporter';
+import { CaLoadedWorkspace } from './utils/caAuditorLoader';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
-import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock } from 'lucide-react';
+import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
 import type { NavTab } from './components/Sidebar';
@@ -233,6 +235,7 @@ const PinLockOverlay = lazyNamed(() => import('./components/Security/PinLockOver
 const AuditLogView = lazyNamed(() => import('./components/Security/AuditLogView'), 'AuditLogView');
 const LicenseActivationModal = lazyNamed(() => import('./components/Security/LicenseActivationModal'), 'LicenseActivationModal');
 const UserManagementModal = lazyNamed(() => import('./components/Security/UserManagementModal'), 'UserManagementModal');
+const CaAuditorFileModal = lazyNamed(() => import('./components/Security/CaAuditorFileModal'), 'CaAuditorFileModal');
 import { SalesPage } from './components/Marketing/SalesPage';
 const AuthScreen = lazyNamed(() => import('./components/Security/AuthScreen'), 'AuthScreen');
 const DebitCreditNoteModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNoteModal'), 'DebitCreditNoteModal');
@@ -338,6 +341,14 @@ export default function App() {
     sessionUserRef.current = sessionUser;
   }, [sessionUser]);
 
+  const [isCaAuditorMode, setIsCaAuditorMode] = useState<boolean>(false);
+  const isCaAuditorModeRef = useRef<boolean>(false);
+  isCaAuditorModeRef.current = isCaAuditorMode;
+  const [showCaAuditorFileModal, setShowCaAuditorFileModal] = useState<boolean>(false);
+  const [caLoadedFileName, setCaLoadedFileName] = useState<string>('');
+  const [caWorkspaces, setCaWorkspaces] = useState<CaLoadedWorkspace[]>([]);
+  const [caSelectedWorkspaceId, setCaSelectedWorkspaceId] = useState<string>('');
+
   const [data, setData] = useState<AppData>(() => {
     if (sessionUser?.id) {
       setActiveStorageUserId(sessionUser.id);
@@ -358,7 +369,9 @@ export default function App() {
       }
     );
   });
-  const effectiveRole = normalizeUserRole(activeUser?.role || 'ADMIN');
+  const effectiveRole: UserRole = isCaAuditorMode
+    ? 'AUDITOR'
+    : normalizeUserRole(activeUser?.role || 'ADMIN');
   const rbac = useMemo(() => getRolePermissions(effectiveRole), [effectiveRole]);
   const rbacRef = useRef(rbac);
   useEffect(() => {
@@ -388,8 +401,15 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(() => !data.pinRequired || !data.securityPin);
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
-  const isAuthenticated = Boolean(sessionUser && firebaseUser);
+  const isAuthenticated = Boolean(!isCaAuditorMode && sessionUser && firebaseUser);
   const pwaUpdater = useAppUpdater(isAuthenticated);
+
+  useEffect(() => {
+    setStorageReadOnlyMode(isCaAuditorMode);
+    return () => {
+      if (isCaAuditorMode) setStorageReadOnlyMode(false);
+    };
+  }, [isCaAuditorMode]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -646,6 +666,10 @@ export default function App() {
       setIsEmailVerified(Boolean(fbUser?.emailVerified));
       setAuthChecked(true);
 
+      if (isCaAuditorModeRef.current) {
+        return;
+      }
+
       if (!fbUser) {
         setActiveStorageUserId(null);
         if (sessionUserRef.current || localStorage.getItem('sna_auth_session')) {
@@ -742,7 +766,7 @@ export default function App() {
 
   // Multi-layer license sync: restores activated HV-LIC-V3 license from Electron userData, localStorage backup/vault, or Firebase cloud
   useEffect(() => {
-    if (!isDesktopRuntime && !isAuthenticated && !showWebAuthScreen) return;
+    if (isCaAuditorMode || (!isDesktopRuntime && !isAuthenticated && !showWebAuthScreen)) return;
     let cancelled = false;
     syncLicenseAcrossAllLayers(data.license, {
       fetchCloudLicense:
@@ -777,7 +801,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [firebaseUser?.uid, isEmailVerified, sessionUser?.id, isDesktopRuntime, isAuthenticated, showWebAuthScreen]);
+  }, [isCaAuditorMode, firebaseUser?.uid, isEmailVerified, sessionUser?.id, isDesktopRuntime, isAuthenticated, showWebAuthScreen]);
 
   // Enforce strict RBAC, customer-view & feature-flag tab restrictions
   useEffect(() => {
@@ -1098,7 +1122,7 @@ export default function App() {
 
   // Multi-System Real-Time Cloud Synchronization (Secure Multi-Tenant Sync)
   useEffect(() => {
-    if (!sessionUser || !firebaseUser || sessionUser.id !== firebaseUser.uid) {
+    if (isCaAuditorMode || !sessionUser || !firebaseUser || sessionUser.id !== firebaseUser.uid) {
       return;
     }
 
@@ -1210,11 +1234,11 @@ export default function App() {
       window.removeEventListener('sna_data_saved', handleLocalDataSaved);
       window.removeEventListener('sna_cloud_quota_exceeded', handleQuotaExceeded);
     };
-  }, [sessionUser?.id, firebaseUser?.uid, storageMode, isEmailVerified]);
+  }, [isCaAuditorMode, sessionUser?.id, firebaseUser?.uid, storageMode, isEmailVerified]);
 
   // Broadcast read-only Live Snapshot to local Express server for Wi-Fi / LAN Multi-PC & Mobile viewing
   useEffect(() => {
-    if (!sessionUser || !firebaseUser || isLanClientView || typeof fetch !== 'function') return;
+    if (isCaAuditorMode || !sessionUser || !firebaseUser || isLanClientView || typeof fetch !== 'function') return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -1244,7 +1268,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [fyData, activeFyRange.label, sessionUser?.id, firebaseUser?.uid, isLanClientView]);
+  }, [isCaAuditorMode, fyData, activeFyRange.label, sessionUser?.id, firebaseUser?.uid, isLanClientView]);
 
 
   const executeAppShortcut = (def: AppShortcutDef) => {
@@ -1298,10 +1322,11 @@ export default function App() {
   executeAppShortcutRef.current = executeAppShortcut;
 
   const isSessionReadyForShortcutsRef = useRef(false);
-  isSessionReadyForShortcutsRef.current = Boolean(sessionUser && isUnlocked);
+  isSessionReadyForShortcutsRef.current = Boolean((sessionUser || isCaAuditorMode) && isUnlocked);
 
   const closeTopModalRef = useRef<() => boolean>(() => false);
   closeTopModalRef.current = () => {
+    if (showCaAuditorFileModal) { setShowCaAuditorFileModal(false); return true; }
     if (showUserManualModal) { setShowUserManualModal(false); return true; }
     if (showShortcutsModal) { setShowShortcutsModal(false); return true; }
     if (showConfigureModal) { setShowConfigureModal(false); return true; }
@@ -1519,27 +1544,44 @@ export default function App() {
   };
 
   const trialStatus = useMemo(() => getTrialStatus(data.license, data), [data.license, data]);
-  const editionEntitlements = useMemo(
-    () => getEditionEntitlements(data.license, data, Date.now(), { isHindi }),
-    [data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]
-  );
-  const isLicenseHardLocked = Boolean(
-    !trialStatus.isLicensed && (
-      trialStatus.isTrialExpired ||
-      trialStatus.clockTampered ||
-      trialStatus.machineMismatch ||
-      trialStatus.vaultTampered ||
-      trialStatus.lockReason === 'LICENSE_REVOKED' ||
-      trialStatus.lockReason === 'LICENSE_EXPIRED'
-    )
-  );
-  const needsFirstTimeTrialOnboarding = Boolean(
-    !trialStatus.isLicensed &&
-    !trialStatus.trialActivated &&
-    !isLicenseHardLocked &&
-    !isDemoShareMode &&
-    !isSoftwareOwner
-  );
+  const editionEntitlements = useMemo(() => {
+    const base = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
+    if (isCaAuditorMode) {
+      return {
+        ...base,
+        allowPayroll: true,
+        allowEWayBill: true,
+        allowTdsAndGstr2b: true,
+        allowMultiCompany: false,
+        allowMultiCounterSync: false,
+        allowMultiDeviceLiveSync: false,
+        allowAiScanner: false,
+        badgeText: isHindi ? 'CA ऑडिटर (रीड-ओनली)' : 'CA Auditor (Read-Only)',
+      };
+    }
+    return base;
+  }, [isCaAuditorMode, data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]);
+  const isLicenseHardLocked = isCaAuditorMode
+    ? false
+    : Boolean(
+        !trialStatus.isLicensed && (
+          trialStatus.isTrialExpired ||
+          trialStatus.clockTampered ||
+          trialStatus.machineMismatch ||
+          trialStatus.vaultTampered ||
+          trialStatus.lockReason === 'LICENSE_REVOKED' ||
+          trialStatus.lockReason === 'LICENSE_EXPIRED'
+        )
+      );
+  const needsFirstTimeTrialOnboarding = isCaAuditorMode
+    ? false
+    : Boolean(
+        !trialStatus.isLicensed &&
+        !trialStatus.trialActivated &&
+        !isLicenseHardLocked &&
+        !isDemoShareMode &&
+        !isSoftwareOwner
+      );
 
   const requireActiveLicenseForEntry = (isExistingRecord = false): boolean => {
     if (trialStatus.vaultTampered) {
@@ -1594,8 +1636,117 @@ export default function App() {
     return true;
   };
 
+  const applyCaWorkspaceSelection = (workspaces: CaLoadedWorkspace[], targetId: string) => {
+    const chosen = workspaces.find((ws) => ws.id === targetId) || workspaces[0];
+    if (!chosen) return;
+    setStorageReadOnlyMode(true);
+    setCaSelectedWorkspaceId(chosen.id);
+    setData(chosen.data);
+    setActiveUser({
+      id: 'usr_ca_auditor',
+      name: 'CA / Auditor (Read-Only)',
+      role: 'AUDITOR',
+      email: chosen.data.company?.email || '',
+      pin: '',
+      permissions: ['read'],
+    });
+    setIsUnlocked(true);
+    setSelectedLedgerAccountId(null);
+    const availableFYs = getAvailableFinancialYears(chosen.data);
+    const preferredFY =
+      availableFYs.find((fy) => !fy.isAllYears && fy.count > 0) ||
+      availableFYs.find((fy) => fy.isCurrent) ||
+      availableFYs[0];
+    if (preferredFY?.fyStart) {
+      setSelectedFYStart(preferredFY.fyStart);
+    }
+  };
+
+  const handleLoadCaClientWorkspaces = (payload: {
+    fileName: string;
+    formatLabel: string;
+    workspaces: CaLoadedWorkspace[];
+    selectedWorkspaceId: string;
+  }) => {
+    setStorageReadOnlyMode(true);
+    setCaLoadedFileName(payload.fileName);
+    setCaWorkspaces(payload.workspaces);
+    setIsCaAuditorMode(true);
+    setShowCaAuditorFileModal(false);
+    setShowLicenseModal(false);
+    setShowInvoiceModal(false);
+    setEditingInvoice(null);
+    setEditingPurchaseBill(null);
+    setShowJournalModal(false);
+    setShowPaymentModal(false);
+    setShowReceiptModal(false);
+    setShowContraModal(false);
+    setEditingVoucher(null);
+    setShowDebitCreditNoteModal(false);
+    setShowSecurityModal(false);
+    setShowMasterPinModal(false);
+    setShowUserModal(false);
+    setShowCompanyModal(false);
+    setShowConfigureModal(false);
+    setActiveTab('dashboard');
+    applyCaWorkspaceSelection(payload.workspaces, payload.selectedWorkspaceId);
+
+    const chosen =
+      payload.workspaces.find((ws) => ws.id === payload.selectedWorkspaceId) || payload.workspaces[0];
+    setToastMessage(
+      isHindi
+        ? `👁️ CA ऑडिटर रीड-ओनली मोड सक्रिय: "${chosen?.companyName || payload.fileName}" सुरक्षित रूप से लोड हो गया है।`
+        : `👁️ CA Auditor Read-Only Viewer loaded "${chosen?.companyName || payload.fileName}" safely.`
+    );
+    setTimeout(() => setToastMessage(null), 5000);
+  };
+
+  const handleExitCaAuditorMode = () => {
+    setIsCaAuditorMode(false);
+    setStorageReadOnlyMode(false);
+    setShowCaAuditorFileModal(false);
+    setCaLoadedFileName('');
+    setCaWorkspaces([]);
+    setCaSelectedWorkspaceId('');
+    setSelectedLedgerAccountId(null);
+    setActiveTab('dashboard');
+    setShowInvoiceModal(false);
+    setEditingInvoice(null);
+    setEditingPurchaseBill(null);
+    setShowJournalModal(false);
+    setShowPaymentModal(false);
+    setShowReceiptModal(false);
+    setShowContraModal(false);
+    setEditingVoucher(null);
+    setShowDebitCreditNoteModal(false);
+
+    if (sessionUser?.id && firebaseUser) {
+      setActiveStorageUserId(sessionUser.id);
+      const userData = loadAppData(sessionUser.id, sessionUser.email || firebaseUser.email);
+      setData(userData);
+      setActiveUser(sessionUser);
+      setIsUnlocked(!userData.pinRequired || !userData.securityPin);
+    } else {
+      setActiveStorageUserId(null);
+      setData(createFreshAppData(undefined, undefined, null));
+      setIsUnlocked(true);
+    }
+  };
+
   // Handler: Refresh & Sync Data
   const handleRefreshData = () => {
+    if (isCaAuditorMode) {
+      if (caWorkspaces.length > 0) {
+        applyCaWorkspaceSelection(caWorkspaces, caSelectedWorkspaceId || caWorkspaces[0].id);
+      }
+      setToastMessage(
+        isHindi
+          ? '👁️ रीड-ओनली क्लाइंट व्यू ताज़ा कर दिया गया (डिस्क पर कोई परिवर्तन नहीं)।'
+          : '👁️ Refreshed client Read-Only view safely in memory.'
+      );
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
     const latestData = loadAppData(sessionUser?.id, sessionUser?.email || firebaseUser?.email);
     setData({ ...latestData });
     const msg = isHindi
@@ -1607,6 +1758,8 @@ export default function App() {
 
   // Sync Session User to user-scoped localStorage
   const handleLoginSuccess = (user: UserProfile) => {
+    setIsCaAuditorMode(false);
+    setStorageReadOnlyMode(false);
     setActiveStorageUserId(user.id);
     const loaded = loadAppData(user.id, user.email);
     setData(loaded);
@@ -1617,6 +1770,10 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    if (isCaAuditorMode) {
+      handleExitCaAuditorMode();
+      return;
+    }
     setActiveStorageUserId(null);
     localStorage.removeItem('sna_auth_session');
     setSessionUser(null);
@@ -1791,12 +1948,12 @@ export default function App() {
     }
   };
 
-  // Sync data to user-scoped localStorage only when authenticated
+  // Sync data to user-scoped localStorage only when authenticated (never during CA Read-Only Mode)
   useEffect(() => {
-    if (sessionUser?.id) {
+    if (sessionUser?.id && !isCaAuditorMode) {
       saveAppData(data, sessionUser.id);
     }
-  }, [data, sessionUser?.id]);
+  }, [data, sessionUser?.id, isCaAuditorMode]);
 
   // Sync global currency formatting (Indian Lakhs/Crores vs International Millions) with active company
   useEffect(() => {
@@ -4721,8 +4878,21 @@ export default function App() {
     />
   );
 
+  const renderCaAuditorFileModal = () =>
+    showCaAuditorFileModal ? (
+      <React.Suspense fallback={null}>
+        <CaAuditorFileModal
+          isOpen={true}
+          isHindi={isHindi}
+          hasLoadedClientFile={isCaAuditorMode}
+          onLoadClientWorkspaces={handleLoadCaClientWorkspaces}
+          onClose={() => setShowCaAuditorFileModal(false)}
+        />
+      </React.Suspense>
+    ) : null;
+
   // Public Website Page (Web Browser Only — renders immediately on first frame without waiting for Firebase Auth)
-  if ((!sessionUser || !firebaseUser) && !isDesktopRuntime && !showWebAuthScreen) {
+  if ((!sessionUser || !firebaseUser) && !isCaAuditorMode && !isDesktopRuntime && !showWebAuthScreen) {
     return (
       <>
         <SalesPage
@@ -4735,7 +4905,9 @@ export default function App() {
           onOpenCustomerPortal={openCustomerPortalView}
           isSignedInPortal={Boolean(sessionUser && firebaseUser)}
           onToggleLanguage={() => setIsHindi((prev) => !prev)}
+          onOpenCaAuditorMode={() => setShowCaAuditorFileModal(true)}
         />
+        {renderCaAuditorFileModal()}
         {renderAdminLicenseGeneratorModal()}
         {renderPwaUpdateBanner()}
       </>
@@ -4743,7 +4915,7 @@ export default function App() {
   }
 
   // Wait for Firebase Auth verification before deciding session validity when entering Auth/ERP workspace
-  if (!authChecked) {
+  if (!authChecked && !isCaAuditorMode) {
     return (
       <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
         <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
@@ -4755,7 +4927,7 @@ export default function App() {
   }
 
   // Unauthenticated Guard Screen
-  if (!sessionUser || !firebaseUser) {
+  if ((!sessionUser || !firebaseUser) && !isCaAuditorMode) {
     return (
       <>
         <React.Suspense fallback={routeSuspenseFallback}>
@@ -4768,8 +4940,10 @@ export default function App() {
             masterPin={data.securityPin}
             onResetPassword={handleResetUserPassword}
             onBackToWebsite={!isDesktopRuntime ? backToWebsiteFromPortal : undefined}
+            onOpenCaAuditorMode={() => setShowCaAuditorFileModal(true)}
           />
         </React.Suspense>
+        {renderCaAuditorFileModal()}
         {renderAdminLicenseGeneratorModal()}
         {renderPwaUpdateBanner()}
       </>
@@ -4777,7 +4951,7 @@ export default function App() {
   }
 
   // Customer Account & Licensing Portal (/portal or /account — Web Browser Only)
-  if (!isDesktopRuntime && showCustomerPortal) {
+  if (!isDesktopRuntime && showCustomerPortal && !isCaAuditorMode) {
     return (
       <>
         <React.Suspense fallback={routeSuspenseFallback}>
@@ -4837,7 +5011,7 @@ export default function App() {
   }
 
   // Security PIN Overlay Lock
-  if (!isUnlocked && data.pinRequired && data.securityPin) {
+  if (!isUnlocked && !isCaAuditorMode && data.pinRequired && data.securityPin) {
     return (
       <>
         <React.Suspense fallback={routeSuspenseFallback}>
@@ -4880,6 +5054,63 @@ export default function App() {
     <div 
       className="hv-app-shell hv-canvas h-screen h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col font-sans selection:bg-indigo-500 selection:text-white transition-colors duration-300 w-full max-w-full"
     >
+      {/* CA / Auditor Read-Only Mode Top Banner */}
+      {isCaAuditorMode && (
+        <div className="bg-amber-950 text-amber-50 border-b border-amber-700/60 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs shrink-0 z-40">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Eye className="w-4 h-4 text-amber-300 shrink-0" />
+            <span className="font-extrabold tracking-wide text-amber-100">
+              CA AUDITOR MODE (READ-ONLY) — Viewing Client Data Safely
+            </span>
+            <span className="text-amber-300/80" aria-hidden="true">·</span>
+            <span className="text-amber-200 font-semibold truncate max-w-[260px] sm:max-w-xs">
+              {data.company?.name}
+            </span>
+            {caLoadedFileName && (
+              <>
+                <span className="text-amber-300/70 hidden sm:inline" aria-hidden="true">·</span>
+                <span className="text-amber-200/85 font-mono text-[11px] truncate max-w-[200px] hidden sm:inline">
+                  {caLoadedFileName}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {caWorkspaces.length > 1 && (
+              <select
+                value={caSelectedWorkspaceId}
+                onChange={(e) => applyCaWorkspaceSelection(caWorkspaces, e.target.value)}
+                aria-label="Select client workspace"
+                className="bg-amber-900/90 border border-amber-600/70 text-amber-50 rounded-lg px-2.5 py-1 text-[11px] font-bold outline-none max-w-[220px]"
+              >
+                {caWorkspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowCaAuditorFileModal(true)}
+              className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHindi ? 'दूसरी क्लाइंट फ़ाइल खोलें' : 'Load Client File (.hvbackup / .json)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExitCaAuditorMode}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHindi ? 'ऑडिटर मोड बंद करें' : 'Exit Auditor Mode'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Header */}
       <Header
         data={fyData}
@@ -4935,12 +5166,18 @@ export default function App() {
         cloudSyncStatus={cloudSyncStatus}
         lastSyncTime={lastSyncTime}
         onOpenCloudSyncModal={() => setShowCloudSyncModal(true)}
-        onOpenUserModal={() => setShowUserModal(true)}
+        onOpenUserModal={() => {
+          if (isCaAuditorMode || !requirePermission(rbac.canManageUsersAndPin, 'यूज़र प्रबंधन खोलना', 'open User Management')) return;
+          setShowUserModal(true);
+        }}
         onOpenCompanyManager={() => {
           if (!requirePermission(rbac.canManageCompanies, 'कंपनी प्रबंधक खोलना', 'open Company Manager')) return;
           setShowCompanyModal(true);
         }}
         onLogout={handleLogout}
+        isCaAuditorMode={isCaAuditorMode}
+        onOpenCaClientLoader={() => setShowCaAuditorFileModal(true)}
+        onExitCaAuditorMode={handleExitCaAuditorMode}
         activeUser={activeUser}
         activeUserRole={effectiveRole}
         permissions={rbac}
@@ -5528,7 +5765,7 @@ export default function App() {
               onUpgradePlan={() => setShowLicenseModal(true)}
               activeFyLabel={activeFyRange.shortLabel}
               onPrintInvoice={(inv) => setPrintInvoice(inv)}
-              onEditInvoice={handleEditInvoice}
+              onEditInvoice={!rbac.isReadOnly ? handleEditInvoice : undefined}
               onOpenEWayBillModal={handleOpenEWayBillModal}
               onUpdateGstPortalData={(updater) => {
                 if (!requirePermission(rbac.canCreateEditVouchers && !rbac.isReadOnly, 'GST पोर्टल डेटा अपडेट करना', 'update GST portal snapshot')) return;
@@ -5564,9 +5801,9 @@ export default function App() {
                   onDeleteBatchInvoices={handleDeleteBatchInvoices}
                   onDeleteBatchPurchaseInvoices={handleDeleteBatchPurchaseBills}
                   onDeleteBatchDebitCreditNotes={handleDeleteBatchDebitCreditNotes}
-                  onEditInvoice={handleEditInvoice}
-                  onEditPurchaseBill={(bill) => setEditingPurchaseBill(bill)}
-                  onEditVoucher={handleEditVoucher}
+                  onEditInvoice={!rbac.isReadOnly ? handleEditInvoice : undefined}
+                  onEditPurchaseBill={!rbac.isReadOnly ? (bill) => setEditingPurchaseBill(bill) : undefined}
+                  onEditVoucher={!rbac.isReadOnly ? handleEditVoucher : undefined}
                   onBulkReclassifyVouchers={handleBulkReclassifyVouchers}
                   onPrintInvoice={(inv) => setPrintInvoice(inv)}
                 />
@@ -5582,7 +5819,7 @@ export default function App() {
                   onDeleteAccount={handleDeleteAccount}
                   onAddGroup={handleAddAccountGroup}
                   onDeleteGroup={handleDeleteAccountGroup}
-                  onMergeDuplicateLedgers={handleMergeDuplicateLedgers}
+                  onMergeDuplicateLedgers={!rbac.isReadOnly ? handleMergeDuplicateLedgers : undefined}
                 />
               )}
             </>
@@ -5606,10 +5843,10 @@ export default function App() {
                 printInvoice ||
                 showDebitCreditNoteModal
               )}
-              onEditInvoice={handleEditInvoice}
-              onEditPurchaseBill={(bill) => setEditingPurchaseBill(bill)}
-              onEditVoucher={handleEditVoucher}
-              onUpdateCompany={handleUpdateCompany}
+              onEditInvoice={!rbac.isReadOnly ? handleEditInvoice : undefined}
+              onEditPurchaseBill={!rbac.isReadOnly ? (bill) => setEditingPurchaseBill(bill) : undefined}
+              onEditVoucher={!rbac.isReadOnly ? handleEditVoucher : undefined}
+              onUpdateCompany={!rbac.isReadOnly ? handleUpdateCompany : undefined}
             />
           )}
 
@@ -5951,7 +6188,7 @@ export default function App() {
         />
       )}
 
-      {(showLicenseModal || isLicenseHardLocked || needsFirstTimeTrialOnboarding) && (
+      {(showLicenseModal || isLicenseHardLocked || needsFirstTimeTrialOnboarding) && !isCaAuditorMode && (
         <LicenseActivationModal
           data={data}
           isHindi={isHindi}
@@ -5963,8 +6200,14 @@ export default function App() {
           isSoftwareOwner={isSoftwareOwner}
           initialKey={urlActivationKey}
           initialOwnerName={urlClientName}
+          onOpenCaAuditorMode={() => {
+            setShowLicenseModal(false);
+            setShowCaAuditorFileModal(true);
+          }}
         />
       )}
+
+      {renderCaAuditorFileModal()}
 
       {showUserModal && (
         <UserManagementModal

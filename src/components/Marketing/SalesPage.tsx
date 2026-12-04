@@ -45,7 +45,10 @@ import {
   Download,
   Monitor,
   Cpu,
-  Globe
+  Globe,
+  Eye,
+  FileArchive,
+  FileCode2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -69,6 +72,7 @@ interface SalesPageProps {
   isSignedInPortal?: boolean;
   onOpenInstallerSettings?: () => void;
   onToggleLanguage?: () => void;
+  onOpenCaAuditorMode?: () => void;
 }
 
 type PlanKey = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
@@ -124,6 +128,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   isSignedInPortal = false,
   onOpenInstallerSettings,
   onToggleLanguage,
+  onOpenCaAuditorMode,
 }) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>('BUSINESS');
   const [billingCycle, setBillingCycle] = useState<'LIFETIME' | 'YEARLY'>('LIFETIME');
@@ -346,10 +351,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       popular: false,
       features: [
         isHindi ? 'बिजनेस प्रो के सभी AI & क्लाउड फीचर्स शामिल' : 'All Business Pro AI & Cloud Sync Features',
+        isHindi ? '1-क्लिक Tally XML + पूरा CA Audit Pack (.zip) एक्सपोर्ट' : '1-Click Tally XML + Complete CA Audit Pack (.zip)',
         isHindi ? 'असीमित क्लाइंट कंपनियाँ & पार्टी लेजर MIS' : 'Unlimited Client Books & Advanced MIS Exports',
-        isHindi ? 'कस्टम इनवॉइस टेम्पलेट & मल्टी-टेम्पलेट सेटअप' : 'Custom Invoice Styling & Format Setup',
         isHindi ? 'TDS रजिस्टर, बजट बनाम खर्च & GSTR-2B मिलान' : 'TDS Register, Budgeting & GSTR-2B Matching',
-        isHindi ? 'मल्टी-डिवाइस रियल-टाइम सिंक + ऑफ़लाइन बैकअप' : 'Multi-Device Live Sync + Offline JSON Backups',
+        isHindi ? 'फ्री CA Auditor Edition (बिना लाइसेंस रीड-ओनली व्यूअर)' : 'Free CA Auditor Edition (Read-Only Client Viewer)',
         isHindi ? 'सीधे ऑनबोर्डिंग एवं रिमोट स्टाफ ट्रेनिंग' : 'Direct Onboarding & Remote Team Training'
       ]
     }
@@ -1170,6 +1175,105 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             })}
           </div>
 
+          {/* 3-WAY CA AUDIT READY ARCHITECTURE */}
+          <div className="mt-14 pt-12 border-t border-slate-200/80 space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <div className="text-xs font-bold tracking-wider text-indigo-600 uppercase">
+                  {isHindi ? 'चार्टर्ड अकाउंटेंट (CA) एवं ऑडिट सिस्टम' : '3-Way CA Audit Ready'}
+                </div>
+                <h3 className="text-xl sm:text-3xl font-extrabold text-slate-900 [text-wrap:balance]">
+                  {isHindi
+                    ? 'हमारे "3-Way CA Audit Ready" सिस्टम के साथ हर ऑडिट 100% तैयार'
+                    : 'Every Book Ready for Your Chartered Accountant in Three Clean Workflows'}
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'अपनी अकाउंटिंग बुक्स बिना डेटा कॉपी या मैनुअल टाइपिंग के सीधे Tally XML, पूरा Excel Audit Pack (.zip) या फ्री CA Auditor Read-Only Viewer में साझा करें।'
+                    : 'Share clean client books with zero manual re-entry using standard TallyPrime XML, structured Excel audit packs, or our zero-license Read-Only Viewer.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCaAuditorMode || onLaunchDemo}
+                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start lg:self-auto cursor-pointer"
+              >
+                <Eye className="w-4 h-4 shrink-0" />
+                <span>
+                  {isHindi ? 'फ्री CA Auditor Viewer खोलें' : 'Open Free CA Auditor Viewer'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
+                    <FileCode2 className="w-5 h-5" />
+                  </div>
+                  <span className="font-mono text-xs font-bold text-slate-400 tabular-nums">01.</span>
+                </div>
+                <div>
+                  <h4 className="text-base font-bold text-slate-900">
+                    {isHindi ? 'वन-क्लिक Tally XML एक्सपोर्ट' : 'One-Click Tally XML Export'}
+                  </h4>
+                  <div className="text-xs font-medium text-indigo-700 mt-0.5">
+                    {isHindi ? 'TallyPrime एवं Tally.ERP 9 के साथ 100% संगत' : 'Compatible with TallyPrime & Tally.ERP 9'}
+                  </div>
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'मानक ENVELOPE XML प्रारूप में सभी लेजर मास्टर, GSTIN विवरण, टैक्स लेजर और संतुलित वाउचर (Sales, Purchase, Receipt, Payment, Contra, Journal) तुरंत एक्सपोर्ट करें।'
+                    : 'Generates valid standard XML Masters and balanced Vouchers (Sales, Purchase, Receipt, Payment, Contra, Journal, Notes) with party GSTIN and CGST/SGST/IGST ledgers.'}
+                </p>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-emerald-600 flex items-center justify-center">
+                    <FileArchive className="w-5 h-5" />
+                  </div>
+                  <span className="font-mono text-xs font-bold text-slate-400 tabular-nums">02.</span>
+                </div>
+                <div>
+                  <h4 className="text-base font-bold text-slate-900">
+                    {isHindi ? 'संपूर्ण CA Audit Excel Pack (.zip)' : 'Complete CA Audit Excel Pack (.zip)'}
+                  </h4>
+                  <div className="text-xs font-medium text-emerald-700 mt-0.5">
+                    {isHindi ? 'Trial Balance, P&L, Balance Sheet व GST रजिस्टर' : 'Trial Balance, P&L, Balance Sheet & GST Registers'}
+                  </div>
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'एक क्लिक में 7 साफ़ टैबुलर .xlsx वर्कबुक (Trial Balance, Trading & P&L, Balance Sheet, GSTR-1, GSTR-2 Purchase, Day Book और Cash/Bank Book) की .zip फ़ाइल प्राप्त करें।'
+                    : 'Downloads a single .zip archive containing 7 pure-numeric .xlsx workbooks: Trial Balance, P&L, Balance Sheet, GSTR-1, GSTR-2 Purchase, Day Book, and Cash & Bank Book.'}
+                </p>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-amber-600 flex items-center justify-center">
+                    <Eye className="w-5 h-5" />
+                  </div>
+                  <span className="font-mono text-xs font-bold text-slate-400 tabular-nums">03.</span>
+                </div>
+                <div>
+                  <h4 className="text-base font-bold text-slate-900">
+                    {isHindi ? 'नि:शुल्क HisabVeda CA Auditor Edition' : 'Free HisabVeda CA Auditor Edition'}
+                  </h4>
+                  <div className="text-xs font-medium text-amber-700 mt-0.5">
+                    {isHindi ? 'चार्टर्ड अकाउंटेंट्स हेतु रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Read-Only Viewer for Chartered Accountants — No License Required'}
+                  </div>
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'CA बिना किसी लाइसेंस कुंजी के किसी भी क्लाइंट की .hvbackup या डेटाबेस फ़ाइल सुरक्षित रीड-ओनली मोड में खोल सकते हैं और Tally XML या Excel एक्सपोर्ट कर सकते हैं।'
+                    : 'Chartered Accountants can open any client .hvbackup or database file with zero license key, inspect all ledgers, statements & GST books read-only, and export Tally XML or Excel.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* EXTRA BUILT-IN SPECIALTIES */}
           <div className="mt-14 pt-12 border-t border-slate-200/80 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -1606,6 +1710,15 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
                   <button
                     type="button"
+                    onClick={onOpenCaAuditorMode || onLaunchDemo}
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isHindi ? 'फ्री CA Auditor Viewer' : 'Free CA Auditor Viewer'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={onLaunchDemo}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
                   >
@@ -1736,6 +1849,83 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         : 'Entering the key locks the license strictly to your motherboard/CPU and starts the exact validity countdown immediately.'}
                     </p>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3-Way CA Audit Ready Highlight inside Downloads */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                    {isHindi ? '3-Way CA Audit Ready डाउनलोड एवं उपयोग' : '3-Way CA Audit Ready System'}
+                  </div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                    {isHindi
+                      ? 'डेस्कटॉप इंस्टॉलर व वेब दोनों में चार्टर्ड अकाउंटेंट्स के लिए 3-तरफ़ा ऑडिट सुविधा'
+                      : 'Built Into Every Desktop Installer & Web Viewer for Chartered Accountants'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenCaAuditorMode || onLaunchDemo}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? 'CA रीड-ओनली व्यूअर अभी खोलें' : 'Open CA Read-Only Viewer'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">
+                      {isHindi ? '1. वन-क्लिक Tally XML एक्सपोर्ट' : '1. One-Click Tally XML Export'}
+                    </span>
+                    <FileCode2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  </div>
+                  <div className="font-medium text-indigo-700">
+                    {isHindi ? 'TallyPrime & Tally.ERP 9 के साथ संगत' : 'Compatible with TallyPrime & Tally.ERP 9'}
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    {isHindi
+                      ? 'सभी लेजर मास्टर्स और संतुलित वाउचर्स मानक Tally XML के रूप में एक्सपोर्ट करें।'
+                      : 'Export standard XML Ledger Masters and balanced Vouchers directly into TallyPrime or Tally.ERP 9.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">
+                      {isHindi ? '2. पूरा CA Audit Excel Pack (.zip)' : '2. Complete CA Audit Excel Pack (.zip)'}
+                    </span>
+                    <FileArchive className="w-4 h-4 text-emerald-600 shrink-0" />
+                  </div>
+                  <div className="font-medium text-emerald-700">
+                    {isHindi ? 'Trial Balance, P&L, Balance Sheet व GST रजिस्टर' : 'Trial Balance, P&L, Balance Sheet & GST Registers'}
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    {isHindi
+                      ? '7 साफ़ .xlsx शीट्स (TB, P&L, BS, GSTR-1/2, Day Book, Cash/Bank) एक .zip पैक में डाउनलोड करें।'
+                      : 'Download Trial Balance, P&L, Balance Sheet, GSTR-1/2 Registers, Day Book, and Cash/Bank Book in one .zip.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">
+                      {isHindi ? '3. फ्री HisabVeda CA Auditor Edition' : '3. Free HisabVeda CA Auditor Edition'}
+                    </span>
+                    <Eye className="w-4 h-4 text-amber-600 shrink-0" />
+                  </div>
+                  <div className="font-medium text-amber-700">
+                    {isHindi ? 'CA के लिए रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Read-Only Viewer for Chartered Accountants — No License Required'}
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    {isHindi
+                      ? 'Windows ऐप इंस्टॉल कर स्टार्टअप पर "Open as CA / Auditor" चुनें और बिना लाइसेंस क्लाइंट फ़ाइल देखें।'
+                      : 'Launch the Windows app or Web Viewer as CA / Auditor with no license key to inspect .hvbackup files read-only.'}
+                  </p>
                 </div>
               </div>
             </div>

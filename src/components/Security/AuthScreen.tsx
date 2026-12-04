@@ -12,8 +12,7 @@ import {
   X,
   Send,
   Loader2,
-  AlertTriangle,
-  Eye
+  AlertTriangle
 } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
