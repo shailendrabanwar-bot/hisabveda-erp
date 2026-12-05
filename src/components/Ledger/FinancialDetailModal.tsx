@@ -244,10 +244,10 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
             : Number(it.currentStock) || 0;
         const val =
           payload.stockType === 'OPENING'
-            ? Number(it.openingStockValue) > 0
+            ? it.openingStockValue !== undefined && Number(it.openingStockValue) !== 0
               ? Number(it.openingStockValue)
               : qty * (Number(it.purchasePrice) || 0)
-            : getItemClosingStockValue(it);
+            : getItemClosingStockValue(it, data);
         const effRate =
           qty > 0 && val > 0 ? val / qty : Number(it.purchasePrice) || 0;
         return { item: it, qty, rate: effRate, value: val };

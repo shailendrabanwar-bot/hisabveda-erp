@@ -38,6 +38,14 @@ export interface TallyAccountOpeningUpdate {
   balanceType: 'DR' | 'CR';
 }
 
+export interface TallyAccountMetaUpdate {
+  id: string;
+  category: AccountCategory;
+  subCategory: string;
+  mainGroup?: string;
+  parentGroupId?: string;
+}
+
 export interface TallyItemStockUpdate {
   itemId: string;
   qtyDelta: number;
@@ -47,6 +55,7 @@ export interface TallyItemStockUpdate {
   openingStockValue?: number;
   closingStockValue?: number;
   importedClosingQty?: number;
+  clearClosingStockValue?: boolean;
 }
 
 export interface TallyPartyUpdate {
@@ -74,6 +83,7 @@ export interface TallyParsedResult {
   vouchers: Voucher[];
   debitCreditNotes: DebitCreditNote[];
   accountOpeningUpdates?: TallyAccountOpeningUpdate[];
+  accountMetaUpdates?: TallyAccountMetaUpdate[];
   itemStockUpdates?: TallyItemStockUpdate[];
   partyUpdates?: TallyPartyUpdate[];
   stats: {
@@ -106,6 +116,7 @@ export interface TallyImportCommitPayload {
   vouchers: Voucher[];
   debitCreditNotes: DebitCreditNote[];
   accountOpeningUpdates?: TallyAccountOpeningUpdate[];
+  accountMetaUpdates?: TallyAccountMetaUpdate[];
   itemStockUpdates?: TallyItemStockUpdate[];
   partyUpdates?: TallyPartyUpdate[];
   minDate?: string;
@@ -309,6 +320,10 @@ function parseTallyNumeric(raw: string): { value: number; unitHint: string; expl
 
 function normalizeNameKey(name: string): string {
   return canonicalLedgerKey(name) || (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeStockItemKey(name: string): string {
+  return cleanTallyLabel(name).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function findStateFromTextOrGstin(stateInput: string, gstin: string): { state: string; stateCode: string } {
@@ -750,7 +765,15 @@ function mapTallyGroupToAccountMeta(
     const isExactSales = n === 'sales' || n === 'sales account' || n === 'sales a/c';
     return { category: 'REVENUE', subCategory: 'Direct Revenue', mainGroup: 'Direct Incomes', defaultBalanceType: 'CR', systemAccountMatch: isExactSales ? 'acc_sales' : undefined };
   }
-  if (/\bpurchases?\b/.test(n) && !n.includes('tax') && !n.includes('gst') && !n.includes('discount')) {
+  if (
+    /\bpurchases?\b/.test(n) &&
+    !n.includes('tax') &&
+    !n.includes('payable') &&
+    !n.includes('input') &&
+    !n.includes('output') &&
+    !n.includes('itc') &&
+    !n.includes('discount')
+  ) {
     const isExactPurchase = n === 'purchase' || n === 'purchases' || n === 'purchase account' || n === 'purchase a/c';
     return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR', systemAccountMatch: isExactPurchase ? 'acc_cogs' : undefined };
   }
@@ -1231,7 +1254,7 @@ export function parseTallyXmlString(
   const existingItemByKey = new Map<string, ItemMaster>();
   const existingItemByGuid = new Map<string, ItemMaster>();
   (existingData.items || []).forEach((it) => {
-    existingItemByKey.set(normalizeNameKey(it.name), it);
+    existingItemByKey.set(normalizeStockItemKey(it.name), it);
     if (it.externalGuid) existingItemByGuid.set(it.externalGuid.trim(), it);
   });
 
@@ -1260,12 +1283,14 @@ export function parseTallyXmlString(
   let duplicateAccounts = 0;
   let duplicateParties = 0;
   const accountOpeningUpdateMap = new Map<string, TallyAccountOpeningUpdate>();
+  const accountMetaUpdateMap = new Map<string, TallyAccountMetaUpdate>();
   const partyUpdateMap = new Map<string, TallyPartyUpdate>();
   const partyGstOverlayById = new Map<
     string,
     { gstin: string; gstCategory: PartyMaster['gstCategory']; state: string; stateCode: string }
   >();
   const seenXmlLedgerKeys = new Set<string>();
+  let xmlHadStockInHandLedger = false;
   let addedDebtorOpeningSignedDr = 0;
   let addedCreditorOpeningSignedDr = 0;
 
@@ -1444,6 +1469,7 @@ export function parseTallyXmlString(
 
     // Always map Stock-in-Hand / Opening Stock to system acc_inventory instead of creating duplicates
     if (meta.systemAccountMatch === 'acc_inventory') {
+      xmlHadStockInHandLedger = true;
       if (existingSys) {
         if (
           openingAmount > 0 &&
@@ -1500,6 +1526,30 @@ export function parseTallyXmlString(
         !seenXmlLedgerKeys.has(key)
       ) {
         accumulateAccountOpeningUpdate(dupAcc.id, 0, signedOpeningDr);
+      }
+      const resolvedMainGrp = parentGroupRaw && !isPrimaryTallyParent(parentGroupRaw) ? parentGroupRaw : meta.mainGroup;
+      if (
+        !dupAcc.isSystem &&
+        meta.explicitRootResolved &&
+        (dupAcc.category !== meta.category ||
+          dupAcc.subCategory !== meta.subCategory ||
+          (resolvedMainGrp && dupAcc.mainGroup !== resolvedMainGrp) ||
+          (parentGrpObj && dupAcc.parentGroupId !== parentGrpObj.id))
+      ) {
+        if (importedAccountByKey.has(key)) {
+          dupAcc.category = meta.category;
+          dupAcc.subCategory = meta.subCategory;
+          dupAcc.mainGroup = resolvedMainGrp;
+          if (parentGrpObj) dupAcc.parentGroupId = parentGrpObj.id;
+        } else {
+          accountMetaUpdateMap.set(dupAcc.id, {
+            id: dupAcc.id,
+            category: meta.category,
+            subCategory: meta.subCategory,
+            mainGroup: resolvedMainGrp,
+            ...(parentGrpObj ? { parentGroupId: parentGrpObj.id } : {}),
+          });
+        }
       }
       seenXmlLedgerKeys.add(key);
       duplicateAccounts++;
@@ -1604,7 +1654,7 @@ export function parseTallyXmlString(
     const name = extractTallyEntityName(itemEl, ['NAME']);
     if (!name) return;
     const itemGuid = getFirstChildText(itemEl, ['GUID']).trim();
-    const key = normalizeNameKey(name);
+    const key = normalizeStockItemKey(name);
 
     const category = getFirstChildText(itemEl, ['PARENT']) || 'General';
     const baseUnitRaw = getFirstChildText(itemEl, ['BASEUNITS', 'ADDITIONALUNITS']) || 'Pcs';
@@ -1657,10 +1707,11 @@ export function parseTallyXmlString(
     let batchClRate = 0;
     let batchHasCl = false;
     let batchUnitHint = '';
-    const batchNodes = [
-      ...getAllDescendantElements(itemEl, 'BATCHALLOCATIONS.LIST'),
-      ...getAllDescendantElements(itemEl, 'GODOWNLIST.LIST'),
-    ];
+    const rawBatchListNodes = getAllDescendantElements(itemEl, 'BATCHALLOCATIONS.LIST');
+    const rawGodownListNodes = getAllDescendantElements(itemEl, 'GODOWNLIST.LIST').filter(
+      (gn) => getAllDescendantElements(gn, 'BATCHALLOCATIONS.LIST').length === 0
+    );
+    const batchNodes = [...rawBatchListNodes, ...rawGodownListNodes];
     batchNodes.forEach((bn) => {
       const bQtyRaw = getFirstChildText(bn, ['OPENINGBALANCE']);
       const bValRaw = getFirstChildText(bn, ['OPENINGVALUE']);
@@ -1804,6 +1855,7 @@ export function parseTallyXmlString(
       ...(Math.abs(signedOpVal) > 0 || isNegativeOpStock ? { openingStockValue: Math.round(signedOpVal * 100) / 100 } : {}),
       ...(Math.abs(signedClVal) > 0 || isNegativeStock ? { closingStockValue: Math.round(signedClVal * 100) / 100 } : {}),
       ...(hasExplicitClQty ? { importedClosingQty: clQty } : {}),
+      ...(purchasePrice > 0 ? { importedPurchasePrice: purchasePrice } : {}),
       minStockLevel: 5,
       category,
       ...(itemGuid ? { externalGuid: itemGuid } : {}),
@@ -1819,7 +1871,7 @@ export function parseTallyXmlString(
     dspAccNameEls.forEach((accNode) => {
       const itemName = getFirstChildText(accNode, ['DSPDISPNAME']);
       if (!itemName) return;
-      const key = normalizeNameKey(itemName);
+      const key = normalizeStockItemKey(itemName);
 
       let nextSibling = accNode.nextElementSibling;
       while (nextSibling && nextSibling.tagName.toUpperCase() !== 'DSPSTKINFO') {
@@ -1889,13 +1941,13 @@ export function parseTallyXmlString(
     });
   }
 
-  // If XML carried StockItem Opening Values without a Stock-in-Hand Ledger opening balance, populate acc_inventory
+  // Reconcile acc_inventory with authoritative StockItem Opening Values whenever <STOCKITEM> elements provide non-zero opening stock
   const existingInvAcc = (existingData.accounts || []).find((a) => a.id === 'acc_inventory');
   const importedInvAcc = importedAccounts.find((a) => a.id === 'acc_inventory');
   const roundedTotalItemOpeningValue = Math.round(totalItemOpeningValue * 100) / 100;
-  if (Math.abs(roundedTotalItemOpeningValue) > 0.001 && !accountOpeningUpdateMap.has('acc_inventory')) {
+  if (stockItemEls.length > 0 && Math.abs(roundedTotalItemOpeningValue) > 0.001) {
     if (existingInvAcc) {
-      if ((existingInvAcc.openingBalance || 0) === 0 || !options.skipDuplicates) {
+      if ((existingInvAcc.openingBalance || 0) === 0 || !options.skipDuplicates || xmlHadStockInHandLedger) {
         accountOpeningUpdateMap.set('acc_inventory', {
           id: 'acc_inventory',
           openingBalance: Math.abs(roundedTotalItemOpeningValue),
@@ -1903,7 +1955,7 @@ export function parseTallyXmlString(
         });
       }
     } else if (importedInvAcc) {
-      if ((importedInvAcc.openingBalance || 0) === 0) {
+      if ((importedInvAcc.openingBalance || 0) === 0 || xmlHadStockInHandLedger) {
         importedInvAcc.openingBalance = Math.abs(roundedTotalItemOpeningValue);
         importedInvAcc.balanceType = roundedTotalItemOpeningValue >= 0 ? 'DR' : 'CR';
       }
@@ -2115,7 +2167,7 @@ export function parseTallyXmlString(
     unitHint: string,
     hsnHint: string
   ) => {
-    const itmKey = normalizeNameKey(itemName);
+    const itmKey = normalizeStockItemKey(itemName);
     const existingMaster = existingItemByKey.get(itmKey);
     const importedItem = importedItemByKey.get(itmKey);
     if (importedItem) {
@@ -2126,6 +2178,7 @@ export function parseTallyXmlString(
         qtyDelta: 0,
       };
       prevUpd.qtyDelta = Math.round((prevUpd.qtyDelta + qtyDelta) * 1000) / 1000;
+      if (!itemMetaByKey.has(itmKey)) prevUpd.clearClosingStockValue = true;
       existingItemUpdateMap.set(existingMaster.id, prevUpd);
     } else {
       const newItm: ItemMaster = {
@@ -2262,6 +2315,8 @@ export function parseTallyXmlString(
     const vchNumber =
       getFirstChildText(vchEl, ['VOUCHERNUMBER']) || `VCH-${idx + 1}`;
     const referenceNo = getFirstChildText(vchEl, ['REFERENCE']);
+    const referenceDateRaw = getFirstChildText(vchEl, ['REFERENCEDATE']);
+    const referenceDate = referenceDateRaw ? parseTallyDate(referenceDateRaw) : undefined;
     const narration = getFirstChildText(vchEl, ['NARRATION']);
     const partyLedgerName = getFirstChildText(vchEl, ['PARTYLEDGERNAME', 'PARTYNAME']);
     const vchGstMeta = extractPartyGstRegFromElement(vchEl);
@@ -2269,6 +2324,33 @@ export function parseTallyXmlString(
     const placeOfSupplyRaw =
       getFirstChildText(vchEl, ['PLACEOFSUPPLY', 'STATENAME', 'CONSIGNEESTATENAME']) ||
       vchGstMeta.stateRaw;
+
+    // Extract Tally Order, Dispatch, Destination, and Payment Terms metadata
+    const invoiceOrdersNode = getAllDescendantElements(vchEl, 'INVOICEORDERLIST.LIST')[0];
+    const orderReferenceNo =
+      (invoiceOrdersNode ? getFirstChildText(invoiceOrdersNode, ['BASICPURCHASEORDERNO']) : '') ||
+      getFirstChildText(vchEl, ['BASICPURCHASEORDERNO', 'PURCHASEORDERNO', 'BUYERORDERNUMBER']);
+    const orderDateRaw =
+      (invoiceOrdersNode ? getFirstChildText(invoiceOrdersNode, ['BASICORDERDATE']) : '') ||
+      getFirstChildText(vchEl, ['BASICORDERDATE', 'ORDERDATE']);
+    const orderDate = orderDateRaw ? parseTallyDate(orderDateRaw) : undefined;
+
+    const delNoteNode = getAllDescendantElements(vchEl, 'INVOICEDELNOTES.LIST')[0];
+    const deliveryNoteNo =
+      (delNoteNode ? getFirstChildText(delNoteNode, ['BASICSHIPDELIVERYNOTE']) : '') ||
+      getFirstChildText(vchEl, ['BASICSHIPDELIVERYNOTE', 'DELIVERYNOTENO']);
+    const deliveryNoteDateRaw =
+      (delNoteNode ? getFirstChildText(delNoteNode, ['BASICSHIPPINGDATE']) : '') ||
+      getFirstChildText(vchEl, ['BASICSHIPPINGDATE']);
+    const deliveryNoteDate = deliveryNoteDateRaw ? parseTallyDate(deliveryNoteDateRaw) : undefined;
+
+    const shippedVia = getFirstChildText(vchEl, ['BASICSHIPPEDBY', 'DISPATCHEDTHROUGH', 'BASICSHIPVESSELNO']);
+    const destination = getFirstChildText(vchEl, ['BASICFINALDESTINATION', 'FINALDESTINATION']);
+    const termsOfPayment = getFirstChildText(vchEl, ['BASICDUEDATEOFPYMT', 'MODEOFPAYMENT']);
+    const termsOfDelivery = getAllDescendantElements(vchEl, 'BASICORDERTERMS.LIST')
+      .map((n) => (n.textContent || '').trim())
+      .filter(Boolean)
+      .join(', ');
 
     // Extract E-Way Bill metadata (<EWAYBILLDETAILS.LIST> or direct tags)
     const ewayNode = getAllDescendantElements(vchEl, 'EWAYBILLDETAILS.LIST')[0] || vchEl;
@@ -2667,17 +2749,21 @@ export function parseTallyXmlString(
         const netUnitRate = qty > 0 ? Math.round((netLine / qty) * 100) / 100 : rate;
 
         // Resolve or auto-create ItemMaster reference & keep stock/cost in sync
-        const itmKey = normalizeNameKey(itemName);
+        const itmKey = normalizeStockItemKey(itemName);
         const existingMaster = existingItemByKey.get(itmKey);
         let matchedItem = existingMaster || importedItemByKey.get(itmKey);
         const qtyDelta = isPurchase || isCreditNote ? stockQty : isSales || isDebitNote ? -stockQty : 0;
+        const itemUserDesc = getAllDescendantElements(invNode, 'BASICUSERDESCRIPTION')
+          .map((d) => (d.textContent || '').trim())
+          .filter(Boolean)
+          .join(' ') || getFirstChildText(invNode, ['DESCRIPTION']);
 
         if (!matchedItem) {
           matchedItem = {
             id: nextId('itm'),
             code: `ERP-${100 + importedItems.length + 1}`,
             name: itemName,
-            description: itemName,
+            description: itemUserDesc || itemName,
             hsnSacCode: getFirstChildText(invNode, ['HSNCODE']) || '8471',
             unit: qtyParsed.unitHint || rateParsed.unitHint || 'Pcs',
             purchasePrice: isPurchase ? netUnitRate : 0,
@@ -2694,6 +2780,7 @@ export function parseTallyXmlString(
           matchedItem.currentStock = Math.round((Number(matchedItem.currentStock || 0) + qtyDelta) * 1000) / 1000;
           if (isPurchase && netUnitRate > 0 && (matchedItem.purchasePrice || 0) === 0) {
             matchedItem.purchasePrice = netUnitRate;
+            if (matchedItem.importedPurchasePrice === undefined) matchedItem.importedPurchasePrice = netUnitRate;
           }
           if (isSales && rate > 0 && (matchedItem.salesPrice || 0) === 0) {
             matchedItem.salesPrice = rate;
@@ -2704,6 +2791,7 @@ export function parseTallyXmlString(
             qtyDelta: 0,
           };
           prevUpd.qtyDelta = Math.round((prevUpd.qtyDelta + qtyDelta) * 1000) / 1000;
+          if (!itemMetaByKey.has(itmKey)) prevUpd.clearClosingStockValue = true;
           if (isPurchase && netUnitRate > 0) prevUpd.purchasePrice = netUnitRate;
           if (isSales && rate > 0) prevUpd.salesPrice = rate;
           existingItemUpdateMap.set(existingMaster.id, prevUpd);
@@ -2717,7 +2805,8 @@ export function parseTallyXmlString(
           id: nextId('line'),
           itemId: matchedItem.id,
           itemName: matchedItem.name,
-          hsnSacCode: matchedItem.hsnSacCode || '8471',
+          ...(itemUserDesc ? { description: itemUserDesc } : {}),
+          hsnSacCode: getFirstChildText(invNode, ['HSNCODE']) || matchedItem.hsnSacCode || '8471',
           quantity: qty,
           unit: qtyParsed.unitHint || matchedItem.unit || 'Pcs',
           rate,
@@ -2866,6 +2955,16 @@ export function parseTallyXmlString(
           paymentMode: isPartyBank ? 'BANK' : isPartyCash ? 'CASH' : 'CREDIT',
           ...(settlementAccountId ? { paymentAccountId: settlementAccountId } : {}),
           notes: narration || 'Imported from ERP XML',
+          ...(referenceNo ? { referenceNo } : {}),
+          ...(referenceDate ? { referenceDate } : {}),
+          ...(orderReferenceNo ? { orderReferenceNo } : {}),
+          ...(orderDate ? { orderDate } : {}),
+          ...(deliveryNoteNo ? { deliveryNoteNo } : {}),
+          ...(deliveryNoteDate ? { deliveryNoteDate } : {}),
+          ...(shippedVia ? { shippedVia } : {}),
+          ...(destination ? { destination } : {}),
+          ...(termsOfPayment ? { termsOfPayment } : {}),
+          ...(termsOfDelivery ? { termsOfDelivery } : {}),
           ...(primaryAccountId ? { primaryAccountId } : {}),
           ...(extraLedgerLines.length > 0 ? { extraLedgerLines } : {}),
           ...(ewayBillNumber ? { ewayBillNumber } : {}),
@@ -3043,7 +3142,7 @@ export function parseTallyXmlString(
 
   // Reconcile imported items with Tally's authoritative explicit Closing Stock qty & value when present
   importedItems.forEach((itm) => {
-    const metaInfo = itemMetaByKey.get(normalizeNameKey(itm.name));
+    const metaInfo = itemMetaByKey.get(normalizeStockItemKey(itm.name));
     if (!metaInfo) return;
     if (metaInfo.hasExplicitClQty) {
       itm.currentStock = metaInfo.rawClQty;
@@ -3053,6 +3152,7 @@ export function parseTallyXmlString(
       }
       if (metaInfo.derivedClRate > 0 && itm.purchasePrice <= 0) {
         itm.purchasePrice = Math.round(metaInfo.derivedClRate * 10000) / 10000;
+        itm.importedPurchasePrice = itm.purchasePrice;
       }
     }
   });
@@ -3100,11 +3200,13 @@ export function parseTallyXmlString(
   importedNotes.forEach((note) => {
     const resolved = finalPartyGstinById.get(note.partyId);
     if (resolved && !isValid15Gstin(note.partyGstin)) {
+      note.partyGstCategory = resolved.gstCategory;
       note.partyGstin = resolved.gstin;
     }
   });
 
   const accountOpeningUpdates = Array.from(accountOpeningUpdateMap.values());
+  const accountMetaUpdates = Array.from(accountMetaUpdateMap.values());
   const itemStockUpdates = Array.from(existingItemUpdateMap.values());
   const partyUpdates = Array.from(partyUpdateMap.values());
 
@@ -3124,6 +3226,9 @@ export function parseTallyXmlString(
     debitCreditNotes: options.includeNotes ? importedNotes : [],
     ...((options.includeAccounts || options.includeItems) && accountOpeningUpdates.length > 0
       ? { accountOpeningUpdates }
+      : {}),
+    ...(options.includeAccounts && accountMetaUpdates.length > 0
+      ? { accountMetaUpdates }
       : {}),
     ...((options.includeSales || options.includePurchases || options.includeItems) && itemStockUpdates.length > 0
       ? { itemStockUpdates }

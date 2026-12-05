@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AppData, PurchaseInvoice, PurchaseOrder, DebitCreditNote, PartyMaster, ItemMaster, InvoiceItem, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { getCashLedgers, getBankLedgers } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { PurchaseBillModal } from './PurchaseBillModal';
 import { PurchaseOrderModal } from './PurchaseOrderModal';
@@ -30,6 +31,7 @@ interface PurchaseModuleProps {
   isHindi: boolean;
   onSaveBill: (bill: PurchaseInvoice) => void;
   onDeleteBill: (id: string) => void;
+  onRecordPayment?: (billId: string, amount: number, paymentMode: string, paymentAccountId?: string) => void;
   onSavePO: (po: PurchaseOrder) => void;
   onDeletePO: (id: string) => void;
   onAddParty?: (party: PartyMaster) => void;
@@ -49,6 +51,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   isHindi,
   onSaveBill,
   onDeleteBill,
+  onRecordPayment,
   onSavePO,
   onDeletePO,
   onAddParty,
@@ -64,12 +67,19 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
+  const cashLedgers = getCashLedgers(data);
+  const bankLedgers = getBankLedgers(data);
   const [activeTab, setActiveTab] = useState<'BILLS' | 'ORDERS' | 'DEBIT_NOTES'>('BILLS');
   const [search, setSearch] = useState('');
 
   const [showBillModal, setShowBillModal] = useState(false);
   const [editingBill, setEditingBill] = useState<PurchaseInvoice | null>(null);
   const [printingBill, setPrintingBill] = useState<PurchaseInvoice | null>(null);
+
+  const [recordPayModal, setRecordPayModal] = useState<PurchaseInvoice | null>(null);
+  const [payAmount, setPayAmount] = useState<number>(0);
+  const [payMode, setPayMode] = useState<string>('CASH');
+  const [payAccountId, setPayAccountId] = useState<string>(() => cashLedgers[0]?.id || 'acc_cash');
 
   const [showPOModal, setShowPOModal] = useState(false);
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
@@ -95,6 +105,16 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   const bills = data.purchaseInvoices || [];
   const orders = data.purchaseOrders || [];
   const debitNotes = (data.debitCreditNotes || []).filter(n => n.type === 'DEBIT_NOTE');
+
+  const handlePaySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recordPayModal || !onRecordPayment) return;
+    const dueAmt = Math.max(0, Math.round((recordPayModal.grandTotal - (recordPayModal.amountPaid || 0)) * 100) / 100);
+    const clampedAmount = Math.min(dueAmt, Math.max(0, Number(payAmount) || 0));
+    if (!(clampedAmount > 0)) return;
+    onRecordPayment(recordPayModal.id, clampedAmount, payMode, payAccountId);
+    setRecordPayModal(null);
+  };
 
   const filteredBills = bills.filter(b => 
     b.billNumber.toLowerCase().includes(search.toLowerCase()) ||
@@ -332,7 +352,10 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredBills.map((b) => (
+                  filteredBills.map((b) => {
+                    const paid = Number(b.amountPaid) || 0;
+                    const due = Math.max(0, Math.round((b.grandTotal - paid) * 100) / 100);
+                    return (
                     <tr key={b.id} className="hover:bg-[var(--hover-surface)] transition">
                       <td className="p-3 font-mono font-bold text-amber-500">{b.billNumber}</td>
                       <td className="p-3 font-mono text-[var(--text-primary)]">{b.supplierInvoiceNo}</td>
@@ -347,8 +370,13 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                       <td className="p-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         {formatCurrency(b.totalTax, currency)}
                       </td>
-                      <td className="p-3 text-right font-mono tabular-nums font-bold text-amber-500">
-                        {formatCurrency(b.grandTotal, currency)}
+                      <td className="p-3 text-right font-mono tabular-nums">
+                        <div className="font-bold text-amber-500">{formatCurrency(b.grandTotal, currency)}</div>
+                        {due > 0.005 && b.status !== 'PAID' && b.status !== 'CANCELLED' && (
+                          <div className="text-[11px] text-rose-500">
+                            {isHindi ? 'शेष:' : 'Due:'} {formatCurrency(due, currency)}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3 text-center">
                         <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
@@ -362,6 +390,20 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                         </span>
                       </td>
                       <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                        {onRecordPayment && b.status !== 'CANCELLED' && due > 0.005 && (perms.canCreateEditVouchers || perms.canCreateEditTransactions) && (
+                          <button
+                            onClick={() => {
+                              setRecordPayModal(b);
+                              setPayAmount(due);
+                              setPayMode('CASH');
+                              setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                            }}
+                            className="px-2 py-1 hv-pill-emerald border rounded-lg text-[11px] font-semibold transition"
+                            title={isHindi ? 'सप्लायर भुगतान दर्ज करें' : 'Record Vendor Payment'}
+                          >
+                            + Pay
+                          </button>
+                        )}
                         {onOpenDebitNoteModal && perms.canCreateEditVouchers && (
                           <button
                             onClick={() => onOpenDebitNoteModal(b)}
@@ -423,7 +465,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                         ))}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -743,6 +786,101 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           isHindi={isHindi}
           onClose={() => setPrintingBill(null)}
         />
+      )}
+
+      {/* Vendor Payment Recording Modal */}
+      {recordPayModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-md p-5 text-[var(--text-primary)] space-y-4">
+            <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <DollarSign className="w-5 h-5 text-emerald-500" />
+              <span>{isHindi ? 'सप्लायर भुगतान दर्ज करें' : 'Record Vendor Payment'}</span>
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              Bill: <strong>{recordPayModal.billNumber}</strong>
+              {recordPayModal.supplierInvoiceNo ? ` (Supp Inv: ${recordPayModal.supplierInvoiceNo})` : ''} — {recordPayModal.partyName}
+            </p>
+
+            <form onSubmit={handlePaySubmit} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'भुगतान माध्यम' : 'Payment Mode'}
+                  </label>
+                  <select
+                    value={payMode}
+                    onChange={(e) => {
+                      const nextMode = e.target.value;
+                      setPayMode(nextMode);
+                      if (nextMode === 'CASH') {
+                        setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                      } else {
+                        setPayAccountId(bankLedgers[0]?.id || 'acc_bank');
+                      }
+                    }}
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-semibold"
+                  >
+                    <option value="CASH">{isHindi ? 'नकद (Cash)' : 'Cash'}</option>
+                    <option value="BANK_TRANSFER">{isHindi ? 'बैंक ट्रांसफर (NEFT/RTGS)' : 'Bank Transfer'}</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CHEQUE">{isHindi ? 'चेक (Cheque)' : 'Cheque'}</option>
+                    <option value="CARD">{isHindi ? 'कार्ड (Card)' : 'Card'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'किस खाते से भुगतान' : 'Paid From Account'}
+                  </label>
+                  <select
+                    value={payAccountId}
+                    onChange={(e) => setPayAccountId(e.target.value)}
+                    className="w-full hv-input text-emerald-500 border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-semibold"
+                  >
+                    {(payMode === 'CASH'
+                      ? (cashLedgers.length > 0 ? cashLedgers : [{ id: 'acc_cash', name: 'Cash in Hand', code: '1010' } as any])
+                      : (bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any])
+                    ).map(acc => (
+                      <option key={acc.id} value={acc.id}>{acc.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'भुगतान राशि (Amount Paid)' : 'Amount Paid'}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max={Math.max(0.01, Math.round((recordPayModal.grandTotal - (recordPayModal.amountPaid || 0)) * 100) / 100)}
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(Number(e.target.value))}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-mono font-bold text-emerald-500"
+                  required
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRecordPayModal(null)}
+                  className="px-4 py-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold rounded-xl"
+                >
+                  {isHindi ? 'रद्द करें' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold rounded-xl"
+                >
+                  {isHindi ? 'भुगतान सेव करें' : 'Record Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

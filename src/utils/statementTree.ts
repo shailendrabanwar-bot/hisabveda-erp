@@ -432,7 +432,12 @@ export function buildSubGroupHierarchy(
   list.forEach((sg) => {
     sg.ledgers.sort((a, b) => Math.abs(b.signedAmount) - Math.abs(a.signedAmount));
   });
-  list.sort((a, b) => Math.abs(b.signedAmount) - Math.abs(a.signedAmount));
+  list.sort((a, b) => {
+    const purA = (a.name || '').toLowerCase().includes('purchase') ? 0 : 1;
+    const purB = (b.name || '').toLowerCase().includes('purchase') ? 0 : 1;
+    if (purA !== purB) return purA - purB;
+    return Math.abs(b.signedAmount) - Math.abs(a.signedAmount);
+  });
   return list;
 }
 

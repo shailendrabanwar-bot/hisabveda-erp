@@ -2901,6 +2901,41 @@ export default function App() {
     });
   };
 
+  // Handler: Record Vendor Purchase Bill Payment
+  const handleRecordPurchasePayment = (
+    billId: string,
+    amount: number,
+    paymentMode: string = 'CASH',
+    paymentAccountId?: string
+  ) => {
+    if (!requirePermission(rbac.canCreateEditVouchers || rbac.canCreateEditTransactions, 'खरीद बिल भुगतान दर्ज करना', 'record vendor purchase payments')) return;
+    if (!(amount > 0)) return;
+    setData(prev => {
+      const updatedPurchases = (prev.purchaseInvoices || []).map(bill => {
+        if (bill.id !== billId) return bill;
+        const prevPaid = Math.max(0, Number(bill.amountPaid) || 0);
+        const newPaid = Math.min(bill.grandTotal, Math.round((prevPaid + amount) * 100) / 100);
+        const newStatus = newPaid >= bill.grandTotal - 0.01 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'UNPAID';
+        return {
+          ...bill,
+          amountPaid: newPaid,
+          status: newStatus as any,
+          paymentMode: paymentMode || bill.paymentMode || 'CASH',
+          paymentAccountId: paymentAccountId || bill.paymentAccountId,
+        };
+      });
+
+      const bill = (prev.purchaseInvoices || []).find(b => b.id === billId);
+      const updatedData = logAuditAction(
+        { ...prev, purchaseInvoices: updatedPurchases },
+        'Vendor Payment Recorded',
+        `Recorded vendor payment of ${amount} via ${paymentMode} (${paymentAccountId || 'auto ledger'}) for Purchase Bill ${bill?.billNumber}`
+      );
+      saveAppData(updatedData);
+      return updatedData;
+    });
+  };
+
   // Handler: Save Voucher (Enforces all Double-Entry & Voucher-Type Golden Rules)
   const handleSaveVoucher = (v: Voucher) => {
     if (!requirePermission(rbac.canCreateEditVouchers, 'वाउचर पोस्ट/संपादित करना', 'create or edit accounting vouchers')) return;
@@ -4247,11 +4282,25 @@ export default function App() {
       const accOpeningMap = new Map(
         (cleanPayload.accountOpeningUpdates || []).map(u => [u.id, u])
       );
+      const accMetaMap = new Map(
+        (cleanPayload.accountMetaUpdates || []).map(u => [u.id, u])
+      );
       const nextExistingAccounts = (prev.accounts || []).map(a => {
-        const upd = accOpeningMap.get(a.id);
-        return upd
-          ? { ...a, openingBalance: upd.openingBalance, balanceType: upd.balanceType }
-          : a;
+        const updOpen = accOpeningMap.get(a.id);
+        const updMeta = accMetaMap.get(a.id);
+        if (!updOpen && !updMeta) return a;
+        return {
+          ...a,
+          ...(updOpen ? { openingBalance: updOpen.openingBalance, balanceType: updOpen.balanceType } : {}),
+          ...(updMeta
+            ? {
+                category: updMeta.category,
+                subCategory: updMeta.subCategory,
+                mainGroup: updMeta.mainGroup,
+                parentGroupId: updMeta.parentGroupId,
+              }
+            : {}),
+        };
       });
 
       const itemStockMap = new Map(
@@ -4265,26 +4314,30 @@ export default function App() {
           upd.importedClosingQty !== undefined && delta === 0
             ? upd.importedClosingQty
             : Math.round(((Number(i.currentStock) || 0) + delta) * 1000) / 1000;
-        const nextPurchase =
-          upd.purchasePrice !== undefined && upd.purchasePrice > 0
-            ? upd.purchasePrice
-            : i.purchasePrice;
+        const hasNewPurchaseRate = upd.purchasePrice !== undefined && upd.purchasePrice > 0;
+        const nextPurchase = hasNewPurchaseRate ? upd.purchasePrice! : i.purchasePrice;
         const nextSales =
           upd.salesPrice !== undefined &&
           upd.salesPrice > 0 &&
           (!i.salesPrice || i.salesPrice <= 0)
             ? upd.salesPrice
             : i.salesPrice;
-        return {
+        const updatedItem: ItemMaster = {
           ...i,
           currentStock: nextStock,
           purchasePrice: nextPurchase,
           salesPrice: nextSales,
+          ...(hasNewPurchaseRate ? { importedPurchasePrice: nextPurchase } : {}),
           ...(upd.openingStock !== undefined ? { openingStock: upd.openingStock } : {}),
           ...(upd.openingStockValue !== undefined ? { openingStockValue: upd.openingStockValue } : {}),
           ...(upd.closingStockValue !== undefined ? { closingStockValue: upd.closingStockValue } : {}),
           ...(upd.importedClosingQty !== undefined ? { importedClosingQty: upd.importedClosingQty } : {}),
         };
+        if (upd.clearClosingStockValue && upd.closingStockValue === undefined) {
+          delete updatedItem.closingStockValue;
+          delete updatedItem.importedClosingQty;
+        }
+        return updatedItem;
       });
 
       const partyUpdateMap = new Map(
@@ -4371,6 +4424,7 @@ export default function App() {
       cleanPayload.debitCreditNotes.length;
     const totalUpdated =
       (cleanPayload.accountOpeningUpdates?.length || 0) +
+      (cleanPayload.accountMetaUpdates?.length || 0) +
       (cleanPayload.itemStockUpdates?.length || 0) +
       (cleanPayload.partyUpdates?.length || 0);
 
@@ -5654,6 +5708,7 @@ export default function App() {
               onUpgradePlan={() => setShowLicenseModal(true)}
               onSaveBill={handleSavePurchaseBill}
               onDeleteBill={handleDeletePurchaseBill}
+              onRecordPayment={handleRecordPurchasePayment}
               onSavePO={handleSavePurchaseOrder}
               onDeletePO={handleDeletePurchaseOrder}
               onAddParty={handleAddParty}

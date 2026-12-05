@@ -1111,12 +1111,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     };
   }, [cameraFacing, cameraRetryKey, isHindi, showCameraModal]);
 
-  const upiId = data.company.upiId || 'hisabveda@upi';
-  const upiUri = buildUpiPaymentUri({
-    upiId,
-    payeeName: data.company.name || 'Store',
-    amount: totals.grandTotal,
-  });
+  const upiId = (data.company.upiId || '').trim();
+  const upiUri = upiId
+    ? buildUpiPaymentUri({
+        upiId,
+        payeeName: data.company.name || 'Store',
+        amount: totals.grandTotal,
+      })
+    : '';
 
   return (
     <div className="p-3 sm:p-4 lg:p-5 max-w-[1600px] mx-auto space-y-3 font-sans">

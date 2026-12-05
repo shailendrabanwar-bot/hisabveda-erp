@@ -149,13 +149,31 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       }
     }
   };
+  const [referenceNo, setReferenceNo] = useState(editingInvoice?.referenceNo || '');
+  const [referenceDate, setReferenceDate] = useState(editingInvoice?.referenceDate || '');
   const [deliveryNoteNo, setDeliveryNoteNo] = useState(editingInvoice?.deliveryNoteNo || '');
   const [deliveryNoteDate, setDeliveryNoteDate] = useState(editingInvoice?.deliveryNoteDate || '');
   const [orderReferenceNo, setOrderReferenceNo] = useState(editingInvoice?.orderReferenceNo || '');
   const [orderDate, setOrderDate] = useState(editingInvoice?.orderDate || '');
   const [shippedVia, setShippedVia] = useState(editingInvoice?.shippedVia || '');
+  const [destination, setDestination] = useState(editingInvoice?.destination || '');
+  const [termsOfPayment, setTermsOfPayment] = useState(editingInvoice?.termsOfPayment || '');
   const [termsOfDelivery, setTermsOfDelivery] = useState(editingInvoice?.termsOfDelivery || '');
-  const [showShippingDetails, setShowShippingDetails] = useState(!!(editingInvoice && (editingInvoice.shippingAddress || editingInvoice.deliveryNoteNo)));
+  const [ewayBillNumber, setEwayBillNumber] = useState(editingInvoice?.ewayBillNumber || '');
+  const [vehicleNo, setVehicleNo] = useState(editingInvoice?.vehicleNo || '');
+  const [showShippingDetails, setShowShippingDetails] = useState(
+    !!(
+      editingInvoice &&
+      (editingInvoice.shippingAddress ||
+        editingInvoice.deliveryNoteNo ||
+        editingInvoice.referenceNo ||
+        editingInvoice.destination ||
+        editingInvoice.termsOfPayment ||
+        editingInvoice.orderReferenceNo ||
+        editingInvoice.ewayBillNumber ||
+        editingInvoice.vehicleNo)
+    )
+  );
 
   // Quick Add Modal States
   const [showQuickPartyModal, setShowQuickPartyModal] = useState(false);
@@ -589,12 +607,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       shippingGstin: sameAsBilling ? selectedParty.gstin : (shippingGstin || selectedParty.gstin),
       shippingAddress: sameAsBilling ? selectedParty.address : (shippingAddress || selectedParty.address),
       shippingState: sameAsBilling ? selectedParty.state : (shippingState || selectedParty.state),
+      referenceNo: referenceNo.trim() || undefined,
+      referenceDate: referenceDate || undefined,
       deliveryNoteNo,
       deliveryNoteDate,
       orderReferenceNo,
       orderDate,
       shippedVia,
-      termsOfDelivery
+      destination: destination.trim() || undefined,
+      termsOfPayment: termsOfPayment.trim() || undefined,
+      termsOfDelivery,
+      ewayBillNumber: ewayBillNumber.trim() || undefined,
+      ewayBillDate: editingInvoice?.ewayBillDate,
+      vehicleNo: vehicleNo.trim() || undefined,
     };
 
     onSaveInvoice(newInvoice);
@@ -938,6 +963,41 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'संदर्भ संख्या (Reference No.)' : 'Reference No.'}
+                    </label>
+                    <input
+                      type="text"
+                      value={referenceNo}
+                      onChange={(e) => setReferenceNo(e.target.value)}
+                      placeholder="e.g. REF/2026/045"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'संदर्भ दिनांक (Ref Date)' : 'Reference Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={referenceDate}
+                      onChange={(e) => setReferenceDate(e.target.value)}
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'भुगतान की शर्तें (Mode/Terms of Payment)' : 'Mode / Terms of Payment'}
+                    </label>
+                    <input
+                      type="text"
+                      value={termsOfPayment}
+                      onChange={(e) => setTermsOfPayment(e.target.value)}
+                      placeholder="e.g. 15 Days Credit / NEFT"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                       {isHindi ? 'डिलीवरी नोट / चालान नंबर' : 'Delivery Note / Challan No.'}
                     </label>
                     <input
@@ -984,17 +1044,53 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   </div>
                   <div>
                     <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                      {isHindi ? 'ट्रांसपोर्टर / वाहन नंबर' : 'Shipped Via / Vehicle No / LR'}
+                      {isHindi ? 'ट्रांसपोर्टर / डिस्पैच माध्यम' : 'Dispatched Through / Transporter'}
                     </label>
                     <input
                       type="text"
                       value={shippedVia}
                       onChange={(e) => setShippedVia(e.target.value)}
-                      placeholder="e.g. MP04-AB-1234 (VRL Logistics)"
+                      placeholder="e.g. VRL Logistics / Self Pickup"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'ई-वे बिल नंबर (E-Way Bill No.)' : 'E-Way Bill No.'}
+                    </label>
+                    <input
+                      type="text"
+                      value={ewayBillNumber}
+                      onChange={(e) => setEwayBillNumber(e.target.value)}
+                      placeholder="e.g. 241009876543"
                       className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-mono"
                     />
                   </div>
                   <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'वाहन संख्या (Vehicle No.)' : 'Vehicle No.'}
+                    </label>
+                    <input
+                      type="text"
+                      value={vehicleNo}
+                      onChange={(e) => setVehicleNo(e.target.value.toUpperCase())}
+                      placeholder="e.g. MP09AB1234"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi ? 'गंतव्य (Destination)' : 'Destination'}
+                    </label>
+                    <input
+                      type="text"
+                      value={destination}
+                      onChange={(e) => setDestination(e.target.value)}
+                      placeholder="e.g. Indore / Bhopal Site"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
                     <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                       {isHindi ? 'डिलिवरी की शर्तें' : 'Terms of Delivery'}
                     </label>
@@ -1144,6 +1240,13 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                             })()}
                           </>
                         )}
+                        <input
+                          type="text"
+                          value={line.description || ''}
+                          onChange={(e) => handleLineChange(line.id, 'description', e.target.value)}
+                          placeholder={isHindi ? 'अतिरिक्त विवरण / मॉडल / नोट (वैकल्पिक)...' : 'Optional item specification / sub-description...'}
+                          className="w-full hv-input border border-[var(--border-subtle)]/70 rounded-lg px-2 py-1 text-[11px] text-[var(--text-secondary)] focus:border-indigo-500 focus:outline-none"
+                        />
                       </td>
                       {!forceZeroTaxByCompany && (
                         <td className="p-2">

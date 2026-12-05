@@ -170,7 +170,7 @@ test('resolveNegativeStockPolicy & evaluateCartNegativeStock enforce stock level
   assert.equal(violations[0].shortfall, 2);
 });
 
-test('buildUpiPaymentUri formats exact 2-decimal NPCI URI', () => {
+test('buildUpiPaymentUri formats exact 2-decimal NPCI URI and omits URI when upiId is empty', () => {
   const uri = buildUpiPaymentUri({
     upiId: 'merchant@okicici',
     payeeName: 'Hisab Veda Store',
@@ -180,5 +180,13 @@ test('buildUpiPaymentUri formats exact 2-decimal NPCI URI', () => {
   assert.equal(
     uri,
     'upi://pay?pa=merchant%40okicici&pn=Hisab%20Veda%20Store&am=1250.50&cu=INR&tn=Invoice%20INV-101'
+  );
+  assert.equal(
+    buildUpiPaymentUri({
+      upiId: '   ',
+      payeeName: 'No UPI Store',
+      amount: 500,
+    }),
+    ''
   );
 });

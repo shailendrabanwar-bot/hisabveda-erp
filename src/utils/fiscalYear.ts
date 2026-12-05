@@ -526,7 +526,7 @@ export function filterAppDataByDateRange(
           return total + orig.openingStockValue;
         }
         if (orig && Math.abs(qty - Number(orig.currentStock || 0)) < 0.001) {
-          return total + getItemClosingStockValue(orig);
+          return total + getItemClosingStockValue(orig, masterData);
         }
         const price = it.purchasePrice || it.salesPrice || 0;
         return total + qty * price;

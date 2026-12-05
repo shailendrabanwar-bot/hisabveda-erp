@@ -915,7 +915,11 @@ export function printFinancialStatementReport(
 
   const salesAccounts = revenueAccounts.filter(a => isDirectRevenueLedger(a, data.accountGroups));
   const indirectRevenueAccounts = revenueAccounts.filter(a => !salesAccounts.some(s => s.id === a.id));
-  const directExpenseAccounts = expenseAccounts.filter(a => isDirectExpenseLedger(a, data.accountGroups));
+  const isPurchaseAccount = (a: Account) =>
+    `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
+  const directExpenseAccounts = expenseAccounts
+    .filter(a => isDirectExpenseLedger(a, data.accountGroups))
+    .sort((a, b) => (isPurchaseAccount(a) ? 0 : 1) - (isPurchaseAccount(b) ? 0 : 1));
   const indirectExpenseAccounts = expenseAccounts.filter(a => !directExpenseAccounts.some(d => d.id === a.id));
 
   const openingStock = getEffectiveOpeningStock(data);
@@ -1002,7 +1006,7 @@ export function printFinancialStatementReport(
       { name: 'To Opening Stock (प्रारम्भिक स्टॉक)', amount: openingStock, isBold: true }
     ];
     for (const acc of directExpenseAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) {
         tradingDebits.push({ name: `To ${acc.name} (${acc.code})`, amount: val });
       }
@@ -1010,7 +1014,7 @@ export function printFinancialStatementReport(
 
     const tradingCredits: StatementItem[] = [];
     for (const acc of salesAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) {
         tradingCredits.push({ name: `By ${acc.name} (${acc.code})`, amount: val });
       }
@@ -1040,14 +1044,14 @@ export function printFinancialStatementReport(
     }
 
     for (const acc of indirectExpenseAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) {
         plDebits.push({ name: `To ${acc.name} (${acc.code})`, amount: val });
       }
     }
 
     for (const acc of indirectRevenueAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) {
         plCredits.push({ name: `By ${acc.name} (${acc.code})`, amount: val });
       }
@@ -1137,11 +1141,10 @@ export function printFinancialStatementReport(
       { name: 'A. CAPITAL & RESERVES (पूंजी व आरक्षित कोष)', amount: 0, isBold: true, isHeader: true }
     ];
 
-    const equityAccounts = allMergedAccounts.filter(a => a.category === 'EQUITY');
+    const equityAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'EQUITY');
     for (const acc of equityAccounts) {
-      const bal = balancesMap.get(acc.id);
-      const val = bal ? (bal.balanceType === 'CR' ? bal.netBalance : -bal.netBalance) : 0;
-      if (val !== 0) {
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), 'EQUITY');
+      if (Math.abs(val) > 0.005) {
         bsLiabilities.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
       }
     }
@@ -1162,7 +1165,7 @@ export function printFinancialStatementReport(
 
     bsLiabilities.push({ name: 'B. LIABILITIES (देनदारियां व दायित्व)', amount: 0, isBold: true, isHeader: true });
     for (const acc of liabilityAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) {
         bsLiabilities.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
       }

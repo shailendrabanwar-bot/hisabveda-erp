@@ -102,10 +102,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [pincode, setPincode] = useState('');
   const [state, setState] = useState('');
   const [stateCode, setStateCode] = useState('');
 
   // Bank & UPI
+  const [accountHolderName, setAccountHolderName] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('');
@@ -210,8 +213,11 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setEmail('');
     setPhone('');
     setAddress('');
+    setCity('');
+    setPincode('');
     setState('');
     setStateCode('');
+    setAccountHolderName('');
     setBankName('');
     setAccountNumber('');
     setIfscCode('');
@@ -255,8 +261,11 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       email: email.trim(),
       phone: phone.trim(),
       address: address.trim(),
+      city: city.trim() || undefined,
+      pincode: pincode.trim() || undefined,
       state: state.trim(),
       stateCode: isIndia ? stateCode : '',
+      accountHolderName: accountHolderName.trim() || undefined,
       bankName: bankName.trim(),
       accountNumber: accountNumber.trim(),
       ifscCode: ifscCode.trim().toUpperCase(),
@@ -901,15 +910,37 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Address</label>
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Complete business street address..."
-                  className="w-full hv-input border rounded-xl p-2.5"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-6">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Address</label>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Complete business street address..."
+                    className="w-full hv-input border rounded-xl p-2.5"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">City</label>
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="e.g. Indore"
+                    className="w-full hv-input border rounded-xl p-2.5"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">PIN Code</label>
+                  <input
+                    type="text"
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value)}
+                    placeholder="e.g. 452001"
+                    className="w-full hv-input border rounded-xl p-2.5 font-mono"
+                  />
+                </div>
               </div>
             </div>
 
@@ -921,6 +952,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                   <span>{isHindi ? 'बैंक एवं UPI विवरण (वैकल्पिक)' : 'Default Bank & UPI Details (Optional)'}</span>
                 </h4>
                 <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={accountHolderName}
+                    onChange={(e) => setAccountHolderName(e.target.value)}
+                    placeholder="Account Holder Name"
+                    className="col-span-2 hv-input border rounded-xl p-2"
+                  />
                   <input
                     type="text"
                     value={bankName}
@@ -955,7 +993,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                     type="text"
                     value={upiId}
                     onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="UPI ID (e.g. business@upi)"
+                    placeholder="Optional UPI ID (leave blank if not linked)"
                     className="w-full hv-input border rounded-xl p-2 font-mono text-emerald-500"
                   />
                 )}

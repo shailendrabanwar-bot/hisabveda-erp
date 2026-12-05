@@ -297,7 +297,8 @@ export function buildUpiPaymentUri(params: {
   amount: number;
   note?: string;
 }): string {
-  const pa = (params.upiId || '').trim() || 'hisabveda@upi';
+  const pa = (params.upiId || '').trim();
+  if (!pa) return '';
   const pn = (params.payeeName || '').trim() || 'Store';
   const am = Math.max(0, Number(params.amount) || 0).toFixed(2);
   const tn = (params.note || '').trim();

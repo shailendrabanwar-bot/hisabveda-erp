@@ -34,21 +34,125 @@ export function getSignedLedgerAmount(
   return bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance;
 }
 
-export function getItemClosingStockValue(item: ItemMaster): number {
+export interface ItemInwardPurchaseStats {
+  qty: number;
+  value: number;
+  lastRate: number;
+}
+
+export interface ItemInwardPurchaseLookup {
+  byId: Map<string, ItemInwardPurchaseStats>;
+  byName: Map<string, ItemInwardPurchaseStats>;
+}
+
+const normalizeStockItemNameForWac = (raw?: string): string =>
+  (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+export function buildInwardPurchaseStatsMap(data?: AppData | null): ItemInwardPurchaseLookup {
+  const byId = new Map<string, ItemInwardPurchaseStats>();
+  const byName = new Map<string, ItemInwardPurchaseStats>();
+  if (!data) return { byId, byName };
+
+  for (const bill of data.purchaseInvoices || []) {
+    if (!bill || bill.status === 'CANCELLED') continue;
+    for (const line of bill.items || []) {
+      if (!line) continue;
+      const qty = Number(line.quantity || 0);
+      const rate = Number(line.rate || 0);
+      const disc = Number(line.discountPercent || 0);
+      const netVal =
+        Number(line.totalAmount || 0) > 0
+          ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
+          : Math.max(0, qty * rate * (1 - disc / 100));
+      if (qty <= 0 && netVal <= 0) continue;
+      const lineRate = qty > 0 && netVal > 0 ? netVal / qty : rate;
+
+      if (line.itemId) {
+        const cur = byId.get(line.itemId) || { qty: 0, value: 0, lastRate: 0 };
+        cur.qty += qty;
+        cur.value += netVal;
+        if (lineRate > 0) cur.lastRate = lineRate;
+        byId.set(line.itemId, cur);
+      }
+
+      const nk = normalizeStockItemNameForWac(line.itemName);
+      if (nk) {
+        const cur = byName.get(nk) || { qty: 0, value: 0, lastRate: 0 };
+        cur.qty += qty;
+        cur.value += netVal;
+        if (lineRate > 0) cur.lastRate = lineRate;
+        byName.set(nk, cur);
+      }
+    }
+  }
+
+  return { byId, byName };
+}
+
+function isInwardLookup(val: AppData | ItemInwardPurchaseLookup): val is ItemInwardPurchaseLookup {
+  return 'byId' in val && 'byName' in val;
+}
+
+export function getItemClosingStockValue(
+  item: ItemMaster,
+  dataOrLookup?: AppData | ItemInwardPurchaseLookup
+): number {
   const qty = Number(item.currentStock ?? 0);
-  const price = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
-  const rateUnchanged =
-    item.importedPurchasePrice === undefined ||
-    Math.abs((Number(item.purchasePrice) || 0) - item.importedPurchasePrice) < 0.001;
+  const rateEditedByUser =
+    item.importedPurchasePrice !== undefined &&
+    Math.abs((Number(item.purchasePrice) || 0) - item.importedPurchasePrice) >= 0.001;
+
   if (
     item.closingStockValue !== undefined &&
     item.importedClosingQty !== undefined &&
     Math.abs(qty - item.importedClosingQty) < 0.001 &&
-    rateUnchanged
+    !rateEditedByUser
   ) {
     return Math.round(item.closingStockValue * 100) / 100;
   }
-  return Math.round(qty * price * 100) / 100;
+
+  if (rateEditedByUser) {
+    const editedPrice = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+    return Math.round(qty * editedPrice * 100) / 100;
+  }
+
+  if (Math.abs(qty) <= 0.0001) return 0;
+
+  const lookup = dataOrLookup
+    ? isInwardLookup(dataOrLookup)
+      ? dataOrLookup
+      : buildInwardPurchaseStatsMap(dataOrLookup)
+    : undefined;
+
+  const inward =
+    lookup?.byId.get(item.id) ||
+    lookup?.byName.get(normalizeStockItemNameForWac(item.name));
+
+  const openingQty = Number(item.openingStock || 0);
+  const hasExplicitOpeningVal =
+    item.openingStockValue !== undefined && Number.isFinite(Number(item.openingStockValue));
+  const openingVal = hasExplicitOpeningVal
+    ? Number(item.openingStockValue)
+    : openingQty * (Number(item.purchasePrice) || 0);
+
+  const inwardQty = inward?.qty || 0;
+  const inwardVal = inward?.value || 0;
+  const lastPurRate = inward?.lastRate || 0;
+
+  let wacRate = 0;
+  if (openingQty >= 0 && openingQty + inwardQty > 0.0001 && openingVal + inwardVal > 0.0001) {
+    wacRate = (openingVal + inwardVal) / (openingQty + inwardQty);
+  } else if (inwardQty > 0.0001 && inwardVal > 0.0001) {
+    wacRate = inwardVal / inwardQty;
+  } else if (openingQty > 0.0001 && openingVal > 0.0001) {
+    wacRate = openingVal / openingQty;
+  } else if (lastPurRate > 0) {
+    wacRate = lastPurRate;
+  } else {
+    wacRate = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+  }
+
+  return Math.round(qty * wacRate * 100) / 100;
 }
 
 export function getEffectiveOpeningStock(data: AppData): number {
@@ -85,7 +189,8 @@ export function calculateClosingStock(data: AppData, manualOverride?: number): n
     return Math.round(data.company.manualClosingStock * 100) / 100;
   }
   if (!data.items || data.items.length === 0) return 0;
-  const total = data.items.reduce((sum, item) => sum + getItemClosingStockValue(item), 0);
+  const inwardLookup = buildInwardPurchaseStatsMap(data);
+  const total = data.items.reduce((sum, item) => sum + getItemClosingStockValue(item, inwardLookup), 0);
   return Math.round(total * 100) / 100;
 }
 
@@ -655,6 +760,7 @@ function inferNatureFromGroupLabel(
   }
   if (
     n.includes('sales account') ||
+    n.includes('sales return') ||
     /\bdirect income/.test(n) ||
     /\bdirect revenue/.test(n) ||
     /\bincome direct\b/.test(n)
@@ -678,6 +784,7 @@ function inferNatureFromGroupLabel(
   }
   if (
     n.includes('purchase account') ||
+    n.includes('purchase return') ||
     /\bdirect expense/.test(n) ||
     /\bexpenses direct\b/.test(n) ||
     n.includes('cost of goods') ||
@@ -907,14 +1014,25 @@ export function resolveAccountClassification(
   }
 
   if (category === 'EXPENSE') {
-    const isDirect =
+    const sub = (acc.subCategory || '').toLowerCase().trim();
+    const main = (acc.mainGroup || '').toLowerCase().trim();
+    const isPurchaseGroupAccount =
       acc.id === 'acc_cogs' ||
       acc.id === 'acc_purchases' ||
+      sub.includes('purchase account') ||
+      main.includes('purchase account') ||
+      sub.includes('purchase return') ||
+      main.includes('purchase return') ||
+      groupChain.some((g) => {
+        const gk = normalizeGroupKey(g);
+        return gk.includes('purchase account') || gk.includes('purchase return');
+      });
+
+    const isDirect =
+      isPurchaseGroupAccount ||
       (inferredDirect !== undefined
         ? inferredDirect
         : (() => {
-            const sub = (acc.subCategory || '').toLowerCase().trim();
-            const main = (acc.mainGroup || '').toLowerCase().trim();
             if (
               sub.includes('indirect') ||
               main.includes('indirect') ||

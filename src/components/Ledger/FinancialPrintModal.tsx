@@ -19,7 +19,7 @@ import {
   Sliders,
   Loader2
 } from 'lucide-react';
-import { AppData } from '../../types';
+import { Account, AppData } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   calculateAccountBalances,
@@ -110,8 +110,12 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   const salesAccounts = revenueAccounts.filter(a => isDirectRevenueLedger(a, data.accountGroups));
   const indirectRevenueAccounts = revenueAccounts.filter(a => !salesAccounts.some(s => s.id === a.id));
 
-  // Direct Expenses vs Indirect Expenses
-  const directExpenseAccounts = expenseAccounts.filter(a => isDirectExpenseLedger(a, data.accountGroups));
+  // Direct Expenses (Purchases & Direct Costs) vs Indirect Expenses — keep Purchase Accounts first on Dr. side
+  const isPurchaseAccount = (a: Account) =>
+    `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
+  const directExpenseAccounts = expenseAccounts
+    .filter(a => isDirectExpenseLedger(a, data.accountGroups))
+    .sort((a, b) => (isPurchaseAccount(a) ? 0 : 1) - (isPurchaseAccount(b) ? 0 : 1));
   const indirectExpenseAccounts = expenseAccounts.filter(a => !directExpenseAccounts.some(d => d.id === a.id));
 
   // Opening Stock
@@ -255,10 +259,10 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   ];
 
   if (viewMode === 'condensed') {
-    tradingDebits.push({ name: 'To Direct Expenses & Cost of Sales (कुल प्रत्यक्ष व्यय व लागत)', amount: totalDirectExpenses, isBold: true });
+    tradingDebits.push({ name: 'To Purchases & Direct Expenses (कुल खरीद व प्रत्यक्ष व्यय)', amount: totalDirectExpenses, isBold: true });
   } else {
     for (const acc of directExpenseAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) tradingDebits.push({ name: `To ${acc.name} (${acc.code})`, amount: val });
     }
   }
@@ -268,7 +272,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     tradingCredits.push({ name: 'By Sales & Direct Revenues (कुल बिक्री एवं प्रत्यक्ष आय)', amount: totalSalesRevenue, isBold: true });
   } else {
     for (const acc of salesAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) tradingCredits.push({ name: `By ${acc.name} (${acc.code})`, amount: val });
     }
     if (tradingCredits.length === 0 && totalSalesRevenue !== 0) {
@@ -304,12 +308,12 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     plCredits.push({ name: 'By Indirect Incomes & Other Gains (कुल अप्रत्यक्ष आय व लाभ)', amount: totalIndirectIncome, isBold: true });
   } else {
     for (const acc of indirectExpenseAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) plDebits.push({ name: `To ${acc.name} (${acc.code})`, amount: val });
     }
 
     for (const acc of indirectRevenueAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) plCredits.push({ name: `By ${acc.name} (${acc.code})`, amount: val });
     }
   }
@@ -348,7 +352,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     bsLiabilities.push({ name: '  Current Liabilities & Trade Payables (लेनदार व चालू देनदारियां)', amount: currentLiabTotal, isBold: true });
   } else {
     for (const acc of equityAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) bsLiabilities.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
     if (!bsLiabilities.some(x => !x.isHeader) && totalCapitalEquity !== 0) {
@@ -366,7 +370,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
 
     bsLiabilities.push({ name: 'B. LIABILITIES (देनदारियां व दायित्व)', amount: 0, isBold: true, isHeader: true });
     for (const acc of liabilityAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) bsLiabilities.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
   }
@@ -384,7 +388,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     bsAssets.push({ name: '  Cash, Bank, Debtors & Receivables (चालू संपत्तियां)', amount: otherAssetsTotal, isBold: true });
   } else {
     for (const acc of fixedAssetList) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) bsAssets.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
     if (fixedAssetList.length === 0 && fixedAssetsTotal > 0) {
@@ -398,7 +402,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
 
     const nonFixedAssets = assetAccounts.filter(a => !fixedAssetList.some(f => f.id === a.id) && !isEffectiveStockOpeningAccount(a, data));
     for (const acc of nonFixedAssets) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), acc.category);
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
       if (Math.abs(val) > 0.005) bsAssets.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
   }

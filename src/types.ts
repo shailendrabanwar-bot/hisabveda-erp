@@ -188,6 +188,7 @@ export interface InvoiceItem {
   id: string;
   itemId: string;
   itemName: string;
+  description?: string;
   hsnSacCode: string;
   quantity: number;
   unit: string;
@@ -279,8 +280,12 @@ export interface SalesInvoice {
   deliveryNoteDate?: string;
   orderReferenceNo?: string;
   orderDate?: string;
+  referenceNo?: string;
+  referenceDate?: string;
   shippedVia?: string;
+  destination?: string;
   termsOfDelivery?: string;
+  termsOfPayment?: string;
   partyCity?: string;
   partyPincode?: string;
   ewayBillNumber?: string;
@@ -316,6 +321,7 @@ export interface DebitCreditNote {
   partyId: string;
   partyName: string;
   partyGstin?: string;
+  partyGstCategory?: PartyMaster['gstCategory'];
   originalInvoiceNo?: string;
   originalInvoiceDate?: string;
   reason: string; // e.g., 'Goods Returned', 'Discount Allowed', 'Price Difference', 'Damaged Stock'
@@ -566,10 +572,12 @@ export interface CompanyDetails {
   state: string;
   stateCode: string;
   bankName: string;
+  accountHolderName?: string;
   accountNumber: string;
   ifscCode: string;
   branch: string;
   upiId: string;
+  declaration?: string;
   logoUrl?: string;
   signatureUrl?: string;
   authorizedSignatory?: string;

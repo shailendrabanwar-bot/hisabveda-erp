@@ -14,8 +14,12 @@ import {
   buildMonthlyLedgerSummary,
   calculateAccountBalances,
   calculateClosingStock,
+  getEffectiveAccountCategory,
   getFinancialSummary,
   getItemClosingStockValue,
+  getSignedLedgerAmount,
+  isDirectExpenseLedger,
+  isDirectRevenueLedger,
   normalizeVoucherWithRoundOff,
 } from './accounting';
 import { buildPeriodicFinancialBreakdown } from './periodicReports';
@@ -896,6 +900,186 @@ test('Real-time Closing Stock recalculates immediately when item quantity or pur
   const fyAfterQtyEdit = filterAppDataByFinancialYear(qtyEditedData, '2025-04-01');
   assert.equal(calculateClosingStock(fyAfterQtyEdit), 1400);
 });
+
+test('Weighted Average Cost closing stock, Purchase Accounts Debit classification, Sales Bills to Make Net Sales, and Purchase Bill Pay settlement', () => {
+  const data = makeCleanErpData();
+  data.accounts = [
+    ...data.accounts,
+    {
+      id: 'acc_hdfc',
+      code: '1025',
+      name: 'HDFC Bank',
+      category: 'ASSET',
+      subCategory: 'Bank Account',
+      mainGroup: 'Bank Accounts',
+      openingBalance: 100000,
+      balanceType: 'DR',
+    },
+    {
+      id: 'acc_gst_pur',
+      code: '5015',
+      name: 'GST-Purchase',
+      category: 'EXPENSE',
+      subCategory: 'Purchase Accounts',
+      mainGroup: 'Purchase Accounts',
+      openingBalance: 0,
+      balanceType: 'DR',
+    },
+    {
+      id: 'acc_pur_ret',
+      code: '5016',
+      name: 'Purchase Return',
+      category: 'EXPENSE',
+      subCategory: 'Purchase Accounts',
+      mainGroup: 'Purchase Accounts',
+      openingBalance: 0,
+      balanceType: 'DR',
+    },
+    {
+      id: 'acc_sales_to_make',
+      code: '4015',
+      name: 'Sales Bills to Make',
+      category: 'REVENUE',
+      subCategory: 'Sales Accounts',
+      mainGroup: 'Sales Accounts',
+      openingBalance: 0,
+      balanceType: 'DR',
+    },
+  ];
+  data.items = [
+    {
+      id: 'itm_wac',
+      code: 'FIRE-01',
+      name: 'MS Hydrant Valve',
+      description: '',
+      hsnSacCode: '8481',
+      unit: 'Nos',
+      purchasePrice: 900,
+      importedPurchasePrice: 900,
+      salesPrice: 1500,
+      taxRate: 18,
+      openingStock: 10,
+      openingStockValue: 8000, // Opening rate 800
+      currentStock: 12,
+      minStockLevel: 1,
+      category: 'Fire Safety',
+    },
+  ];
+
+  // Inward Purchase of 10 Nos @ 1200 taxable (12000 + 2160 GST = 14160), paid via HDFC Bank
+  data.purchaseInvoices = [
+    {
+      id: 'pur_wac_1',
+      billNumber: 'PB-WAC-1',
+      supplierInvoiceNo: 'SUP-WAC-1',
+      date: '2025-09-01',
+      dueDate: '2025-09-15',
+      partyId: 'pty_v1',
+      partyName: 'Hydrant Supplier',
+      partyGstin: '',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'pi_1',
+          itemId: 'itm_wac',
+          itemName: 'MS Hydrant Valve',
+          hsnSacCode: '8481',
+          quantity: 10,
+          unit: 'Nos',
+          rate: 1200,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 2160,
+          totalAmount: 14160,
+        },
+      ],
+      subtotal: 12000,
+      cgstAmount: 1080,
+      sgstAmount: 1080,
+      igstAmount: 0,
+      totalTax: 2160,
+      roundOff: 0,
+      grandTotal: 14160,
+      amountPaid: 14160,
+      paymentMode: 'BANK_TRANSFER',
+      paymentAccountId: 'acc_hdfc',
+      status: 'PAID',
+    },
+  ];
+
+  // Sales of ₹1,00,000 + Journal DR adjustment on Sales Bills to Make ₹14,900
+  data.invoices = [
+    {
+      id: 'inv_wac_1',
+      invoiceNumber: 'INV-WAC-1',
+      date: '2025-09-05',
+      dueDate: '2025-09-20',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'pty_c1',
+      partyName: 'Client Alpha',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [],
+      subtotal: 100000,
+      totalDiscount: 0,
+      cgstAmount: 9000,
+      sgstAmount: 9000,
+      igstAmount: 0,
+      totalTax: 18000,
+      roundOff: 0,
+      grandTotal: 118000,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+  data.vouchers = [
+    {
+      id: 'vch_stm_1',
+      voucherNumber: 'JRN-STM-1',
+      type: 'JOURNAL',
+      date: '2025-09-30',
+      narration: 'Unbilled revenue adjustment',
+      totalAmount: 14900,
+      entries: [
+        { id: 'e1', accountId: 'acc_sales_to_make', accountName: 'Sales Bills to Make', accountCode: '4015', debit: 14900, credit: 0 },
+        { id: 'e2', accountId: 'acc_debtors', accountName: 'Sundry Debtors', accountCode: '1030', debit: 0, credit: 14900 },
+      ],
+    },
+  ];
+
+  // WAC = (8000 + 12000) / (10 + 10) = 1000/No; 12 closing -> 12,000
+  assert.equal(getItemClosingStockValue(data.items[0], data), 12000);
+  assert.equal(calculateClosingStock(data), 12000);
+
+  // GST-Purchase & Purchase Return stay under EXPENSE (Direct Expenses / Purchases on Debit side)
+  const gstPurAcc = data.accounts.find((a) => a.id === 'acc_gst_pur')!;
+  const purRetAcc = data.accounts.find((a) => a.id === 'acc_pur_ret')!;
+  const stmAcc = data.accounts.find((a) => a.id === 'acc_sales_to_make')!;
+  assert.equal(getEffectiveAccountCategory(gstPurAcc, data.accountGroups), 'EXPENSE');
+  assert.equal(getEffectiveAccountCategory(purRetAcc, data.accountGroups), 'EXPENSE');
+  assert.equal(isDirectExpenseLedger(gstPurAcc, data.accountGroups), true);
+  assert.equal(isDirectExpenseLedger(purRetAcc, data.accountGroups), true);
+  assert.equal(isDirectRevenueLedger(stmAcc, data.accountGroups), true);
+
+  // Purchase paid via HDFC credits HDFC Bank & clears Creditors to 0 with ₹0.00 diff
+  const balances = calculateAccountBalances(data);
+  assert.equal(balances.get('acc_hdfc')?.netBalance, 100000 - 14160);
+  assert.equal(balances.get('acc_creditors')?.netBalance || 0, 0);
+  assert.equal(getSignedLedgerAmount(balances.get('acc_sales_to_make'), 'REVENUE'), -14900);
+
+  const periodic = buildPeriodicFinancialBreakdown(data, 'MONTHLY');
+  assert.equal(periodic[0].salesRevenue, 100000 - 14900);
+
+  const audit = auditBooksZeroDifference(data);
+  assert.equal(audit.trialBalanceDiff, 0);
+  assert.equal(audit.balanceSheetDiff, 0);
+  assert.equal(audit.isZeroDifference, true);
+});
+
 
 
 

@@ -8,6 +8,7 @@ import {
   getEffectiveAccountCategory,
   getEffectiveOpeningStock,
   getFinancialSummary,
+  getItemClosingStockValue,
   getSignedLedgerAmount,
   isDirectExpenseLedger,
   isDirectRevenueLedger,
@@ -173,13 +174,50 @@ function applyResultToAppData(base: AppData, res: ReturnType<typeof parseTallyXm
       return u ? { ...a, openingBalance: u.openingBalance, balanceType: u.balanceType } : a;
     });
   }
+  if (res.accountMetaUpdates && res.accountMetaUpdates.length > 0) {
+    const metaMap = new Map(res.accountMetaUpdates.map((u) => [u.id, u]));
+    accounts = accounts.map((a) => {
+      const m = metaMap.get(a.id);
+      return m ? { ...a, category: m.category, subCategory: m.subCategory, mainGroup: m.mainGroup, parentGroupId: m.parentGroupId } : a;
+    });
+  }
+  let items = [...base.items, ...res.items];
+  if (res.itemStockUpdates && res.itemStockUpdates.length > 0) {
+    const itemUpdMap = new Map(res.itemStockUpdates.map((u) => [u.itemId, u]));
+    items = items.map((i) => {
+      const upd = itemUpdMap.get(i.id);
+      if (!upd) return i;
+      const delta = Number(upd.qtyDelta) || 0;
+      const nextStock =
+        upd.importedClosingQty !== undefined && delta === 0
+          ? upd.importedClosingQty
+          : Math.round(((Number(i.currentStock) || 0) + delta) * 1000) / 1000;
+      const hasNewPur = upd.purchasePrice !== undefined && upd.purchasePrice > 0;
+      const nextPurchase = hasNewPur ? upd.purchasePrice! : i.purchasePrice;
+      const updatedItem = {
+        ...i,
+        currentStock: nextStock,
+        purchasePrice: nextPurchase,
+        ...(hasNewPur ? { importedPurchasePrice: nextPurchase } : {}),
+        ...(upd.openingStock !== undefined ? { openingStock: upd.openingStock } : {}),
+        ...(upd.openingStockValue !== undefined ? { openingStockValue: upd.openingStockValue } : {}),
+        ...(upd.closingStockValue !== undefined ? { closingStockValue: upd.closingStockValue } : {}),
+        ...(upd.importedClosingQty !== undefined ? { importedClosingQty: upd.importedClosingQty } : {}),
+      };
+      if (upd.clearClosingStockValue && upd.closingStockValue === undefined) {
+        delete updatedItem.closingStockValue;
+        delete updatedItem.importedClosingQty;
+      }
+      return updatedItem;
+    });
+  }
   return {
     ...base,
     company: { ...base.company, ...(res.companyInfo || {}) },
     accountGroups: [...(base.accountGroups || []), ...(res.accountGroups || [])],
     accounts,
     parties: [...base.parties, ...res.parties],
-    items: [...base.items, ...res.items],
+    items,
     invoices: [...base.invoices, ...res.invoices],
     purchaseInvoices: [...base.purchaseInvoices, ...res.purchaseInvoices],
     vouchers: [...base.vouchers, ...res.vouchers],
@@ -1533,5 +1571,226 @@ test('handles Tally opening balance signs, LANGUAGENAME.LIST Profit & Loss A/c, 
   assert.equal(audit2.trialBalanceDiff, 0);
   assert.equal(audit2.balanceSheetDiff, 0);
 });
+
+test('reconciles exact Opening Stock (zero-qty + Stock-in-Hand sub-groups), MS item distinctness, Tally WAC Closing Stock, and Sales Bills to Make Net Sales', () => {
+  const mastersXml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <GROUP NAME="Fixed Assests">
+                <PARENT>Stock-in-Hand</PARENT>
+              </GROUP>
+              <STOCKGROUP NAME="Fixed Assests">
+                <PARENT>Stock-in-Hand</PARENT>
+              </STOCKGROUP>
+              <LEDGER NAME="Proprietor Capital">
+                <NAME>Proprietor Capital</NAME>
+                <PARENT>Capital Account</PARENT>
+                <OPENINGBALANCE>40589.91</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="HDFC Bank">
+                <NAME>HDFC Bank</NAME>
+                <PARENT>Bank Accounts</PARENT>
+                <OPENINGBALANCE>-100000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="Proprietor Capital Extra">
+                <NAME>Proprietor Capital Extra</NAME>
+                <PARENT>Capital Account</PARENT>
+                <OPENINGBALANCE>100000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="Stock-in-Hand">
+                <NAME>Stock-in-Hand</NAME>
+                <PARENT>Stock-in-Hand</PARENT>
+                <OPENINGBALANCE>-40000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="GST-Sales">
+                <NAME>GST-Sales</NAME>
+                <PARENT>Sales Accounts</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Sales Bills to Make">
+                <NAME>Sales Bills to Make</NAME>
+                <PARENT>Sales Accounts</PARENT>
+                <OPENINGBALANCE>0</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="GST-Purchase">
+                <NAME>GST-Purchase</NAME>
+                <PARENT>Purchase Accounts</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Vendor A">
+                <NAME>Vendor A</NAME>
+                <PARENT>Sundry Creditors</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Buyer B">
+                <NAME>Buyer B</NAME>
+                <PARENT>Sundry Debtors</PARENT>
+              </LEDGER>
+              <STOCKITEM NAME="MS 25mm Pipe">
+                <NAME>MS 25mm Pipe</NAME>
+                <BASEUNITS>Pcs</BASEUNITS>
+                <OPENINGBALANCE>10 Pcs</OPENINGBALANCE>
+                <OPENINGVALUE>-5000.00</OPENINGVALUE>
+                <OPENINGRATE>500.00/Pcs</OPENINGRATE>
+              </STOCKITEM>
+              <STOCKITEM NAME="25mm Pipe">
+                <NAME>25mm Pipe</NAME>
+                <BASEUNITS>Pcs</BASEUNITS>
+                <OPENINGBALANCE>4 Pcs</OPENINGBALANCE>
+                <OPENINGVALUE>-1600.00</OPENINGVALUE>
+                <OPENINGRATE>400.00/Pcs</OPENINGRATE>
+              </STOCKITEM>
+              <STOCKITEM NAME="Fire Hose Reel Drum Asset">
+                <NAME>Fire Hose Reel Drum Asset</NAME>
+                <PARENT>Fixed Assests</PARENT>
+                <BASEUNITS>Nos</BASEUNITS>
+                <OPENINGBALANCE>0 Nos</OPENINGBALANCE>
+                <OPENINGVALUE>-33989.91</OPENINGVALUE>
+              </STOCKITEM>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const vouchersXml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <VOUCHER VCHTYPE="Purchase" ACTION="Create">
+                <DATE>20250605</DATE>
+                <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>PUR-WAC-1</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Vendor A</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Vendor A</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>7000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>GST-Purchase</LEDGERNAME>
+                  <AMOUNT>-7000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLINVENTORYENTRIES.LIST>
+                  <STOCKITEMNAME>MS 25mm Pipe</STOCKITEMNAME>
+                  <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+                  <RATE>700.00/Pcs</RATE>
+                  <ACTUALQTY>10 Pcs</ACTUALQTY>
+                  <BILLEDQTY>10 Pcs</BILLEDQTY>
+                  <AMOUNT>-7000.00</AMOUNT>
+                </ALLINVENTORYENTRIES.LIST>
+              </VOUCHER>
+
+              <VOUCHER VCHTYPE="Sales" ACTION="Create">
+                <DATE>20250610</DATE>
+                <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>INV-WAC-1</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Buyer B</PARTYLEDGERNAME>
+                <REFERENCE>REF/2025/09</REFERENCE>
+                <REFERENCEDATE>20250610</REFERENCEDATE>
+                <BASICFINALDESTINATION>Bhopal Site</BASICFINALDESTINATION>
+                <BASICDUEDATEOFPYMT>30 Days</BASICDUEDATEOFPYMT>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Buyer B</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>-50000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>GST-Sales</LEDGERNAME>
+                  <AMOUNT>50000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLINVENTORYENTRIES.LIST>
+                  <STOCKITEMNAME>MS 25mm Pipe</STOCKITEMNAME>
+                  <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+                  <RATE>10000.00/Pcs</RATE>
+                  <ACTUALQTY>5 Pcs</ACTUALQTY>
+                  <BILLEDQTY>5 Pcs</BILLEDQTY>
+                  <AMOUNT>50000.00</AMOUNT>
+                  <BASICUSERDESCRIPTION.LIST>
+                    <BASICUSERDESCRIPTION>Heavy Duty Galvanized Fire Pipe</BASICUSERDESCRIPTION>
+                  </BASICUSERDESCRIPTION.LIST>
+                </ALLINVENTORYENTRIES.LIST>
+              </VOUCHER>
+
+              <VOUCHER VCHTYPE="Journal" ACTION="Create">
+                <DATE>20250630</DATE>
+                <VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>JRN-UNBILLED-1</VOUCHERNUMBER>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Sales Bills to Make</LEDGERNAME>
+                  <AMOUNT>-14900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Buyer B</LEDGERNAME>
+                  <AMOUNT>14900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+              </VOUCHER>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const base = makeEmptyBaseData();
+  const resMasters = parseTallyXmlString(mastersXml, base, FULL_IMPORT_OPTS);
+  assert.equal(resMasters.success, true);
+
+  // MS 25mm Pipe and 25mm Pipe must both exist separately
+  const msPipe = resMasters.items.find((i) => i.name === 'MS 25mm Pipe');
+  const plainPipe = resMasters.items.find((i) => i.name === '25mm Pipe');
+  const zeroQtyItem = resMasters.items.find((i) => i.name === 'Fire Hose Reel Drum Asset');
+  assert.ok(msPipe);
+  assert.ok(plainPipe);
+  assert.ok(zeroQtyItem);
+  assert.equal(msPipe.openingStockValue, 5000);
+  assert.equal(plainPipe.openingStockValue, 1600);
+  assert.equal(zeroQtyItem.openingStock, 0);
+  assert.equal(zeroQtyItem.openingStockValue, 33989.91);
+
+  const afterMasters = applyResultToAppData(base, resMasters);
+  // Exact item-level Opening Stock total overrides partial 40,000 ledger balance
+  assert.equal(getEffectiveOpeningStock(afterMasters), 40589.91);
+  assert.equal(auditBooksZeroDifference(afterMasters).openingDiff, 0);
+
+  // Step 2: Import Vouchers XML
+  const resVouchers = parseTallyXmlString(vouchersXml, afterMasters, FULL_IMPORT_OPTS);
+  assert.equal(resVouchers.success, true);
+  const afterVouchers = applyResultToAppData(afterMasters, resVouchers);
+
+  // Check dispatch metadata & item sub-description extraction
+  const inv = afterVouchers.invoices.find((i) => i.invoiceNumber === 'INV-WAC-1');
+  assert.ok(inv);
+  assert.equal(inv.referenceNo, 'REF/2025/09');
+  assert.equal(inv.referenceDate, '2025-06-10');
+  assert.equal(inv.destination, 'Bhopal Site');
+  assert.equal(inv.termsOfPayment, '30 Days');
+  assert.equal(inv.items[0].description, 'Heavy Duty Galvanized Fire Pipe');
+
+  // Check Weighted Average Cost Closing Stock:
+  // MS 25mm Pipe: (5000 + 7000) / (10 + 10) = 600/Pc * 15 closing = 9,000
+  // 25mm Pipe: 1600 / 4 = 400/Pc * 4 closing = 1,600
+  // Zero qty item: 0 closing qty -> 0 closing value
+  const msPipeAfter = afterVouchers.items.find((i) => i.name === 'MS 25mm Pipe')!;
+  const plainPipeAfter = afterVouchers.items.find((i) => i.name === '25mm Pipe')!;
+  assert.equal(msPipeAfter.currentStock, 15);
+  assert.equal(getItemClosingStockValue(msPipeAfter, afterVouchers), 9000);
+  assert.equal(getItemClosingStockValue(plainPipeAfter, afterVouchers), 1600);
+  assert.equal(calculateClosingStock(afterVouchers), 10600);
+
+  // Check Net Sales deducts Sales Bills to Make (-14,900 from 50,000 = 35,100)
+  const periodic = buildPeriodicFinancialBreakdown(afterVouchers, 'YEARLY');
+  assert.equal(periodic[0].salesRevenue, 35100);
+  assert.equal(periodic[0].directExpenses, 7000); // GST-Purchase on Debit side
+
+  const auditFinal = auditBooksZeroDifference(afterVouchers);
+  assert.equal(auditFinal.trialBalanceDiff, 0);
+  assert.equal(auditFinal.balanceSheetDiff, 0);
+  assert.equal(auditFinal.isZeroDifference, true);
+});
+
 
 

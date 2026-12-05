@@ -1366,14 +1366,41 @@ FOLDER CONTENTS:
               </div>
             </div>
 
-            <div>
-              <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Office Address</label>
-              <input
-                type="text"
-                value={form.address}
-                onChange={(e) => handleChange('address', e.target.value)}
-                className="w-full hv-input border rounded-xl p-2.5"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <div className="sm:col-span-6">
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Office Address</label>
+                <input
+                  type="text"
+                  value={form.address}
+                  onChange={(e) => handleChange('address', e.target.value)}
+                  placeholder="Street, building, industrial area..."
+                  className="w-full hv-input border rounded-xl p-2.5"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'शहर (City)' : 'City'}
+                </label>
+                <input
+                  type="text"
+                  value={form.city || ''}
+                  onChange={(e) => handleChange('city', e.target.value)}
+                  placeholder="e.g. Indore"
+                  className="w-full hv-input border rounded-xl p-2.5"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'पिन कोड (PIN Code)' : 'PIN / Postal Code'}
+                </label>
+                <input
+                  type="text"
+                  value={form.pincode || ''}
+                  onChange={(e) => handleChange('pincode', e.target.value)}
+                  placeholder="e.g. 452001"
+                  className="w-full hv-input border rounded-xl p-2.5 font-mono"
+                />
+              </div>
             </div>
           </div>
 
@@ -1385,6 +1412,19 @@ FOLDER CONTENTS:
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'खाताधारक का नाम (A/c Holder Name)' : 'Account Holder Name'}
+                </label>
+                <input
+                  type="text"
+                  value={form.accountHolderName || ''}
+                  onChange={(e) => handleChange('accountHolderName', e.target.value)}
+                  placeholder={form.name || 'e.g. Company Legal Name'}
+                  className="w-full hv-input border rounded-xl p-2.5"
+                />
+              </div>
+
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">Bank Name</label>
                 <input
@@ -1416,27 +1456,60 @@ FOLDER CONTENTS:
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">UPI ID for Quick Payment QR</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'बैंक शाखा (Branch)' : 'Branch Name / City'}
+                </label>
+                <input
+                  type="text"
+                  value={form.branch}
+                  onChange={(e) => handleChange('branch', e.target.value)}
+                  className="w-full hv-input border rounded-xl p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'UPI ID (वैकल्पिक — यदि बैंक से लिंक हो)' : 'UPI ID for Quick Payment QR (Optional)'}
+                </label>
                 <input
                   type="text"
                   value={form.upiId}
                   onChange={(e) => handleChange('upiId', e.target.value)}
-                  placeholder="company@upi"
+                  placeholder="Optional (leave blank if not linked)"
                   className="w-full hv-input border rounded-xl p-2.5 font-mono text-emerald-500"
                 />
+                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                  {isHindi
+                    ? 'इनवॉइस पर UPI पेमेंट QR तभी दिखेगा जब आप अपनी बैंक से लिंक UPI ID यहाँ दर्ज करेंगे।'
+                    : 'Invoice UPI Payment QR is shown only when your own bank-linked UPI ID is entered here.'}
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Terms */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-3">
-            <label className="block text-[var(--text-secondary)] font-semibold">Standard Invoice Terms & Conditions</label>
-            <textarea
-              value={form.terms}
-              onChange={(e) => handleChange('terms', e.target.value)}
-              rows={4}
-              className="w-full hv-input border rounded-xl p-3"
-            />
+          {/* Terms & Declaration */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
+            <div>
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1.5">Standard Invoice Terms & Conditions</label>
+              <textarea
+                value={form.terms}
+                onChange={(e) => handleChange('terms', e.target.value)}
+                rows={4}
+                className="w-full hv-input border rounded-xl p-3"
+              />
+            </div>
+            <div>
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1.5">
+                {isHindi ? 'GST इनवॉइस घोषणा (Declaration)' : 'GST Invoice Declaration (Printed on A4 Tax Invoice)'}
+              </label>
+              <textarea
+                value={form.declaration || ''}
+                onChange={(e) => handleChange('declaration', e.target.value)}
+                placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct."
+                rows={2}
+                className="w-full hv-input border rounded-xl p-3 text-xs"
+              />
+            </div>
           </div>
 
           {rbac.canEditCompanySettings && (

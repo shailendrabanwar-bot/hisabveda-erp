@@ -175,8 +175,9 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
 
   const previewInventoryValue = useMemo(() => {
     if (!parsedResult) return 0;
+    const previewAppData = { items: parsedResult.items, purchaseInvoices: parsedResult.purchaseInvoices } as any;
     return parsedResult.items.reduce(
-      (sum, it) => sum + getItemClosingStockValue(it),
+      (sum, it) => sum + getItemClosingStockValue(it, previewAppData),
       0
     );
   }, [parsedResult]);
@@ -186,7 +187,11 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     const accInvUpd = (parsedResult.accountOpeningUpdates || []).find((u) => u.id === 'acc_inventory');
     if (accInvUpd && accInvUpd.openingBalance > 0) return accInvUpd.openingBalance;
     return parsedResult.items.reduce(
-      (sum, it) => sum + (Number(it.openingStockValue) || (Number(it.openingStock) || 0) * (Number(it.purchasePrice) || 0)),
+      (sum, it) =>
+        sum +
+        (it.openingStockValue !== undefined
+          ? Number(it.openingStockValue)
+          : (Number(it.openingStock) || 0) * (Number(it.purchasePrice) || 0)),
       0
     );
   }, [parsedResult]);
@@ -222,6 +227,9 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
       debitCreditNotes: parsedResult.debitCreditNotes,
       ...(parsedResult.accountOpeningUpdates?.length
         ? { accountOpeningUpdates: parsedResult.accountOpeningUpdates }
+        : {}),
+      ...(parsedResult.accountMetaUpdates?.length
+        ? { accountMetaUpdates: parsedResult.accountMetaUpdates }
         : {}),
       ...(parsedResult.itemStockUpdates?.length
         ? { itemStockUpdates: parsedResult.itemStockUpdates }

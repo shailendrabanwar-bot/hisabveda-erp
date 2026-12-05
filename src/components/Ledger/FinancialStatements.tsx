@@ -294,8 +294,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const salesAccounts = revenueAccounts.filter(a => isDirectRevenueLedger(a, data.accountGroups));
   const indirectRevenueAccounts = revenueAccounts.filter(a => !salesAccounts.some(s => s.id === a.id));
 
-  // Direct Expenses (Purchases & Direct Costs) vs Indirect Expenses
-  const directExpenseAccounts = expenseAccounts.filter(a => isDirectExpenseLedger(a, data.accountGroups));
+  // Direct Expenses (Purchases & Direct Costs) vs Indirect Expenses — keep Purchase Accounts first on Dr. side
+  const isPurchaseAccount = (a: Account) =>
+    `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
+  const directExpenseAccounts = expenseAccounts
+    .filter(a => isDirectExpenseLedger(a, data.accountGroups))
+    .sort((a, b) => (isPurchaseAccount(a) ? 0 : 1) - (isPurchaseAccount(b) ? 0 : 1));
   const indirectExpenseAccounts = expenseAccounts.filter(a => !directExpenseAccounts.some(d => d.id === a.id));
 
   // Opening Stock Value (signed Dr opening on acc_inventory or fallback stock-in-hand)
@@ -591,7 +595,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     ({sg.ledgers.length})
                   </span>
                 </span>
-                <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0 ml-2">
+                <span className={`font-mono tabular-nums shrink-0 ml-2 ${sg.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
                   {formatCurrency(sg.signedAmount, currency)}
                 </span>
               </div>
@@ -632,7 +636,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                               </span>
                             )}
                           </span>
-                          <span className="font-mono tabular-nums font-semibold text-[var(--text-primary)] shrink-0 ml-2">
+                          <span className={`font-mono tabular-nums font-semibold shrink-0 ml-2 ${l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
                             {formatCurrency(l.signedAmount, currency)}
                           </span>
                         </div>
@@ -1525,7 +1529,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>To Direct Expenses & Purchases (कुल प्रत्यक्ष व्यय व खरीद)</span>
+                      <span>To Purchases & Direct Expenses (खरीद व प्रत्यक्ष व्यय)</span>
                     </span>
                     <div className="flex items-center gap-2">
                       <button

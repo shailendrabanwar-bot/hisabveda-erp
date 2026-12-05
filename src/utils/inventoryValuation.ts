@@ -64,8 +64,16 @@ export interface StockMovementEntry {
  * Compute Weighted Average Cost (WAC) Rate for an item based on purchase history
  */
 export function calculateWACRate(item: ItemMaster, data: AppData): number {
-  let totalCost = (Number(item.openingStock || 0)) * (Number(item.purchasePrice || 0));
-  let totalUnits = Number(item.openingStock || 0);
+  const openingUnits = Number(item.openingStock || 0);
+  const hasExplicitOpeningVal =
+    item.openingStockValue !== undefined && Number.isFinite(Number(item.openingStockValue));
+  const openingCost = hasExplicitOpeningVal
+    ? Number(item.openingStockValue)
+    : openingUnits * (Number(item.purchasePrice || 0));
+
+  let inwardCost = 0;
+  let inwardUnits = 0;
+  let lastPurchaseRate = 0;
 
   const purchaseBills = data.purchaseInvoices || [];
   for (const bill of purchaseBills) {
@@ -77,16 +85,29 @@ export function calculateWACRate(item: ItemMaster, data: AppData): number {
       ) {
         const qty = Number(line.quantity || 0);
         const rate = Number(line.rate || 0);
-        totalCost += qty * rate;
-        totalUnits += qty;
+        const disc = Number(line.discountPercent || 0);
+        const netLineCost =
+          Number(line.totalAmount || 0) > 0
+            ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
+            : Math.max(0, qty * rate * (1 - disc / 100));
+        inwardCost += netLineCost;
+        inwardUnits += qty;
+        if (qty > 0 && netLineCost > 0) lastPurchaseRate = netLineCost / qty;
+        else if (rate > 0) lastPurchaseRate = rate;
       }
     }
   }
 
-  if (totalUnits > 0 && totalCost > 0) {
-    return totalCost / totalUnits;
+  if (openingUnits >= 0 && openingUnits + inwardUnits > 0.0001 && openingCost + inwardCost > 0.0001) {
+    return (openingCost + inwardCost) / (openingUnits + inwardUnits);
   }
-  return Number(item.purchasePrice || 0);
+  if (inwardUnits > 0.0001 && inwardCost > 0.0001) {
+    return inwardCost / inwardUnits;
+  }
+  if (openingUnits > 0.0001 && openingCost > 0.0001) {
+    return openingCost / openingUnits;
+  }
+  return lastPurchaseRate || Number(item.purchasePrice || 0);
 }
 
 /**

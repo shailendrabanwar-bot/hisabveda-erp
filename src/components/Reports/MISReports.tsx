@@ -919,7 +919,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       const rows = filteredItems.map(it => [
         it.code, it.name, it.category || 'General', it.hsnSacCode || '',
         Number(it.currentStock || 0), it.unit, Number(it.purchasePrice || 0), Number(it.salesPrice || 0),
-        Number(getItemClosingStockValue(it) || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
+        Number(getItemClosingStockValue(it, data) || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
       ]);
       exportToExcel('Stock_Inventory_Valuation_Report', headers, rows, 'Stock_Valuation');
     } else if (activeReport === 'PROFIT_LOSS') {
@@ -1095,12 +1095,12 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 <td class="font-mono">${it.code}</td><td><b>${it.name}</b></td><td>${it.category || 'General'}</td>
                 <td class="text-right font-mono"><b>${it.currentStock}</b></td><td>${it.unit}</td>
                 <td class="text-right font-mono">${formatCurrency(it.purchasePrice, currency)}</td>
-                <td class="text-right font-mono"><b>${formatCurrency(getItemClosingStockValue(it), currency)}</b></td>
+                <td class="text-right font-mono"><b>${formatCurrency(getItemClosingStockValue(it, data), currency)}</b></td>
               </tr>
             `).join('')}
           </tbody>
         </table>`;
-      const totStock = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it), 0);
+      const totStock = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it, data), 0);
       handlePrintReport(
         isHindi ? 'स्टॉक इन्वेंटरी वैल्यूएशन रिपोर्ट' : 'Stock Inventory Valuation Report',
         tableHtml,
@@ -1187,7 +1187,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     .reduce((s, x) => s + x.out.netBalance, 0);
 
   const stockTotalUnits = filteredItems.reduce((s, it) => s + (it.currentStock || 0), 0);
-  const stockCostValue = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it), 0);
+  const stockCostValue = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it, data), 0);
   const stockSalesValue = filteredItems.reduce((s, it) => s + ((it.currentStock || 0) * (it.salesPrice || 0)), 0);
   const lowStockCount = filteredItems.filter(it => (it.currentStock || 0) <= (it.minStockLevel || 0)).length;
 
@@ -2179,7 +2179,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   ) : (
                     filteredItems.map((item) => {
                       const isLow = (item.currentStock || 0) <= (item.minStockLevel || 0);
-                      const itemVal = getItemClosingStockValue(item);
+                      const itemVal = getItemClosingStockValue(item, data);
                       return (
                         <tr
                           key={item.id}

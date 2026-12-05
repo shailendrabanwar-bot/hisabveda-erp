@@ -240,6 +240,9 @@ function sanitizeClonedDocumentStyles(
   isThermal: boolean
 ): void {
   const rootStyles = typeof window !== 'undefined' ? window.getComputedStyle(document.documentElement) : null;
+  const isExecutiveInvoice =
+    origElement.classList.contains('hv-executive-invoice') ||
+    Boolean(origElement.querySelector('.hv-executive-invoice'));
 
   // 1. Collect all active stylesheet rules from the live document and extract @property initial-values
   const collectedCssChunks: string[] = [];
@@ -314,7 +317,35 @@ function sanitizeClonedDocumentStyles(
   overflow-wrap: break-word;
   word-break: break-word;
 }
-${isThermal ? '' : `
+${
+  isThermal
+    ? ''
+    : isExecutiveInvoice
+    ? `
+.hv-pdf-capture-root .hv-executive-invoice table {
+  border: none !important;
+  border-collapse: collapse !important;
+}
+.hv-pdf-capture-root .hv-executive-invoice table thead th {
+  border: none !important;
+}
+.hv-pdf-capture-root .hv-executive-invoice table tbody tr td {
+  border-top: none !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+.hv-pdf-capture-root .hv-executive-invoice table tbody tr:last-child td {
+  border-bottom: none !important;
+}
+.hv-pdf-capture-root .hv-executive-invoice table tfoot td {
+  border-top: 1px solid #cbd5e1 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+}
+`
+    : `
 .hv-pdf-capture-root table {
   border: 1px solid #64748b !important;
   border-collapse: collapse !important;
@@ -330,7 +361,8 @@ ${isThermal ? '' : `
 .hv-pdf-capture-root [class*="border-gray-"] {
   border-color: #64748b !important;
 }
-`}`.trim();
+`
+}`.trim();
 
   if (collectedCssChunks.length > 0) {
     // Remove existing <style> and stylesheet <link> in clonedDoc so html2canvas never parses raw oklch() rules
@@ -460,7 +492,10 @@ ${isThermal ? '' : `
       if (cs.textShadow && UNSUPPORTED_COLOR_REGEX.test(cs.textShadow)) {
         cloneNode.style.textShadow = 'none';
       }
-      if (cs.backgroundImage && UNSUPPORTED_COLOR_REGEX.test(cs.backgroundImage)) {
+      if (
+        cs.backgroundImage &&
+        (UNSUPPORTED_COLOR_REGEX.test(cs.backgroundImage) || /\s+in\s+(?:oklch|oklab|lab|lch)/i.test(cs.backgroundImage))
+      ) {
         cloneNode.style.backgroundImage = sanitizeCssColorFunctions(cs.backgroundImage, rootStyles, cs);
         if (UNSUPPORTED_COLOR_REGEX.test(cloneNode.style.backgroundImage)) {
           cloneNode.style.backgroundImage = 'none';
