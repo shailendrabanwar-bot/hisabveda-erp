@@ -116,7 +116,8 @@ export function getItemClosingStockValue(
     return Math.round(qty * editedPrice * 100) / 100;
   }
 
-  if (Math.abs(qty) <= 0.0001) return 0;
+  const openingQty = Number(item.openingStock || 0);
+  if (Math.abs(qty) <= 0.0001 && Math.abs(openingQty) <= 0.0001) return 0;
 
   const lookup = dataOrLookup
     ? isInwardLookup(dataOrLookup)
@@ -128,20 +129,21 @@ export function getItemClosingStockValue(
     lookup?.byId.get(item.id) ||
     lookup?.byName.get(normalizeStockItemNameForWac(item.name));
 
-  const openingQty = Number(item.openingStock || 0);
   const hasExplicitOpeningVal =
     item.openingStockValue !== undefined && Number.isFinite(Number(item.openingStockValue));
   const openingVal = hasExplicitOpeningVal
     ? Number(item.openingStockValue)
-    : openingQty * (Number(item.purchasePrice) || 0);
+    : openingQty * (Number(item.purchasePrice) || Number(item.importedPurchasePrice) || 0);
 
   const inwardQty = inward?.qty || 0;
   const inwardVal = inward?.value || 0;
   const lastPurRate = inward?.lastRate || 0;
 
   let wacRate = 0;
-  if (openingQty >= 0 && openingQty + inwardQty > 0.0001 && openingVal + inwardVal > 0.0001) {
-    wacRate = (openingVal + inwardVal) / (openingQty + inwardQty);
+  const totalQtyPool = openingQty + inwardQty;
+  const totalValPool = openingVal + inwardVal;
+  if (totalQtyPool > 0.0001 && totalValPool > 0.0001) {
+    wacRate = totalValPool / totalQtyPool;
   } else if (inwardQty > 0.0001 && inwardVal > 0.0001) {
     wacRate = inwardVal / inwardQty;
   } else if (openingQty > 0.0001 && openingVal > 0.0001) {
@@ -149,7 +151,7 @@ export function getItemClosingStockValue(
   } else if (lastPurRate > 0) {
     wacRate = lastPurRate;
   } else {
-    wacRate = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+    wacRate = Number(item.purchasePrice) || Number(item.importedPurchasePrice) || Number(item.salesPrice) || 0;
   }
 
   return Math.round(qty * wacRate * 100) / 100;
@@ -667,6 +669,8 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
 
   return map;
 }
+
+
 
 /**
  * Returns true strictly for Cash in Hand / Petty Cash ledgers (excludes Bank Accounts & Cash Credit OD).

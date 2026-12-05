@@ -751,7 +751,7 @@ function mapTallyGroupToAccountMeta(
     return { category: 'ASSET', subCategory: 'Cash & Bank', mainGroup: 'Cash & Bank Accounts', defaultBalanceType: 'DR', systemAccountMatch: 'acc_cash' };
   }
   if (n.includes('sales bills to make') || n.includes('unbilled revenue')) {
-    return { category: 'ASSET', subCategory: 'Current Assets', mainGroup: 'Current Assets', defaultBalanceType: 'DR' };
+    return { category: 'REVENUE', subCategory: 'Direct Revenue', mainGroup: 'Sales Accounts', defaultBalanceType: 'DR' };
   }
   if (
     /\bsales?\b/.test(n) &&
