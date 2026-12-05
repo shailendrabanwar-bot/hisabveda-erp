@@ -596,7 +596,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   };
 
   return (
-    <div className="financial-print-modal-overlay fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div className="financial-print-modal-overlay fixed inset-0 z-[90] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className="print-preview-dialog hv-surface border rounded-2xl w-full max-w-6xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden">
         
         {/* Top Control Bar (Hidden when printed) */}

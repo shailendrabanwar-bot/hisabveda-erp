@@ -759,8 +759,8 @@ export function buildTallyXmlExport(
       for (const el of pur.extraLedgerLines) {
         const lName = ensureSystemOrAccountLedger(
           el.accountId,
-          el.accountName || 'Direct Expense Ledger',
-          'Direct Expenses'
+          el.accountName || 'Expense / Adjustment Ledger',
+          (el.credit || 0) > (el.debit || 0) ? 'Indirect Incomes' : 'Direct Expenses'
         );
         lines.push({
           ledgerName: lName,
@@ -931,7 +931,7 @@ export function buildTallyXmlExport(
         const lName = ensureSystemOrAccountLedger(
           el.accountId,
           el.accountName || 'Adjustment Ledger',
-          'Indirect Expenses'
+          (el.credit || 0) >= (el.debit || 0) ? 'Indirect Incomes' : 'Indirect Expenses'
         );
         lines.push({ ledgerName: lName, debit: el.debit || 0, credit: el.credit || 0 });
       }

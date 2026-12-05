@@ -266,7 +266,12 @@ export function buildPeriodicFinancialBreakdown(
     if (!b) continue;
     const taxable = (inv.subtotal || 0) - (inv.totalDiscount || 0);
     const gst = (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0);
-    b.salesRevenue += taxable;
+    const invPrimaryAcc = inv.primaryAccountId ? accountById.get(inv.primaryAccountId) : undefined;
+    if (!invPrimaryAcc || isDirectRevenueLedger(invPrimaryAcc, data.accountGroups)) {
+      b.salesRevenue += taxable;
+    } else if (getEffectiveAccountCategory(invPrimaryAcc, data.accountGroups) === 'REVENUE') {
+      b.indirectIncome += taxable;
+    }
     b.outputGst += gst;
     b.invoiceCount += 1;
 
@@ -318,7 +323,12 @@ export function buildPeriodicFinancialBreakdown(
     if (!b) continue;
     const taxable = (pur.subtotal || 0) - (pur.totalDiscount || 0);
     const gst = (pur.cgstAmount || 0) + (pur.sgstAmount || 0) + (pur.igstAmount || 0);
-    b.directExpenses += taxable;
+    const purPrimaryAcc = pur.primaryAccountId ? accountById.get(pur.primaryAccountId) : undefined;
+    if (!purPrimaryAcc || isDirectExpenseLedger(purPrimaryAcc, data.accountGroups)) {
+      b.directExpenses += taxable;
+    } else if (getEffectiveAccountCategory(purPrimaryAcc, data.accountGroups) === 'EXPENSE') {
+      b.indirectExpenses += taxable;
+    }
     b.inputGst += gst;
     b.purchaseCount += 1;
 
@@ -374,7 +384,12 @@ export function buildPeriodicFinancialBreakdown(
     let noteCr = 0;
 
     if (note.type === 'DEBIT_NOTE') {
-      b.directExpenses -= taxable;
+      const dnPrimaryAcc = note.primaryAccountId ? accountById.get(note.primaryAccountId) : undefined;
+      if (!dnPrimaryAcc || isDirectExpenseLedger(dnPrimaryAcc, data.accountGroups)) {
+        b.directExpenses -= taxable;
+      } else if (getEffectiveAccountCategory(dnPrimaryAcc, data.accountGroups) === 'EXPENSE') {
+        b.indirectExpenses -= taxable;
+      }
       b.inputGst -= gst;
       addAccountDelta(b, 'acc_creditors', note.grandTotal || 0, 0);
       noteDr += note.grandTotal || 0;
@@ -395,7 +410,12 @@ export function buildPeriodicFinancialBreakdown(
         }
       }
     } else {
-      b.salesRevenue -= taxable;
+      const cnPrimaryAcc = note.primaryAccountId ? accountById.get(note.primaryAccountId) : undefined;
+      if (!cnPrimaryAcc || isDirectRevenueLedger(cnPrimaryAcc, data.accountGroups)) {
+        b.salesRevenue -= taxable;
+      } else if (getEffectiveAccountCategory(cnPrimaryAcc, data.accountGroups) === 'REVENUE') {
+        b.indirectIncome -= taxable;
+      }
       b.outputGst -= gst;
       addAccountDelta(b, note.primaryAccountId || 'acc_sales', taxable, 0);
       noteDr += taxable + gst;

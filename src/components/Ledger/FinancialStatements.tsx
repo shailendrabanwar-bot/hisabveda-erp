@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   PieChart, 
   Printer, 
@@ -19,7 +20,9 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { Account, AppData, CompanyDetails, PurchaseInvoice, SalesInvoice, UserRole, Voucher } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -204,6 +207,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     return loadAppConfig().defaultFinancialReportMode || 'condensed';
   });
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
 
   const toggleTreeNode = (nodeKey: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -212,12 +216,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   const activeReportTitle = useMemo(() => {
     if (activeReport === 'BS') return isHindi ? 'बैलेंस शीट (Balance Sheet)' : 'Balance Sheet';
-    if (activeReport === 'TB') return isHindi ? 'ट्रायल बैलेंस (Trial Balance)' : 'Trial Balance';
-    if (activeReport === 'SCH34') return 'Schedule III / IV';
-    return isHindi ? 'व्यापारिक व लाभ-हानि खाता (Trading & P&L)' : 'Trading & Profit & Loss A/c';
+    if (activeReport === 'TB') return isHindi ? 'ट्रायल बैलेंस (Trial Balance)' : 'Standard Trial Balance';
+    if (activeReport === 'SCH34') return 'Schedule III / IV Disclosures';
+    return isHindi ? 'व्यापारिक व लाभ-हानि खाता (Trading & P&L)' : 'Trading & Profit Loss A/c';
   }, [activeReport, isHindi]);
 
-  // Alt+F1 Condensed/Detailed + Alt+1..4 Statement Sub-Tabs + F2 Cycle Period Scope + Escape
+  // Alt+F1 Condensed/Detailed + F11/Alt+F Full-Screen + Alt+1..4 Sub-Tabs + F2 Cycle Period + Escape
   useEffect(() => {
     const reportTabsOrder: Array<'TRADING_PL' | 'BS' | 'TB' | 'SCH34'> = ['TRADING_PL', 'BS', 'TB', 'SCH34'];
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -225,9 +229,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       if (e.altKey && (e.key === 'F1' || e.code === 'F1')) {
         e.preventDefault();
         setViewMode(prev => prev === 'condensed' ? 'detailed' : 'condensed');
+      } else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'F11') {
+        e.preventDefault();
+        setIsFullScreen((prev) => !prev);
       } else if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
-        if (showPrintModal) setShowPrintModal(false);
+        if (showPrintModal) {
+          e.preventDefault();
+          setShowPrintModal(false);
+        } else if (isFullScreen && !detailModalPayload && !drillAccountTarget) {
+          e.preventDefault();
+          setIsFullScreen(false);
+        }
       }
     };
     const handleSubTab = (ev: Event) => {
@@ -239,15 +252,30 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     const handleOpenPeriod = () => {
       setPeriodScope((prev) => (prev === 'ACTIVE_FY' ? 'FY_RANGE' : prev === 'FY_RANGE' ? 'CUSTOM_RANGE' : 'ACTIVE_FY'));
     };
+    const handleToggleFullScreen = () => {
+      setIsFullScreen((prev) => !prev);
+    };
+    const handleAppEscape = () => {
+      if (isEditModalOpen) return;
+      if (showPrintModal) {
+        setShowPrintModal(false);
+      } else if (isFullScreen && !detailModalPayload && !drillAccountTarget) {
+        setIsFullScreen(false);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('hisabveda:subtab', handleSubTab);
     window.addEventListener('hisabveda:open-period', handleOpenPeriod);
+    window.addEventListener('hisabveda:toggle-fullscreen', handleToggleFullScreen);
+    window.addEventListener('hisabveda:escape', handleAppEscape);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('hisabveda:subtab', handleSubTab);
       window.removeEventListener('hisabveda:open-period', handleOpenPeriod);
+      window.removeEventListener('hisabveda:toggle-fullscreen', handleToggleFullScreen);
+      window.removeEventListener('hisabveda:escape', handleAppEscape);
     };
-  }, [showPrintModal, isEditModalOpen]);
+  }, [showPrintModal, isEditModalOpen, isFullScreen, detailModalPayload, drillAccountTarget]);
 
   const balancesMap = useMemo<Map<string, AccountBalance>>(() => calculateAccountBalances(data), [data]);
   const allMergedAccounts = useMemo(() => mergeAccountsWithBalancesMap(data, balancesMap), [data, balancesMap]);
@@ -788,6 +816,27 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   let totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
   const bsDifference = totalAssetsCalculated - totalLiabilitiesAndEquity;
 
+  const handleExportExcel = () => {
+    exportFinancialStatementExcel({
+      reportType: activeReport,
+      data,
+      periodLabel: statementPeriodLabel,
+      balancesMap,
+      allMergedAccounts,
+      openingStock,
+      closingStock,
+      grossProfit,
+      netProfit,
+      totalAssetsCalculated,
+      totalLiabilitiesAndEquity,
+      tbOptions: {
+        showOpening: tbShowOpening,
+        showTransactions: tbShowTransactions,
+        showClosing: tbShowClosing,
+      },
+    });
+  };
+
   return (
     <div className="md:h-full md:min-h-0 flex flex-col p-3 md:p-5 gap-3 w-full md:overflow-hidden">
       {/* Top Banner Header */}
@@ -871,27 +920,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             <>
               <button
                 type="button"
-                onClick={() =>
-                  exportFinancialStatementExcel({
-                    reportType: activeReport,
-                    data,
-                    periodLabel: statementPeriodLabel,
-                    balancesMap,
-                    allMergedAccounts,
-                    openingStock,
-                    closingStock,
-                    grossProfit,
-                    netProfit,
-                    totalAssetsCalculated,
-                    totalLiabilitiesAndEquity,
-                    tbOptions: {
-                      showOpening: tbShowOpening,
-                      showTransactions: tbShowTransactions,
-                      showClosing: tbShowClosing,
-                    },
-                  })
-                }
-                className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer"
+                onClick={handleExportExcel}
+                className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
                 title={isHindi ? 'साफ़-सुथरी न्यूमेरिक Excel (.xlsx) फ़ाइल डाउनलोड करें' : 'Export clean multi-level numeric Excel (.xlsx)'}
               >
                 <FileSpreadsheet className="w-4 h-4" />
@@ -900,11 +930,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
               <button
                 onClick={() => setShowPrintModal(true)}
-                className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition transform active:scale-95 cursor-pointer"
+                className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition transform active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
                 title={isHindi ? 'A4 साइज़ में वास्तविक प्रिंट पूर्वावलोकन देखें व PDF फाइल डाउनलोड करें' : 'Open authentic A4 paper preview and download real A4 PDF'}
               >
                 <Printer className="w-4 h-4" />
-                <span>{isHindi ? '📄 A4 प्रिंट पूर्वावलोकन व PDF' : '📄 A4 Preview & PDF Download'}</span>
+                <span>{isHindi ? 'A4 प्रिंट पूर्वावलोकन व PDF' : 'A4 Preview & PDF Download'}</span>
               </button>
 
               <button
@@ -915,7 +945,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     showClosing: tbShowClosing
                   })
                 }
-                className="flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] shadow transition cursor-pointer"
+                className="flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] shadow transition cursor-pointer whitespace-nowrap shrink-0"
                 title={isHindi ? 'सिस्टम ब्राउज़र प्रिंट डायलॉग' : 'Quick browser print'}
               >
                 <FileSpreadsheet className="w-4 h-4 text-[var(--text-muted)]" />
@@ -923,6 +953,16 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsFullScreen(true)}
+            className="flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-sky-900/25 transition cursor-pointer whitespace-nowrap shrink-0"
+            title={isHindi ? 'फुल-स्क्रीन व्यू खोलें (F11 या Alt+F)' : 'Open distraction-free Full-Screen View (F11 or Alt+F)'}
+          >
+            <Maximize2 className="w-4 h-4" />
+            <span>{isHindi ? 'फुल-स्क्रीन व्यू' : 'Full Screen View'}</span>
+          </button>
         </div>
       </div>
 
@@ -1166,8 +1206,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         </button>
       </div>
 
-      {/* Independent Scrollable / Viewport-Locked Report Workspace */}
-      <div className={granularity === 'SUMMARY' && activeReport === 'TB' ? 'flex-1 min-h-0 flex flex-col md:overflow-hidden' : 'flex-1 min-h-0 overflow-y-auto space-y-5 pr-1'}>
+      {/* Independent Scrollable / Viewport-Locked Report Workspace (shared between Inline & Full-Screen View) */}
+      {(() => {
+        const reportWorkspaceBody = (
+          <div className={granularity === 'SUMMARY' && activeReport === 'TB' ? 'flex-1 min-h-0 flex flex-col md:overflow-hidden' : 'flex-1 min-h-0 overflow-auto space-y-5 pr-1'}>
 
       {/* PERIODIC BREAKDOWN SCHEDULE (Daily / Monthly / Quarterly / Yearly) */}
       {granularity !== 'SUMMARY' && (
@@ -1216,8 +1258,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 : 'No transactions found in the selected period scope.'}
             </div>
           ) : (
-            <div className="overflow-auto max-h-[52vh]">
-              <table className="w-full text-left text-sm text-[var(--text-secondary)] min-w-[760px]">
+            <div className={isFullScreen ? 'flex-1 min-h-0 overflow-auto' : 'overflow-auto max-h-[52vh]'}>
+              <table className="w-full text-left text-sm text-[var(--text-secondary)] min-w-[920px] tabular-nums">
                 <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-subtle)]">
                   <tr>
                     <th className="p-2.5 w-8"></th>
@@ -2213,8 +2255,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
           {tbYearWise ? (
             <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-[var(--border-primary)]">
-              <table className="w-full text-left text-sm text-[var(--text-primary)] min-w-[780px] tabular-nums">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)]">
+              <table className="w-full text-left text-sm text-[var(--text-primary)] min-w-[980px] tabular-nums">
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group' : 'Account Particulars'}</th>
@@ -2360,8 +2402,16 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             </div>
           ) : (
             <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-[var(--border-primary)]">
-              <table className="w-full text-left text-sm text-[var(--text-primary)] min-w-[680px] tabular-nums">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)]">
+              <table
+                className={`w-full text-left text-sm text-[var(--text-primary)] tabular-nums ${
+                  (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) >= 3
+                    ? 'min-w-[1160px]'
+                    : (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) === 2
+                      ? 'min-w-[920px]'
+                      : 'min-w-[720px]'
+                }`}
+              >
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group / Head' : 'Account Particulars'}</th>
@@ -2870,7 +2920,207 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           </div>
         </div>
       )}
-      </div>
+          </div>
+        );
+
+        if (isFullScreen && typeof document !== 'undefined') {
+          return (
+            <>
+              {createPortal(
+                <div
+                  data-theme="slate"
+                  className="comfortable-erp-view fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`${activeReportTitle} — Full Screen View`}
+                >
+                  {/* Sticky Compact Full-Screen Header */}
+                  <header className="shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-5 py-2.5 flex flex-col gap-2 shadow-2xl">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="p-2 rounded-xl bg-indigo-600/25 border border-indigo-500/40 text-indigo-300 shrink-0">
+                          <PieChart className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-sm sm:text-base font-black text-white truncate">
+                              {activeReportTitle}
+                            </h2>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 truncate max-w-[260px]">
+                              {data.company.name}
+                            </span>
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 whitespace-nowrap">
+                              {statementPeriodLabel}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${
+                                zeroDiffAudit.isZeroDifference
+                                  ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-amber-950/70 border-amber-500/40 text-amber-300'
+                              }`}
+                            >
+                              {zeroDiffAudit.isZeroDifference ? 'Zero-Diff Verified' : 'Check Diff'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {/* Quick Condensed / Detailed Toggle */}
+                        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewMode('condensed');
+                              collapseAllTreeNodes();
+                            }}
+                            className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
+                              viewMode === 'condensed'
+                                ? 'bg-indigo-600 text-white shadow'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {isHindi ? 'संक्षिप्त' : 'Condensed'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setViewMode('detailed')}
+                            className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
+                              viewMode === 'detailed'
+                                ? 'bg-indigo-600 text-white shadow'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {isHindi ? 'सभी लेजर (Detailed)' : 'Detailed (All Ledgers)'}
+                          </button>
+                        </div>
+
+                        {/* Expand All / Collapse All */}
+                        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-xs">
+                          <button
+                            type="button"
+                            onClick={expandAllTreeNodes}
+                            className="px-2.5 py-1.5 rounded-md font-bold text-indigo-300 hover:bg-indigo-500/20 transition cursor-pointer whitespace-nowrap"
+                          >
+                            {isHindi ? 'सभी खोलें' : 'Expand All'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewMode('condensed');
+                              collapseAllTreeNodes();
+                            }}
+                            className="px-2.5 py-1.5 rounded-md font-bold text-slate-300 hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                          >
+                            {isHindi ? 'बंद करें' : 'Collapse All'}
+                          </button>
+                        </div>
+
+                        {perms.canExportData && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleExportExcel}
+                              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-3 py-2 rounded-lg shadow transition cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                              <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowPrintModal(true)}
+                              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-3 py-2 rounded-lg shadow transition cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>{isHindi ? 'प्रिंट / PDF' : 'Print / PDF'}</span>
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setIsFullScreen(false)}
+                          className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs px-3.5 py-2 rounded-lg shadow-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                          title={isHindi ? 'फुल-स्क्रीन से बाहर निकलें (Esc)' : 'Exit Full Screen (Esc)'}
+                        >
+                          <Minimize2 className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'बंद करें (Esc)' : 'Exit Full Screen (Esc)'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Compact Secondary Switcher Strip: Report Tabs + Period Scope + Granularity */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        {(
+                          [
+                            { id: 'TRADING_PL', en: 'Trading & P&L', hi: 'ट्रेडिंग व P&L' },
+                            { id: 'BS', en: 'Balance Sheet', hi: 'बैलेंस शीट' },
+                            { id: 'TB', en: 'Trial Balance', hi: 'ट्रायल बैलेंस' },
+                            { id: 'SCH34', en: 'Schedule III/IV', hi: 'Schedule III/IV' },
+                          ] as const
+                        ).map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setActiveReport(t.id)}
+                            className={`px-3 py-1 rounded-lg font-bold transition cursor-pointer whitespace-nowrap ${
+                              activeReport === t.id
+                                ? 'bg-indigo-600 text-white shadow'
+                                : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800 hover:text-white'
+                            }`}
+                          >
+                            {isHindi ? t.hi : t.en}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'SUMMARY', en: 'Summary', hi: 'सारांश' },
+                            { id: 'DAILY', en: 'Daily', hi: 'दैनिक' },
+                            { id: 'MONTHLY', en: 'Monthly', hi: 'मासिक' },
+                            { id: 'QUARTERLY', en: 'Quarterly', hi: 'तिमाही' },
+                            { id: 'YEARLY', en: 'Yearly', hi: 'वार्षिक' },
+                          ] as { id: ReportGranularity; en: string; hi: string }[]
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setGranularity(opt.id);
+                              setExpandedPeriodKey(null);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg font-semibold border transition cursor-pointer whitespace-nowrap ${
+                              granularity === opt.id
+                                ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
+                                : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                            }`}
+                          >
+                            {isHindi ? opt.hi : opt.en}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </header>
+
+                  {/* 100% Width & Height Report Canvas */}
+                  <div className="flex-1 min-h-0 flex flex-col p-3 sm:p-4 overflow-hidden">
+                    {reportWorkspaceBody}
+                  </div>
+                </div>,
+                document.body
+              )}
+              <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-[var(--text-muted)] hv-surface rounded-2xl border border-[var(--border-primary)]">
+                {isHindi ? 'रिपोर्ट फुल-स्क्रीन व्यू में खुली है — बाहर निकलने के लिए Esc दबाएँ' : 'Report open in Full-Screen Workspace — press Esc to exit'}
+              </div>
+            </>
+          );
+        }
+
+        return reportWorkspaceBody;
+      })()}
 
       {/* FINANCIAL STATEMENT PRINT & EXPORT MODAL */}
       {showPrintModal && (

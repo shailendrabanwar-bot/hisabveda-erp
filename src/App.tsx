@@ -1423,6 +1423,11 @@ export default function App() {
           return;
         }
         const keyLower = e.key.toLowerCase();
+        if (keyLower === 'f' && (activeTabForReloadRecovery === 'statements' || activeTabForReloadRecovery === 'mis-reports')) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('hisabveda:toggle-fullscreen'));
+          return;
+        }
         const shortcutId = altNavKeyMap[keyLower];
         if (shortcutId) {
           e.preventDefault();

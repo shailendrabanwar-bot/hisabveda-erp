@@ -335,9 +335,17 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
       if (pur.extraLedgerLines && pur.extraLedgerLines.length > 0) {
         for (const el of pur.extraLedgerLines) {
           if (!el.accountId) continue;
+          const isRevSide = (el.credit || 0) > (el.debit || 0);
           const extraAcc =
             map.get(el.accountId) ||
-            getOrCreate(el.accountId, el.accountName || `Ledger ${el.accountId}`, 'EXPENSE', 'Direct Expenses', '9997', 'DR');
+            getOrCreate(
+              el.accountId,
+              el.accountName || `Ledger ${el.accountId}`,
+              isRevSide ? 'REVENUE' : 'EXPENSE',
+              isRevSide ? 'Indirect Revenue' : 'Indirect Expenses',
+              '9997',
+              isRevSide ? 'CR' : 'DR'
+            );
           const dr = el.debit || 0;
           const cr = el.credit || 0;
           extraAcc.debit += dr;
@@ -481,9 +489,17 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
       if (note.extraLedgerLines && note.extraLedgerLines.length > 0) {
         for (const el of note.extraLedgerLines) {
           if (!el.accountId) continue;
+          const isRevSide = (el.credit || 0) >= (el.debit || 0);
           const extraAcc =
             map.get(el.accountId) ||
-            getOrCreate(el.accountId, el.accountName || `Ledger ${el.accountId}`, 'EXPENSE', 'Direct Expenses', '9996', 'DR');
+            getOrCreate(
+              el.accountId,
+              el.accountName || `Ledger ${el.accountId}`,
+              isRevSide ? 'REVENUE' : 'EXPENSE',
+              isRevSide ? 'Indirect Revenue' : 'Indirect Expenses',
+              '9996',
+              isRevSide ? 'CR' : 'DR'
+            );
           const dr = el.debit || 0;
           const cr = el.credit || 0;
           extraAcc.debit += dr;
@@ -715,7 +731,8 @@ function inferNatureFromGroupLabel(
     n.includes('duties taxes') ||
     n.includes('provision') ||
     n.includes('statutory') ||
-    n.includes('outstanding')
+    n.includes('outstanding') ||
+    (n.includes('branch') && n.includes('division'))
   ) {
     return { category: 'LIABILITY', isNonCurrentLiab: false };
   }
@@ -846,10 +863,19 @@ export function resolveAccountClassification(
   const isGenuineSuspenseName =
     accNameLow.includes('suspense') || (acc.id || '').toLowerCase().includes('suspense');
 
+  const isItcAssetLedger =
+    acc.category === 'ASSET' &&
+    ((acc.id || '').toLowerCase().startsWith('acc_itc_') ||
+      accNameLow.includes('input') ||
+      accNameLow.includes('itc'));
+
   let category: AccountCategory = acc.category || 'EXPENSE';
   if (inferredCategory) {
-    // Only preserve explicit EQUITY over LIABILITY unless parent chain explicitly says REVENUE/EXPENSE/ASSET
-    if (!(acc.category === 'EQUITY' && inferredCategory === 'LIABILITY')) {
+    // Only preserve explicit EQUITY over LIABILITY (and ITC ASSET ledgers under Duties & Taxes)
+    if (
+      !(acc.category === 'EQUITY' && inferredCategory === 'LIABILITY') &&
+      !(isItcAssetLedger && inferredCategory === 'LIABILITY')
+    ) {
       category = inferredCategory;
     }
   }
@@ -3508,7 +3534,7 @@ export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic
     if (inv.status === 'CANCELLED') continue;
     const settlement = resolveSalesInvoiceSettlement(data, inv);
     let dr = settlement.debtorsAmount + settlement.legs.reduce((s, l) => s + l.amount, 0);
-    let cr = ((inv.subtotal || 0) - (inv.totalDiscount || 0)) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0);
+    let cr = ((inv.subtotal || 0) - (inv.totalDiscount || 0)) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0) + (inv.cessAmount || 0);
     if (inv.roundOff && Math.abs(inv.roundOff) > 0.0001) {
       if (inv.roundOff > 0) cr += inv.roundOff;
       else dr += Math.abs(inv.roundOff);
@@ -3533,7 +3559,7 @@ export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic
   for (const pur of data.purchaseInvoices || []) {
     if (pur.status === 'CANCELLED') continue;
     const purSettlement = resolvePurchaseBillSettlement(data, pur);
-    let dr = ((pur.subtotal || 0) - (pur.totalDiscount || 0)) + (pur.cgstAmount || 0) + (pur.sgstAmount || 0) + (pur.igstAmount || 0);
+    let dr = ((pur.subtotal || 0) - (pur.totalDiscount || 0)) + (pur.cgstAmount || 0) + (pur.sgstAmount || 0) + (pur.igstAmount || 0) + (pur.cessAmount || 0);
     let cr = purSettlement.creditorsAmount + purSettlement.legs.reduce((s, l) => s + l.amount, 0);
     if (pur.roundOff && Math.abs(pur.roundOff) > 0.0001) {
       if (pur.roundOff > 0) dr += pur.roundOff;

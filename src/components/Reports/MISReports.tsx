@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileSpreadsheet,
   Printer,
@@ -17,7 +18,9 @@ import {
   RotateCcw,
   Plus,
   AlertTriangle,
-  Globe2
+  Globe2,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../../types';
@@ -177,6 +180,39 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const [search, setSearch] = useState<string>('');
   const [selectedLedgerTarget, setSelectedLedgerTarget] = useState<{ id?: string; name?: string; preferredKind?: 'ACCOUNT' | 'PARTY' } | null>(null);
   const [detailModalPayload, setDetailModalPayload] = useState<FinancialDetailPayload | null>(null);
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+
+  // Full-Screen Mode Keyboard Shortcuts: F11 / Alt+F toggle, Esc exits (after drilldown modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'F11') {
+        e.preventDefault();
+        setIsFullScreen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        if (isFullScreen && !detailModalPayload && !selectedLedgerTarget) {
+          e.preventDefault();
+          setIsFullScreen(false);
+        }
+      }
+    };
+    const onToggleFullScreen = () => {
+      setIsFullScreen((prev) => !prev);
+    };
+    const onAppEscape = () => {
+      if (isFullScreen && !detailModalPayload && !selectedLedgerTarget) {
+        setIsFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('hisabveda:toggle-fullscreen', onToggleFullScreen);
+    window.addEventListener('hisabveda:escape', onAppEscape);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('hisabveda:toggle-fullscreen', onToggleFullScreen);
+      window.removeEventListener('hisabveda:escape', onAppEscape);
+    };
+  }, [isFullScreen, detailModalPayload, selectedLedgerTarget]);
 
   const company = data.company;
   const currency = company.currency;
@@ -699,7 +735,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     for (const inv of activeSales) {
       const netBase = inv.subtotal - (inv.totalDiscount || 0);
       const targetAcc = (inv.primaryAccountId && accountsById.get(inv.primaryAccountId)) || fallbackSalesAcc;
-      addToBucket(salesBreakdownMap, targetAcc, 0, netBase);
+      if (getEffectiveAccountCategory(targetAcc, data.accountGroups) === 'REVENUE') {
+        addToBucket(isDirectRevenueLedger(targetAcc, data.accountGroups) ? salesBreakdownMap : otherIncomeBreakdownMap, targetAcc, 0, netBase);
+      }
       if (inv.roundOff && Math.abs(inv.roundOff) > 0.001) {
         const roundAcc = accountsById.get('acc_round_off') || {
           id: 'acc_round_off',
@@ -717,14 +755,18 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
     for (const cn of creditNotes) {
       const targetAcc = (cn.primaryAccountId && accountsById.get(cn.primaryAccountId)) || fallbackSalesAcc;
-      addToBucket(salesBreakdownMap, targetAcc, cn.subtotal || 0, 0);
+      if (getEffectiveAccountCategory(targetAcc, data.accountGroups) === 'REVENUE') {
+        addToBucket(isDirectRevenueLedger(targetAcc, data.accountGroups) ? salesBreakdownMap : otherIncomeBreakdownMap, targetAcc, cn.subtotal || 0, 0);
+      }
       routeExtraLines(cn.extraLedgerLines, false);
     }
 
     for (const pur of activePurchases) {
       const netBase = pur.subtotal - (pur.totalDiscount || 0);
       const targetAcc = (pur.primaryAccountId && accountsById.get(pur.primaryAccountId)) || fallbackPurAcc;
-      addToBucket(directExpenseBreakdownMap, targetAcc, netBase, 0);
+      if (getEffectiveAccountCategory(targetAcc, data.accountGroups) === 'EXPENSE') {
+        addToBucket(isDirectExpenseLedger(targetAcc, data.accountGroups) ? directExpenseBreakdownMap : expenseBreakdownMap, targetAcc, netBase, 0);
+      }
       if (pur.roundOff && Math.abs(pur.roundOff) > 0.001) {
         const roundAcc = accountsById.get('acc_round_off') || {
           id: 'acc_round_off',
@@ -742,7 +784,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
     for (const dn of debitNotes) {
       const targetAcc = (dn.primaryAccountId && accountsById.get(dn.primaryAccountId)) || fallbackPurAcc;
-      addToBucket(directExpenseBreakdownMap, targetAcc, 0, dn.subtotal || 0);
+      if (getEffectiveAccountCategory(targetAcc, data.accountGroups) === 'EXPENSE') {
+        addToBucket(isDirectExpenseLedger(targetAcc, data.accountGroups) ? directExpenseBreakdownMap : expenseBreakdownMap, targetAcc, 0, dn.subtotal || 0);
+      }
       routeExtraLines(dn.extraLedgerLines, true);
     }
 
@@ -1117,6 +1161,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     { id: 'DEBIT_CREDIT_NOTES' as MISReportType, label: isHindi ? '8. डेबिट व क्रेडिट नोट' : '8. Debit & Credit Notes', icon: ArrowRightLeft }
   ];
 
+  const activeMisReportLabel = reportTabs.find((t) => t.id === activeReport)?.label || 'MIS Report';
+
   // Quick KPIs for top strips
   const salesTotalTaxable = salesInvoices.reduce((s, i) => s + i.subtotal, 0);
   const salesTotalTax = salesInvoices.reduce((s, i) => s + i.totalTax, 0);
@@ -1364,7 +1410,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 <button
                   type="button"
                   onClick={handleExportActiveExcel}
-                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer"
+                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Download className="w-4 h-4" />
                   <span>{isHindi ? 'Excel (.xlsx) एक्सपोर्ट' : 'Export to Excel (.xlsx)'}</span>
@@ -1372,16 +1418,29 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 <button
                   type="button"
                   onClick={handlePrintActiveReport}
-                  className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer"
+                  className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Printer className="w-4 h-4" />
                   <span>{isHindi ? 'प्रिंट / PDF बनाएं' : 'Print / Export PDF'}</span>
                 </button>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setIsFullScreen(true)}
+              className="flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-lg shadow-sky-900/25 transition cursor-pointer whitespace-nowrap shrink-0"
+              title={isHindi ? 'फुल-स्क्रीन व्यू खोलें (F11 या Alt+F)' : 'Open distraction-free Full-Screen View (F11 or Alt+F)'}
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>{isHindi ? 'फुल-स्क्रीन व्यू' : 'Full Screen View'}</span>
+            </button>
           </div>
         </div>
 
+        {/* Shared MIS Report Body (used both inline and in Full-Screen Workspace) */}
+        {(() => {
+          const misReportCanvas = (
+            <>
         {/* 1. SALES REGISTER REPORT */}
         {activeReport === 'SALES' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
@@ -1410,8 +1469,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </h3>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'इनवॉइस सं.' : 'Invoice No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -1524,8 +1583,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </h3>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल सं.' : 'Bill No'}</th>
                     <th className="p-3">{isHindi ? 'विक्रेता इनवॉइस सं.' : 'Supplier Inv No'}</th>
@@ -1638,8 +1697,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </h3>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'दस्तावेज़ सं.' : 'Doc / Voucher No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -1779,8 +1838,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
             {outstandingSubTab === 'PARTY_WISE' ? (
               <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
+                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                     <tr>
                       <th className="p-3">{isHindi ? 'पार्टी नाम' : 'Party Name'}</th>
                       <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -1847,8 +1906,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+                <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
+                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                     <tr>
                       <th className="p-3">{isHindi ? 'बिल नं.' : 'Bill / Invoice #'}</th>
                       <th className="p-3">{isHindi ? 'तिथि' : 'Date'}</th>
@@ -1992,8 +2051,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </div>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[1040px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल / इनवॉइस सं.' : 'Doc No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -2098,8 +2157,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </h3>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[920px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'आइटम कोड' : 'Code'}</th>
                     <th className="p-3">{isHindi ? 'आइटम नाम व श्रेणी' : 'Item Name & Category'}</th>
@@ -2393,8 +2452,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </h3>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
+              <table className="w-full text-left text-xs min-w-[920px] tabular-nums">
+                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'नोट सं.' : 'Note No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -2447,6 +2506,125 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </div>
           </div>
         )}
+            </>
+          );
+
+          if (isFullScreen && typeof document !== 'undefined') {
+            return (
+              <>
+                {createPortal(
+                  <div
+                    data-theme="slate"
+                    className="comfortable-erp-view fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`${activeMisReportLabel} — Full Screen View`}
+                  >
+                    {/* Sticky Compact Header */}
+                    <header className="shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-5 py-2.5 flex flex-col gap-2 shadow-2xl">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="p-2 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 shrink-0">
+                            <FileSpreadsheet className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex flex-wrap items-center gap-2">
+                            <h2 className="text-sm sm:text-base font-black text-white truncate">
+                              {activeMisReportLabel}
+                            </h2>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 truncate max-w-[260px]">
+                              {company.name}
+                            </span>
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 whitespace-nowrap">
+                              {periodLabel} ({startDate || '...'} → {endDate || '...'})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative w-56 sm:w-64">
+                            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                            <input
+                              type="text"
+                              value={search}
+                              onChange={(e) => setSearch(e.target.value)}
+                              placeholder={isHindi ? 'नाम, बिल नं, GSTIN...' : 'Filter party, doc no, GSTIN...'}
+                              className="w-full bg-slate-950 text-slate-100 text-xs rounded-lg pl-8 pr-2.5 py-1.5 border border-slate-700 focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+
+                          {perms.canExportData && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleExportActiveExcel}
+                                className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow transition cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handlePrintActiveReport}
+                                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow transition cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>{isHindi ? 'प्रिंट / PDF' : 'Print / PDF'}</span>
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setIsFullScreen(false)}
+                            className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs px-3.5 py-1.5 rounded-lg shadow-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                            title={isHindi ? 'फुल-स्क्रीन से बाहर निकलें (Esc)' : 'Exit Full Screen (Esc)'}
+                          >
+                            <Minimize2 className="w-3.5 h-3.5" />
+                            <span>{isHindi ? 'बंद करें (Esc)' : 'Exit Full Screen (Esc)'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Compact 8-Report Tab Strip */}
+                      <div className="flex items-center gap-1 overflow-x-auto pt-1.5 border-t border-slate-800/80 text-xs">
+                        {reportTabs.map((tab) => {
+                          const Icon = tab.icon;
+                          const isActive = activeReport === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setActiveReport(tab.id)}
+                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                isActive
+                                  ? 'bg-indigo-600 text-white shadow'
+                                  : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800 hover:text-white'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                              <span>{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </header>
+
+                    {/* Full-Screen Report Table Canvas */}
+                    <div className="flex-1 min-h-0 flex flex-col p-3 sm:p-4 gap-3 overflow-hidden">
+                      {misReportCanvas}
+                    </div>
+                  </div>,
+                  document.body
+                )}
+                <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-[var(--text-muted)]">
+                  {isHindi ? 'रिपोर्ट फुल-स्क्रीन व्यू में खुली है — बाहर निकलने के लिए Esc दबाएँ' : 'MIS Report open in Full-Screen Workspace — press Esc to exit'}
+                </div>
+              </>
+            );
+          }
+
+          return misReportCanvas;
+        })()}
       </div>
 
       {/* Financial Group / Stock / Transaction Drilldown Modal */}

@@ -1088,3 +1088,450 @@ test('preserves negative/credit Tally Closing Stock and applies live Manual Clos
   assert.equal(manualAudit.balanceSheetDiff, 0);
 });
 
+test('preserves Gross Sales & Gross Purchase and books Discount Paid / Discount Received separately in P&L with zero diff', () => {
+  const xml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <LEDGER NAME="GST-Sales">
+                <NAME>GST-Sales</NAME>
+                <PARENT>Sales Accounts</PARENT>
+              </LEDGER>
+              <LEDGER NAME="GST-Purchase">
+                <NAME>GST-Purchase</NAME>
+                <PARENT>Purchase Accounts</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Discount Paid">
+                <NAME>Discount Paid</NAME>
+                <PARENT>Indirect Expenses</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Discount Received">
+                <NAME>Discount Received</NAME>
+                <PARENT>Indirect Incomes</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Customer Alpha">
+                <NAME>Customer Alpha</NAME>
+                <PARENT>Sundry Debtors</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Supplier Beta">
+                <NAME>Supplier Beta</NAME>
+                <PARENT>Sundry Creditors</PARENT>
+              </LEDGER>
+              <STOCKITEM NAME="Safety Valve">
+                <NAME>Safety Valve</NAME>
+                <BASEUNITS>Pcs</BASEUNITS>
+                <OPENINGBALANCE>100 Pcs</OPENINGBALANCE>
+                <OPENINGVALUE>-50000.00</OPENINGVALUE>
+                <CLOSINGBALANCE>100 Pcs</CLOSINGBALANCE>
+                <CLOSINGVALUE>-50000.00</CLOSINGVALUE>
+              </STOCKITEM>
+              <LEDGER NAME="Opening Capital">
+                <NAME>Opening Capital</NAME>
+                <PARENT>Capital Account</PARENT>
+                <OPENINGBALANCE>50000.00</OPENINGBALANCE>
+              </LEDGER>
+
+              <VOUCHER VCHTYPE="Sales" ACTION="Create">
+                <DATE>20250615</DATE>
+                <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>S-100</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Customer Alpha</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Customer Alpha</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>-11300.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>GST-Sales</LEDGERNAME>
+                  <AMOUNT>10000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Discount Paid</LEDGERNAME>
+                  <AMOUNT>-500.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>CGST</LEDGERNAME>
+                  <AMOUNT>900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>SGST</LEDGERNAME>
+                  <AMOUNT>900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLINVENTORYENTRIES.LIST>
+                  <STOCKITEMNAME>Safety Valve</STOCKITEMNAME>
+                  <RATE>1000.00/Pcs</RATE>
+                  <BILLEDQTY>10 Pcs</BILLEDQTY>
+                  <AMOUNT>10000.00</AMOUNT>
+                </ALLINVENTORYENTRIES.LIST>
+              </VOUCHER>
+
+              <VOUCHER VCHTYPE="Purchase" ACTION="Create">
+                <DATE>20250616</DATE>
+                <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>P-200</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Supplier Beta</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Supplier Beta</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>9040.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>GST-Purchase</LEDGERNAME>
+                  <AMOUNT>-8000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Discount Received</LEDGERNAME>
+                  <AMOUNT>400.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>CGST</LEDGERNAME>
+                  <AMOUNT>-720.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>SGST</LEDGERNAME>
+                  <AMOUNT>-720.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+              </VOUCHER>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const base = makeEmptyBaseData();
+  const res = parseTallyXmlString(xml, base, FULL_IMPORT_OPTS);
+  assert.equal(res.success, true);
+  assert.equal(res.invoices.length, 1);
+  assert.equal(res.purchaseInvoices.length, 1);
+
+  const inv = res.invoices[0];
+  assert.equal(inv.subtotal, 10000);
+  assert.equal(inv.totalDiscount, 0);
+  assert.equal(inv.grandTotal, 11300);
+  assert.equal(inv.extraLedgerLines?.length, 1);
+  assert.equal(inv.extraLedgerLines?.[0].accountName, 'Discount Paid');
+  assert.equal(inv.extraLedgerLines?.[0].debit, 500);
+
+  const pur = res.purchaseInvoices[0];
+  assert.equal(pur.subtotal, 8000);
+  assert.equal(pur.totalDiscount, 0);
+  assert.equal(pur.grandTotal, 9040);
+  assert.equal(pur.extraLedgerLines?.length, 1);
+  assert.equal(pur.extraLedgerLines?.[0].accountName, 'Discount Received');
+  assert.equal(pur.extraLedgerLines?.[0].credit, 400);
+
+  const appData = applyResultToAppData(base, res);
+  const audit = auditBooksZeroDifference(appData);
+  assert.equal(audit.openingDiff, 0);
+  assert.equal(audit.trialBalanceDiff, 0);
+  assert.equal(audit.balanceSheetDiff, 0);
+
+  const balances = calculateAccountBalances(appData);
+  const gstSalesAcc = appData.accounts.find((a) => a.name === 'GST-Sales')!;
+  const gstPurAcc = appData.accounts.find((a) => a.name === 'GST-Purchase')!;
+  const discPaidAcc = appData.accounts.find((a) => a.name === 'Discount Paid')!;
+  const discRecAcc = appData.accounts.find((a) => a.name === 'Discount Received')!;
+  assert.equal(balances.get(gstSalesAcc.id)?.credit, 10000);
+  assert.equal(balances.get(gstPurAcc.id)?.debit, 8000);
+  assert.equal(balances.get(discPaidAcc.id)?.debit, 500);
+  assert.equal(balances.get(discRecAcc.id)?.credit, 400);
+
+  // Net Profit = (10000 + 400) - (8000 + 500) = 1900 (Opening Stock == Closing Stock = 50000)
+  const summary = getFinancialSummary(appData);
+  assert.equal(summary.totalSales, 10000);
+  assert.equal(summary.totalPurchases, 8000);
+  assert.equal(summary.netProfit, 1900);
+
+  const periodic = buildPeriodicFinancialBreakdown(appData, 'MONTHLY');
+  assert.equal(periodic[0].salesRevenue, 10000);
+  assert.equal(periodic[0].directExpenses, 8000);
+  assert.equal(periodic[0].indirectExpenses, 500);
+  assert.equal(periodic[0].indirectIncome, 400);
+});
+
+test('imports accounting-only bills, nested ACCOUNTINGALLOCATIONS.LIST, Freight Inwards splits, and Sales Bills to Make adjustments with zero diff', () => {
+  const xml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <LEDGER NAME="GST-Sales">
+                <NAME>GST-Sales</NAME>
+                <PARENT>Sales Accounts</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Repairing &amp; Maintenance">
+                <NAME>Repairing &amp; Maintenance</NAME>
+                <PARENT>Indirect Expenses</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Freight Inwards">
+                <NAME>Freight Inwards</NAME>
+                <PARENT>Direct Expenses</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Sales Bills to Make">
+                <NAME>Sales Bills to Make</NAME>
+                <PARENT>Current Assets</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Vendor Service">
+                <NAME>Vendor Service</NAME>
+                <PARENT>Sundry Creditors</PARENT>
+              </LEDGER>
+              <LEDGER NAME="Client Corp">
+                <NAME>Client Corp</NAME>
+                <PARENT>Sundry Debtors</PARENT>
+              </LEDGER>
+
+              <!-- Accounting-only Purchase without ALLINVENTORYENTRIES.LIST -->
+              <VOUCHER VCHTYPE="Purchase" ACTION="Create">
+                <DATE>20250705</DATE>
+                <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>SRV-01</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Vendor Service</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Vendor Service</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>6900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Repairing &amp; Maintenance</LEDGERNAME>
+                  <AMOUNT>-5000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Freight Inwards</LEDGERNAME>
+                  <AMOUNT>-1000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>CGST</LEDGERNAME>
+                  <AMOUNT>-450.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>SGST</LEDGERNAME>
+                  <AMOUNT>-450.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+              </VOUCHER>
+
+              <!-- Inventory Sales using LEDGERENTRIES.LIST + ACCOUNTINGALLOCATIONS.LIST and negative Sales Bills to Make split -->
+              <VOUCHER VCHTYPE="Sales" ACTION="Create">
+                <DATE>20250710</DATE>
+                <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>INV-900</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Client Corp</PARTYLEDGERNAME>
+                <LEDGERENTRIES.LIST>
+                  <LEDGERNAME>Client Corp</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>-8500.00</AMOUNT>
+                </LEDGERENTRIES.LIST>
+                <LEDGERENTRIES.LIST>
+                  <LEDGERNAME>Sales Bills to Make</LEDGERNAME>
+                  <AMOUNT>-1500.00</AMOUNT>
+                </LEDGERENTRIES.LIST>
+                <ALLINVENTORYENTRIES.LIST>
+                  <STOCKITEMNAME>Hose Reel</STOCKITEMNAME>
+                  <RATE>1200.00/Pcs</RATE>
+                  <BILLEDQTY>5 Pcs</BILLEDQTY>
+                  <AMOUNT>6000.00</AMOUNT>
+                  <ACCOUNTINGALLOCATIONS.LIST>
+                    <LEDGERNAME>GST-Sales</LEDGERNAME>
+                    <AMOUNT>6000.00</AMOUNT>
+                  </ACCOUNTINGALLOCATIONS.LIST>
+                </ALLINVENTORYENTRIES.LIST>
+                <ALLINVENTORYENTRIES.LIST>
+                  <STOCKITEMNAME>Branch Pipe</STOCKITEMNAME>
+                  <RATE>1000.00/Pcs</RATE>
+                  <BILLEDQTY>4 Pcs</BILLEDQTY>
+                  <AMOUNT>4000.00</AMOUNT>
+                  <ACCOUNTINGALLOCATIONS.LIST>
+                    <LEDGERNAME>GST-Sales</LEDGERNAME>
+                    <AMOUNT>4000.00</AMOUNT>
+                  </ACCOUNTINGALLOCATIONS.LIST>
+                </ALLINVENTORYENTRIES.LIST>
+              </VOUCHER>
+
+              <!-- Opposite-side Sales accrual reversal voucher (Party Cr, Sales Bills to Make Dr) -> routed to JOURNAL -->
+              <VOUCHER VCHTYPE="Sales" ACTION="Create">
+                <DATE>20250712</DATE>
+                <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>REV-01</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Client Corp</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Client Corp</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>2000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Sales Bills to Make</LEDGERNAME>
+                  <AMOUNT>-2000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+              </VOUCHER>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const base = makeEmptyBaseData();
+  const res = parseTallyXmlString(xml, base, FULL_IMPORT_OPTS);
+  assert.equal(res.success, true);
+  assert.equal(res.purchaseInvoices.length, 1);
+  assert.equal(res.invoices.length, 1);
+  assert.equal(res.vouchers.length, 1); // Reverse-sign Sales accrual adjustment preserved as Journal
+
+  const pur = res.purchaseInvoices[0];
+  assert.equal(pur.subtotal, 5000);
+  assert.equal(pur.extraLedgerLines?.length, 1);
+  assert.equal(pur.extraLedgerLines?.[0].accountName, 'Freight Inwards');
+  assert.equal(pur.extraLedgerLines?.[0].debit, 1000);
+
+  const inv = res.invoices[0];
+  assert.equal(inv.subtotal, 10000);
+  assert.equal(inv.grandTotal, 8500);
+  assert.equal(inv.extraLedgerLines?.[0].accountName, 'Sales Bills to Make');
+  assert.equal(inv.extraLedgerLines?.[0].debit, 1500);
+
+  const appData = applyResultToAppData(base, res);
+  const audit = auditBooksZeroDifference(appData);
+  assert.equal(audit.trialBalanceDiff, 0);
+  assert.equal(audit.balanceSheetDiff, 0);
+
+  const balances = calculateAccountBalances(appData);
+  const billsToMakeAcc = appData.accounts.find((a) => a.name === 'Sales Bills to Make')!;
+  assert.equal(balances.get(billsToMakeAcc.id)?.debit, 3500);
+
+  const periodic = buildPeriodicFinancialBreakdown(appData, 'MONTHLY');
+  assert.equal(periodic[0].salesRevenue, 10000);
+  assert.equal(periodic[0].directExpenses, 1000); // Freight Inwards
+  assert.equal(periodic[0].indirectExpenses, 5000); // Repairing & Maintenance
+});
+
+test('handles Tally opening balance signs, LANGUAGENAME.LIST Profit & Loss A/c, Branch/Divisions, StockItem opening valuation, and 2-step import with ₹0.00 diff', () => {
+  const mastersXml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <LEDGER RESERVEDNAME="Profit &amp; Loss A/c">
+                <LANGUAGENAME.LIST><NAME.LIST><NAME>Profit &amp; Loss A/c</NAME></NAME.LIST></LANGUAGENAME.LIST>
+                <PARENT>Primary</PARENT>
+                <OPENINGBALANCE>40000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="Main Branch/Divisions">
+                <NAME>Main Branch/Divisions</NAME>
+                <PARENT>Branch/Divisions</PARENT>
+                <OPENINGBALANCE>-25000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="HO Branch / Divisions">
+                <NAME>HO Branch / Divisions</NAME>
+                <PARENT>Branch / Divisions</PARENT>
+                <OPENINGBALANCE>Cr 15000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="Proprietor Capital">
+                <NAME>Proprietor Capital</NAME>
+                <PARENT>Capital Account</PARENT>
+                <OPENINGBALANCE>30000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="HDFC Bank">
+                <NAME>HDFC Bank</NAME>
+                <PARENT>Bank Accounts</PARENT>
+                <OPENINGBALANCE>Dr 20000.00</OPENINGBALANCE>
+              </LEDGER>
+              <STOCKITEM NAME="Sprinkler Head">
+                <NAME>Sprinkler Head</NAME>
+                <BASEUNITS>Pcs</BASEUNITS>
+                <OPENINGBALANCE>10 Pcs</OPENINGBALANCE>
+                <OPENINGRATE>1000.55/Pcs</OPENINGRATE>
+              </STOCKITEM>
+              <STOCKITEM NAME="Alarm Panel">
+                <NAME>Alarm Panel</NAME>
+                <BASEUNITS>Pcs</BASEUNITS>
+                <OPENINGBALANCE>5 Pcs</OPENINGBALANCE>
+                <OPENINGRATE>5998.90/Pcs</OPENINGRATE>
+              </STOCKITEM>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const vouchersXml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <LEDGER NAME="Stock-in-Hand">
+                <NAME>Stock-in-Hand</NAME>
+                <PARENT>Stock-in-Hand</PARENT>
+                <OPENINGBALANCE>-40000.00</OPENINGBALANCE>
+              </LEDGER>
+              <LEDGER NAME="GST-Sales">
+                <NAME>GST-Sales</NAME>
+                <PARENT>Sales Accounts</PARENT>
+              </LEDGER>
+              <VOUCHER VCHTYPE="Sales" ACTION="Create">
+                <DATE>20250801</DATE>
+                <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+                <VOUCHERNUMBER>INV-S2-01</VOUCHERNUMBER>
+                <PARTYLEDGERNAME>Cash</PARTYLEDGERNAME>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>Cash</LEDGERNAME>
+                  <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
+                  <AMOUNT>-5900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>GST-Sales</LEDGERNAME>
+                  <AMOUNT>5000.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+                <ALLLEDGERENTRIES.LIST>
+                  <LEDGERNAME>IGST</LEDGERNAME>
+                  <AMOUNT>900.00</AMOUNT>
+                </ALLLEDGERENTRIES.LIST>
+              </VOUCHER>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const base = makeEmptyBaseData();
+  const res1 = parseTallyXmlString(mastersXml, base, FULL_IMPORT_OPTS);
+  assert.equal(res1.success, true);
+
+  const pnlAcc = res1.accounts.find((a) => a.name === 'Profit & Loss A/c');
+  assert.ok(pnlAcc);
+  assert.equal(pnlAcc.category, 'EQUITY');
+  assert.equal(pnlAcc.openingBalance, 40000);
+  assert.equal(pnlAcc.balanceType, 'CR');
+
+  const mainBr = res1.accounts.find((a) => a.name === 'Main Branch/Divisions');
+  const hoBr = res1.accounts.find((a) => a.name === 'HO Branch / Divisions');
+  assert.equal(mainBr?.openingBalance, 25000);
+  assert.equal(mainBr?.balanceType, 'DR');
+  assert.equal(hoBr?.openingBalance, 15000);
+  assert.equal(hoBr?.balanceType, 'CR');
+
+  const afterStep1 = applyResultToAppData(base, res1);
+  assert.equal(getEffectiveOpeningStock(afterStep1), 40000);
+  const audit1 = auditBooksZeroDifference(afterStep1);
+  assert.equal(audit1.openingDiff, 0);
+  assert.equal(audit1.trialBalanceDiff, 0);
+  assert.equal(audit1.balanceSheetDiff, 0);
+
+  // Step 2: Import Vouchers XML that also carries Stock-in-Hand ledger -> must NOT double-count acc_inventory
+  const res2 = parseTallyXmlString(vouchersXml, afterStep1, FULL_IMPORT_OPTS);
+  assert.equal(res2.success, true);
+  const afterStep2 = applyResultToAppData(afterStep1, res2);
+  assert.equal(getEffectiveOpeningStock(afterStep2), 40000);
+  const audit2 = auditBooksZeroDifference(afterStep2);
+  assert.equal(audit2.openingDiff, 0);
+  assert.equal(audit2.trialBalanceDiff, 0);
+  assert.equal(audit2.balanceSheetDiff, 0);
+});
+
+

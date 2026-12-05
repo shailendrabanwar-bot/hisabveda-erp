@@ -265,12 +265,12 @@ function parseTallyNumeric(raw: string): { value: number; unitHint: string; expl
   if (!cleaned) return { value: 0, unitHint: '' };
 
   let explicitDrCr: 'DR' | 'CR' | undefined;
-  if (/\bdr\.?$/i.test(cleaned)) {
+  if (/\bdr\.?$/i.test(cleaned) || /^dr\.?(?=\s|\d)/i.test(cleaned)) {
     explicitDrCr = 'DR';
-    cleaned = cleaned.replace(/\bdr\.?$/i, '').trim();
-  } else if (/\bcr\.?$/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\bdr\.?$/i, '').replace(/^dr\.?\s*/i, '').trim();
+  } else if (/\bcr\.?$/i.test(cleaned) || /^cr\.?(?=\s|\d)/i.test(cleaned)) {
     explicitDrCr = 'CR';
-    cleaned = cleaned.replace(/\bcr\.?$/i, '').trim();
+    cleaned = cleaned.replace(/\bcr\.?$/i, '').replace(/^cr\.?\s*/i, '').trim();
   }
 
   let isNeg = false;
@@ -520,6 +520,7 @@ function resolveTallyRootGroup(
     'current liabilities',
     'capital account',
     'reserves & surplus',
+    'reserves and surplus',
     'loans (liability)',
     'secured loans',
     'unsecured loans',
@@ -531,6 +532,10 @@ function resolveTallyRootGroup(
     'provisions',
     'suspense a/c',
     'branch / divisions',
+    'branch/divisions',
+    'branch / division',
+    'branch/division',
+    'profit & loss a/c',
     'misc. expenses (asset)',
     'expenses (direct)',
     'expenses (indirect)',
@@ -582,11 +587,20 @@ function mapTallyGroupToAccountMeta(
   isPartyType?: PartyType;
   systemAccountMatch?: string;
   explicitRootResolved?: boolean;
+  isFallback?: boolean;
 } {
   const g = cleanTallyLabel(rootGroup).toLowerCase();
   const dp = cleanTallyLabel(directParentName || rootGroup).toLowerCase();
   const combinedG = `${g} ${dp}`.trim();
   const n = cleanTallyLabel(ledgerName).toLowerCase();
+  const isPnLLedger =
+    n.includes('profit & loss') ||
+    n.includes('profit and loss') ||
+    /^p\s*&\s*l(?:\s+a\/c|\s+account)?$/.test(n);
+  const isBranchDivision =
+    /branch\s*\/?\s*division/i.test(g) ||
+    /branch\s*\/?\s*division/i.test(dp) ||
+    /branch\s*\/?\s*division/i.test(n);
 
   if (
     g.includes('stock-in-hand') ||
@@ -647,9 +661,22 @@ function mapTallyGroupToAccountMeta(
   if (/\bdirect income/.test(g) || g.includes('income (direct)')) {
     return { category: 'REVENUE', subCategory: 'Direct Revenue', mainGroup: 'Direct Incomes', defaultBalanceType: 'CR', explicitRootResolved: true };
   }
+  if (g.includes('indirect expense') || g.includes('expenses (indirect)')) {
+    if (n.includes('round') && n.includes('off')) {
+      return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR', systemAccountMatch: 'acc_round_off', explicitRootResolved: true };
+    }
+    return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR', explicitRootResolved: true };
+  }
   if (
-    g.includes('indirect expense') ||
-    g.includes('expenses (indirect)') ||
+    /\bdirect expense/.test(g) ||
+    g.includes('expenses (direct)') ||
+    g.includes('manufacturing') ||
+    g.includes('factory expense') ||
+    /\bdirect cost\b/.test(g)
+  ) {
+    return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR', explicitRootResolved: true };
+  }
+  if (
     combinedG.includes('administrative') ||
     combinedG.includes('selling') ||
     combinedG.includes('distribution') ||
@@ -669,15 +696,6 @@ function mapTallyGroupToAccountMeta(
     }
     return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR', explicitRootResolved: true };
   }
-  if (
-    /\bdirect expense/.test(g) ||
-    g.includes('expenses (direct)') ||
-    g.includes('manufacturing') ||
-    g.includes('factory expense') ||
-    /\bdirect cost\b/.test(g)
-  ) {
-    return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR', explicitRootResolved: true };
-  }
   if (g.includes('fixed asset') || g.includes('property, plant')) {
     return { category: 'ASSET', subCategory: 'Fixed Assets', mainGroup: 'Fixed Assets', defaultBalanceType: 'DR', explicitRootResolved: true };
   }
@@ -685,12 +703,9 @@ function mapTallyGroupToAccountMeta(
     g.includes('capital') ||
     g.includes('reserve') ||
     g.includes('retained') ||
-    n === 'profit & loss a/c' ||
-    n === 'profit and loss a/c' ||
-    n === 'profit & loss' ||
-    n === 'profit and loss'
+    isPnLLedger
   ) {
-    const isReserves = g.includes('reserve') || g.includes('retained') || n.includes('profit & loss') || n.includes('profit and loss');
+    const isReserves = g.includes('reserve') || g.includes('retained') || isPnLLedger;
     return { category: 'EQUITY', subCategory: isReserves ? 'Reserve & Surplus' : 'Capital', mainGroup: isReserves ? 'Reserves & Surplus' : 'Capital Account', defaultBalanceType: 'CR', explicitRootResolved: true };
   }
   if (g.includes('loan') && !g.includes('advance')) {
@@ -708,9 +723,9 @@ function mapTallyGroupToAccountMeta(
   if (
     g.includes('current liabilit') ||
     g.includes('provision') ||
-    g.includes('branch / division')
+    isBranchDivision
   ) {
-    return { category: 'LIABILITY', subCategory: 'Current Liabilities', mainGroup: 'Current Liabilities', defaultBalanceType: 'CR', explicitRootResolved: true };
+    return { category: 'LIABILITY', subCategory: 'Current Liabilities', mainGroup: isBranchDivision ? 'Branch / Divisions' : 'Current Liabilities', defaultBalanceType: 'CR', explicitRootResolved: true };
   }
   if (g.includes('suspense')) {
     return { category: 'LIABILITY', subCategory: 'Suspense', mainGroup: 'Current Liabilities', defaultBalanceType: 'CR', systemAccountMatch: 'acc_suspense', explicitRootResolved: true };
@@ -719,6 +734,9 @@ function mapTallyGroupToAccountMeta(
   // Name-based heuristics for DayBook-only XML (where <GROUP> / <PARENT> is missing) or unmapped custom groups
   if (n === 'cash' || n === 'cash-in-hand' || n === 'cash in hand' || n === 'petty cash') {
     return { category: 'ASSET', subCategory: 'Cash & Bank', mainGroup: 'Cash & Bank Accounts', defaultBalanceType: 'DR', systemAccountMatch: 'acc_cash' };
+  }
+  if (n.includes('sales bills to make') || n.includes('unbilled revenue')) {
+    return { category: 'ASSET', subCategory: 'Current Assets', mainGroup: 'Current Assets', defaultBalanceType: 'DR' };
   }
   if (
     /\bsales?\b/.test(n) &&
@@ -732,7 +750,7 @@ function mapTallyGroupToAccountMeta(
     const isExactSales = n === 'sales' || n === 'sales account' || n === 'sales a/c';
     return { category: 'REVENUE', subCategory: 'Direct Revenue', mainGroup: 'Direct Incomes', defaultBalanceType: 'CR', systemAccountMatch: isExactSales ? 'acc_sales' : undefined };
   }
-  if (/\bpurchases?\b/.test(n) && !n.includes('tax') && !n.includes('gst')) {
+  if (/\bpurchases?\b/.test(n) && !n.includes('tax') && !n.includes('gst') && !n.includes('discount')) {
     const isExactPurchase = n === 'purchase' || n === 'purchases' || n === 'purchase account' || n === 'purchase a/c';
     return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR', systemAccountMatch: isExactPurchase ? 'acc_cogs' : undefined };
   }
@@ -740,6 +758,8 @@ function mapTallyGroupToAccountMeta(
     n.includes('interest received') ||
     n.includes('commission received') ||
     n.includes('discount received') ||
+    n.includes('rebate received') ||
+    n.includes('discount on purchase') ||
     n.includes('rent received') ||
     n.includes('dividend') ||
     n.includes('misc income') ||
@@ -751,8 +771,18 @@ function mapTallyGroupToAccountMeta(
     return { category: 'REVENUE', subCategory: 'Indirect Revenue', mainGroup: 'Indirect Incomes', defaultBalanceType: 'CR' };
   }
   if (
-    n.includes('freight inward') ||
-    n.includes('carriage inward') ||
+    n.includes('discount paid') ||
+    n.includes('discount allowed') ||
+    n.includes('cash discount') ||
+    n.includes('rebate') ||
+    /\bdiscount\b/.test(n) ||
+    n.includes('repair') ||
+    n.includes('maintenance')
+  ) {
+    return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR' };
+  }
+  if (
+    /(\bfreight\b.*\binward|\binward\b.*\bfreight|carriage\s*inward)/i.test(n) ||
     n.includes('cartage') ||
     n.includes('coolie') ||
     n.includes('hamali') ||
@@ -810,24 +840,28 @@ function mapTallyGroupToAccountMeta(
     return { category: 'ASSET', subCategory: 'Cash & Bank', mainGroup: 'Cash & Bank Accounts', defaultBalanceType: 'DR' };
   }
 
-  return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR' };
+  return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', defaultBalanceType: 'DR', isFallback: true };
 }
 
-function classifyTaxLedger(name: string): 'CGST' | 'SGST' | 'IGST' | 'ROUNDOFF' | 'DISCOUNT' | null {
+function classifyTaxLedger(name: string): 'CGST' | 'SGST' | 'IGST' | 'ROUNDOFF' | null {
   const n = (name || '').toLowerCase().trim();
   if (n.includes('cgst')) return 'CGST';
   if (n.includes('sgst') || n.includes('utgst')) return 'SGST';
   if (n.includes('igst')) return 'IGST';
   if (n.includes('round off') || n.includes('round-off') || n === 'roundoff' || n === 'rounding off') return 'ROUNDOFF';
-  if (
-    n.includes('discount') ||
-    n.includes('rebate') ||
-    /\bdisc\b/.test(n) ||
-    n.includes('scheme')
-  ) {
-    return 'DISCOUNT';
-  }
   return null;
+}
+
+function extractTallyEntityName(el: Element, childTags: string[]): string {
+  const direct = getAttrOrChild(el, 'NAME', childTags);
+  if (direct) return cleanTallyLabel(direct);
+  const langNameNode = getAllDescendantElements(el, 'LANGUAGENAME.LIST')[0];
+  if (langNameNode) {
+    const langNameList = getAllDescendantElements(langNameNode, 'NAME.LIST')[0] || langNameNode;
+    const ln = getFirstChildText(langNameList, ['NAME']);
+    if (ln) return cleanTallyLabel(ln);
+  }
+  return cleanTallyLabel(getAttrOrChild(el, 'RESERVEDNAME', ['RESERVEDNAME']));
 }
 
 export function parseTallyXmlString(
@@ -1255,7 +1289,7 @@ export function parseTallyXmlString(
     const isDelChild = getFirstChildText(ledEl, ['ISDELETED']).toLowerCase() === 'yes';
     if (isDelAttr || isDelChild) return;
 
-    const name = cleanTallyLabel(getAttrOrChild(ledEl, 'NAME', ['NAME', 'MAILINGNAME']));
+    const name = extractTallyEntityName(ledEl, ['NAME', 'MAILINGNAME']);
     if (!name) return;
     const ledGuid = getFirstChildText(ledEl, ['GUID']).trim();
 
@@ -1409,18 +1443,53 @@ export function parseTallyXmlString(
       importedAccountByKey.get(key);
 
     // Always map Stock-in-Hand / Opening Stock to system acc_inventory instead of creating duplicates
-    if (meta.systemAccountMatch === 'acc_inventory' && existingSys) {
-      if (openingAmount > 0 && !seenXmlLedgerKeys.has(key)) {
-        const baseDr =
-          existingSys.balanceType === 'DR'
-            ? (existingSys.openingBalance || 0)
-            : -(existingSys.openingBalance || 0);
-        // Replace if existing was 0 or accumulate if multiple Stock-in-Hand ledgers exist in XML
-        accumulateAccountOpeningUpdate(existingSys.id, baseDr === 0 ? 0 : baseDr, signedOpeningDr);
+    if (meta.systemAccountMatch === 'acc_inventory') {
+      if (existingSys) {
+        if (
+          openingAmount > 0 &&
+          !seenXmlLedgerKeys.has(key) &&
+          ((existingSys.openingBalance || 0) === 0 || !options.skipDuplicates)
+        ) {
+          // Accumulate strictly from 0 across XML Stock-in-Hand ledgers so 2-step imports never double-count
+          accumulateAccountOpeningUpdate(existingSys.id, 0, signedOpeningDr);
+        }
+        seenXmlLedgerKeys.add(key);
+        duplicateAccounts++;
+        return;
+      } else {
+        const existingImportedInv = importedAccounts.find((a) => a.id === 'acc_inventory');
+        if (existingImportedInv) {
+          if (openingAmount > 0 && !seenXmlLedgerKeys.has(key)) {
+            const curSigned =
+              existingImportedInv.balanceType === 'DR'
+                ? existingImportedInv.openingBalance
+                : -existingImportedInv.openingBalance;
+            const nextSigned = Math.round((curSigned + signedOpeningDr) * 100) / 100;
+            existingImportedInv.openingBalance = Math.abs(nextSigned);
+            existingImportedInv.balanceType = nextSigned >= 0 ? 'DR' : 'CR';
+          }
+          seenXmlLedgerKeys.add(key);
+          duplicateAccounts++;
+          return;
+        }
+        seenXmlLedgerKeys.add(key);
+        const newInvAcc: Account = {
+          id: 'acc_inventory',
+          code: '1200',
+          name: name || 'Inventory / Stock-in-Hand',
+          category: 'ASSET',
+          subCategory: 'Current Assets',
+          mainGroup: 'Current Assets',
+          openingBalance: openingAmount,
+          balanceType: openingBalType,
+          isSystem: true,
+          ...(ledGuid ? { externalGuid: ledGuid } : {}),
+        };
+        importedAccounts.push(newInvAcc);
+        importedAccountByKey.set(key, newInvAcc);
+        if (ledGuid) importedAccountByGuid.set(ledGuid, newInvAcc);
+        return;
       }
-      seenXmlLedgerKeys.add(key);
-      duplicateAccounts++;
-      return;
     }
 
     if (dupAcc && options.skipDuplicates) {
@@ -1532,7 +1601,7 @@ export function parseTallyXmlString(
     const isDelChild = getFirstChildText(itemEl, ['ISDELETED']).toLowerCase() === 'yes';
     if (isDelAttr || isDelChild) return;
 
-    const name = getAttrOrChild(itemEl, 'NAME', ['NAME']);
+    const name = extractTallyEntityName(itemEl, ['NAME']);
     if (!name) return;
     const itemGuid = getFirstChildText(itemEl, ['GUID']).trim();
     const key = normalizeNameKey(name);
@@ -1593,12 +1662,17 @@ export function parseTallyXmlString(
       ...getAllDescendantElements(itemEl, 'GODOWNLIST.LIST'),
     ];
     batchNodes.forEach((bn) => {
-      const bQty = parseTallyNumeric(getFirstChildText(bn, ['OPENINGBALANCE']));
-      const bVal = parseTallyNumeric(getFirstChildText(bn, ['OPENINGVALUE']));
+      const bQtyRaw = getFirstChildText(bn, ['OPENINGBALANCE']);
+      const bValRaw = getFirstChildText(bn, ['OPENINGVALUE']);
+      const bQty = parseTallyNumeric(bQtyRaw);
+      const bVal = parseTallyNumeric(bValRaw);
       const bRate = parseTallyNumeric(getFirstChildText(bn, ['OPENINGRATE']));
-      batchOpQty += bQty.value;
-      batchOpVal += Math.abs(bVal.value);
-      if (bRate.value > 0 && batchOpRate === 0) batchOpRate = Math.abs(bRate.value);
+      const bOpQtySigned = bQty.explicitDrCr === 'CR' ? -Math.abs(bQty.value) : bQty.value;
+      batchOpQty += bOpQtySigned;
+      const bOpValSigned =
+        bOpQtySigned < 0 || bVal.explicitDrCr === 'CR' ? -Math.abs(bVal.value) : Math.abs(bVal.value);
+      batchOpVal += bOpValSigned;
+      if (bRate.value !== 0 && batchOpRate === 0) batchOpRate = Math.abs(bRate.value);
       if (!batchUnitHint && bQty.unitHint) batchUnitHint = bQty.unitHint;
 
       const bcRaw = getFirstChildText(bn, ['CLOSINGBALANCE']);
@@ -1611,7 +1685,7 @@ export function parseTallyXmlString(
       batchClQty += bQtySigned;
       const bValSigned = bQtySigned < 0 || bcVal.explicitDrCr === 'CR' ? -Math.abs(bcVal.value) : Math.abs(bcVal.value);
       batchClVal += bValSigned;
-      if (bcRate.value > 0 && batchClRate === 0) batchClRate = Math.abs(bcRate.value);
+      if (bcRate.value !== 0 && batchClRate === 0) batchClRate = Math.abs(bcRate.value);
       if (!batchUnitHint && bcQty.unitHint) batchUnitHint = bcQty.unitHint;
     });
 
@@ -1630,13 +1704,29 @@ export function parseTallyXmlString(
         ? ledgerGst.taxRate
         : 18;
 
-    const opQty = Math.round(Math.max(0, Math.abs(opBalParsed.value) || Math.abs(batchOpQty)) * 1000) / 1000;
+    const rawSignedOpQty = opBalRaw.trim()
+      ? (opBalParsed.explicitDrCr === 'CR' ? -Math.abs(opBalParsed.value) : opBalParsed.value)
+      : batchOpQty;
+    const opQty = Math.round(rawSignedOpQty * 1000) / 1000;
+    const isNegativeOpStock =
+      opQty < 0 ||
+      opBalParsed.explicitDrCr === 'CR' ||
+      opValParsed.explicitDrCr === 'CR';
+    const effectiveOpRate = Math.abs(opRateParsed.value) || batchOpRate;
+    const rawOpValAbs =
+      Math.abs(opValParsed.value) ||
+      Math.abs(batchOpVal) ||
+      (Math.abs(opQty) > 0 && effectiveOpRate > 0 ? Math.abs(opQty) * effectiveOpRate : 0);
+    const signedOpVal = opBalRaw.trim() || opValRaw.trim()
+      ? (isNegativeOpStock ? -rawOpValAbs : rawOpValAbs)
+      : batchOpVal || (opQty < 0 ? -rawOpValAbs : rawOpValAbs);
+
     const rawSignedClQty =
       clBalRaw.trim()
         ? (clBalParsed.explicitDrCr === 'CR' ? -Math.abs(clBalParsed.value) : clBalParsed.value)
         : batchClQty;
     const clQty = Math.round(rawSignedClQty * 1000) / 1000;
-    const absOpVal = Math.abs(opValParsed.value) || batchOpVal;
+    const absOpVal = Math.abs(signedOpVal);
     const isNegativeStock =
       clQty < 0 ||
       clBalParsed.explicitDrCr === 'CR' ||
@@ -1647,7 +1737,7 @@ export function parseTallyXmlString(
       : batchClVal;
     const hasExplicitClQty = Boolean(clBalRaw.trim() || clValRaw.trim() || batchHasCl);
 
-    const derivedOpRate = opQty > 0 && absOpVal > 0 ? absOpVal / opQty : 0;
+    const derivedOpRate = Math.abs(opQty) > 0 && absOpVal > 0 ? absOpVal / Math.abs(opQty) : 0;
     const derivedClRate = Math.abs(clQty) > 0 && Math.abs(signedClVal) > 0 ? Math.abs(signedClVal) / Math.abs(clQty) : 0;
 
     // Prioritize effective closing valuation rate when explicit ClosingBalance + ClosingValue exist, rounded to 4 decimals
@@ -1657,8 +1747,7 @@ export function parseTallyXmlString(
       batchClRate ||
       Math.abs(stdCostVal) ||
       derivedOpRate ||
-      Math.abs(opRateParsed.value) ||
-      batchOpRate ||
+      effectiveOpRate ||
       0;
     const purchasePrice = Math.round(rawRate * 10000) / 10000;
 
@@ -1667,12 +1756,12 @@ export function parseTallyXmlString(
 
     if (!seenStockKeys.has(key)) {
       seenStockKeys.add(key);
-      totalItemOpeningValue += absOpVal;
+      totalItemOpeningValue += signedOpVal;
       itemMetaByKey.set(key, {
         rawClQty: clQty,
         hasExplicitClQty,
         absClVal: Math.round(signedClVal * 100) / 100,
-        absOpVal: Math.round(absOpVal * 100) / 100,
+        absOpVal: Math.round(signedOpVal * 100) / 100,
         derivedClRate,
       });
     }
@@ -1680,13 +1769,13 @@ export function parseTallyXmlString(
     const existingMaster = (itemGuid ? existingItemByGuid.get(itemGuid) : undefined) || existingItemByKey.get(key);
     const dupItem = existingMaster || (itemGuid ? importedItemByGuid.get(itemGuid) : undefined) || importedItemByKey.get(key);
     if (dupItem && options.skipDuplicates) {
-      if (existingMaster && (hasExplicitClQty || absOpVal > 0 || Math.abs(signedClVal) > 0)) {
+      if (existingMaster && (hasExplicitClQty || Math.abs(signedOpVal) > 0 || Math.abs(signedClVal) > 0 || opQty !== 0)) {
         const prevUpd = existingItemUpdateMap.get(existingMaster.id) || {
           itemId: existingMaster.id,
           qtyDelta: 0,
         };
-        if (opQty > 0 && (existingMaster.openingStock || 0) === 0) prevUpd.openingStock = opQty;
-        if (absOpVal > 0) prevUpd.openingStockValue = Math.round(absOpVal * 100) / 100;
+        if (opQty !== 0 && (existingMaster.openingStock || 0) === 0) prevUpd.openingStock = opQty;
+        if (Math.abs(signedOpVal) > 0 || isNegativeOpStock) prevUpd.openingStockValue = Math.round(signedOpVal * 100) / 100;
         if (Math.abs(signedClVal) > 0 || isNegativeStock) prevUpd.closingStockValue = Math.round(signedClVal * 100) / 100;
         if (hasExplicitClQty) prevUpd.importedClosingQty = clQty;
         if (purchasePrice > 0 && (existingMaster.purchasePrice || 0) === 0) prevUpd.purchasePrice = purchasePrice;
@@ -1712,7 +1801,7 @@ export function parseTallyXmlString(
       taxRate,
       currentStock: initialCurrentStock,
       openingStock: openingQty,
-      ...(absOpVal > 0 ? { openingStockValue: Math.round(absOpVal * 100) / 100 } : {}),
+      ...(Math.abs(signedOpVal) > 0 || isNegativeOpStock ? { openingStockValue: Math.round(signedOpVal * 100) / 100 } : {}),
       ...(Math.abs(signedClVal) > 0 || isNegativeStock ? { closingStockValue: Math.round(signedClVal * 100) / 100 } : {}),
       ...(hasExplicitClQty ? { importedClosingQty: clQty } : {}),
       minStockLevel: 5,
@@ -1802,16 +1891,37 @@ export function parseTallyXmlString(
 
   // If XML carried StockItem Opening Values without a Stock-in-Hand Ledger opening balance, populate acc_inventory
   const existingInvAcc = (existingData.accounts || []).find((a) => a.id === 'acc_inventory');
-  if (
-    totalItemOpeningValue > 0 &&
-    !accountOpeningUpdateMap.has('acc_inventory') &&
-    (existingInvAcc?.openingBalance || 0) === 0
-  ) {
-    accountOpeningUpdateMap.set('acc_inventory', {
-      id: 'acc_inventory',
-      openingBalance: Math.round(totalItemOpeningValue * 100) / 100,
-      balanceType: 'DR',
-    });
+  const importedInvAcc = importedAccounts.find((a) => a.id === 'acc_inventory');
+  const roundedTotalItemOpeningValue = Math.round(totalItemOpeningValue * 100) / 100;
+  if (Math.abs(roundedTotalItemOpeningValue) > 0.001 && !accountOpeningUpdateMap.has('acc_inventory')) {
+    if (existingInvAcc) {
+      if ((existingInvAcc.openingBalance || 0) === 0 || !options.skipDuplicates) {
+        accountOpeningUpdateMap.set('acc_inventory', {
+          id: 'acc_inventory',
+          openingBalance: Math.abs(roundedTotalItemOpeningValue),
+          balanceType: roundedTotalItemOpeningValue >= 0 ? 'DR' : 'CR',
+        });
+      }
+    } else if (importedInvAcc) {
+      if ((importedInvAcc.openingBalance || 0) === 0) {
+        importedInvAcc.openingBalance = Math.abs(roundedTotalItemOpeningValue);
+        importedInvAcc.balanceType = roundedTotalItemOpeningValue >= 0 ? 'DR' : 'CR';
+      }
+    } else {
+      const autoInvAcc: Account = {
+        id: 'acc_inventory',
+        code: '1200',
+        name: 'Inventory / Stock-in-Hand',
+        category: 'ASSET',
+        subCategory: 'Current Assets',
+        mainGroup: 'Current Assets',
+        openingBalance: Math.abs(roundedTotalItemOpeningValue),
+        balanceType: roundedTotalItemOpeningValue >= 0 ? 'DR' : 'CR',
+        isSystem: true,
+      };
+      importedAccounts.push(autoInvAcc);
+      importedAccountByKey.set(normalizeNameKey(autoInvAcc.name), autoInvAcc);
+    }
   }
 
   // Helper to lookup Account by name across existing + imported (or auto-create safely)
@@ -1826,7 +1936,8 @@ export function parseTallyXmlString(
     // If this ledger belongs to a Sundry Debtor or Creditor (Party), map voucher accounting line to control account
     if (meta.isPartyType === 'CUSTOMER' || existingPartyByKey.get(key)?.type === 'CUSTOMER' || importedPartyByKey.get(key)?.type === 'CUSTOMER') {
       return (
-        (existingData.accounts || []).find((a) => a.id === 'acc_debtors') || {
+        (existingData.accounts || []).find((a) => a.id === 'acc_debtors') ||
+        importedAccounts.find((a) => a.id === 'acc_debtors') || {
           id: 'acc_debtors',
           code: '1100',
           name: 'Sundry Debtors (Receivables)',
@@ -1841,7 +1952,8 @@ export function parseTallyXmlString(
     }
     if (meta.isPartyType === 'VENDOR' || existingPartyByKey.get(key)?.type === 'VENDOR' || importedPartyByKey.get(key)?.type === 'VENDOR') {
       return (
-        (existingData.accounts || []).find((a) => a.id === 'acc_creditors') || {
+        (existingData.accounts || []).find((a) => a.id === 'acc_creditors') ||
+        importedAccounts.find((a) => a.id === 'acc_creditors') || {
           id: 'acc_creditors',
           code: '2010',
           name: 'Sundry Creditors (Payables)',
@@ -1856,12 +1968,15 @@ export function parseTallyXmlString(
     }
 
     if (meta.systemAccountMatch) {
-      const sysAcc = (existingData.accounts || []).find((a) => a.id === meta.systemAccountMatch);
+      const sysAcc =
+        (existingData.accounts || []).find((a) => a.id === meta.systemAccountMatch) ||
+        importedAccounts.find((a) => a.id === meta.systemAccountMatch);
       if (sysAcc) return sysAcc;
     }
 
     // Create a clean missing account on the fly so zero vouchers break Trial Balance
-    const inferredCategory: AccountCategory = mappedGroup
+    const useMeta = Boolean(mappedGroup) || !meta.isFallback;
+    const inferredCategory: AccountCategory = useMeta
       ? meta.category
       : isDebit
       ? 'EXPENSE'
@@ -1871,8 +1986,8 @@ export function parseTallyXmlString(
       code: allocateAccountCode(),
       name: ledgerName,
       category: inferredCategory,
-      subCategory: mappedGroup ? meta.subCategory : inferredCategory === 'EXPENSE' ? 'Indirect Expenses' : 'Indirect Revenue',
-      mainGroup: mappedGroup ? meta.mainGroup : inferredCategory === 'EXPENSE' ? 'Indirect Expenses' : 'Indirect Incomes',
+      subCategory: useMeta ? meta.subCategory : inferredCategory === 'EXPENSE' ? 'Indirect Expenses' : 'Indirect Revenue',
+      mainGroup: useMeta ? meta.mainGroup : inferredCategory === 'EXPENSE' ? 'Indirect Expenses' : 'Indirect Incomes',
       openingBalance: 0,
       balanceType: inferredCategory === 'EXPENSE' || inferredCategory === 'ASSET' ? 'DR' : 'CR',
       isSystem: false,
@@ -2161,10 +2276,27 @@ export function parseTallyXmlString(
     const transporterId = getFirstChildText(ewayNode, ['TRANSPORTERID', 'CONSIGNORTRANSPORTERID']);
     const vehicleNo = getFirstChildText(ewayNode, ['VEHICLENUMBER', 'VEHICLENO', 'TRANSPORTDETAILS']);
 
-    // Extract Ledger Lines (Tally puts them in ALLLEDGERENTRIES.LIST or LEDGERENTRIES.LIST)
+    // Extract Ledger Lines (Tally puts them in ALLLEDGERENTRIES.LIST, LEDGERENTRIES.LIST, or ACCOUNTINGALLOCATIONS.LIST inside inventory rows)
+    const directAllLedgerNodes = getDirectChildrenByTag(vchEl, 'ALLLEDGERENTRIES.LIST');
+    const directLedgerNodes = getDirectChildrenByTag(vchEl, 'LEDGERENTRIES.LIST');
+    const directInvNodes = [
+      ...getDirectChildrenByTag(vchEl, 'ALLINVENTORYENTRIES.LIST'),
+      ...getDirectChildrenByTag(vchEl, 'INVENTORYENTRIES.LIST'),
+    ];
+    const invAccountingAllocNodes =
+      directAllLedgerNodes.length === 0
+        ? directInvNodes.flatMap((invN) => {
+            const directAlloc = getDirectChildrenByTag(invN, 'ACCOUNTINGALLOCATIONS.LIST');
+            return directAlloc.length > 0
+              ? directAlloc
+              : getAllDescendantElements(invN, 'ACCOUNTINGALLOCATIONS.LIST');
+          })
+        : [];
+    const invAllocNodeSet = new Set<Element>(invAccountingAllocNodes);
     const rawLedgerNodes = [
-      ...getDirectChildrenByTag(vchEl, 'ALLLEDGERENTRIES.LIST'),
-      ...getDirectChildrenByTag(vchEl, 'LEDGERENTRIES.LIST'),
+      ...directAllLedgerNodes,
+      ...directLedgerNodes,
+      ...invAccountingAllocNodes,
     ];
 
     interface RawLedgerLine {
@@ -2174,6 +2306,7 @@ export function parseTallyXmlString(
       amountAbs: number;
       isPartyEntry: boolean;
       invAllocations: Element[];
+      fromInvAlloc?: boolean;
     }
 
     const parsedRawAmounts = rawLedgerNodes.map((ln) => {
@@ -2186,7 +2319,7 @@ export function parseTallyXmlString(
     });
     const hasNegativeAmt = parsedRawAmounts.some((x) => x.amtNum < 0);
 
-    const parsedLedgerLines: RawLedgerLine[] = rawLedgerNodes
+    const parsedLedgerLinesRaw: RawLedgerLine[] = rawLedgerNodes
       .map((ln, lineIdx) => {
         const lName = getFirstChildText(ln, ['LEDGERNAME']);
         const { amtNum, explicitDrCr, isDeemedPos } = parsedRawAmounts[lineIdx];
@@ -2213,15 +2346,34 @@ export function parseTallyXmlString(
           amountAbs: absAmt,
           isPartyEntry: isPartyFlag,
           invAllocations: invAlloc,
+          fromInvAlloc: invAllocNodeSet.has(ln),
         };
       })
       .filter((l) => l.ledgerName && l.amountAbs > 0);
 
+    // Consolidate multiple item-level ACCOUNTINGALLOCATIONS.LIST lines targeting the exact same ledger so gross Sales/Purchase subtotal isn't fragmented
+    const parsedLedgerLines: RawLedgerLine[] = [];
+    const mergedInvAllocByKey = new Map<string, RawLedgerLine>();
+    for (const line of parsedLedgerLinesRaw) {
+      if (line.fromInvAlloc) {
+        const k = normalizeNameKey(line.ledgerName);
+        const prev = mergedInvAllocByKey.get(k);
+        if (prev) {
+          const netDr = Math.round(((prev.debit - prev.credit) + (line.debit - line.credit)) * 100) / 100;
+          prev.debit = netDr >= 0 ? netDr : 0;
+          prev.credit = netDr < 0 ? Math.abs(netDr) : 0;
+          prev.amountAbs = Math.round(Math.abs(netDr) * 100) / 100;
+        } else {
+          const clone = { ...line };
+          mergedInvAllocByKey.set(k, clone);
+          parsedLedgerLines.push(clone);
+        }
+      } else {
+        parsedLedgerLines.push(line);
+      }
+    }
+
     // Extract Inventory Lines (either direct ALLINVENTORYENTRIES.LIST or nested inside ledger entries)
-    const directInvNodes = [
-      ...getDirectChildrenByTag(vchEl, 'ALLINVENTORYENTRIES.LIST'),
-      ...getDirectChildrenByTag(vchEl, 'INVENTORYENTRIES.LIST'),
-    ];
     const nestedInvNodes = parsedLedgerLines.flatMap((l) => l.invAllocations);
     const rawInvNodes = directInvNodes.length > 0 ? directInvNodes : nestedInvNodes;
 
@@ -2251,6 +2403,7 @@ export function parseTallyXmlString(
         persistedView.includes('invoice voucher view') ||
         isInvoiceTag);
 
+    let fallbackToJournal = false;
     if (isSales || isPurchase || isCreditNote || isDebitNote) {
       // Deduplicate strictly against pre-existing records (when distinct GUID isn't set) + no-GUID within-XML series key
       const noGuidKey = `${vchTypeLow}|${vchNumber.trim().toLowerCase()}|${date}`;
@@ -2289,150 +2442,178 @@ export function parseTallyXmlString(
         else duplicateNotes++;
         return;
       }
-      if (!vchGuid) seenXmlNoGuidKeys.add(noGuidKey);
 
       // Shared extraction for invoice-style vouchers
       const expectPartyDebit = isSales || isDebitNote;
+      const isKnownPartyLedger = (l: RawLedgerLine) => {
+        const k = normalizeNameKey(l.ledgerName);
+        const grp = (ledgerGroupByKey.get(k) || '').toLowerCase();
+        return Boolean(
+          existingPartyByKey.get(k) ||
+            importedPartyByKey.get(k) ||
+            grp.includes('debtor') ||
+            grp.includes('creditor') ||
+            grp.includes('cash') ||
+            grp.includes('bank')
+        );
+      };
       const partyLine =
         parsedLedgerLines.find((l) => l.isPartyEntry) ||
         parsedLedgerLines.find(
           (l) => partyLedgerName && normalizeNameKey(l.ledgerName) === normalizeNameKey(partyLedgerName)
         ) ||
         parsedLedgerLines.find(
+          (l) => !classifyTaxLedger(l.ledgerName) && isKnownPartyLedger(l) && (expectPartyDebit ? l.debit > 0 : l.credit > 0)
+        ) ||
+        parsedLedgerLines.find(
           (l) => !classifyTaxLedger(l.ledgerName) && (expectPartyDebit ? l.debit > 0 : l.credit > 0)
         ) ||
         parsedLedgerLines.find((l) => !classifyTaxLedger(l.ledgerName));
 
-      const resolvedPartyName = partyLedgerName || partyLine?.ledgerName || 'Counter Party';
-      const party = resolveOrCreateParty(
-        resolvedPartyName,
-        partyGstin,
-        placeOfSupplyRaw,
-        defaultPartyType,
-        vchGstMeta.gstCategory
-      );
-
-      let cgstAmount = 0;
-      let sgstAmount = 0;
-      let igstAmount = 0;
-      let roundOffSigned = 0;
-      let invoiceLedgerDiscount = 0;
-      const nonTaxLedgerNames: string[] = [];
-      const nonTaxLines: RawLedgerLine[] = [];
-      const extraLedgerLines: ExtraInvoiceLedgerLine[] = [];
-
       const expectedLineNet = (l: RawLedgerLine) =>
         isSales || isDebitNote ? l.credit - l.debit : l.debit - l.credit;
 
-      parsedLedgerLines.forEach((l) => {
-        if (partyLine && l === partyLine) return;
-        const taxKind = classifyTaxLedger(l.ledgerName);
-        if (taxKind === 'CGST') {
-          cgstAmount += expectedLineNet(l);
-        } else if (taxKind === 'SGST') {
-          sgstAmount += expectedLineNet(l);
-        } else if (taxKind === 'IGST') {
-          igstAmount += expectedLineNet(l);
-        } else if (taxKind === 'ROUNDOFF') {
-          if (isCreditNote || isDebitNote) {
-            const roAcc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
+      const preliminaryNonTax = parsedLedgerLines.filter(
+        (l) => (!partyLine || l !== partyLine) && !classifyTaxLedger(l.ledgerName)
+      );
+      const hasPositivePrimaryCandidate = preliminaryNonTax.some((l) => expectedLineNet(l) > 0);
+      const isPartyOppositeSide = Boolean(
+        partyLine && (expectPartyDebit ? partyLine.credit > partyLine.debit : partyLine.debit > partyLine.credit)
+      );
+
+      // Reverse-sign invoice adjustments / unbilled accrual journals without positive revenue/expense side -> preserve exact Dr/Cr as JOURNAL
+      if (parsedLedgerLines.length >= 2 && (isPartyOppositeSide || (!hasPositivePrimaryCandidate && preliminaryNonTax.length > 0))) {
+        fallbackToJournal = true;
+      } else {
+        if (!vchGuid) seenXmlNoGuidKeys.add(noGuidKey);
+
+        const resolvedPartyName = partyLedgerName || partyLine?.ledgerName || 'Counter Party';
+        const party = resolveOrCreateParty(
+          resolvedPartyName,
+          partyGstin,
+          placeOfSupplyRaw,
+          defaultPartyType,
+          vchGstMeta.gstCategory
+        );
+
+        let cgstAmount = 0;
+        let sgstAmount = 0;
+        let igstAmount = 0;
+        let roundOffSigned = 0;
+        const nonTaxLedgerNames: string[] = [];
+        const nonTaxLines: RawLedgerLine[] = [];
+        const extraLedgerLines: ExtraInvoiceLedgerLine[] = [];
+
+        parsedLedgerLines.forEach((l) => {
+          if (partyLine && l === partyLine) return;
+          const taxKind = classifyTaxLedger(l.ledgerName);
+          if (taxKind === 'CGST') {
+            cgstAmount += expectedLineNet(l);
+          } else if (taxKind === 'SGST') {
+            sgstAmount += expectedLineNet(l);
+          } else if (taxKind === 'IGST') {
+            igstAmount += expectedLineNet(l);
+          } else if (taxKind === 'ROUNDOFF') {
+            if (isCreditNote || isDebitNote) {
+              const roAcc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
+              extraLedgerLines.push({
+                accountId: roAcc.id,
+                accountName: roAcc.name,
+                debit: l.debit,
+                credit: l.credit,
+              });
+            } else {
+              roundOffSigned += isSales ? l.credit - l.debit : l.debit - l.credit;
+            }
+          } else {
+            nonTaxLines.push(l);
+            nonTaxLedgerNames.push(l.ledgerName);
+          }
+        });
+
+        // If any tax sum became negative (unusual tax reversal inside invoice), push net to extraLedgerLines cleanly
+        const clampTaxOrExtra = (rawVal: number, accId: string, label: string): number => {
+          const rounded = Math.round(rawVal * 100) / 100;
+          if (rounded >= 0) return rounded;
+          const absNeg = Math.abs(rounded);
+          const onExpectedSideDebit = isSales || isDebitNote;
+          extraLedgerLines.push({
+            accountId: accId,
+            accountName: label,
+            debit: onExpectedSideDebit ? absNeg : 0,
+            credit: onExpectedSideDebit ? 0 : absNeg,
+          });
+          return 0;
+        };
+
+        const isInputSide = isPurchase || isDebitNote;
+        cgstAmount = clampTaxOrExtra(
+          cgstAmount,
+          isInputSide ? 'acc_itc_cgst' : 'acc_gst_cgst',
+          isInputSide ? 'Input Tax Credit - CGST' : 'Output GST Payable - CGST'
+        );
+        sgstAmount = clampTaxOrExtra(
+          sgstAmount,
+          isInputSide ? 'acc_itc_sgst' : 'acc_gst_sgst',
+          isInputSide ? 'Input Tax Credit - SGST' : 'Output GST Payable - SGST'
+        );
+        igstAmount = clampTaxOrExtra(
+          igstAmount,
+          isInputSide ? 'acc_itc_igst' : 'acc_gst_igst',
+          isInputSide ? 'Input Tax Credit - IGST' : 'Output GST Payable - IGST'
+        );
+
+        roundOffSigned = Math.round(roundOffSigned * 100) / 100;
+        const totalTax = Math.round((cgstAmount + sgstAmount + igstAmount) * 100) / 100;
+
+        // Pick primary accounting line strictly from positive expected-net lines (never discount/freight/opposite-side adjustments)
+        let primaryLine: RawLedgerLine | undefined;
+        const positiveNonTaxLines = nonTaxLines.filter((l) => expectedLineNet(l) > 0);
+        if (positiveNonTaxLines.length > 0) {
+          const preferredCat: AccountCategory = isSales || isCreditNote ? 'REVENUE' : 'EXPENSE';
+          const scored = positiveNonTaxLines.map((l) => {
+            const acc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
+            const lnameLow = l.ledgerName.toLowerCase();
+            const isAddOnCharge =
+              /freight|carriage|cartage|packing|loading|unloading|discount|rebate|courier|insurance/.test(lnameLow);
+            let rank = 0;
+            if (acc.id === 'acc_sales' || acc.id === 'acc_cogs') rank += 100;
+            if (
+              (isPurchase && lnameLow.includes('purchase')) ||
+              (isSales && lnameLow.includes('sales') && !lnameLow.includes('bills to make'))
+            ) {
+              rank += 60;
+            }
+            if (l.invAllocations.length > 0 || l.fromInvAlloc) rank += 50;
+            if (acc.category === preferredCat) rank += 30;
+            if (isAddOnCharge) rank -= 20;
+            return { line: l, rank, net: expectedLineNet(l) };
+          });
+          scored.sort((a, b) => b.rank - a.rank || b.net - a.net);
+          primaryLine = scored[0].line;
+        }
+
+        let primaryAccountId: string | undefined;
+        if (primaryLine) {
+          const primaryAcc = resolveAccountForEntry(primaryLine.ledgerName, primaryLine.debit > 0);
+          primaryAccountId = primaryAcc.id;
+          nonTaxLines.forEach((l) => {
+            if (l === primaryLine) return;
+            const acc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
             extraLedgerLines.push({
-              accountId: roAcc.id,
-              accountName: roAcc.name,
+              accountId: acc.id,
+              accountName: acc.name,
               debit: l.debit,
               credit: l.credit,
             });
-          } else {
-            roundOffSigned += isSales ? l.credit - l.debit : l.debit - l.credit;
-          }
-        } else if (taxKind === 'DISCOUNT') {
-          invoiceLedgerDiscount += isSales || isDebitNote ? l.debit - l.credit : l.credit - l.debit;
-        } else {
-          nonTaxLines.push(l);
-          nonTaxLedgerNames.push(l.ledgerName);
-        }
-      });
-
-      // If any tax sum became negative (unusual tax reversal inside invoice), push net to extraLedgerLines cleanly
-      const clampTaxOrExtra = (rawVal: number, accId: string, label: string): number => {
-        const rounded = Math.round(rawVal * 100) / 100;
-        if (rounded >= 0) return rounded;
-        const absNeg = Math.abs(rounded);
-        const onExpectedSideDebit = isSales || isDebitNote;
-        extraLedgerLines.push({
-          accountId: accId,
-          accountName: label,
-          debit: onExpectedSideDebit ? absNeg : 0,
-          credit: onExpectedSideDebit ? 0 : absNeg,
-        });
-        return 0;
-      };
-
-      const isInputSide = isPurchase || isDebitNote;
-      cgstAmount = clampTaxOrExtra(
-        cgstAmount,
-        isInputSide ? 'acc_itc_cgst' : 'acc_gst_cgst',
-        isInputSide ? 'Input Tax Credit - CGST' : 'Output GST Payable - CGST'
-      );
-      sgstAmount = clampTaxOrExtra(
-        sgstAmount,
-        isInputSide ? 'acc_itc_sgst' : 'acc_gst_sgst',
-        isInputSide ? 'Input Tax Credit - SGST' : 'Output GST Payable - SGST'
-      );
-      igstAmount = clampTaxOrExtra(
-        igstAmount,
-        isInputSide ? 'acc_itc_igst' : 'acc_gst_igst',
-        isInputSide ? 'Input Tax Credit - IGST' : 'Output GST Payable - IGST'
-      );
-
-      roundOffSigned = Math.round(roundOffSigned * 100) / 100;
-      const rawDiscountSigned = Math.round(invoiceLedgerDiscount * 100) / 100;
-      if (rawDiscountSigned < 0) {
-        const absExtraDisc = Math.abs(rawDiscountSigned);
-        const isCreditOnSalesOrDn = isSales || isDebitNote;
-        extraLedgerLines.push({
-          accountId: 'acc_discount_allowed',
-          accountName: 'Discount / Surcharge Adjustment',
-          debit: isCreditOnSalesOrDn ? 0 : absExtraDisc,
-          credit: isCreditOnSalesOrDn ? absExtraDisc : 0,
-        });
-      }
-      invoiceLedgerDiscount = Math.max(0, rawDiscountSigned);
-      const totalTax = Math.round((cgstAmount + sgstAmount + igstAmount) * 100) / 100;
-
-      // Pick primary accounting line (Sales / Purchase / CN / DN) and route all additional lines to extraLedgerLines
-      let primaryLine: RawLedgerLine | undefined;
-      if (nonTaxLines.length > 0) {
-        primaryLine =
-          nonTaxLines.find((l) => l.invAllocations.length > 0) ||
-          nonTaxLines.find((l) => {
-            const acc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
-            return acc.id === 'acc_sales' || acc.id === 'acc_cogs';
-          }) ||
-          [...nonTaxLines].sort((a, b) => b.amountAbs - a.amountAbs)[0];
-      }
-
-      let primaryAccountId: string | undefined;
-      if (primaryLine) {
-        const primaryAcc = resolveAccountForEntry(primaryLine.ledgerName, primaryLine.debit > 0);
-        primaryAccountId = primaryAcc.id;
-        nonTaxLines.forEach((l) => {
-          if (l === primaryLine) return;
-          const acc = resolveAccountForEntry(l.ledgerName, l.debit > 0);
-          extraLedgerLines.push({
-            accountId: acc.id,
-            accountName: acc.name,
-            debit: l.debit,
-            credit: l.credit,
           });
-        });
-      }
+        }
 
-      const nonTaxIncomeOrExpenseSubtotal = Math.round(
-        (primaryLine
-          ? Math.max(0, expectedLineNet(primaryLine))
-          : nonTaxLines.reduce((s, l) => s + expectedLineNet(l), 0)) * 100
-      ) / 100;
+        const nonTaxIncomeOrExpenseSubtotal = Math.round(
+          (primaryLine
+            ? Math.max(0, expectedLineNet(primaryLine))
+            : nonTaxLines.reduce((s, l) => s + expectedLineNet(l), 0)) * 100
+        ) / 100;
 
       // Duplicate check already completed above
 
@@ -2549,10 +2730,10 @@ export function parseTallyXmlString(
 
       const primaryNetFromLedger =
         primaryLine
-          ? Math.max(0, Math.round((expectedLineNet(primaryLine) - invoiceLedgerDiscount) * 100) / 100)
+          ? Math.max(0, Math.round(expectedLineNet(primaryLine) * 100) / 100)
           : undefined;
 
-      const totalDiscount = Math.round((lineDiscountsTotal + invoiceLedgerDiscount) * 100) / 100;
+      const totalDiscount = Math.round(lineDiscountsTotal * 100) / 100;
       const subtotal = Math.round(
         (primaryNetFromLedger !== undefined && partyLine
           ? primaryNetFromLedger + totalDiscount
@@ -2562,19 +2743,6 @@ export function parseTallyXmlString(
       ) / 100;
 
       const netTaxableSubtotal = Math.max(0, Math.round((subtotal - totalDiscount) * 100) / 100);
-
-      // Fold any invoice-level discount ledger proportionally into line discountPercent so edits stay consistent
-      if (invoiceItems.length > 0 && invoiceLedgerDiscount > 0 && rawInvNetSub > 0) {
-        const extraRatio = Math.min(1, invoiceLedgerDiscount / rawInvNetSub);
-        invoiceItems.forEach((line) => {
-          const gross = (Number(line.quantity) || 0) * (Number(line.rate) || 0);
-          if (gross > 0) {
-            const combinedPct = (1 - (1 - (line.discountPercent || 0) / 100) * (1 - extraRatio)) * 100;
-            line.discountPercent = Math.round(Math.min(100, Math.max(0, combinedPct)) * 100) / 100;
-            line.totalAmount = Math.round(gross * (1 - line.discountPercent / 100) * 100) / 100;
-          }
-        });
-      }
 
       // Distribute tax proportionally across net item values
       if (invoiceItems.length > 0 && netTaxableSubtotal > 0 && totalTax > 0) {
@@ -2770,16 +2938,19 @@ export function parseTallyXmlString(
         ...(vchGuid ? { externalGuid: vchGuid } : {}),
       });
       return;
+      }
     }
 
-    // Standard Accounting Vouchers: PAYMENT / RECEIPT / CONTRA / JOURNAL
+    // Standard Accounting Vouchers: PAYMENT / RECEIPT / CONTRA / JOURNAL (plus reverse-sign invoice adjustments)
     let mappedType: VoucherType = 'JOURNAL';
-    if (vchTypeLow.includes('payment')) mappedType = 'PAYMENT';
-    else if (vchTypeLow.includes('receipt')) mappedType = 'RECEIPT';
-    else if (vchTypeLow.includes('contra')) mappedType = 'CONTRA';
-    else if (vchTypeLow.includes('journal')) mappedType = 'JOURNAL';
-    else {
-      warnings.push(`Voucher #${vchNumber} (${vchTypeRaw}) mapped to JOURNAL.`);
+    if (!fallbackToJournal) {
+      if (vchTypeLow.includes('payment')) mappedType = 'PAYMENT';
+      else if (vchTypeLow.includes('receipt')) mappedType = 'RECEIPT';
+      else if (vchTypeLow.includes('contra')) mappedType = 'CONTRA';
+      else if (vchTypeLow.includes('journal')) mappedType = 'JOURNAL';
+      else {
+        warnings.push(`Voucher #${vchNumber} (${vchTypeRaw}) mapped to JOURNAL.`);
+      }
     }
 
     const vchNoGuidKey = `${mappedType}|${vchTypeLow}|${vchNumber.trim().toLowerCase()}|${date}`;
@@ -2837,10 +3008,20 @@ export function parseTallyXmlString(
       else entries[entries.length - 1].debit = Math.round((entries[entries.length - 1].debit + Math.abs(diff)) * 100) / 100;
     }
 
-    const matchedParty = partyLedgerName
+    const matchedPartyFromHeader = partyLedgerName
       ? existingPartyByKey.get(normalizeNameKey(partyLedgerName)) ||
         importedPartyByKey.get(normalizeNameKey(partyLedgerName))
       : undefined;
+    const matchedPartyFromLines = !matchedPartyFromHeader
+      ? parsedLedgerLines
+          .map(
+            (ln) =>
+              existingPartyByKey.get(normalizeNameKey(ln.ledgerName)) ||
+              importedPartyByKey.get(normalizeNameKey(ln.ledgerName))
+          )
+          .find(Boolean)
+      : undefined;
+    const matchedParty = matchedPartyFromHeader || matchedPartyFromLines;
 
     const totalAmount = Math.round(entries.reduce((s, e) => s + e.debit, 0) * 100) / 100;
 
