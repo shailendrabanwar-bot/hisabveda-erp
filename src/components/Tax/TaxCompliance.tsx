@@ -712,7 +712,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   };
 
   return (
-    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3 w-full md:overflow-hidden">
+    <div className="min-h-full overflow-y-auto pb-16 flex flex-col p-4 md:p-5 gap-3 w-full">
       {/* Top Header Banner */}
       <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg">
         <div>

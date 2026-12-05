@@ -864,6 +864,24 @@ export function resolveAccountClassification(
     };
   }
 
+  const clfAccNameLow = (acc.name || '').toLowerCase();
+  const clfMainGroupLow = (acc.mainGroup || '').toLowerCase();
+  const clfSubLow = (acc.subCategory || '').toLowerCase();
+  const isPurchaseAccountName =
+    (clfAccNameLow.includes('purchase') || clfMainGroupLow.includes('purchase') || clfSubLow.includes('purchase')) &&
+    !clfAccNameLow.includes('sales') &&
+    !clfAccNameLow.includes('discount received') &&
+    !clfAccNameLow.includes('interest');
+
+  if (isPurchaseAccountName) {
+    return {
+      category: 'EXPENSE',
+      nature: 'TRADING_EXPENSE',
+      isSuspense: false,
+      groupChain: [acc.mainGroup || acc.subCategory || 'Purchase Accounts'],
+    };
+  }
+
   const groupById = new Map<string, AccountGroup>();
   const groupByName = new Map<string, AccountGroup>();
   for (const g of accountGroups || []) {
@@ -1132,6 +1150,17 @@ export function isDirectExpenseLedger(
   acc?: Account | null,
   accountGroups?: AccountGroup[]
 ): boolean {
+  if (!acc) return false;
+  const nameLow = (acc.name || '').toLowerCase();
+  const mainLow = (acc.mainGroup || '').toLowerCase();
+  const subLow = (acc.subCategory || '').toLowerCase();
+  if (
+    (nameLow.includes('purchase') || mainLow.includes('purchase') || subLow.includes('purchase')) &&
+    !nameLow.includes('sales') &&
+    !nameLow.includes('discount received')
+  ) {
+    return true;
+  }
   const cls = resolveAccountClassification(acc, accountGroups);
   return cls.category === 'EXPENSE' && cls.nature === 'TRADING_EXPENSE';
 }
@@ -1144,6 +1173,17 @@ export function isDirectRevenueLedger(
   acc?: Account | null,
   accountGroups?: AccountGroup[]
 ): boolean {
+  if (!acc) return false;
+  const nameLow = (acc.name || '').toLowerCase();
+  const mainLow = (acc.mainGroup || '').toLowerCase();
+  const subLow = (acc.subCategory || '').toLowerCase();
+  if (
+    (nameLow.includes('purchase') || mainLow.includes('purchase') || subLow.includes('purchase')) &&
+    !nameLow.includes('sales') &&
+    !nameLow.includes('discount received')
+  ) {
+    return false;
+  }
   const cls = resolveAccountClassification(acc, accountGroups);
   return cls.category === 'REVENUE' && cls.nature === 'TRADING_INCOME';
 }
