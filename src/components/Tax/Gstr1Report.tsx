@@ -125,33 +125,35 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   ];
 
   // Filter Active Invoices by Status and Selected Return Period
-  const activeInvoices = data.invoices.filter(inv => {
-    if (inv.status === 'CANCELLED') return false;
+  const activeInvoices = React.useMemo(() => {
+    return data.invoices.filter(inv => {
+      if (inv.status === 'CANCELLED') return false;
 
-    // If both frequency & FY are ALL, show everything
-    if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
+      // If both frequency & FY are ALL, show everything
+      if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
 
-    const { year, month } = parseInvoiceDate(inv.date);
-    const invFy = getInvoiceFy(year, month);
+      const { year, month } = parseInvoiceDate(inv.date);
+      const invFy = getInvoiceFy(year, month);
 
-    // If specific FY selected, invoice FY must match
-    if (selectedFy !== 'ALL' && invFy !== selectedFy) return false;
+      // If specific FY selected, invoice FY must match
+      if (selectedFy !== 'ALL' && invFy !== selectedFy) return false;
 
-    if (filingFrequency === 'ALL') return true;
+      if (filingFrequency === 'ALL') return true;
 
-    if (filingFrequency === 'MONTHLY') {
-      return month === selectedMonth;
-    }
+      if (filingFrequency === 'MONTHLY') {
+        return month === selectedMonth;
+      }
 
-    if (filingFrequency === 'QUARTERLY') {
-      if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
-      if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
-      if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
-      if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
-    }
+      if (filingFrequency === 'QUARTERLY') {
+        if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
+        if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
+        if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
+        if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
+      }
 
-    return true;
-  });
+      return true;
+    });
+  }, [data.invoices, filingFrequency, selectedFy, selectedMonth, selectedQuarter]);
 
   const getPeriodDisplayLabel = () => {
     if (filingFrequency === 'ALL' && selectedFy === 'ALL') {
@@ -208,22 +210,6 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     [activeInvoices, data.parties, data.company?.state]
   );
 
-  // Categorize Invoices according to GSTR-1 Return Tables (using live Party Master GSTIN)
-  const isInvoiceB2b = (inv: SalesInvoice) =>
-    resolveTransactionGstDetails(inv, data.parties, data.company?.state).isB2b;
-
-  const b2bInvoices = resolvedActiveInvoices.filter((i) => isInvoiceB2b(i));
-  const b2clInvoices = resolvedActiveInvoices.filter(
-    (i) => !isInvoiceB2b(i) && i.isInterState && i.grandTotal > 250000
-  );
-  const b2csInvoices = resolvedActiveInvoices.filter(
-    (i) => !isInvoiceB2b(i) && (!i.isInterState || i.grandTotal <= 250000)
-  );
-  const exportInvoices = resolvedActiveInvoices.filter((i) => i.invoiceType === 'EXPORT');
-  const nilInvoices = resolvedActiveInvoices.filter(
-    (i) => i.invoiceType === 'NIL_RATED' || i.invoiceType === 'EXEMPT'
-  );
-
   // Helper to sum taxes for an array of invoices
   const calculateTableTotals = (invList: SalesInvoice[]) => {
     let taxable = 0;
@@ -256,154 +242,252 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     };
   };
 
-  const b2bTotals = calculateTableTotals(b2bInvoices);
-  const b2clTotals = calculateTableTotals(b2clInvoices);
-  const b2csTotals = calculateTableTotals(b2csInvoices);
-  const exportTotals = calculateTableTotals(exportInvoices);
-  const nilTotals = calculateTableTotals(nilInvoices);
+  // Single-pass GSTR-1 invoice categorization, totals, and HSN aggregation
+  const {
+    b2bInvoices,
+    b2clInvoices,
+    b2csInvoices,
+    exportInvoices,
+    nilInvoices,
+    b2bTotals,
+    b2clTotals,
+    b2csTotals,
+    exportTotals,
+    nilTotals,
+    hsnList,
+    hsnB2bList,
+    hsnB2cList,
+    hsnTotals,
+  } = React.useMemo(() => {
+    const b2b: SalesInvoice[] = [];
+    const b2cl: SalesInvoice[] = [];
+    const b2cs: SalesInvoice[] = [];
+    const exp: SalesInvoice[] = [];
+    const nil: SalesInvoice[] = [];
+
+    type HsnRow = {
+      hsn: string;
+      desc: string;
+      uqc: string;
+      qty: number;
+      taxable: number;
+      igst: number;
+      cgst: number;
+      sgst: number;
+      cess: number;
+      totalTax: number;
+      totalVal: number;
+    };
+    const hsnSummaryMap = new Map<string, HsnRow>();
+    const hsnB2bMap = new Map<string, HsnRow>();
+    const hsnB2cMap = new Map<string, HsnRow>();
+
+    for (const inv of resolvedActiveInvoices) {
+      const isB2b = resolveTransactionGstDetails(inv, data.parties, data.company?.state).isB2b;
+      if (isB2b) {
+        b2b.push(inv);
+      } else if (inv.isInterState && inv.grandTotal > 250000) {
+        b2cl.push(inv);
+      } else {
+        b2cs.push(inv);
+      }
+      if (inv.invoiceType === 'EXPORT') exp.push(inv);
+      if (inv.invoiceType === 'NIL_RATED' || inv.invoiceType === 'EXEMPT') nil.push(inv);
+
+      const targetMap = isB2b ? hsnB2bMap : hsnB2cMap;
+      for (const item of inv.items) {
+        const code = item.hsnSacCode || '5909';
+        const lineTaxable = item.quantity * item.rate * (1 - (item.discountPercent || 0) / 100);
+        const lineTax = item.taxAmount || (lineTaxable * item.taxRate / 100);
+        const lineCess = item.cessAmount || 0;
+        const lineVal = lineTaxable + lineTax + lineCess;
+
+        let existing = hsnSummaryMap.get(code);
+        if (!existing) {
+          existing = {
+            hsn: code,
+            desc: item.itemName || 'Goods/Services',
+            uqc: (item.unit || 'NOS').toUpperCase(),
+            qty: 0,
+            taxable: 0,
+            igst: 0,
+            cgst: 0,
+            sgst: 0,
+            cess: 0,
+            totalTax: 0,
+            totalVal: 0
+          };
+          hsnSummaryMap.set(code, existing);
+        }
+        existing.qty += item.quantity;
+        existing.taxable += lineTaxable;
+        if (inv.isInterState) existing.igst += lineTax;
+        else { existing.cgst += lineTax / 2; existing.sgst += lineTax / 2; }
+        existing.cess += lineCess;
+        existing.totalTax += lineTax;
+        existing.totalVal += lineVal;
+
+        let existingSpecific = targetMap.get(code);
+        if (!existingSpecific) {
+          existingSpecific = {
+            hsn: code,
+            desc: item.itemName || 'Goods/Services',
+            uqc: (item.unit || 'NOS').toUpperCase(),
+            qty: 0,
+            taxable: 0,
+            igst: 0,
+            cgst: 0,
+            sgst: 0,
+            cess: 0,
+            totalTax: 0,
+            totalVal: 0
+          };
+          targetMap.set(code, existingSpecific);
+        }
+        existingSpecific.qty += item.quantity;
+        existingSpecific.taxable += lineTaxable;
+        if (inv.isInterState) existingSpecific.igst += lineTax;
+        else { existingSpecific.cgst += lineTax / 2; existingSpecific.sgst += lineTax / 2; }
+        existingSpecific.cess += lineCess;
+        existingSpecific.totalTax += lineTax;
+        existingSpecific.totalVal += lineVal;
+      }
+    }
+
+    const allHsn = Array.from(hsnSummaryMap.values());
+    let hsnTaxable = 0;
+    let hsnIgst = 0;
+    let hsnCgst = 0;
+    let hsnSgst = 0;
+    let hsnCess = 0;
+    let hsnTotalTax = 0;
+    let hsnGrandTotal = 0;
+    for (const h of allHsn) {
+      hsnTaxable += h.taxable;
+      hsnIgst += h.igst;
+      hsnCgst += h.cgst;
+      hsnSgst += h.sgst;
+      hsnCess += h.cess;
+      hsnTotalTax += h.totalTax;
+      hsnGrandTotal += h.totalVal;
+    }
+
+    return {
+      b2bInvoices: b2b,
+      b2clInvoices: b2cl,
+      b2csInvoices: b2cs,
+      exportInvoices: exp,
+      nilInvoices: nil,
+      b2bTotals: calculateTableTotals(b2b),
+      b2clTotals: calculateTableTotals(b2cl),
+      b2csTotals: calculateTableTotals(b2cs),
+      exportTotals: calculateTableTotals(exp),
+      nilTotals: calculateTableTotals(nil),
+      hsnList: allHsn,
+      hsnB2bList: Array.from(hsnB2bMap.values()),
+      hsnB2cList: Array.from(hsnB2cMap.values()),
+      hsnTotals: {
+        vchCount: allHsn.length,
+        taxable: hsnTaxable,
+        igst: hsnIgst,
+        cgst: hsnCgst,
+        sgst: hsnSgst,
+        cess: hsnCess,
+        totalTax: hsnTotalTax,
+        grandTotal: hsnGrandTotal,
+      },
+    };
+  }, [resolvedActiveInvoices, data.parties, data.company?.state]);
 
   // Filter & classify Credit / Debit Notes (Table 9B: CDNR & CDNUR)
-  const matchesSelectedPeriod = (dateStr?: string) => {
-    if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
-    const { year, month } = parseInvoiceDate(dateStr);
-    const fy = getInvoiceFy(year, month);
-    if (selectedFy !== 'ALL' && fy !== selectedFy) return false;
-    if (filingFrequency === 'ALL') return true;
-    if (filingFrequency === 'MONTHLY') return month === selectedMonth;
-    if (filingFrequency === 'QUARTERLY') {
-      if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
-      if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
-      if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
-      if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
-    }
-    return true;
-  };
+  const {
+    activeNotes,
+    cdnrNotes,
+    cdnurNotes,
+    cdnrTotals,
+    cdnurTotals
+  } = React.useMemo(() => {
+    const matchesSelectedPeriod = (dateStr?: string) => {
+      if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
+      const { year, month } = parseInvoiceDate(dateStr);
+      const fy = getInvoiceFy(year, month);
+      if (selectedFy !== 'ALL' && fy !== selectedFy) return false;
+      if (filingFrequency === 'ALL') return true;
+      if (filingFrequency === 'MONTHLY') return month === selectedMonth;
+      if (filingFrequency === 'QUARTERLY') {
+        if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
+        if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
+        if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
+        if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
+      }
+      return true;
+    };
 
-  const activeNotes = (data.debitCreditNotes || []).filter(n => matchesSelectedPeriod(n.date));
-  const cdnrNotes = activeNotes.filter(n =>
-    resolveTransactionGstDetails({ partyId: n.partyId, partyName: n.partyName, partyGstin: n.partyGstin }, data.parties, data.company?.state).isB2b
-  );
-  const cdnurNotes = activeNotes.filter(n => {
-    const gstDet = resolveTransactionGstDetails({ partyId: n.partyId, partyName: n.partyName, partyGstin: n.partyGstin }, data.parties, data.company?.state);
-    if (gstDet.isB2b) return false;
-    const isInter =
-      (Number(n.igstAmount) || 0) > 0 ||
-      resolveIsInterStateSupply({
-        companyGstin: data.company?.gstin,
-        companyState: data.company?.state,
-        companyStateCode: data.company?.stateCode,
-        partyGstin: gstDet.gstin || n.partyGstin,
-        partyState: gstDet.state,
-        partyStateCode: gstDet.stateCode,
+    const calculateNoteTotals = (notes: DebitCreditNote[]) => {
+      let taxable = 0;
+      let igst = 0;
+      let cgst = 0;
+      let sgst = 0;
+      let cess = 0;
+      let totalTax = 0;
+      let grandTotal = 0;
+      notes.forEach(n => {
+        taxable += Math.max(0, (n.subtotal || 0) - (n.totalDiscount || 0));
+        cgst += n.cgstAmount || 0;
+        sgst += n.sgstAmount || 0;
+        igst += n.igstAmount || 0;
+        cess += n.cessAmount || 0;
+        totalTax += n.totalTax || 0;
+        grandTotal += n.grandTotal || 0;
       });
-    return isInter && (Number(n.grandTotal) || 0) > 250000;
-  });
+      return { vchCount: notes.length, taxable, igst, cgst, sgst, cess, totalTax, grandTotal };
+    };
 
-  const calculateNoteTotals = (notes: DebitCreditNote[]) => {
-    let taxable = 0;
-    let igst = 0;
-    let cgst = 0;
-    let sgst = 0;
-    let cess = 0;
-    let totalTax = 0;
-    let grandTotal = 0;
-    notes.forEach(n => {
-      taxable += Math.max(0, (n.subtotal || 0) - (n.totalDiscount || 0));
-      cgst += n.cgstAmount || 0;
-      sgst += n.sgstAmount || 0;
-      igst += n.igstAmount || 0;
-      cess += n.cessAmount || 0;
-      totalTax += n.totalTax || 0;
-      grandTotal += n.grandTotal || 0;
-    });
-    return { vchCount: notes.length, taxable, igst, cgst, sgst, cess, totalTax, grandTotal };
-  };
+    const active = (data.debitCreditNotes || []).filter(n => matchesSelectedPeriod(n.date));
+    const cdnr: DebitCreditNote[] = [];
+    const cdnur: DebitCreditNote[] = [];
 
-  const cdnrTotals = calculateNoteTotals(cdnrNotes);
-  const cdnurTotals = calculateNoteTotals(cdnurNotes);
+    for (const n of active) {
+      const gstDet = resolveTransactionGstDetails(
+        { partyId: n.partyId, partyName: n.partyName, partyGstin: n.partyGstin },
+        data.parties,
+        data.company?.state
+      );
+      if (gstDet.isB2b) {
+        cdnr.push(n);
+      } else {
+        const isInter =
+          (Number(n.igstAmount) || 0) > 0 ||
+          resolveIsInterStateSupply({
+            companyGstin: data.company?.gstin,
+            companyState: data.company?.state,
+            companyStateCode: data.company?.stateCode,
+            partyGstin: gstDet.gstin || n.partyGstin,
+            partyState: gstDet.state,
+            partyStateCode: gstDet.stateCode,
+          });
+        if (isInter && (Number(n.grandTotal) || 0) > 250000) {
+          cdnur.push(n);
+        }
+      }
+    }
+
+    return {
+      activeNotes: active,
+      cdnrNotes: cdnr,
+      cdnurNotes: cdnur,
+      cdnrTotals: calculateNoteTotals(cdnr),
+      cdnurTotals: calculateNoteTotals(cdnur),
+    };
+  }, [data.debitCreditNotes, data.parties, data.company, filingFrequency, selectedFy, selectedMonth, selectedQuarter]);
 
   const [hsnFilter, setHsnFilter] = useState<'ALL' | 'B2B' | 'B2C'>('ALL');
 
-  // HSN Summary Maps (All, B2B, B2C)
-  const hsnSummaryMap = new Map<string, { hsn: string; desc: string; uqc: string; qty: number; taxable: number; igst: number; cgst: number; sgst: number; cess: number; totalTax: number; totalVal: number; }>();
-  const hsnB2bMap = new Map<string, { hsn: string; desc: string; uqc: string; qty: number; taxable: number; igst: number; cgst: number; sgst: number; cess: number; totalTax: number; totalVal: number; }>();
-  const hsnB2cMap = new Map<string, { hsn: string; desc: string; uqc: string; qty: number; taxable: number; igst: number; cgst: number; sgst: number; cess: number; totalTax: number; totalVal: number; }>();
-
-  resolvedActiveInvoices.forEach(inv => {
-    const isB2b = isInvoiceB2b(inv);
-    const targetMap = isB2b ? hsnB2bMap : hsnB2cMap;
-
-    inv.items.forEach(item => {
-      const code = item.hsnSacCode || '5909';
-      const lineTaxable = item.quantity * item.rate * (1 - (item.discountPercent || 0) / 100);
-      const lineTax = item.taxAmount || (lineTaxable * item.taxRate / 100);
-      const lineCess = item.cessAmount || 0;
-      const lineVal = lineTaxable + lineTax + lineCess;
-
-      // Update Combined
-      const existing = hsnSummaryMap.get(code) || {
-        hsn: code,
-        desc: item.itemName || 'Goods/Services',
-        uqc: (item.unit || 'NOS').toUpperCase(),
-        qty: 0,
-        taxable: 0,
-        igst: 0,
-        cgst: 0,
-        sgst: 0,
-        cess: 0,
-        totalTax: 0,
-        totalVal: 0
-      };
-      existing.qty += item.quantity;
-      existing.taxable += lineTaxable;
-      if (inv.isInterState) existing.igst += lineTax;
-      else { existing.cgst += lineTax / 2; existing.sgst += lineTax / 2; }
-      existing.cess += lineCess;
-      existing.totalTax += lineTax;
-      existing.totalVal += lineVal;
-      hsnSummaryMap.set(code, existing);
-
-      // Update Specific (B2B or B2C)
-      const existingSpecific = targetMap.get(code) || {
-        hsn: code,
-        desc: item.itemName || 'Goods/Services',
-        uqc: (item.unit || 'NOS').toUpperCase(),
-        qty: 0,
-        taxable: 0,
-        igst: 0,
-        cgst: 0,
-        sgst: 0,
-        cess: 0,
-        totalTax: 0,
-        totalVal: 0
-      };
-      existingSpecific.qty += item.quantity;
-      existingSpecific.taxable += lineTaxable;
-      if (inv.isInterState) existingSpecific.igst += lineTax;
-      else { existingSpecific.cgst += lineTax / 2; existingSpecific.sgst += lineTax / 2; }
-      existingSpecific.cess += lineCess;
-      existingSpecific.totalTax += lineTax;
-      existingSpecific.totalVal += lineVal;
-      targetMap.set(code, existingSpecific);
-    });
-  });
-
-  const hsnList = Array.from(hsnSummaryMap.values());
-  const hsnB2bList = Array.from(hsnB2bMap.values());
-  const hsnB2cList = Array.from(hsnB2cMap.values());
-  const hsnTotals = {
-    vchCount: hsnList.length,
-    taxable: hsnList.reduce((acc, h) => acc + h.taxable, 0),
-    igst: hsnList.reduce((acc, h) => acc + h.igst, 0),
-    cgst: hsnList.reduce((acc, h) => acc + h.cgst, 0),
-    sgst: hsnList.reduce((acc, h) => acc + h.sgst, 0),
-    cess: hsnList.reduce((acc, h) => acc + h.cess, 0),
-    totalTax: hsnList.reduce((acc, h) => acc + h.totalTax, 0),
-    grandTotal: hsnList.reduce((acc, h) => acc + h.totalVal, 0)
-  };
-
   // Document Summary (Table 13)
-  const cancelledInvoices = data.invoices.filter(i => i.status === 'CANCELLED');
+  const cancelledInvoices = React.useMemo(
+    () => data.invoices.filter(i => i.status === 'CANCELLED'),
+    [data.invoices]
+  );
   const docSummaryTotal = {
     vchCount: 1,
     taxable: b2bTotals.taxable + b2csTotals.taxable + b2clTotals.taxable,

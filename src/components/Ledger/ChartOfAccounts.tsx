@@ -26,7 +26,7 @@ import {
 import * as XLSX from 'xlsx';
 import { AppData, Account, AccountCategory, AccountGroup, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
-import { calculateAccountBalances, calculatePartyOutstanding } from '../../utils/accounting';
+import { calculateAccountBalances, calculateAllPartyOutstandings } from '../../utils/accounting';
 import { findDuplicateLedgersAndParties } from '../../utils/ledgerDeduplicator';
 import { printHtmlDocument } from '../../utils/printReport';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -82,7 +82,8 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
-  const balancesMap = calculateAccountBalances(data);
+  const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+  const partyOutstandingsMap = useMemo(() => calculateAllPartyOutstandings(data), [data]);
 
   const dupAudit = useMemo(() => findDuplicateLedgersAndParties(data), [data]);
 
@@ -175,14 +176,44 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
     return allGroups.filter(g => grpCategory === g.category);
   }, [allGroups, grpCategory]);
 
-  const filteredAccounts = data.accounts.filter(a => {
-    const matchesCat = selectedCategory === 'ALL' || a.category === selectedCategory;
-    const matchesSearch = a.name.toLowerCase().includes(search.toLowerCase()) || 
-                          a.code.includes(search) ||
-                          (a.mainGroup || '').toLowerCase().includes(search.toLowerCase()) ||
-                          a.subCategory.toLowerCase().includes(search.toLowerCase());
-    return matchesCat && matchesSearch;
-  });
+  const groupByKeyMap = useMemo(() => {
+    const map = new Map<string, AccountGroup>();
+    for (const g of allGroups) {
+      if (!map.has(g.name)) map.set(g.name, g);
+      if (!map.has(g.id)) map.set(g.id, g);
+    }
+    return map;
+  }, [allGroups]);
+
+  const customGroupIdSet = useMemo(
+    () => new Set((data.accountGroups || []).map(g => g.id)),
+    [data.accountGroups]
+  );
+
+  const { customerPartiesCount, vendorPartiesCount } = useMemo(() => {
+    let cust = 0;
+    let vend = 0;
+    for (const p of data.parties) {
+      if (p.type === 'CUSTOMER' || p.type === 'BOTH') cust++;
+      if (p.type === 'VENDOR' || p.type === 'BOTH') vend++;
+    }
+    return { customerPartiesCount: cust, vendorPartiesCount: vend };
+  }, [data.parties]);
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.toLowerCase();
+    return data.accounts.filter(a => {
+      const matchesCat = selectedCategory === 'ALL' || a.category === selectedCategory;
+      if (!matchesCat) return false;
+      if (!search) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.code.includes(search) ||
+        (a.mainGroup || '').toLowerCase().includes(q) ||
+        a.subCategory.toLowerCase().includes(q)
+      );
+    });
+  }, [data.accounts, selectedCategory, search]);
 
   // Group accounts by Main Group
   const groupedMap = useMemo(() => {
@@ -224,7 +255,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
     const tableBodyHtml = isCondensedPrint
       ? Array.from(groupedMap.entries()).map(([groupName, accs], idx) => {
-          const matchedGroupObj = allGroups.find(g => g.name === groupName || g.id === groupName);
+          const matchedGroupObj = groupByKeyMap.get(groupName);
           const grpCat = accs[0]?.category || matchedGroupObj?.category || 'EXPENSE';
           let openSigned = 0;
           let netSigned = 0;
@@ -328,7 +359,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
       'Current Dr/Cr'
     ];
     const groupRows: (string | number)[][] = Array.from(groupedMap.entries()).map(([groupName, accs]) => {
-      const matchedGroupObj = allGroups.find(g => g.name === groupName || g.id === groupName);
+      const matchedGroupObj = groupByKeyMap.get(groupName);
       const grpCat = accs[0]?.category || matchedGroupObj?.category || 'EXPENSE';
       let openSigned = 0;
       let netSigned = 0;
@@ -395,7 +426,14 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
           ? data.parties.filter(p => (p.type === 'CUSTOMER' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())))
           : data.parties.filter(p => (p.type === 'VENDOR' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())));
         partyList.forEach(p => {
-          const out = calculatePartyOutstanding(p, data);
+          const out = partyOutstandingsMap.get(p.id) || {
+            netBalance: Math.abs(p.openingBalance || 0),
+            balanceType: p.balanceType || 'DR',
+            signedBalance: 0,
+            totalInvoiced: 0,
+            totalPaid: 0,
+            pendingInvoicesCount: 0,
+          };
           ledgerRows.push([
             p.code,
             p.name,
@@ -726,7 +764,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
               </thead>
               <tbody className="divide-y divide-[var(--border-primary)]">
                 {Array.from(groupedMap.entries()).map(([groupName, accounts], idx) => {
-                  const matchedGroupObj = allGroups.find(g => g.name === groupName || g.id === groupName);
+                  const matchedGroupObj = groupByKeyMap.get(groupName);
                   const groupCategory = accounts[0]?.category || matchedGroupObj?.category || 'EXPENSE';
 
                   let openSigned = 0;
@@ -743,9 +781,9 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                   const isDebtorsGroup = grpLower.includes('debtor') || grpLower.includes('receivable');
                   const isCreditorsGroup = grpLower.includes('creditor') || grpLower.includes('payable');
                   const matchingPartiesCount = isDebtorsGroup
-                    ? data.parties.filter(p => p.type === 'CUSTOMER' || p.type === 'BOTH').length
+                    ? customerPartiesCount
                     : isCreditorsGroup
-                      ? data.parties.filter(p => p.type === 'VENDOR' || p.type === 'BOTH').length
+                      ? vendorPartiesCount
                       : 0;
 
                   return (
@@ -823,9 +861,9 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
       ) : (
       <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
         {Array.from(groupedMap.entries()).map(([groupName, accounts]) => {
-          const matchedGroupObj = allGroups.find(g => g.name === groupName || g.id === groupName);
+          const matchedGroupObj = groupByKeyMap.get(groupName);
           const groupCategory = accounts[0]?.category || matchedGroupObj?.category || 'EXPENSE';
-          const isCustomGroup = data.accountGroups?.some(g => g.id === matchedGroupObj?.id);
+          const isCustomGroup = Boolean(matchedGroupObj?.id && customGroupIdSet.has(matchedGroupObj.id));
           
           const groupTotalBalance = accounts.reduce((sum, acc) => {
             const b = balancesMap.get(acc.id);
@@ -1004,7 +1042,14 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       if (partyList.length === 0) return null;
 
                       return partyList.map(p => {
-                        const out = calculatePartyOutstanding(p, data);
+                        const out = partyOutstandingsMap.get(p.id) || {
+                          netBalance: Math.abs(p.openingBalance || 0),
+                          balanceType: p.balanceType || 'DR',
+                          signedBalance: 0,
+                          totalInvoiced: 0,
+                          totalPaid: 0,
+                          pendingInvoicesCount: 0,
+                        };
                         return (
                           <tr key={`party_${p.id}`} className="hover:bg-[var(--hover-surface)] transition bg-indigo-500/5">
                             <td className="p-3 font-mono font-bold text-emerald-500 pl-6">{p.code}</td>

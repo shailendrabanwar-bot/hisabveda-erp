@@ -37,6 +37,7 @@ import {
   ScanBarcode,
   MapPin
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
@@ -128,7 +129,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [search, setSearch] = useState(initialSearchQuery);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NEGATIVE_STOCK'>('ALL');
-  const [valuationMethod, setValuationMethod] = useState<ValuationMethod>('COST');
+  const [valuationMethod, setValuationMethod] = useState<ValuationMethod>('WAC');
+  const [valCategoryFilter, setValCategoryFilter] = useState<string>('ALL');
 
   // Selected item for Ledger / Movements view
   const [selectedLedgerItemId, setSelectedLedgerItemId] = useState<string>(() => data.items[0]?.id || '');
@@ -314,6 +316,101 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const valuationReport = useMemo(() => {
     return calculateInventoryValuationReport(data, valuationMethod);
   }, [data, valuationMethod]);
+
+  const filteredValuationRows = useMemo(() => {
+    if (valCategoryFilter === 'ALL') return valuationReport.items;
+    return valuationReport.items.filter(r => r.category === valCategoryFilter);
+  }, [valuationReport.items, valCategoryFilter]);
+
+  const valuationFilteredTotals = useMemo(() => {
+    return filteredValuationRows.reduce(
+      (acc, r) => {
+        acc.openQty += r.openingQty;
+        acc.openVal += r.openingValue;
+        acc.inQty += r.inwardQty;
+        acc.inVal += r.inwardValue;
+        acc.outQty += r.outwardQty;
+        acc.outVal += r.outwardValue;
+        acc.closeQty += r.currentStock;
+        acc.closeVal += r.valuationAmount;
+        acc.salesVal += r.salesValuationAmount;
+        return acc;
+      },
+      { openQty: 0, openVal: 0, inQty: 0, inVal: 0, outQty: 0, outVal: 0, closeQty: 0, closeVal: 0, salesVal: 0 }
+    );
+  }, [filteredValuationRows]);
+
+  const handleExportValuationExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const wsData: any[][] = [
+      [`Inventory Valuation Register (${valuationMethod}) - ${data.company.name}`],
+      [`Category: ${valCategoryFilter} | Currency: ${currency} | Items: ${filteredValuationRows.length}`],
+      [],
+      [
+        '#',
+        'Code',
+        'Item Name',
+        'Category / Group',
+        'HSN/SAC',
+        'Unit',
+        'Opening Qty',
+        'Opening Value',
+        'Inward Qty',
+        'Inward Value',
+        'Outward Qty',
+        'Outward Value',
+        'Closing Qty',
+        'Val. Rate',
+        'Valuation Amount',
+        'Sales Rate',
+        'Realizable Sales Value',
+        'Margin %',
+      ],
+      ...filteredValuationRows.map((r, idx) => [
+        idx + 1,
+        r.item.code || '',
+        r.item.name,
+        r.category,
+        r.item.hsnSacCode || '',
+        r.unit,
+        Math.round(r.openingQty * 1000) / 1000,
+        Math.round(r.openingValue * 100) / 100,
+        Math.round(r.inwardQty * 1000) / 1000,
+        Math.round(r.inwardValue * 100) / 100,
+        Math.round(r.outwardQty * 1000) / 1000,
+        Math.round(r.outwardValue * 100) / 100,
+        Math.round(r.currentStock * 1000) / 1000,
+        Math.round(r.effectiveRate * 100) / 100,
+        Math.round(r.valuationAmount * 100) / 100,
+        Math.round(r.salesRate * 100) / 100,
+        Math.round(r.salesValuationAmount * 100) / 100,
+        Math.round(r.profitMarginPercent * 10) / 10,
+      ]),
+      [
+        '',
+        '',
+        `GRAND TOTAL (${filteredValuationRows.length} Items)`,
+        '',
+        '',
+        '',
+        Math.round(valuationFilteredTotals.openQty * 1000) / 1000,
+        Math.round(valuationFilteredTotals.openVal * 100) / 100,
+        Math.round(valuationFilteredTotals.inQty * 1000) / 1000,
+        Math.round(valuationFilteredTotals.inVal * 100) / 100,
+        Math.round(valuationFilteredTotals.outQty * 1000) / 1000,
+        Math.round(valuationFilteredTotals.outVal * 100) / 100,
+        Math.round(valuationFilteredTotals.closeQty * 1000) / 1000,
+        '',
+        Math.round(valuationFilteredTotals.closeVal * 100) / 100,
+        '',
+        Math.round(valuationFilteredTotals.salesVal * 100) / 100,
+        '',
+      ],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    XLSX.utils.book_append_sheet(wb, ws, 'Valuation Register');
+    XLSX.writeFile(wb, `Inventory_Valuation_${valuationMethod}_${valCategoryFilter}.xlsx`);
+  };
 
   // Filtered Items for Main Table
   const filteredItems = useMemo(() => {
@@ -1754,90 +1851,139 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           {/* Detailed Valuation Table */}
           <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="shrink-0 p-3.5 px-4 border-b border-[var(--border-primary)] flex items-center justify-between">
+            <div className="shrink-0 p-3.5 px-4 border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-[var(--text-primary)] text-sm">
                   {isHindi ? 'विस्तृत इन्वेंटरी मूल्यांकन तालिका' : 'Comprehensive Inventory Valuation Register'}
                 </h4>
                 <p className="text-xs text-[var(--text-muted)]">
                   {isHindi 
-                    ? `पद्धति: ${valuationMethod} अनुसार कुल ${valuationReport.items.length} आइटम` 
-                    : `Evaluated using ${valuationMethod} for ${valuationReport.items.length} items`}
+                    ? `पद्धति: ${valuationMethod} अनुसार कुल ${filteredValuationRows.length} आइटम` 
+                    : `Evaluated using ${valuationMethod} for ${filteredValuationRows.length} items`}
                 </p>
               </div>
 
-              {perms.canExportData && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi)}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+              <div className="flex flex-wrap items-center gap-2">
+                {valuationReport.categories.length > 0 && (
+                  <select
+                    value={valCategoryFilter}
+                    onChange={(e) => setValCategoryFilter(e.target.value)}
+                    aria-label={isHindi ? 'श्रेणी फ़िल्टर' : 'Filter Category'}
+                    className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500"
                   >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'विवरण प्रिंट करें' : 'Print Statement'}</span>
-                  </button>
-                </div>
-              )}
+                    <option value="ALL">
+                      {isHindi ? `सभी श्रेणियां (${valuationReport.categories.length})` : `All Categories (${valuationReport.categories.length})`}
+                    </option>
+                    {valuationReport.categories.map((cat) => (
+                      <option key={cat.category} value={cat.category}>
+                        {cat.category} ({cat.itemsCount})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {perms.canExportData && (
+                  <>
+                    <button
+                      onClick={handleExportValuationExcel}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel'}</span>
+                    </button>
+                    <button
+                      onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi)}
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'विवरण प्रिंट करें' : 'Print Statement'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 min-h-0 overflow-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
                 <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
-                    <th className="py-3 px-4 w-12 text-center">#</th>
-                    <th className="py-3 px-4">{isHindi ? 'आइटम नाम & कोड' : 'Item Name & Code'}</th>
-                    <th className="py-3 px-3 text-center">{isHindi ? 'श्रेणी' : 'Category'}</th>
-                    <th className="py-3 px-3 text-center">{isHindi ? 'स्टॉक' : 'Stock'}</th>
+                    <th className="py-3 px-3 w-10 text-center">#</th>
+                    <th className="py-3 px-3 min-w-[180px]">{isHindi ? 'आइटम नाम & कोड' : 'Item Name & Code'}</th>
+                    <th className="py-3 px-3 text-left">{isHindi ? 'श्रेणी' : 'Group'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'प्रारंभिक (Opening)' : 'Opening'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'आवक (Inward)' : 'Inward'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'जावक (Outward)' : 'Outward'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'अंतिम मात्रा' : 'Closing Qty'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'मूल्यांकन दर' : 'Val. Rate'}</th>
-                    <th className="py-3 px-4 text-right">{isHindi ? 'कुल मूल्यांकन राशि' : 'Valuation Amount'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'बिक्री दर' : 'Sales Rate'}</th>
-                    <th className="py-3 px-4 text-right">{isHindi ? 'संभावित बिक्री मूल्य' : 'Realizable Sales Value'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'कुल मूल्यांकन' : 'Closing Value'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'बिक्री मूल्य' : 'Sales Value'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'मार्जिन %' : 'Margin %'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
-                  {valuationReport.items.map((row, idx) => (
+                  {filteredValuationRows.map((row, idx) => (
                     <tr key={row.item.id} className="hover:bg-[var(--hover-surface)] transition">
-                      <td className="py-2.5 px-4 text-center font-mono text-[var(--text-muted)] tabular-nums">{idx + 1}</td>
-                      <td className="py-2.5 px-4">
-                        <div className="font-bold text-[var(--text-primary)]">{row.item.name}</div>
-                        <div className="text-xs text-[var(--text-muted)] font-mono">{row.item.code || '-'} • HSN: {row.item.hsnSacCode || '-'}</div>
+                      <td className="py-2.5 px-3 text-center font-mono text-[var(--text-muted)] tabular-nums text-xs">{idx + 1}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-[var(--text-primary)] text-xs">{row.item.name}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] font-mono">{row.item.code || '-'} • HSN: {row.item.hsnSacCode || '-'}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-center text-[var(--text-secondary)]">{row.category}</td>
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums font-bold text-[var(--text-primary)]">
-                        {row.currentStock} {row.unit}
+                      <td className="py-2.5 px-3 text-xs text-[var(--text-secondary)]">{row.category}</td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs">
+                        <div>{row.openingQty !== 0 ? row.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-'}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{row.openingValue !== 0 ? formatCurrency(row.openingValue, currency) : '-'}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs">
+                        <div className="text-emerald-600">{row.inwardQty !== 0 ? `+${row.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{row.inwardValue !== 0 ? formatCurrency(row.inwardValue, currency) : '-'}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs">
+                        <div className="text-sky-600">{row.outwardQty !== 0 ? `-${row.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{row.outwardValue !== 0 ? formatCurrency(row.outwardValue, currency) : '-'}</div>
+                      </td>
+                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.currentStock < -0.0001 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
+                        {row.currentStock.toLocaleString('en-IN', { maximumFractionDigits: 3 })} {row.unit}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-[var(--text-primary)]">
                         {formatCurrency(row.effectiveRate, currency)}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-indigo-500">
+                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.valuationAmount < -0.005 ? 'text-rose-500' : 'text-indigo-500'}`}>
                         {formatCurrency(row.valuationAmount, currency)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        {formatCurrency(row.salesRate, currency)}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-500">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs text-emerald-500">
                         {formatCurrency(row.salesValuationAmount, currency)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-500 font-bold">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-emerald-500 font-bold">
                         {row.profitMarginPercent.toFixed(1)}%
                       </td>
                     </tr>
                   ))}
                   {/* Total Summary Row */}
-                  <tr className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
-                    <td colSpan={3} className="py-3.5 px-4 text-right uppercase tracking-wider text-xs">
-                      {isHindi ? 'कुल योग (Total):' : 'Grand Total:'}
+                  <tr className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)] text-xs">
+                    <td colSpan={3} className="py-3.5 px-3 text-right uppercase tracking-wider">
+                      {isHindi ? `कुल योग (${filteredValuationRows.length}):` : `Grand Total (${filteredValuationRows.length}):`}
                     </td>
-                    <td className="py-3.5 px-3 text-center font-mono tabular-nums text-indigo-500">
-                      {valuationReport.totalStockUnits}
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums">
+                      <div>{valuationFilteredTotals.openQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.openVal, currency)}</div>
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-600">
+                      <div>{valuationFilteredTotals.inQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.inVal, currency)}</div>
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-sky-600">
+                      <div>{valuationFilteredTotals.outQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.outVal, currency)}</div>
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500">
+                      {valuationFilteredTotals.closeQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                     </td>
                     <td></td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-indigo-500 text-sm">
-                      {formatCurrency(valuationReport.totalCostValuation, currency)}
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                      {formatCurrency(valuationFilteredTotals.closeVal, currency)}
                     </td>
-                    <td></td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-500 text-sm">
-                      {formatCurrency(valuationReport.totalSalesValuation, currency)}
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500 text-sm">
+                      {formatCurrency(valuationFilteredTotals.salesVal, currency)}
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500">
                       {valuationReport.overallProfitMarginPercent.toFixed(1)}%

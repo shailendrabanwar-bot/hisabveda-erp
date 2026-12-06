@@ -195,23 +195,53 @@ function normalizePartyLookupKey(name?: string): string {
   return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+const linkedPartyIndexCache = new WeakMap<
+  PartyMaster[],
+  {
+    len: number;
+    byId: Map<string, PartyMaster>;
+    byName: Map<string, PartyMaster>;
+    byGstin: Map<string, PartyMaster>;
+  }
+>();
+
+function getLinkedPartyIndex(parties: PartyMaster[]) {
+  const cached = linkedPartyIndexCache.get(parties);
+  if (cached && cached.len === parties.length) return cached;
+  const byId = new Map<string, PartyMaster>();
+  const byName = new Map<string, PartyMaster>();
+  const byGstin = new Map<string, PartyMaster>();
+  for (let i = 0; i < parties.length; i++) {
+    const p = parties[i];
+    if (p.id && !byId.has(p.id)) byId.set(p.id, p);
+    const nk = normalizePartyLookupKey(p.name);
+    if (nk && !byName.has(nk)) byName.set(nk, p);
+    const gk = normalizeGstin(p.gstin);
+    if (gk.length === 15 && !byGstin.has(gk)) byGstin.set(gk, p);
+  }
+  const index = { len: parties.length, byId, byName, byGstin };
+  linkedPartyIndexCache.set(parties, index);
+  return index;
+}
+
 export function findLinkedParty(
   ref: { partyId?: string; partyName?: string; partyGstin?: string },
   parties?: PartyMaster[]
 ): PartyMaster | undefined {
   if (!parties || parties.length === 0) return undefined;
+  const idx = getLinkedPartyIndex(parties);
   if (ref.partyId) {
-    const byId = parties.find((p) => p.id === ref.partyId);
+    const byId = idx.byId.get(ref.partyId);
     if (byId) return byId;
   }
   const nameKey = normalizePartyLookupKey(ref.partyName);
   if (nameKey) {
-    const byName = parties.find((p) => normalizePartyLookupKey(p.name) === nameKey);
+    const byName = idx.byName.get(nameKey);
     if (byName) return byName;
   }
   const gstinKey = normalizeGstin(ref.partyGstin);
   if (gstinKey.length === 15) {
-    return parties.find((p) => normalizeGstin(p.gstin) === gstinKey);
+    return idx.byGstin.get(gstinKey);
   }
   return undefined;
 }

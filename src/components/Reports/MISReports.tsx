@@ -27,12 +27,12 @@ import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../..
 import { formatCurrency } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import {
+  buildStockMovementSummaryMap,
   calculateAccountBalances,
-  calculatePartyOutstanding,
+  calculateAllPartyOutstandings,
   calculateClosingStock,
   getEffectiveAccountCategory,
   getEffectiveOpeningStock,
-  getItemClosingStockValue,
   isDirectExpenseLedger,
   isDirectRevenueLedger,
   mergeAccountsWithBalancesMap,
@@ -217,6 +217,18 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const company = data.company;
   const currency = company.currency;
   const cleanSearch = search.trim().toLowerCase();
+
+  const misBalancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+  const misPartyOutstandingsMap = useMemo(() => calculateAllPartyOutstandings(data), [data]);
+  const misStockMovementMap = useMemo(() => buildStockMovementSummaryMap(data), [data]);
+  const invoiceByBillId = useMemo(
+    () => new Map((data.invoices || []).map((i) => [`s_${i.id}`, i])),
+    [data.invoices]
+  );
+  const purchaseByBillId = useMemo(
+    () => new Map((data.purchaseInvoices || []).map((p) => [`p_${p.id}`, p])),
+    [data.purchaseInvoices]
+  );
 
   const hasPendingDateChanges = draftStartDate !== startDate || draftEndDate !== endDate;
 
@@ -664,7 +676,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     const creditNotes = debitCreditNotes.filter(n => n.type === 'CREDIT_NOTE');
     const debitNotes = debitCreditNotes.filter(n => n.type === 'DEBIT_NOTE');
 
-    const allMergedAccounts = mergeAccountsWithBalancesMap(data, calculateAccountBalances(data));
+    const allMergedAccounts = mergeAccountsWithBalancesMap(data, misBalancesMap);
     const accountsById = new Map<string, Account>(allMergedAccounts.map(a => [a.id, a]));
     const fallbackSalesAcc: Account = accountsById.get('acc_sales') || {
       id: 'acc_sales',
@@ -859,7 +871,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       totalOtherIncome,
       netProfit
     };
-  }, [salesInvoices, purchaseInvoices, debitCreditNotes, daybookVouchers, data]);
+  }, [salesInvoices, purchaseInvoices, debitCreditNotes, daybookVouchers, data, misBalancesMap]);
 
   // ============================================================================
   // EXCEL EXPORTS FOR ALL 8 REPORTS
@@ -892,7 +904,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       if (outstandingSubTab === 'PARTY_WISE') {
         const headers = ['Party Name', 'Type', 'GSTIN', 'Phone', 'Opening Balance', 'Opening Dr/Cr', 'Total Invoiced', 'Total Paid', 'Current Outstanding', 'Closing Dr/Cr'];
         const rows = filteredParties.map(p => {
-          const out = calculatePartyOutstanding(p, data);
+          const out = misPartyOutstandingsMap.get(p.id) || {
+            netBalance: Math.abs(p.openingBalance || 0),
+            balanceType: p.balanceType || 'DR',
+            signedBalance: 0,
+            totalInvoiced: 0,
+            totalPaid: 0,
+            pendingInvoicesCount: 0,
+          };
           return [
             p.name, p.type, p.gstin || '', p.phone || '',
             Number(p.openingBalance || 0), p.balanceType || 'DR',
@@ -919,7 +938,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       const rows = filteredItems.map(it => [
         it.code, it.name, it.category || 'General', it.hsnSacCode || '',
         Number(it.currentStock || 0), it.unit, Number(it.purchasePrice || 0), Number(it.salesPrice || 0),
-        Number(getItemClosingStockValue(it, data) || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
+        Number(misStockMovementMap.get(it.id)?.closingValue || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
       ]);
       exportToExcel('Stock_Inventory_Valuation_Report', headers, rows, 'Stock_Valuation');
     } else if (activeReport === 'PROFIT_LOSS') {
@@ -1035,7 +1054,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </thead>
             <tbody>
               ${filteredParties.map(p => {
-                const out = calculatePartyOutstanding(p, data);
+                const out = misPartyOutstandingsMap.get(p.id) || {
+                  netBalance: Math.abs(p.openingBalance || 0),
+                  balanceType: p.balanceType || 'DR',
+                  signedBalance: 0,
+                  totalInvoiced: 0,
+                  totalPaid: 0,
+                  pendingInvoicesCount: 0,
+                };
                 return `<tr>
                   <td><b>${p.name}</b></td><td>${p.type}</td><td>${p.phone || '-'}</td>
                   <td class="text-right font-mono">${formatCurrency(out.totalInvoiced, currency)}</td>
@@ -1095,12 +1121,12 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 <td class="font-mono">${it.code}</td><td><b>${it.name}</b></td><td>${it.category || 'General'}</td>
                 <td class="text-right font-mono"><b>${it.currentStock}</b></td><td>${it.unit}</td>
                 <td class="text-right font-mono">${formatCurrency(it.purchasePrice, currency)}</td>
-                <td class="text-right font-mono"><b>${formatCurrency(getItemClosingStockValue(it, data), currency)}</b></td>
+                <td class="text-right font-mono"><b>${formatCurrency(misStockMovementMap.get(it.id)?.closingValue || 0, currency)}</b></td>
               </tr>
             `).join('')}
           </tbody>
         </table>`;
-      const totStock = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it, data), 0);
+      const totStock = filteredItems.reduce((s, it) => s + (misStockMovementMap.get(it.id)?.closingValue || 0), 0);
       handlePrintReport(
         isHindi ? 'स्टॉक इन्वेंटरी वैल्यूएशन रिपोर्ट' : 'Stock Inventory Valuation Report',
         tableHtml,
@@ -1178,7 +1204,17 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const daybookReceipts = daybookEntries.reduce((s, v) => s + v.cashInflow, 0);
   const daybookPayments = daybookEntries.reduce((s, v) => s + v.cashOutflow, 0);
 
-  const partySummaries = filteredParties.map(p => ({ party: p, out: calculatePartyOutstanding(p, data) }));
+  const partySummaries = filteredParties.map(p => ({
+    party: p,
+    out: misPartyOutstandingsMap.get(p.id) || {
+      netBalance: Math.abs(p.openingBalance || 0),
+      balanceType: p.balanceType || 'DR',
+      signedBalance: 0,
+      totalInvoiced: 0,
+      totalPaid: 0,
+      pendingInvoicesCount: 0,
+    },
+  }));
   const totalReceivableDR = partySummaries
     .filter(x => x.out.balanceType === 'DR')
     .reduce((s, x) => s + x.out.netBalance, 0);
@@ -1187,7 +1223,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     .reduce((s, x) => s + x.out.netBalance, 0);
 
   const stockTotalUnits = filteredItems.reduce((s, it) => s + (it.currentStock || 0), 0);
-  const stockCostValue = filteredItems.reduce((s, it) => s + getItemClosingStockValue(it, data), 0);
+  const stockCostValue = filteredItems.reduce((s, it) => s + (misStockMovementMap.get(it.id)?.closingValue || 0), 0);
   const stockSalesValue = filteredItems.reduce((s, it) => s + ((it.currentStock || 0) * (it.salesPrice || 0)), 0);
   const lowStockCount = filteredItems.filter(it => (it.currentStock || 0) <= (it.minStockLevel || 0)).length;
 
@@ -1940,7 +1976,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                             key={bill.id}
                             onClick={() => {
                               if (bill.kind === 'RECEIVABLE') {
-                                const rec = (data.invoices || []).find(i => `s_${i.id}` === bill.id);
+                                const rec = invoiceByBillId.get(bill.id);
                                 if (rec) {
                                   setDetailModalPayload({
                                     kind: 'TRANSACTION_DETAIL',
@@ -1950,7 +1986,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                                   });
                                 }
                               } else {
-                                const rec = (data.purchaseInvoices || []).find(p => `p_${p.id}` === bill.id);
+                                const rec = purchaseByBillId.get(bill.id);
                                 if (rec) {
                                   setDetailModalPayload({
                                     kind: 'TRANSACTION_DETAIL',
@@ -2179,7 +2215,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   ) : (
                     filteredItems.map((item) => {
                       const isLow = (item.currentStock || 0) <= (item.minStockLevel || 0);
-                      const itemVal = getItemClosingStockValue(item, data);
+                      const itemVal = misStockMovementMap.get(item.id)?.closingValue || 0;
                       return (
                         <tr
                           key={item.id}

@@ -15,6 +15,7 @@ import {
   isNonCurrentLiabilityLedger,
 } from './accounting';
 import { filterAppDataByFinancialYear } from './fiscalYear';
+import { calculateInventoryValuationReport } from './inventoryValuation';
 import { buildPeriodicFinancialBreakdown } from './periodicReports';
 import { createDefaultChartOfAccounts } from './storage';
 import { initialSampleData } from '../data/sampleData';
@@ -1791,6 +1792,42 @@ test('reconciles exact Opening Stock (zero-qty + Stock-in-Hand sub-groups), MS i
   assert.equal(auditFinal.balanceSheetDiff, 0);
   assert.equal(auditFinal.isZeroDifference, true);
 });
+
+test('Tally XML negative stock item without CLOSINGVALUE computes signed negative WAC instead of 0', () => {
+  const xml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <STOCKITEM NAME="MS Pipe 25mm">
+                <PARENT>MS PIPES</PARENT>
+                <BASEUNITS>MTR</BASEUNITS>
+                <OPENINGBALANCE>10 MTR</OPENINGBALANCE>
+                <OPENINGVALUE>-3000.00</OPENINGVALUE>
+                <CLOSINGBALANCE>-4 MTR</CLOSINGBALANCE>
+              </STOCKITEM>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+  const baseData = makeEmptyBaseData();
+  const res = parseTallyXmlString(xml, baseData, FULL_IMPORT_OPTS);
+  assert.equal(res.success, true);
+  const importedData = applyResultToAppData(baseData, res);
+  const pipe = importedData.items.find((i) => i.name === 'MS Pipe 25mm')!;
+  assert.ok(pipe);
+  assert.equal(pipe.openingStock, 10);
+  assert.equal(pipe.openingStockValue, 3000);
+  assert.equal(pipe.currentStock, -4);
+  assert.equal(pipe.closingStockValue, undefined);
+  // Weighted avg cost = 3000 / 10 = 300, closing = -4 * 300 = -1200
+  assert.equal(calculateClosingStock(importedData), -1200);
+  assert.equal(calculateInventoryValuationReport(importedData, 'WAC').totalCostValuation, -1200);
+});
+
 
 
 

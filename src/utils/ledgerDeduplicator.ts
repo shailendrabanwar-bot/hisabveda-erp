@@ -50,32 +50,59 @@ function canonicalTokens(name: string): string[] {
     .filter(t => t.length > 0);
 }
 
-/**
- * Levenshtein distance for fuzzy name similarity checking.
- */
-function levenshtein(a: string, b: string): number {
-  if (a === b) return 0;
-  if (!a.length) return b.length;
-  if (!b.length) return a.length;
+let _levRowA = new Int32Array(128);
+let _levRowB = new Int32Array(128);
 
-  const matrix: number[][] = [];
-  for (let i = 0; i <= a.length; i++) {
-    matrix[i] = [i];
+/**
+ * Levenshtein distance for fuzzy name similarity checking (zero-allocation two-row DP with optional maxDist early exit).
+ */
+function levenshtein(a: string, b: string, maxDist: number = 0x7fffffff): number {
+  if (a === b) return 0;
+  let m = a.length;
+  let n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  if (Math.abs(m - n) > maxDist) return maxDist + 1;
+
+  // Ensure n <= m so DP rows are minimal width
+  if (n > m) {
+    const tmpStr = a;
+    a = b;
+    b = tmpStr;
+    const tmpLen = m;
+    m = n;
+    n = tmpLen;
   }
-  for (let j = 0; j <= b.length; j++) {
-    matrix[0][j] = j;
+
+  if (_levRowA.length <= n) {
+    const cap = Math.max(n + 1, _levRowA.length * 2);
+    _levRowA = new Int32Array(cap);
+    _levRowB = new Int32Array(cap);
   }
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      matrix[i][j] = Math.min(
-        matrix[i - 1][j] + 1,
-        matrix[i][j - 1] + 1,
-        matrix[i - 1][j - 1] + cost
-      );
+
+  let prev = _levRowA;
+  let curr = _levRowB;
+  for (let j = 0; j <= n; j++) prev[j] = j;
+
+  for (let i = 1; i <= m; i++) {
+    const chA = a.charCodeAt(i - 1);
+    curr[0] = i;
+    let rowMin = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev[j - 1] + cost;
+      const val = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
     }
+    if (rowMin > maxDist) return maxDist + 1;
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
   }
-  return matrix[a.length][b.length];
+  return prev[n];
 }
 
 /**
@@ -167,159 +194,413 @@ function buildUsageCountMaps(data: AppData): {
 /**
  * Audits Chart of Accounts and Party Masters for exact and fuzzy duplicate ledgers.
  */
+interface PreparedNameMeta {
+  key: string;
+  tokJoined: string;
+  sortedTokensKey: string;
+  tokensLen: number;
+}
+
+function prepareNameMeta(name: string): PreparedNameMeta {
+  const key = canonicalLedgerKey(name);
+  if (!key) {
+    return { key: '', tokJoined: '', sortedTokensKey: '', tokensLen: 0 };
+  }
+  const tok = canonicalTokens(name);
+  const tokJoined = tok.length > 0 ? tok.join('') : '';
+  const sortedTokensKey = tok.length >= 2 ? [...tok].sort().join('|') : '';
+  return {
+    key,
+    tokJoined,
+    sortedTokensKey,
+    tokensLen: tok.length,
+  };
+}
+
+function computeSimilarityFromMeta(a: PreparedNameMeta, b: PreparedNameMeta): number {
+  if (!a.key || !b.key) return 0;
+  if (a.key === b.key) return 100;
+  if (a.tokJoined && b.tokJoined && a.tokJoined === b.tokJoined) {
+    return 98;
+  }
+
+  const maxLen = Math.max(a.key.length, b.key.length);
+  if (maxLen < 6) return 0;
+
+  if (
+    a.tokensLen >= 2 &&
+    b.tokensLen >= 2 &&
+    a.tokensLen === b.tokensLen &&
+    a.sortedTokensKey === b.sortedTokensKey
+  ) {
+    return 95;
+  }
+
+  // Edit distance cannot reach >= 88% if length delta exceeds maxAllowedDist
+  const maxAllowedDist = Math.floor(maxLen * 0.125);
+  if (Math.abs(a.key.length - b.key.length) > maxAllowedDist) {
+    return 0;
+  }
+
+  const dist = levenshtein(a.key, b.key, maxAllowedDist);
+  if (dist > maxAllowedDist) return 0;
+  return Math.round(((maxLen - dist) / maxLen) * 100);
+}
+
+function addToIndexBucket<K>(map: Map<K, number[]>, key: K, idx: number) {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+  list.push(idx);
+}
+
+function lowerBoundGreater(arr: number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (arr[mid] <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function collectFuzzyTrigramCandidates(
+  key: string,
+  trigramMap: Map<string, number[]>,
+  outSet: Set<number>,
+  minIdx: number,
+  visitedFlags: Uint8Array,
+  metas: PreparedNameMeta[]
+) {
+  const keyLen = key.length;
+  if (keyLen < 7) return;
+  const maxPossibleLen = Math.ceil(keyLen / 0.875);
+  const maxEdits = Math.max(1, Math.floor(maxPossibleLen * 0.125));
+  const numPos = keyLen - 2;
+  const probeLimit = Math.min(numPos, 3 * maxEdits + 1);
+
+  const scanBucket = (bucket: number[]) => {
+    const len = bucket.length;
+    if (len === 0 || bucket[len - 1] <= minIdx) return;
+    const start = len > 8 ? lowerBoundGreater(bucket, minIdx) : 0;
+    for (let b = start; b < len; b++) {
+      const j = bucket[b];
+      if (j <= minIdx || visitedFlags[j]) continue;
+      const candLen = metas[j].key.length;
+      const mx = keyLen > candLen ? keyLen : candLen;
+      if (Math.abs(keyLen - candLen) <= Math.floor(mx * 0.125)) {
+        outSet.add(j);
+      }
+    }
+  };
+
+  if (numPos <= probeLimit) {
+    for (let p = 0; p < numPos; p++) {
+      const bucket = trigramMap.get(key.slice(p, p + 3));
+      if (bucket) scanBucket(bucket);
+    }
+    return;
+  }
+
+  // Pick the 3*k + 1 rarest trigram positions without wrapper object allocations
+  const buckets: (number[] | undefined)[] = new Array(numPos);
+  const lengths = new Int32Array(numPos);
+  const order = new Int32Array(numPos);
+  for (let p = 0; p < numPos; p++) {
+    const bucket = trigramMap.get(key.slice(p, p + 3));
+    buckets[p] = bucket;
+    lengths[p] = bucket && bucket.length > 1 ? bucket.length : 0;
+    order[p] = p;
+  }
+  // Partial selection sort for top probeLimit smallest buckets
+  for (let i = 0; i < probeLimit; i++) {
+    let minPos = i;
+    let minLen = lengths[order[i]];
+    if (minLen > 0) {
+      for (let j = i + 1; j < numPos; j++) {
+        const curLen = lengths[order[j]];
+        if (curLen < minLen) {
+          minLen = curLen;
+          minPos = j;
+          if (minLen === 0) break;
+        }
+      }
+      if (minPos !== i) {
+        const tmp = order[i];
+        order[i] = order[minPos];
+        order[minPos] = tmp;
+      }
+    }
+    const bucket = buckets[order[i]];
+    if (bucket && lengths[order[i]] > 0) {
+      scanBucket(bucket);
+    }
+  }
+}
+
+/**
+ * Audits Chart of Accounts and Party Masters for exact and fuzzy duplicate ledgers.
+ */
 export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditReport {
   const { accCounts, partyCounts } = buildUsageCountMaps(data);
 
-  // 1. Inspect Accounts
+  // 1. Inspect Accounts (Indexed by category + exact key + token keys + 3-gram buckets)
   const accounts = (data.accounts || []).filter(a => !a.isGroup);
-  const visitedAccIds = new Set<string>();
+  const visitedAccFlags = new Uint8Array(accounts.length);
   const accountClusters: DuplicateLedgerCluster[] = [];
 
+  const accMetas = accounts.map(a => prepareNameMeta(a.name));
+  const accByCategory = new Map<string, number[]>();
   for (let i = 0; i < accounts.length; i++) {
-    const base = accounts[i];
-    if (visitedAccIds.has(base.id)) continue;
+    if (!accMetas[i].key) continue;
+    addToIndexBucket(accByCategory, accounts[i].category, i);
+  }
 
-    const baseKey = canonicalLedgerKey(base.name);
-    if (!baseKey) continue;
+  accByCategory.forEach(catIndices => {
+    if (catIndices.length < 2) return;
+    const keyMap = new Map<string, number[]>();
+    const tokJoinedMap = new Map<string, number[]>();
+    const sortedTokMap = new Map<string, number[]>();
+    const trigramMap = new Map<string, number[]>();
 
-    const group: Array<{ acc: Account; score: number }> = [{ acc: base, score: 100 }];
-    for (let j = i + 1; j < accounts.length; j++) {
-      const cand = accounts[j];
-      if (visitedAccIds.has(cand.id)) continue;
-
-      // Only group duplicates sharing the same accounting category (prevents merging Sales Income with Sales Expense)
-      if (cand.category !== base.category) continue;
-
-      const sim = computeNameSimilarity(base.name, cand.name);
-      if (sim >= 88) {
-        group.push({ acc: cand, score: sim });
+    for (let k = 0; k < catIndices.length; k++) {
+      const idx = catIndices[k];
+      const m = accMetas[idx];
+      addToIndexBucket(keyMap, m.key, idx);
+      if (m.tokJoined) addToIndexBucket(tokJoinedMap, m.tokJoined, idx);
+      if (m.tokensLen >= 2 && m.sortedTokensKey) addToIndexBucket(sortedTokMap, m.sortedTokensKey, idx);
+      if (m.key.length >= 7) {
+        const seenGrams = new Set<string>();
+        for (let p = 0; p <= m.key.length - 3; p++) {
+          const gram = m.key.slice(p, p + 3);
+          if (!seenGrams.has(gram)) {
+            seenGrams.add(gram);
+            addToIndexBucket(trigramMap, gram, idx);
+          }
+        }
       }
     }
 
-    if (group.length > 1) {
-      group.forEach(g => visitedAccIds.add(g.acc.id));
+    const candSet = new Set<number>();
+    for (let k = 0; k < catIndices.length; k++) {
+      const i = catIndices[k];
+      if (visitedAccFlags[i]) continue;
+      const base = accounts[i];
+      const baseMeta = accMetas[i];
+      if (!baseMeta.key) continue;
 
-      // Sort to select best primary ledger: System > Non-zero Opening > Higher Tx Usage > Shorter Clean Name
-      const sorted = [...group].sort((a, b) => {
-        if (Boolean(a.acc.isSystem) !== Boolean(b.acc.isSystem)) return a.acc.isSystem ? -1 : 1;
-        const aTx = accCounts.get(a.acc.id) || 0;
-        const bTx = accCounts.get(b.acc.id) || 0;
-        if (aTx !== bTx) return bTx - aTx;
-        const aOp = Math.abs(a.acc.openingBalance || 0) > 0 ? 1 : 0;
-        const bOp = Math.abs(b.acc.openingBalance || 0) > 0 ? 1 : 0;
-        if (aOp !== bOp) return bOp - aOp;
-        return a.acc.name.length - b.acc.name.length;
-      });
+      candSet.clear();
+      const kb = keyMap.get(baseMeta.key);
+      if (kb) for (const j of kb) if (j > i && !visitedAccFlags[j]) candSet.add(j);
+      if (baseMeta.tokJoined) {
+        const tb = tokJoinedMap.get(baseMeta.tokJoined);
+        if (tb) for (const j of tb) if (j > i && !visitedAccFlags[j]) candSet.add(j);
+      }
+      if (baseMeta.tokensLen >= 2 && baseMeta.sortedTokensKey) {
+        const sb = sortedTokMap.get(baseMeta.sortedTokensKey);
+        if (sb) for (const j of sb) if (j > i && !visitedAccFlags[j]) candSet.add(j);
+      }
+      collectFuzzyTrigramCandidates(baseMeta.key, trigramMap, candSet, i, visitedAccFlags, accMetas);
 
-      const primary = sorted[0].acc;
-      const dups = sorted.slice(1).map(s => s.acc);
-      const minScore = Math.min(...sorted.slice(1).map(s => s.score));
-      const isExact = minScore >= 98;
+      if (candSet.size === 0) continue;
+      const sortedCands = Array.from(candSet).sort((a, b) => a - b);
 
-      const txCounts: Record<string, number> = {};
-      sorted.forEach(s => {
-        txCounts[s.acc.id] = accCounts.get(s.acc.id) || 0;
-      });
+      const group: Array<{ idx: number; acc: Account; score: number }> = [{ idx: i, acc: base, score: 100 }];
+      for (let c = 0; c < sortedCands.length; c++) {
+        const j = sortedCands[c];
+        if (visitedAccFlags[j]) continue;
+        const sim = computeSimilarityFromMeta(baseMeta, accMetas[j]);
+        if (sim >= 88) {
+          group.push({ idx: j, acc: accounts[j], score: sim });
+        }
+      }
 
-      accountClusters.push({
-        clusterId: `dup_acc_${primary.id}`,
-        entityType: 'ACCOUNT',
-        matchType: isExact ? 'EXACT_NAME' : 'SIMILAR_NAME',
-        confidence: minScore,
-        reason: isExact
-          ? `Same ledger name/alias under ${primary.category} (${dups.map(d => `"${d.name}"`).join(', ')})`
-          : `Similar spelling (${minScore}% match) under ${primary.category}: ${dups.map(d => `"${d.name}"`).join(', ')}`,
-        reasonHindi: isExact
-          ? `${primary.category} श्रेणी में समान नाम वाले लेज़र मिले (${dups.map(d => `"${d.name}"`).join(', ')})`
-          : `${primary.category} श्रेणी में मिलते-जुलते नाम (${minScore}% मिलान): ${dups.map(d => `"${d.name}"`).join(', ')}`,
-        primaryAccount: primary,
-        duplicateAccounts: dups,
-        txCounts
-      });
+      if (group.length > 1) {
+        group.forEach(g => { visitedAccFlags[g.idx] = 1; });
+
+        // Sort to select best primary ledger: System > Higher Tx Usage > Non-zero Opening > Shorter Clean Name
+        const sorted = [...group].sort((a, b) => {
+          if (Boolean(a.acc.isSystem) !== Boolean(b.acc.isSystem)) return a.acc.isSystem ? -1 : 1;
+          const aTx = accCounts.get(a.acc.id) || 0;
+          const bTx = accCounts.get(b.acc.id) || 0;
+          if (aTx !== bTx) return bTx - aTx;
+          const aOp = Math.abs(a.acc.openingBalance || 0) > 0 ? 1 : 0;
+          const bOp = Math.abs(b.acc.openingBalance || 0) > 0 ? 1 : 0;
+          if (aOp !== bOp) return bOp - aOp;
+          return a.acc.name.length - b.acc.name.length;
+        });
+
+        const primary = sorted[0].acc;
+        const dups = sorted.slice(1).map(s => s.acc);
+        const minScore = Math.min(...sorted.slice(1).map(s => s.score));
+        const isExact = minScore >= 98;
+
+        const txCounts: Record<string, number> = {};
+        sorted.forEach(s => {
+          txCounts[s.acc.id] = accCounts.get(s.acc.id) || 0;
+        });
+
+        accountClusters.push({
+          clusterId: `dup_acc_${primary.id}`,
+          entityType: 'ACCOUNT',
+          matchType: isExact ? 'EXACT_NAME' : 'SIMILAR_NAME',
+          confidence: minScore,
+          reason: isExact
+            ? `Same ledger name/alias under ${primary.category} (${dups.map(d => `"${d.name}"`).join(', ')})`
+            : `Similar spelling (${minScore}% match) under ${primary.category}: ${dups.map(d => `"${d.name}"`).join(', ')}`,
+          reasonHindi: isExact
+            ? `${primary.category} श्रेणी में समान नाम वाले लेज़र मिले (${dups.map(d => `"${d.name}"`).join(', ')})`
+            : `${primary.category} श्रेणी में मिलते-जुलते नाम (${minScore}% मिलान): ${dups.map(d => `"${d.name}"`).join(', ')}`,
+          primaryAccount: primary,
+          duplicateAccounts: dups,
+          txCounts
+        });
+      }
     }
-  }
+  });
 
   // 2. Inspect Parties (Customers & Vendors)
   const parties = data.parties || [];
-  const visitedPartyIds = new Set<string>();
+  const visitedPartyFlags = new Uint8Array(parties.length);
   const partyClusters: DuplicateLedgerCluster[] = [];
 
-  for (let i = 0; i < parties.length; i++) {
-    const base = parties[i];
-    if (visitedPartyIds.has(base.id)) continue;
+  if (parties.length > 1) {
+    const partyMetas = parties.map(p => prepareNameMeta(p.name));
+    const partyGstins = parties.map(p => (p.gstin || '').toUpperCase().trim());
 
-    const baseKey = canonicalLedgerKey(base.name);
-    const baseGstin = (base.gstin || '').toUpperCase().trim();
-    const hasValidBaseGstin = baseGstin.length === 15;
+    const keyMap = new Map<string, number[]>();
+    const tokJoinedMap = new Map<string, number[]>();
+    const sortedTokMap = new Map<string, number[]>();
+    const gstinMap = new Map<string, number[]>();
+    const trigramMap = new Map<string, number[]>();
 
-    const group: Array<{ party: PartyMaster; score: number; byGstin: boolean }> = [
-      { party: base, score: 100, byGstin: false }
-    ];
-
-    for (let j = i + 1; j < parties.length; j++) {
-      const cand = parties[j];
-      if (visitedPartyIds.has(cand.id)) continue;
-
-      const candGstin = (cand.gstin || '').toUpperCase().trim();
-      const gstinMatch = hasValidBaseGstin && candGstin.length === 15 && candGstin === baseGstin;
-      const sim = baseKey ? computeNameSimilarity(base.name, cand.name) : 0;
-
-      // Do not falsely merge two parties with completely different valid 15-digit GSTINs
-      if (!gstinMatch && hasValidBaseGstin && candGstin.length === 15 && candGstin !== baseGstin) {
-        continue;
+    for (let i = 0; i < parties.length; i++) {
+      const m = partyMetas[i];
+      if (m.key) {
+        addToIndexBucket(keyMap, m.key, i);
+        if (m.tokJoined) addToIndexBucket(tokJoinedMap, m.tokJoined, i);
+        if (m.tokensLen >= 2 && m.sortedTokensKey) addToIndexBucket(sortedTokMap, m.sortedTokensKey, i);
+        if (m.key.length >= 7) {
+          const seenGrams = new Set<string>();
+          for (let p = 0; p <= m.key.length - 3; p++) {
+            const gram = m.key.slice(p, p + 3);
+            if (!seenGrams.has(gram)) {
+              seenGrams.add(gram);
+              addToIndexBucket(trigramMap, gram, i);
+            }
+          }
+        }
       }
-
-      if (gstinMatch || sim >= 88) {
-        group.push({ party: cand, score: gstinMatch ? 100 : sim, byGstin: gstinMatch });
+      if (partyGstins[i].length === 15) {
+        addToIndexBucket(gstinMap, partyGstins[i], i);
       }
     }
 
-    if (group.length > 1) {
-      group.forEach(g => visitedPartyIds.add(g.party.id));
+    const candSet = new Set<number>();
+    for (let i = 0; i < parties.length; i++) {
+      if (visitedPartyFlags[i]) continue;
+      const base = parties[i];
 
-      const sorted = [...group].sort((a, b) => {
-        const aG = (a.party.gstin || '').length === 15 ? 1 : 0;
-        const bG = (b.party.gstin || '').length === 15 ? 1 : 0;
-        if (aG !== bG) return bG - aG;
-        const aTx = partyCounts.get(a.party.id) || 0;
-        const bTx = partyCounts.get(b.party.id) || 0;
-        if (aTx !== bTx) return bTx - aTx;
-        const aOp = Math.abs(a.party.openingBalance || 0) > 0 ? 1 : 0;
-        const bOp = Math.abs(b.party.openingBalance || 0) > 0 ? 1 : 0;
-        if (aOp !== bOp) return bOp - aOp;
-        return a.party.name.length - b.party.name.length;
-      });
+      const baseMeta = partyMetas[i];
+      const baseGstin = partyGstins[i];
+      const hasValidBaseGstin = baseGstin.length === 15;
+      if (!baseMeta.key && !hasValidBaseGstin) continue;
 
-      const primary = sorted[0].party;
-      const dups = sorted.slice(1).map(s => s.party);
-      const anyGstin = sorted.some(s => s.byGstin);
-      const minScore = Math.min(...sorted.slice(1).map(s => s.score));
-      const isExact = minScore >= 98;
+      candSet.clear();
+      if (hasValidBaseGstin) {
+        const gb = gstinMap.get(baseGstin);
+        if (gb) for (const j of gb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
+      }
+      if (baseMeta.key) {
+        const kb = keyMap.get(baseMeta.key);
+        if (kb) for (const j of kb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
+        if (baseMeta.tokJoined) {
+          const tb = tokJoinedMap.get(baseMeta.tokJoined);
+          if (tb) for (const j of tb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
+        }
+        if (baseMeta.tokensLen >= 2 && baseMeta.sortedTokensKey) {
+          const sb = sortedTokMap.get(baseMeta.sortedTokensKey);
+          if (sb) for (const j of sb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
+        }
+        collectFuzzyTrigramCandidates(baseMeta.key, trigramMap, candSet, i, visitedPartyFlags, partyMetas);
+      }
 
-      const txCounts: Record<string, number> = {};
-      sorted.forEach(s => {
-        txCounts[s.party.id] = partyCounts.get(s.party.id) || 0;
-      });
+      if (candSet.size === 0) continue;
+      const sortedCands = Array.from(candSet).sort((a, b) => a - b);
 
-      partyClusters.push({
-        clusterId: `dup_pty_${primary.id}`,
-        entityType: 'PARTY',
-        matchType: anyGstin ? 'GSTIN_MATCH' : isExact ? 'EXACT_NAME' : 'SIMILAR_NAME',
-        confidence: anyGstin ? 100 : minScore,
-        reason: anyGstin
-          ? `Same 15-digit GSTIN (${primary.gstin}) across ${sorted.length} parties`
-          : isExact
-          ? `Exact canonical party name match (${dups.map(d => `"${d.name}"`).join(', ')})`
-          : `Similar party spelling (${minScore}% match): ${dups.map(d => `"${d.name}"`).join(', ')}`,
-        reasonHindi: anyGstin
-          ? `एक ही GSTIN (${primary.gstin}) पर ${sorted.length} डुप्लीकेट पार्टी मिलीं`
-          : isExact
-          ? `समान नाम वाली डुप्लीकेट पार्टी (${dups.map(d => `"${d.name}"`).join(', ')})`
-          : `मिलते-जुलते पार्टी नाम (${minScore}% मिलान): ${dups.map(d => `"${d.name}"`).join(', ')}`,
-        primaryParty: primary,
-        duplicateParties: dups,
-        txCounts
-      });
+      const group: Array<{ idx: number; party: PartyMaster; score: number; byGstin: boolean }> = [
+        { idx: i, party: base, score: 100, byGstin: false }
+      ];
+
+      for (let c = 0; c < sortedCands.length; c++) {
+        const j = sortedCands[c];
+        if (visitedPartyFlags[j]) continue;
+        const cand = parties[j];
+
+        const candGstin = partyGstins[j];
+        const gstinMatch = hasValidBaseGstin && candGstin.length === 15 && candGstin === baseGstin;
+
+        // Do not falsely merge two parties with completely different valid 15-digit GSTINs
+        if (!gstinMatch && hasValidBaseGstin && candGstin.length === 15 && candGstin !== baseGstin) {
+          continue;
+        }
+
+        const sim = baseMeta.key ? computeSimilarityFromMeta(baseMeta, partyMetas[j]) : 0;
+        if (gstinMatch || sim >= 88) {
+          group.push({ idx: j, party: cand, score: gstinMatch ? 100 : sim, byGstin: gstinMatch });
+        }
+      }
+
+      if (group.length > 1) {
+        group.forEach(g => { visitedPartyFlags[g.idx] = 1; });
+
+        const sorted = [...group].sort((a, b) => {
+          const aG = (a.party.gstin || '').length === 15 ? 1 : 0;
+          const bG = (b.party.gstin || '').length === 15 ? 1 : 0;
+          if (aG !== bG) return bG - aG;
+          const aTx = partyCounts.get(a.party.id) || 0;
+          const bTx = partyCounts.get(b.party.id) || 0;
+          if (aTx !== bTx) return bTx - aTx;
+          const aOp = Math.abs(a.party.openingBalance || 0) > 0 ? 1 : 0;
+          const bOp = Math.abs(b.party.openingBalance || 0) > 0 ? 1 : 0;
+          if (aOp !== bOp) return bOp - aOp;
+          return a.party.name.length - b.party.name.length;
+        });
+
+        const primary = sorted[0].party;
+        const dups = sorted.slice(1).map(s => s.party);
+        const anyGstin = sorted.some(s => s.byGstin);
+        const minScore = Math.min(...sorted.slice(1).map(s => s.score));
+        const isExact = minScore >= 98;
+
+        const txCounts: Record<string, number> = {};
+        sorted.forEach(s => {
+          txCounts[s.party.id] = partyCounts.get(s.party.id) || 0;
+        });
+
+        partyClusters.push({
+          clusterId: `dup_pty_${primary.id}`,
+          entityType: 'PARTY',
+          matchType: anyGstin ? 'GSTIN_MATCH' : isExact ? 'EXACT_NAME' : 'SIMILAR_NAME',
+          confidence: anyGstin ? 100 : minScore,
+          reason: anyGstin
+            ? `Same 15-digit GSTIN (${primary.gstin}) across ${sorted.length} parties`
+            : isExact
+            ? `Exact canonical party name match (${dups.map(d => `"${d.name}"`).join(', ')})`
+            : `Similar party spelling (${minScore}% match): ${dups.map(d => `"${d.name}"`).join(', ')}`,
+          reasonHindi: anyGstin
+            ? `एक ही GSTIN (${primary.gstin}) पर ${sorted.length} डुप्लीकेट पार्टी मिलीं`
+            : isExact
+            ? `समान नाम वाली डुप्लीकेट पार्टी (${dups.map(d => `"${d.name}"`).join(', ')})`
+            : `मिलते-जुलते पार्टी नाम (${minScore}% मिलान): ${dups.map(d => `"${d.name}"`).join(', ')}`,
+          primaryParty: primary,
+          duplicateParties: dups,
+          txCounts
+        });
+      }
     }
   }
 

@@ -35,7 +35,7 @@ import {
 } from '../../utils/tallyXmlImporter';
 import { getFinancialYearRange, getFinancialYearStartForDate } from '../../utils/fiscalYear';
 import { findDuplicateLedgersAndParties } from '../../utils/ledgerDeduplicator';
-import { getItemClosingStockValue } from '../../utils/accounting';
+import { buildInwardPurchaseStatsMap, getItemClosingStockValue } from '../../utils/accounting';
 import { PreImportSnapshot } from '../../utils/storage';
 
 interface TallyXmlImporterProps {
@@ -175,9 +175,12 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
 
   const previewInventoryValue = useMemo(() => {
     if (!parsedResult) return 0;
-    const previewAppData = { items: parsedResult.items, purchaseInvoices: parsedResult.purchaseInvoices } as any;
+    const previewLookup = buildInwardPurchaseStatsMap({
+      items: parsedResult.items,
+      purchaseInvoices: parsedResult.purchaseInvoices
+    } as any);
     return parsedResult.items.reduce(
-      (sum, it) => sum + getItemClosingStockValue(it, previewAppData),
+      (sum, it) => sum + getItemClosingStockValue(it, previewLookup),
       0
     );
   }, [parsedResult]);

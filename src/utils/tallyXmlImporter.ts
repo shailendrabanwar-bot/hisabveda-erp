@@ -1826,8 +1826,8 @@ export function parseTallyXmlString(
           qtyDelta: 0,
         };
         if (opQty !== 0 && (existingMaster.openingStock || 0) === 0) prevUpd.openingStock = opQty;
-        if (Math.abs(signedOpVal) > 0 || isNegativeOpStock) prevUpd.openingStockValue = Math.round(signedOpVal * 100) / 100;
-        if (Math.abs(signedClVal) > 0 || isNegativeStock) prevUpd.closingStockValue = Math.round(signedClVal * 100) / 100;
+        if (Math.abs(signedOpVal) > 0.001) prevUpd.openingStockValue = Math.round(signedOpVal * 100) / 100;
+        if (Math.abs(signedClVal) > 0.001) prevUpd.closingStockValue = Math.round(signedClVal * 100) / 100;
         if (hasExplicitClQty) prevUpd.importedClosingQty = clQty;
         if (purchasePrice > 0 && (existingMaster.purchasePrice || 0) === 0) prevUpd.purchasePrice = purchasePrice;
         existingItemUpdateMap.set(existingMaster.id, prevUpd);
@@ -1852,8 +1852,8 @@ export function parseTallyXmlString(
       taxRate,
       currentStock: initialCurrentStock,
       openingStock: openingQty,
-      ...(Math.abs(signedOpVal) > 0 || isNegativeOpStock ? { openingStockValue: Math.round(signedOpVal * 100) / 100 } : {}),
-      ...(Math.abs(signedClVal) > 0 || isNegativeStock ? { closingStockValue: Math.round(signedClVal * 100) / 100 } : {}),
+      ...(Math.abs(signedOpVal) > 0.001 ? { openingStockValue: Math.round(signedOpVal * 100) / 100 } : {}),
+      ...(Math.abs(signedClVal) > 0.001 ? { closingStockValue: Math.round(signedClVal * 100) / 100 } : {}),
       ...(hasExplicitClQty ? { importedClosingQty: clQty } : {}),
       ...(purchasePrice > 0 ? { importedPurchasePrice: purchasePrice } : {}),
       minStockLevel: 5,
@@ -3147,7 +3147,7 @@ export function parseTallyXmlString(
     if (metaInfo.hasExplicitClQty) {
       itm.currentStock = metaInfo.rawClQty;
       itm.importedClosingQty = metaInfo.rawClQty;
-      if (Math.abs(metaInfo.absClVal) > 0 || metaInfo.rawClQty < 0) {
+      if (Math.abs(metaInfo.absClVal) > 0.001) {
         itm.closingStockValue = Math.round(metaInfo.absClVal * 100) / 100;
       }
       if (metaInfo.derivedClRate > 0 && itm.purchasePrice <= 0) {

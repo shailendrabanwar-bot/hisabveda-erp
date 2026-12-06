@@ -29,8 +29,8 @@ import {
 import { formatCurrency } from '../../utils/storage';
 import {
   buildMonthlyLedgerSummary,
+  buildStockMovementSummaryMap,
   calculateAccountBalances,
-  getItemClosingStockValue,
   getSignedLedgerAmount,
   LedgerStatementRow,
   MonthlyLedgerSummaryRow,
@@ -169,6 +169,7 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
 }) => {
   const currency = data.company.currency || 'INR';
   const [search, setSearch] = useState('');
+  const [stockCategoryFilter, setStockCategoryFilter] = useState<string>('ALL');
   const [drillStack, setDrillStack] = useState<DrillStep[]>([{ kind: 'ROOT' }]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [groupViewMode, setGroupViewMode] = useState<'SUBGROUPS' | 'LEDGERS'>('SUBGROUPS');
@@ -189,6 +190,7 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
   useEffect(() => {
     setDrillStack([{ kind: 'ROOT' }]);
     setSearch('');
+    setStockCategoryFilter('ALL');
     setSelectedIndex(0);
     setGroupViewMode('SUBGROUPS');
     setExpandedSubGroups({});
@@ -232,47 +234,118 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
     });
   };
 
-  // Layer 1 Stock rows
+  const stockMovementMap = useMemo(() => {
+    if (payload.kind !== 'STOCK_VALUATION') return new Map();
+    return buildStockMovementSummaryMap(data);
+  }, [data, payload.kind]);
+
+  const stockCategories = useMemo(() => {
+    if (payload.kind !== 'STOCK_VALUATION') return [];
+    const set = new Set<string>();
+    (data.items || []).forEach((it) => {
+      const cat = (it.category || 'Uncategorized').trim() || 'Uncategorized';
+      set.add(cat);
+    });
+    return Array.from(set).sort();
+  }, [data.items, payload.kind]);
+
+  // Layer 1 Stock rows (Unified Tally WAC Opening / Inward / Outward / Closing)
   const stockRows = useMemo(() => {
     if (payload.kind !== 'STOCK_VALUATION') return [];
     const q = search.trim().toLowerCase();
     return (data.items || [])
       .map((it) => {
-        const qty =
-          payload.stockType === 'OPENING'
-            ? Number(it.openingStock) || 0
-            : Number(it.currentStock) || 0;
-        const val =
-          payload.stockType === 'OPENING'
-            ? it.openingStockValue !== undefined && Number(it.openingStockValue) !== 0
-              ? Number(it.openingStockValue)
-              : qty * (Number(it.purchasePrice) || 0)
-            : getItemClosingStockValue(it, data);
-        const effRate =
-          qty > 0 && val > 0 ? val / qty : Number(it.purchasePrice) || 0;
-        return { item: it, qty, rate: effRate, value: val };
+        const mv = stockMovementMap.get(it.id);
+        const cat = (it.category || 'Uncategorized').trim() || 'Uncategorized';
+        const unit = (it.unit || 'NOS').trim() || 'NOS';
+        const openingQty = mv ? mv.openingQty : Number(it.openingStock) || 0;
+        const openingValue = mv
+          ? mv.openingValue
+          : it.openingStockValue !== undefined && Number(it.openingStockValue) !== 0
+          ? Number(it.openingStockValue)
+          : openingQty * (Number(it.purchasePrice) || 0);
+        const inwardQty = mv ? mv.inwardQty : 0;
+        const inwardValue = mv ? mv.inwardValue : 0;
+        const outwardQty = mv ? mv.outwardQty : 0;
+        const outwardValue = mv ? mv.outwardValue : 0;
+        const closingQty = mv ? mv.closingQty : Number(it.currentStock) || 0;
+        const closingValue = mv ? mv.closingValue : 0;
+        const avgRate = mv
+          ? mv.avgRate
+          : Math.abs(openingQty) > 0.0001 && Math.abs(openingValue) > 0.01
+          ? Math.abs(openingValue / openingQty)
+          : Number(it.purchasePrice) || 0;
+
+        const isOpening = payload.stockType === 'OPENING';
+        const qty = isOpening ? openingQty : closingQty;
+        const value = isOpening ? openingValue : closingValue;
+        const rate = isOpening
+          ? Math.abs(openingQty) > 0.0001 && Math.abs(openingValue) > 0.01
+            ? Math.abs(openingValue / openingQty)
+            : Number(it.purchasePrice) || 0
+          : avgRate;
+
+        return {
+          item: it,
+          category: cat,
+          unit,
+          openingQty,
+          openingValue,
+          inwardQty,
+          inwardValue,
+          outwardQty,
+          outwardValue,
+          closingQty,
+          closingValue,
+          qty,
+          rate,
+          value,
+        };
       })
-      .filter((r) => Math.abs(r.qty) > 0.0001 || Math.abs(r.value) > 0.01)
+      .filter((r) => {
+        if (payload.stockType === 'OPENING') {
+          return Math.abs(r.openingQty) > 0.0001 || Math.abs(r.openingValue) > 0.01;
+        }
+        return (
+          Math.abs(r.openingQty) > 0.0001 ||
+          Math.abs(r.inwardQty) > 0.0001 ||
+          Math.abs(r.outwardQty) > 0.0001 ||
+          Math.abs(r.closingQty) > 0.0001 ||
+          Math.abs(r.value) > 0.01
+        );
+      })
+      .filter((r) => stockCategoryFilter === 'ALL' || r.category === stockCategoryFilter)
       .filter((r) => {
         if (!q) return true;
         return (
           r.item.name.toLowerCase().includes(q) ||
-          (r.item.category || '').toLowerCase().includes(q) ||
+          r.category.toLowerCase().includes(q) ||
           (r.item.hsnSacCode || '').toLowerCase().includes(q) ||
           (r.item.code || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.value - a.value);
-  }, [data.items, payload, search]);
+  }, [data.items, payload, search, stockCategoryFilter, stockMovementMap]);
 
-  const stockTotalQty = useMemo(
-    () => stockRows.reduce((s, r) => s + r.qty, 0),
-    [stockRows]
-  );
-  const stockTotalVal = useMemo(
-    () => stockRows.reduce((s, r) => s + r.value, 0),
-    [stockRows]
-  );
+  const stockTotals = useMemo(() => {
+    return stockRows.reduce(
+      (acc, r) => {
+        acc.openQty += r.openingQty;
+        acc.openVal += r.openingValue;
+        acc.inQty += r.inwardQty;
+        acc.inVal += r.inwardValue;
+        acc.outQty += r.outwardQty;
+        acc.outVal += r.outwardValue;
+        acc.closeQty += r.qty;
+        acc.closeVal += r.value;
+        return acc;
+      },
+      { openQty: 0, openVal: 0, inQty: 0, inVal: 0, outQty: 0, outVal: 0, closeQty: 0, closeVal: 0 }
+    );
+  }, [stockRows]);
+
+  const stockTotalQty = stockTotals.closeQty;
+  const stockTotalVal = stockTotals.closeVal;
 
   // Live balances map so Level 1 Group/Sub-Group rows refresh immediately after Level 4 edits
   const liveBalancesMap = useMemo(() => calculateAccountBalances(data), [data]);
@@ -693,11 +766,19 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
       });
     } else if (payload.kind === 'STOCK_VALUATION') {
       fileSlug = `${payload.stockType}_Stock_Breakdown`;
-      csv += 'Code,Item Name,Category,HSN/SAC,Quantity,Unit,Effective Cost Rate,Total Value\n';
-      stockRows.forEach((r) => {
-        csv += `"${r.item.code}","${r.item.name.replace(/"/g, '""')}","${(r.item.category || '').replace(/"/g, '""')}","${r.item.hsnSacCode || ''}",${r.qty.toFixed(3)},"${r.item.unit}",${r.rate.toFixed(4)},${r.value.toFixed(2)}\n`;
-      });
-      csv += `,,,TOTAL,${stockTotalQty.toFixed(3)},,,${stockTotalVal.toFixed(2)}\n`;
+      if (payload.stockType === 'OPENING') {
+        csv += 'Code,Item Name,Category,HSN/SAC,Opening Qty,Unit,Cost Rate,Opening Value\n';
+        stockRows.forEach((r) => {
+          csv += `"${r.item.code}","${r.item.name.replace(/"/g, '""')}","${r.category.replace(/"/g, '""')}","${r.item.hsnSacCode || ''}",${r.qty.toFixed(3)},"${r.unit}",${r.rate.toFixed(4)},${r.value.toFixed(2)}\n`;
+        });
+        csv += `,,,TOTAL,${stockTotalQty.toFixed(3)},,,${stockTotalVal.toFixed(2)}\n`;
+      } else {
+        csv += 'Code,Item Name,Category,HSN/SAC,Unit,Opening Qty,Opening Value,Inward Qty,Inward Value,Outward Qty,Outward Value,Closing Qty,Avg Cost Rate,Closing Value\n';
+        stockRows.forEach((r) => {
+          csv += `"${r.item.code}","${r.item.name.replace(/"/g, '""')}","${r.category.replace(/"/g, '""')}","${r.item.hsnSacCode || ''}","${r.unit}",${r.openingQty.toFixed(3)},${r.openingValue.toFixed(2)},${r.inwardQty.toFixed(3)},${r.inwardValue.toFixed(2)},${r.outwardQty.toFixed(3)},${r.outwardValue.toFixed(2)},${r.closingQty.toFixed(3)},${r.rate.toFixed(4)},${r.value.toFixed(2)}\n`;
+        });
+        csv += `,,,,TOTAL,${stockTotals.openQty.toFixed(3)},${stockTotals.openVal.toFixed(2)},${stockTotals.inQty.toFixed(3)},${stockTotals.inVal.toFixed(2)},${stockTotals.outQty.toFixed(3)},${stockTotals.outVal.toFixed(2)},${stockTotals.closeQty.toFixed(3)},,${stockTotals.closeVal.toFixed(2)}\n`;
+      }
     } else if (payload.kind === 'GROUP_LEDGERS') {
       fileSlug = payload.title.replace(/[^a-z0-9]/gi, '_').slice(0, 40);
       csv += 'Code,Ledger Name,Category,Group,Opening Dr,Opening Cr,Period Dr,Period Cr,Closing Dr,Closing Cr,Net Impact\n';
@@ -866,22 +947,79 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
       }
     } else if (payload.kind === 'STOCK_VALUATION') {
       sheetName = 'Stock Valuation';
-      wsData = [
-        [activeTitle],
-        [`Currency: ${currency} | Generated: ${new Date().toLocaleString()}`],
-        [],
-        ['Code', 'Item Name', 'Category', 'HSN/SAC', 'Quantity', 'Unit', 'Effective Cost Rate', 'Total Value'],
-        ...stockRows.map((r) => [
-          r.item.code || '',
-          r.item.name || '',
-          r.item.category || '',
-          r.item.hsnSacCode || '',
-          round2(r.qty),
-          r.item.unit || 'NOS',
-          round2(r.rate),
-          round2(r.value),
-        ]),
-      ];
+      if (payload.stockType === 'OPENING') {
+        wsData = [
+          [activeTitle],
+          [`Category: ${stockCategoryFilter} | Currency: ${currency} | Generated: ${new Date().toLocaleString()}`],
+          [],
+          ['Code', 'Item Name', 'Category', 'HSN/SAC', 'Opening Qty', 'Unit', 'Cost Rate', 'Opening Value'],
+          ...stockRows.map((r) => [
+            r.item.code || '',
+            r.item.name || '',
+            r.category,
+            r.item.hsnSacCode || '',
+            round2(r.qty),
+            r.unit,
+            round2(r.rate),
+            round2(r.value),
+          ]),
+          ['', 'TOTAL', '', '', round2(stockTotalQty), '', '', round2(stockTotalVal)],
+        ];
+      } else {
+        wsData = [
+          [activeTitle],
+          [`Category: ${stockCategoryFilter} | Currency: ${currency} | Generated: ${new Date().toLocaleString()}`],
+          [],
+          [
+            'Code',
+            'Item Name',
+            'Category',
+            'HSN/SAC',
+            'Unit',
+            'Opening Qty',
+            'Opening Value',
+            'Inward Qty',
+            'Inward Value',
+            'Outward Qty',
+            'Outward Value',
+            'Closing Qty',
+            'Avg. Cost Rate',
+            'Closing Value',
+          ],
+          ...stockRows.map((r) => [
+            r.item.code || '',
+            r.item.name || '',
+            r.category,
+            r.item.hsnSacCode || '',
+            r.unit,
+            round2(r.openingQty),
+            round2(r.openingValue),
+            round2(r.inwardQty),
+            round2(r.inwardValue),
+            round2(r.outwardQty),
+            round2(r.outwardValue),
+            round2(r.closingQty),
+            round2(r.rate),
+            round2(r.value),
+          ]),
+          [
+            '',
+            `TOTAL (${stockRows.length} Items)`,
+            '',
+            '',
+            '',
+            round2(stockTotals.openQty),
+            round2(stockTotals.openVal),
+            round2(stockTotals.inQty),
+            round2(stockTotals.inVal),
+            round2(stockTotals.outQty),
+            round2(stockTotals.outVal),
+            round2(stockTotals.closeQty),
+            '',
+            round2(stockTotals.closeVal),
+          ],
+        ];
+      }
     }
 
     const ws = XLSX.utils.aoa_to_sheet(wsData);
@@ -1069,34 +1207,56 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
         {/* Search & Summary Strip */}
         {!effectiveTxStep && (
           <div className="px-5 py-3 hv-elevated border-b border-[var(--border-primary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setSelectedIndex(0);
-                }}
-                placeholder={
-                  currentStep.kind === 'MONTHLY_SUMMARY'
-                    ? isHindi
-                      ? 'महीना खोजें (जैसे Oct, Jan)...'
-                      : 'Filter month (e.g. Oct, Jan)...'
-                    : currentStep.kind === 'MONTH_VOUCHERS'
-                    ? isHindi
-                      ? 'वाउचर नं., तारीख, विवरण खोजें...'
-                      : 'Search voucher no, particulars, type...'
-                    : payload.kind === 'STOCK_VALUATION'
-                    ? isHindi
-                      ? 'स्टॉक आइटम, श्रेणी या HSN खोजें...'
-                      : 'Search stock item, category or HSN...'
-                    : isHindi
-                    ? 'लेज़र का नाम, कोड या ग्रुप खोजें...'
-                    : 'Search ledger name, code or group...'
-                }
-                className="w-full pl-9 pr-3 py-1.5 hv-input border border-[var(--border-subtle)] rounded-xl text-xs outline-none focus:border-indigo-500"
-              />
+            <div className="flex items-center gap-2 flex-1 max-w-2xl">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setSelectedIndex(0);
+                  }}
+                  placeholder={
+                    currentStep.kind === 'MONTHLY_SUMMARY'
+                      ? isHindi
+                        ? 'महीना खोजें (जैसे Oct, Jan)...'
+                        : 'Filter month (e.g. Oct, Jan)...'
+                      : currentStep.kind === 'MONTH_VOUCHERS'
+                      ? isHindi
+                        ? 'वाउचर नं., तारीख, विवरण खोजें...'
+                        : 'Search voucher no, particulars, type...'
+                      : payload.kind === 'STOCK_VALUATION'
+                      ? isHindi
+                        ? 'स्टॉक आइटम, श्रेणी या HSN खोजें...'
+                        : 'Search stock item, category or HSN...'
+                      : isHindi
+                      ? 'लेज़र का नाम, कोड या ग्रुप खोजें...'
+                      : 'Search ledger name, code or group...'
+                  }
+                  className="w-full pl-9 pr-3 py-1.5 hv-input border border-[var(--border-subtle)] rounded-xl text-xs outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              {currentStep.kind === 'ROOT' &&
+                payload.kind === 'STOCK_VALUATION' &&
+                stockCategories.length > 0 && (
+                  <select
+                    value={stockCategoryFilter}
+                    onChange={(e) => setStockCategoryFilter(e.target.value)}
+                    aria-label={isHindi ? 'स्टॉक श्रेणी फ़िल्टर' : 'Filter Stock Group / Category'}
+                    className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500 max-w-[200px]"
+                  >
+                    <option value="ALL">
+                      {isHindi ? `सभी श्रेणियां (${stockCategories.length})` : `All Groups (${stockCategories.length})`}
+                    </option>
+                    {stockCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -1689,35 +1849,42 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
                 <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
                   <table className="w-full text-left text-xs text-[var(--text-secondary)]">
                     <thead className="hv-elevated text-[var(--text-muted)] uppercase text-[10px] font-bold sticky top-0 border-b border-[var(--border-primary)]">
-                      <tr>
-                        <th className="p-3">Item / Code</th>
-                        <th className="p-3">Category</th>
-                        <th className="p-3">HSN</th>
-                        <th className="p-3 text-right">
-                          {payload.stockType === 'OPENING'
-                            ? 'Opening Qty'
-                            : 'Closing Qty'}
-                        </th>
-                        <th className="p-3">Unit</th>
-                        <th className="p-3 text-right">Cost Rate</th>
-                        <th className="p-3 text-right">
-                          Total Valuation ({currency})
-                        </th>
-                      </tr>
+                      {payload.stockType === 'OPENING' ? (
+                        <tr>
+                          <th className="p-3">Item / Code</th>
+                          <th className="p-3">Group / Category</th>
+                          <th className="p-3">HSN</th>
+                          <th className="p-3 text-right">Opening Qty</th>
+                          <th className="p-3">Unit</th>
+                          <th className="p-3 text-right">Cost Rate</th>
+                          <th className="p-3 text-right">Total Valuation ({currency})</th>
+                        </tr>
+                      ) : (
+                        <tr>
+                          <th className="p-3 min-w-[180px]">Item / Code</th>
+                          <th className="p-3">Group &amp; HSN</th>
+                          <th className="p-3 text-right">Opening Stock</th>
+                          <th className="p-3 text-right">Inward (Purchase)</th>
+                          <th className="p-3 text-right">Outward (Sales)</th>
+                          <th className="p-3 text-right">Closing Qty</th>
+                          <th className="p-3 text-right">Avg. Rate</th>
+                          <th className="p-3 text-right">Closing Value ({currency})</th>
+                        </tr>
+                      )}
                     </thead>
                     <tbody className="divide-y divide-[var(--border-primary)] bg-[var(--bg-surface)]">
                       {stockRows.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={7}
+                            colSpan={payload.stockType === 'OPENING' ? 7 : 8}
                             className="p-8 text-center text-[var(--text-muted)]"
                           >
                             {isHindi
                               ? 'कोई स्टॉक आइटम नहीं मिला।'
-                              : 'No stock items with non-zero balance.'}
+                              : 'No stock items with matching balance.'}
                           </td>
                         </tr>
-                      ) : (
+                      ) : payload.stockType === 'OPENING' ? (
                         stockRows.map((r) => (
                           <tr
                             key={r.item.id}
@@ -1731,20 +1898,14 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
                                 {r.item.code}
                               </div>
                             </td>
-                            <td className="p-3 text-[var(--text-muted)]">
-                              {r.item.category || '-'}
-                            </td>
+                            <td className="p-3 text-[var(--text-muted)]">{r.category}</td>
                             <td className="p-3 font-mono text-indigo-500 font-semibold">
                               {r.item.hsnSacCode || '-'}
                             </td>
                             <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-500">
-                              {r.qty.toLocaleString('en-IN', {
-                                maximumFractionDigits: 3,
-                              })}
+                              {r.qty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                             </td>
-                            <td className="p-3 text-[var(--text-muted)]">
-                              {r.item.unit}
-                            </td>
+                            <td className="p-3 text-[var(--text-muted)]">{r.unit}</td>
                             <td className="p-3 text-right font-mono tabular-nums">
                               {formatCurrency(r.rate, currency)}
                             </td>
@@ -1753,25 +1914,119 @@ export const FinancialDetailModal: React.FC<FinancialDetailModalProps> = ({
                             </td>
                           </tr>
                         ))
+                      ) : (
+                        stockRows.map((r) => (
+                          <tr
+                            key={r.item.id}
+                            className="hover:bg-[var(--hover-surface)] transition"
+                          >
+                            <td className="p-3">
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {r.item.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                                {r.item.code || '-'} • {r.unit}
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <div className="text-[var(--text-secondary)] font-medium">{r.category}</div>
+                              <div className="text-[10px] font-mono text-indigo-500">
+                                {r.item.hsnSacCode ? `HSN ${r.item.hsnSacCode}` : '-'}
+                              </div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {r.openingQty !== 0 ? r.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-'}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {r.openingValue !== 0 ? formatCurrency(r.openingValue, currency) : '-'}
+                              </div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums">
+                              <div className="font-semibold text-emerald-600">
+                                {r.inwardQty !== 0 ? `+${r.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {r.inwardValue !== 0 ? formatCurrency(r.inwardValue, currency) : '-'}
+                              </div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums">
+                              <div className="font-semibold text-sky-600">
+                                {r.outwardQty !== 0 ? `-${r.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {r.outwardValue !== 0 ? formatCurrency(r.outwardValue, currency) : '-'}
+                              </div>
+                            </td>
+                            <td
+                              className={`p-3 text-right font-mono tabular-nums font-bold ${
+                                r.closingQty < -0.0001
+                                  ? 'text-rose-500'
+                                  : r.closingQty > 0.0001
+                                  ? 'text-emerald-500'
+                                  : 'text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {r.closingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })} {r.unit}
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums">
+                              {formatCurrency(r.rate, currency)}
+                            </td>
+                            <td
+                              className={`p-3 text-right font-mono tabular-nums font-extrabold ${
+                                r.value < -0.005 ? 'text-rose-500' : 'text-amber-500'
+                              }`}
+                            >
+                              {formatCurrency(r.value, currency)}
+                            </td>
+                          </tr>
+                        ))
                       )}
                     </tbody>
                     {stockRows.length > 0 && (
                       <tfoot className="hv-elevated font-bold text-xs border-t-2 border-[var(--border-subtle)]">
-                        <tr>
-                          <td colSpan={3} className="p-3 text-[var(--text-secondary)]">
-                            TOTAL ({stockRows.length} Stock Items)
-                          </td>
-                          <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
-                            {stockTotalQty.toLocaleString('en-IN', {
-                              maximumFractionDigits: 3,
-                            })}
-                          </td>
-                          <td></td>
-                          <td></td>
-                          <td className="p-3 text-right font-mono tabular-nums text-amber-500 text-sm">
-                            {formatCurrency(stockTotalVal, currency)}
-                          </td>
-                        </tr>
+                        {payload.stockType === 'OPENING' ? (
+                          <tr>
+                            <td colSpan={3} className="p-3 text-[var(--text-secondary)]">
+                              TOTAL ({stockRows.length} Stock Items)
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
+                              {stockTotalQty.toLocaleString('en-IN', {
+                                maximumFractionDigits: 3,
+                              })}
+                            </td>
+                            <td></td>
+                            <td></td>
+                            <td className="p-3 text-right font-mono tabular-nums text-amber-500 text-sm">
+                              {formatCurrency(stockTotalVal, currency)}
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr>
+                            <td colSpan={2} className="p-3 text-[var(--text-secondary)]">
+                              TOTAL ({stockRows.length} Stock Items)
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums">
+                              <div>{stockTotals.openQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                              <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(stockTotals.openVal, currency)}</div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-emerald-600">
+                              <div>{stockTotals.inQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                              <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(stockTotals.inVal, currency)}</div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-sky-600">
+                              <div>{stockTotals.outQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                              <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(stockTotals.outVal, currency)}</div>
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
+                              {stockTotals.closeQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                            </td>
+                            <td></td>
+                            <td className="p-3 text-right font-mono tabular-nums text-amber-500 text-sm">
+                              {formatCurrency(stockTotals.closeVal, currency)}
+                            </td>
+                          </tr>
+                        )}
                       </tfoot>
                     )}
                   </table>

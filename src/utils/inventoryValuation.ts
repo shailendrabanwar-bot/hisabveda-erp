@@ -19,6 +19,12 @@ export interface ItemValuationDetail {
   potentialProfit: number;
   profitMarginPercent: number;
   category: string;
+  openingQty: number;
+  openingValue: number;
+  inwardQty: number;
+  inwardValue: number;
+  outwardQty: number;
+  outwardValue: number;
 }
 
 export interface CategoryValuationSummary {
@@ -60,92 +66,76 @@ export interface StockMovementEntry {
   notes?: string;
 }
 
-/**
- * Compute Weighted Average Cost (WAC) Rate for an item based on purchase history
- */
-export function calculateWACRate(item: ItemMaster, data: AppData): number {
+interface IndexedPurchaseLine {
+  uid: number;
+  itemId?: string;
+  date: string;
+  qty: number;
+  rate: number;
+  netLineCost: number;
+}
+
+const normInvItemName = (s?: string): string => (s || '').trim().toLowerCase();
+
+function computeItemInwardFromEntries(
+  item: ItemMaster,
+  entries: IndexedPurchaseLine[]
+): { wacRate: number; inwardUnits: number; inwardCost: number } {
   const openingUnits = Number(item.openingStock || 0);
   const hasExplicitOpeningVal =
-    item.openingStockValue !== undefined && Number.isFinite(Number(item.openingStockValue));
+    item.openingStockValue !== undefined &&
+    Number.isFinite(Number(item.openingStockValue)) &&
+    (Math.abs(Number(item.openingStockValue)) > 0.001 || Math.abs(openingUnits) <= 0.0001);
   const openingCost = hasExplicitOpeningVal
     ? Number(item.openingStockValue)
-    : openingUnits * (Number(item.purchasePrice || item.importedPurchasePrice || 0));
+    : openingUnits * Number(item.purchasePrice || item.importedPurchasePrice || 0);
 
   let inwardCost = 0;
   let inwardUnits = 0;
   let lastPurchaseRate = 0;
 
-  const purchaseBills = data.purchaseInvoices || [];
-  for (const bill of purchaseBills) {
-    if (bill.status === 'CANCELLED') continue;
-    for (const line of bill.items || []) {
-      if (
-        (line.itemId && line.itemId === item.id) ||
-        (line.itemName && line.itemName.trim().toLowerCase() === item.name.trim().toLowerCase())
-      ) {
-        const qty = Number(line.quantity || 0);
-        const rate = Number(line.rate || 0);
-        const disc = Number(line.discountPercent || 0);
-        const netLineCost =
-          Number(line.totalAmount || 0) > 0
-            ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
-            : Math.max(0, qty * rate * (1 - disc / 100));
-        inwardCost += netLineCost;
-        inwardUnits += qty;
-        if (qty > 0 && netLineCost > 0) lastPurchaseRate = netLineCost / qty;
-        else if (rate > 0) lastPurchaseRate = rate;
-      }
-    }
+  for (const e of entries) {
+    inwardCost += e.netLineCost;
+    inwardUnits += e.qty;
+    if (e.qty > 0 && e.netLineCost > 0) lastPurchaseRate = e.netLineCost / e.qty;
+    else if (e.rate > 0) lastPurchaseRate = e.rate;
   }
 
+  let wacRate = 0;
   if (openingUnits + inwardUnits > 0.0001) {
-    return (openingCost + inwardCost) / (openingUnits + inwardUnits);
+    wacRate = (openingCost + inwardCost) / (openingUnits + inwardUnits);
+  } else if (openingUnits !== 0 && openingCost !== 0) {
+    wacRate = Math.abs(openingCost / openingUnits);
+  } else if (inwardUnits > 0.0001 && inwardCost > 0.0001) {
+    wacRate = inwardCost / inwardUnits;
+  } else {
+    wacRate = lastPurchaseRate || Number(item.purchasePrice || item.importedPurchasePrice || 0);
   }
-  if (openingUnits !== 0 && openingCost !== 0) {
-    return Math.abs(openingCost / openingUnits);
-  }
-  if (inwardUnits > 0.0001 && inwardCost > 0.0001) {
-    return inwardCost / inwardUnits;
-  }
-  return lastPurchaseRate || Number(item.purchasePrice || item.importedPurchasePrice || 0);
+
+  return { wacRate, inwardUnits, inwardCost };
 }
 
-/**
- * Compute FIFO (First-In, First-Out) Valuation for an item
- */
-export function calculateFIFOValuation(item: ItemMaster, data: AppData): { rate: number; valuation: number } {
+function computeItemFIFOFromEntries(
+  item: ItemMaster,
+  entries: IndexedPurchaseLine[]
+): { rate: number; valuation: number } {
   const currentStock = Number(item.currentStock || 0);
   if (currentStock === 0) return { rate: Number(item.purchasePrice || 0), valuation: 0 };
 
-  // Collect all batches (Purchases sorted newest to oldest to evaluate remaining stock from recent batches)
-  const batches: Array<{ date: string; qty: number; rate: number }> = [];
+  const batches: Array<{ date: string; qty: number; rate: number }> = entries.map(e => ({
+    date: e.date,
+    qty: e.qty,
+    rate: e.rate,
+  }));
 
-  const purchaseBills = (data.purchaseInvoices || []).filter(b => b.status !== 'CANCELLED');
-  for (const bill of purchaseBills) {
-    for (const line of bill.items || []) {
-      if (
-        (line.itemId && line.itemId === item.id) ||
-        (line.itemName && line.itemName.trim().toLowerCase() === item.name.trim().toLowerCase())
-      ) {
-        batches.push({
-          date: bill.date,
-          qty: Number(line.quantity || 0),
-          rate: Number(line.rate || 0)
-        });
-      }
-    }
-  }
-
-  // Add opening stock as the oldest batch
   if ((item.openingStock || 0) !== 0) {
     batches.unshift({
       date: '1970-01-01',
       qty: Number(item.openingStock),
-      rate: Number(item.purchasePrice || 0)
+      rate: Number(item.purchasePrice || 0),
     });
   }
 
-  // In FIFO, remaining stock is valued from the most recent purchases
   batches.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   let remainingNeeded = currentStock;
@@ -158,7 +148,6 @@ export function calculateFIFOValuation(item: ItemMaster, data: AppData): { rate:
     remainingNeeded -= qtyTaken;
   }
 
-  // If there's still stock not accounted by recorded batches, use base purchase price
   if (remainingNeeded !== 0) {
     totalValuation += remainingNeeded * (Number(item.purchasePrice) || 0);
   }
@@ -168,7 +157,58 @@ export function calculateFIFOValuation(item: ItemMaster, data: AppData): { rate:
 }
 
 /**
- * Calculate full inventory valuation report for all items
+ * Compute Weighted Average Cost (WAC) Rate for an item based on purchase history
+ */
+export function calculateWACRate(item: ItemMaster, data: AppData): number {
+  const itemNameLow = normInvItemName(item.name);
+  const matched: IndexedPurchaseLine[] = [];
+  let uid = 0;
+  for (const bill of data.purchaseInvoices || []) {
+    if (bill.status === 'CANCELLED') continue;
+    for (const line of bill.items || []) {
+      if (
+        (line.itemId && line.itemId === item.id) ||
+        (line.itemName && normInvItemName(line.itemName) === itemNameLow)
+      ) {
+        const qty = Number(line.quantity || 0);
+        const rate = Number(line.rate || 0);
+        const disc = Number(line.discountPercent || 0);
+        const netLineCost =
+          Number(line.totalAmount || 0) > 0
+            ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
+            : Math.max(0, qty * rate * (1 - disc / 100));
+        matched.push({ uid: uid++, itemId: line.itemId, date: bill.date, qty, rate, netLineCost });
+      }
+    }
+  }
+  return computeItemInwardFromEntries(item, matched).wacRate;
+}
+
+/**
+ * Compute FIFO (First-In, First-Out) Valuation for an item
+ */
+export function calculateFIFOValuation(item: ItemMaster, data: AppData): { rate: number; valuation: number } {
+  const itemNameLow = normInvItemName(item.name);
+  const matched: IndexedPurchaseLine[] = [];
+  let uid = 0;
+  for (const bill of data.purchaseInvoices || []) {
+    if (bill.status === 'CANCELLED') continue;
+    for (const line of bill.items || []) {
+      if (
+        (line.itemId && line.itemId === item.id) ||
+        (line.itemName && normInvItemName(line.itemName) === itemNameLow)
+      ) {
+        const qty = Number(line.quantity || 0);
+        const rate = Number(line.rate || 0);
+        matched.push({ uid: uid++, itemId: line.itemId, date: bill.date, qty, rate, netLineCost: qty * rate });
+      }
+    }
+  }
+  return computeItemFIFOFromEntries(item, matched);
+}
+
+/**
+ * Calculate full inventory valuation report for all items in a single O(Bills + Items) pass.
  */
 export function calculateInventoryValuationReport(
   data: AppData,
@@ -181,6 +221,44 @@ export function calculateInventoryValuationReport(
   let lowStockCount = 0;
   let outOfStockCount = 0;
   let totalRestockCostRequired = 0;
+
+  // Single-pass index of all non-cancelled purchase invoice lines by itemId and itemName
+  const linesById = new Map<string, IndexedPurchaseLine[]>();
+  const linesByName = new Map<string, IndexedPurchaseLine[]>();
+  let uidCounter = 0;
+
+  for (const bill of data.purchaseInvoices || []) {
+    if (!bill || bill.status === 'CANCELLED') continue;
+    for (const line of bill.items || []) {
+      if (!line) continue;
+      const qty = Number(line.quantity || 0);
+      const rate = Number(line.rate || 0);
+      const disc = Number(line.discountPercent || 0);
+      const netLineCost =
+        Number(line.totalAmount || 0) > 0
+          ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
+          : Math.max(0, qty * rate * (1 - disc / 100));
+      const entry: IndexedPurchaseLine = {
+        uid: uidCounter++,
+        itemId: line.itemId,
+        date: bill.date,
+        qty,
+        rate,
+        netLineCost,
+      };
+      if (line.itemId) {
+        let arr = linesById.get(line.itemId);
+        if (!arr) { arr = []; linesById.set(line.itemId, arr); }
+        arr.push(entry);
+      }
+      const nk = normInvItemName(line.itemName);
+      if (nk) {
+        let arr = linesByName.get(nk);
+        if (!arr) { arr = []; linesByName.set(nk, arr); }
+        arr.push(entry);
+      }
+    }
+  }
 
   const categoryMap: { [cat: string]: { count: number; qty: number; costVal: number; salesVal: number } } = {};
 
@@ -201,6 +279,32 @@ export function calculateInventoryValuationReport(
       totalRestockCostRequired += (deficit + reorderQty) * costRate;
     }
 
+    const byIdEntries = linesById.get(item.id) || [];
+    const byNameEntries = linesByName.get(normInvItemName(item.name)) || [];
+    let mergedEntries: IndexedPurchaseLine[];
+    if (byIdEntries.length === 0) {
+      mergedEntries = byNameEntries;
+    } else if (byNameEntries.length === 0) {
+      mergedEntries = byIdEntries;
+    } else {
+      const seenUids = new Set(byIdEntries.map(e => e.uid));
+      mergedEntries = [...byIdEntries];
+      for (const e of byNameEntries) {
+        if (!seenUids.has(e.uid)) mergedEntries.push(e);
+      }
+    }
+
+    const inwardInfo = computeItemInwardFromEntries(item, mergedEntries);
+
+    const openingQtyRaw = Number(item.openingStock || 0);
+    const hasExplicitOpeningVal =
+      item.openingStockValue !== undefined &&
+      Number.isFinite(Number(item.openingStockValue)) &&
+      (Math.abs(Number(item.openingStockValue)) > 0.001 || Math.abs(openingQtyRaw) <= 0.0001);
+    const openingValueRaw = hasExplicitOpeningVal
+      ? Number(item.openingStockValue)
+      : openingQtyRaw * costRate;
+
     let effectiveRate = costRate;
     let valuationAmount = 0;
 
@@ -208,14 +312,37 @@ export function calculateInventoryValuationReport(
       effectiveRate = salesRate;
       valuationAmount = stock * salesRate;
     } else if (method === 'WAC') {
-      effectiveRate = calculateWACRate(item, data);
-      valuationAmount = stock * effectiveRate;
+      const rateEditedByUser =
+        item.importedPurchasePrice !== undefined &&
+        Math.abs((Number(item.purchasePrice) || 0) - item.importedPurchasePrice) >= 0.001;
+
+      if (
+        item.closingStockValue !== undefined &&
+        item.importedClosingQty !== undefined &&
+        Math.abs(stock - item.importedClosingQty) < 0.001 &&
+        (Math.abs(Number(item.closingStockValue)) > 0.001 || Math.abs(stock) <= 0.0001) &&
+        !rateEditedByUser
+      ) {
+        valuationAmount = Number(item.closingStockValue);
+        effectiveRate = Math.abs(stock) > 0.0001 ? valuationAmount / stock : inwardInfo.wacRate;
+      } else if (rateEditedByUser) {
+        effectiveRate = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+        valuationAmount = stock * effectiveRate;
+      } else {
+        const outwardQtyRaw = openingQtyRaw + inwardInfo.inwardUnits - stock;
+        if (Math.abs(inwardInfo.inwardUnits) <= 0.0001 && Math.abs(outwardQtyRaw) <= 0.0001 && hasExplicitOpeningVal) {
+          valuationAmount = openingValueRaw;
+          effectiveRate = Math.abs(stock) > 0.0001 ? valuationAmount / stock : inwardInfo.wacRate;
+        } else {
+          effectiveRate = inwardInfo.wacRate;
+          valuationAmount = stock * effectiveRate;
+        }
+      }
     } else if (method === 'FIFO') {
-      const fifo = calculateFIFOValuation(item, data);
+      const fifo = computeItemFIFOFromEntries(item, mergedEntries);
       effectiveRate = fifo.rate;
       valuationAmount = fifo.valuation;
     } else {
-      // Standard Cost Price
       effectiveRate = costRate;
       valuationAmount = stock * costRate;
     }
@@ -242,6 +369,13 @@ export function calculateInventoryValuationReport(
     categoryMap[cat].costVal += effectiveCostOrMethodVal;
     categoryMap[cat].salesVal += itemSalesValuation;
 
+    const cleanOpeningQty = Math.round(openingQtyRaw * 1000) / 1000;
+    const cleanOpeningValue = Math.round(openingValueRaw * 100) / 100;
+    const cleanInwardQty = Math.round(inwardInfo.inwardUnits * 1000) / 1000;
+    const cleanInwardValue = Math.round(inwardInfo.inwardCost * 100) / 100;
+    const cleanOutwardQty = Math.round((cleanOpeningQty + cleanInwardQty - cleanStock) * 1000) / 1000;
+    const cleanOutwardValue = Math.round(cleanOutwardQty * effectiveRate * 100) / 100;
+
     return {
       item,
       currentStock: cleanStock,
@@ -258,7 +392,13 @@ export function calculateInventoryValuationReport(
       salesValuationAmount: itemSalesValuation,
       potentialProfit,
       profitMarginPercent,
-      category: cat
+      category: cat,
+      openingQty: cleanOpeningQty,
+      openingValue: cleanOpeningValue,
+      inwardQty: cleanInwardQty,
+      inwardValue: cleanInwardValue,
+      outwardQty: cleanOutwardQty,
+      outwardValue: cleanOutwardValue,
     };
   });
 

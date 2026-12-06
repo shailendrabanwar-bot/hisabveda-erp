@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   FileCheck2, 
   Download, 
@@ -112,7 +112,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const canEditGstPortal = !perms.isReadOnly && (perms.canCreateEditVouchers || perms.canCreateEditTransactions);
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
-  const summary = getFinancialSummary(data);
+  const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+  const summary = useMemo(() => getFinancialSummary(data, { balancesMap }), [data, balancesMap]);
 
   // Active Tab state
   const [activeTab, setActiveTab] = useState<'GSTR3B' | 'GSTR1' | 'GSTR2B' | 'GSTR9' | 'GST_AUDIT' | 'TDS' | 'EWAY_BILL' | 'INSPECTOR'>('GSTR3B');
@@ -234,118 +235,164 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const effectiveFy = isHeaderSingleFy ? cleanActiveFy : selectedFy;
 
   // Filter Active Invoices by Status and Selected Return Period
-  const activeInvoices = data.invoices.filter(inv => {
-    if (inv.status === 'CANCELLED') return false;
-    if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
+  const activeInvoices = useMemo(() => {
+    return data.invoices.filter(inv => {
+      if (inv.status === 'CANCELLED') return false;
+      if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
 
-    const { year, month } = parseDate(inv.date);
-    const invFy = getFy(year, month);
+      const { year, month } = parseDate(inv.date);
+      const invFy = getFy(year, month);
 
-    if (effectiveFy !== 'ALL' && invFy !== effectiveFy) return false;
-    if (filingFrequency === 'ALL') return true;
+      if (effectiveFy !== 'ALL' && invFy !== effectiveFy) return false;
+      if (filingFrequency === 'ALL') return true;
 
-    if (filingFrequency === 'MONTHLY') {
-      return month === selectedMonth;
-    }
-    if (filingFrequency === 'QUARTERLY') {
-      if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
-      if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
-      if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
-      if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
-    }
-    return true;
-  });
+      if (filingFrequency === 'MONTHLY') {
+        return month === selectedMonth;
+      }
+      if (filingFrequency === 'QUARTERLY') {
+        if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
+        if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
+        if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
+        if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
+      }
+      return true;
+    });
+  }, [data.invoices, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
 
   // Filter Active Vouchers by Selected Return Period
-  const activeVouchers = data.vouchers.filter(vch => {
-    if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
+  const activeVouchers = useMemo(() => {
+    return data.vouchers.filter(vch => {
+      if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
 
-    const { year, month } = parseDate(vch.date);
-    const vchFy = getFy(year, month);
+      const { year, month } = parseDate(vch.date);
+      const vchFy = getFy(year, month);
 
-    if (effectiveFy !== 'ALL' && vchFy !== effectiveFy) return false;
-    if (filingFrequency === 'ALL') return true;
+      if (effectiveFy !== 'ALL' && vchFy !== effectiveFy) return false;
+      if (filingFrequency === 'ALL') return true;
 
-    if (filingFrequency === 'MONTHLY') {
-      return month === selectedMonth;
-    }
-    if (filingFrequency === 'QUARTERLY') {
-      if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
-      if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
-      if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
-      if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
-    }
-    return true;
-  });
+      if (filingFrequency === 'MONTHLY') {
+        return month === selectedMonth;
+      }
+      if (filingFrequency === 'QUARTERLY') {
+        if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
+        if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
+        if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
+        if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
+      }
+      return true;
+    });
+  }, [data.vouchers, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
 
   // Compute Outward GST Totals from Active Sales Invoices
-  let totalB2BSales = 0;
-  let totalCGST = 0;
-  let totalSGST = 0;
-  let totalIGST = 0;
-  let totalOutwardCess = 0;
+  const {
+    totalB2BSales,
+    totalCGST,
+    totalSGST,
+    totalIGST,
+    totalOutwardCess,
+    compositionSummary,
+    totalOutputGST
+  } = useMemo(() => {
+    let b2bSales = 0;
+    let cgst = 0;
+    let sgst = 0;
+    let igst = 0;
+    let cess = 0;
 
-  for (const inv of activeInvoices) {
-    totalB2BSales += (inv.subtotal - inv.totalDiscount);
-    totalCGST += inv.cgstAmount;
-    totalSGST += inv.sgstAmount;
-    totalIGST += inv.igstAmount;
-    totalOutwardCess += Number(inv.cessAmount) || 0;
-  }
+    for (const inv of activeInvoices) {
+      b2bSales += (inv.subtotal - inv.totalDiscount);
+      cgst += inv.cgstAmount;
+      sgst += inv.sgstAmount;
+      igst += inv.igstAmount;
+      cess += Number(inv.cessAmount) || 0;
+    }
 
-  const compositionSummary = computeCompositionTurnoverSummary(activeInvoices, data.company);
-  const totalOutputGST = totalCGST + totalSGST + totalIGST + totalOutwardCess;
+    const compSummary = computeCompositionTurnoverSummary(activeInvoices, data.company);
+    return {
+      totalB2BSales: b2bSales,
+      totalCGST: cgst,
+      totalSGST: sgst,
+      totalIGST: igst,
+      totalOutwardCess: cess,
+      compositionSummary: compSummary,
+      totalOutputGST: cgst + sgst + igst + cess,
+    };
+  }, [activeInvoices, data.company]);
 
   // Account Balances for Inward Supplies & Input Tax Credit (ITC)
-  const balancesMap = calculateAccountBalances(data);
   const ledgerItcCgst = balancesMap.get('acc_itc_cgst')?.netBalance ?? 0;
   const ledgerItcSgst = balancesMap.get('acc_itc_sgst')?.netBalance ?? 0;
   const ledgerItcIgst = balancesMap.get('acc_itc_igst')?.netBalance ?? 0;
   const ledgerItcCess = balancesMap.get('acc_itc_cess')?.netBalance ?? 0;
 
   // Aggregate Inward Supplies / Purchase Vouchers
-  let totalInwardTaxableValue = 0;
-  let inwardVoucherCount = 0;
-  const inwardVouchersList: Array<{ voucherNumber: string; date: string; partyName?: string; narration: string; amount: number; type: string }> = [];
+  const {
+    totalInwardTaxableValue,
+    inwardVoucherCount,
+    inwardVouchersList,
+    periodItcCgst,
+    periodItcSgst,
+    periodItcIgst,
+    periodItcCess
+  } = useMemo(() => {
+    let taxableSum = 0;
+    let count = 0;
+    const list: Array<{ voucherNumber: string; date: string; partyName?: string; narration: string; amount: number; type: string }> = [];
+    let itcC = 0;
+    let itcS = 0;
+    let itcI = 0;
+    let itcCessSum = 0;
 
-  let periodItcCgst = 0;
-  let periodItcSgst = 0;
-  let periodItcIgst = 0;
-  let periodItcCess = 0;
+    const purchaseAccIds = new Set([
+      'acc_cogs', 'acc_rent', 'acc_electric', 'acc_software', 'acc_creditors',
+      'acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess'
+    ]);
+    const itcAccIds = new Set(['acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess']);
 
-  for (const vch of activeVouchers) {
-    let vchTaxable = 0;
-    let isPurchaseOrExpense = false;
+    for (const vch of activeVouchers) {
+      let vchTaxable = 0;
+      let isPurchaseOrExpense = false;
 
-    for (const entry of vch.entries) {
-      if (entry.debit > 0) {
-        if (entry.accountId === 'acc_itc_cgst') periodItcCgst += entry.debit;
-        if (entry.accountId === 'acc_itc_sgst') periodItcSgst += entry.debit;
-        if (entry.accountId === 'acc_itc_igst') periodItcIgst += entry.debit;
-        if (entry.accountId === 'acc_itc_cess') periodItcCess += entry.debit;
+      for (const entry of vch.entries) {
+        if (entry.debit > 0) {
+          if (entry.accountId === 'acc_itc_cgst') itcC += entry.debit;
+          else if (entry.accountId === 'acc_itc_sgst') itcS += entry.debit;
+          else if (entry.accountId === 'acc_itc_igst') itcI += entry.debit;
+          else if (entry.accountId === 'acc_itc_cess') itcCessSum += entry.debit;
 
-        if (['acc_cogs', 'acc_rent', 'acc_electric', 'acc_software', 'acc_creditors', 'acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess'].includes(entry.accountId)) {
-          isPurchaseOrExpense = true;
-          if (!['acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess'].includes(entry.accountId)) {
-            vchTaxable += entry.debit;
+          if (purchaseAccIds.has(entry.accountId)) {
+            isPurchaseOrExpense = true;
+            if (!itcAccIds.has(entry.accountId)) {
+              vchTaxable += entry.debit;
+            }
           }
         }
       }
+
+      if (isPurchaseOrExpense) {
+        taxableSum += (vchTaxable || vch.totalAmount);
+        count++;
+        list.push({
+          voucherNumber: vch.voucherNumber,
+          date: vch.date,
+          partyName: vch.partyName || 'Multiple Accounts',
+          narration: vch.narration,
+          amount: vch.totalAmount,
+          type: vch.type
+        });
+      }
     }
 
-    if (isPurchaseOrExpense) {
-      totalInwardTaxableValue += (vchTaxable || vch.totalAmount);
-      inwardVoucherCount++;
-      inwardVouchersList.push({
-        voucherNumber: vch.voucherNumber,
-        date: vch.date,
-        partyName: vch.partyName || 'Multiple Accounts',
-        narration: vch.narration,
-        amount: vch.totalAmount,
-        type: vch.type
-      });
-    }
-  }
+    return {
+      totalInwardTaxableValue: taxableSum,
+      inwardVoucherCount: count,
+      inwardVouchersList: list,
+      periodItcCgst: itcC,
+      periodItcSgst: itcS,
+      periodItcIgst: itcI,
+      periodItcCess: itcCessSum
+    };
+  }, [activeVouchers]);
 
   // ITC calculation logic with graceful fallback
   const itcCgst = (filingFrequency === 'ALL' && effectiveFy === 'ALL')

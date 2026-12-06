@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   Plus, 
   Search, 
@@ -75,39 +75,41 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       setSearch(initialSearchQuery);
     }
   }, [initialSearchQuery]);
-  const cashLedgers = getCashLedgers(data);
-  const bankLedgers = getBankLedgers(data);
+  const cashLedgers = useMemo(() => getCashLedgers(data), [data]);
+  const bankLedgers = useMemo(() => getBankLedgers(data), [data]);
   const [recordPayModal, setRecordPayModal] = useState<SalesInvoice | null>(null);
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payMode, setPayMode] = useState<string>('CASH');
   const [payAccountId, setPayAccountId] = useState<string>(() => cashLedgers[0]?.id || 'acc_cash');
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const filtered = data.invoices.filter((inv) => {
-    let matchesStatus = true;
-    if (filterStatus !== 'ALL') {
-      matchesStatus = inv.status === filterStatus;
-    }
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return data.invoices.filter((inv) => {
+      if (filterStatus !== 'ALL' && inv.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.partyName.toLowerCase().includes(q) ||
+        (inv.partyGstin && inv.partyGstin.toLowerCase().includes(q))
+      );
+    });
+  }, [data.invoices, filterStatus, search]);
 
-    const matchesSearch = 
-      inv.invoiceNumber.toLowerCase().includes(search.toLowerCase()) ||
-      inv.partyName.toLowerCase().includes(search.toLowerCase()) ||
-      (inv.partyGstin && inv.partyGstin.toLowerCase().includes(search.toLowerCase()));
-
-    return matchesStatus && matchesSearch;
-  });
-
-  const creditNotes = (data.debitCreditNotes || []).filter((n) => n.type === 'CREDIT_NOTE');
-  const filteredCreditNotes = creditNotes.filter((n) => {
+  const creditNotes = useMemo(
+    () => (data.debitCreditNotes || []).filter((n) => n.type === 'CREDIT_NOTE'),
+    [data.debitCreditNotes]
+  );
+  const filteredCreditNotes = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
+    if (!q) return creditNotes;
+    return creditNotes.filter((n) => (
       n.noteNumber.toLowerCase().includes(q) ||
       n.partyName.toLowerCase().includes(q) ||
       (n.originalInvoiceNo || '').toLowerCase().includes(q) ||
       (n.partyGstin || '').toLowerCase().includes(q)
-    );
-  });
+    ));
+  }, [creditNotes, search]);
 
   const handlePaySubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -22,7 +22,8 @@ import {
   Download,
   SlidersHorizontal,
   Maximize2,
-  Minimize2
+  Minimize2,
+  X
 } from 'lucide-react';
 import { Account, AppData, CompanyDetails, PurchaseInvoice, SalesInvoice, UserRole, Voucher } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -54,7 +55,7 @@ import {
   HierarchyChildNode,
   HierarchySubGroupNode,
 } from '../../utils/statementTree';
-import { loadAppConfig } from '../../utils/appConfig';
+import { loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import {
   ALL_FINANCIAL_YEARS,
   filterAppDataByDateRange,
@@ -206,6 +207,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [viewMode, setViewMode] = useState<'condensed' | 'detailed'>(() => {
     return loadAppConfig().defaultFinancialReportMode || 'condensed';
   });
+  const [showZeroBalanceLedgers, setShowZeroBalanceLedgers] = useState<boolean>(() => {
+    return Boolean(loadAppConfig().showZeroBalanceLedgers);
+  });
+  const [showReportSettings, setShowReportSettings] = useState<boolean>(false);
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
 
@@ -234,7 +240,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         setIsFullScreen((prev) => !prev);
       } else if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
-        if (showPrintModal) {
+        if (showReportSettings) {
+          e.preventDefault();
+          setShowReportSettings(false);
+        } else if (showPrintModal) {
           e.preventDefault();
           setShowPrintModal(false);
         } else if (isFullScreen && !detailModalPayload && !drillAccountTarget) {
@@ -275,35 +284,126 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       window.removeEventListener('hisabveda:toggle-fullscreen', handleToggleFullScreen);
       window.removeEventListener('hisabveda:escape', handleAppEscape);
     };
-  }, [showPrintModal, isEditModalOpen, isFullScreen, detailModalPayload, drillAccountTarget]);
+  }, [showPrintModal, showReportSettings, isEditModalOpen, isFullScreen, detailModalPayload, drillAccountTarget]);
 
   const balancesMap = useMemo<Map<string, AccountBalance>>(() => calculateAccountBalances(data), [data]);
   const allMergedAccounts = useMemo(() => mergeAccountsWithBalancesMap(data, balancesMap), [data, balancesMap]);
-  const closingStock = calculateClosingStock(data);
-  const zeroDiffAudit = useMemo(() => auditBooksZeroDifference(data), [data]);
+  const closingStock = useMemo(() => {
+    if (
+      isManualClosingStock &&
+      typeof data.company?.manualClosingStock === 'number' &&
+      Number.isFinite(data.company.manualClosingStock)
+    ) {
+      return Math.round(data.company.manualClosingStock * 100) / 100;
+    }
+    return autoComputedClosingStock;
+  }, [isManualClosingStock, data.company?.manualClosingStock, autoComputedClosingStock]);
+  const openingStock = useMemo(() => getEffectiveOpeningStock(data), [data]);
+  const zeroDiffAudit = useMemo(
+    () => auditBooksZeroDifference(data, { balancesMap, closingStock }),
+    [data, balancesMap, closingStock]
+  );
 
-  // Group accounts by recursive effective Category (includes dynamic system/imported ledgers from balancesMap)
   const effCatOf = (acc: Account) => getEffectiveAccountCategory(acc, data.accountGroups);
-  const assetAccounts = allMergedAccounts.filter(a => effCatOf(a) === 'ASSET');
-  const liabilityAccounts = allMergedAccounts.filter(a => effCatOf(a) === 'LIABILITY');
-  const equityAccounts = allMergedAccounts.filter(a => effCatOf(a) === 'EQUITY');
-  const revenueAccounts = allMergedAccounts.filter(a => effCatOf(a) === 'REVENUE');
-  const expenseAccounts = allMergedAccounts.filter(a => effCatOf(a) === 'EXPENSE');
 
-  // Direct Revenues (Sales) vs Indirect Revenues
-  const salesAccounts = revenueAccounts.filter(a => isDirectRevenueLedger(a, data.accountGroups));
-  const indirectRevenueAccounts = revenueAccounts.filter(a => !salesAccounts.some(s => s.id === a.id));
+  // Memoize Group classifications and Trading / P&L summaries so toggles (viewMode, fullScreen, accordions) are instant
+  const {
+    assetAccounts,
+    liabilityAccounts,
+    equityAccounts,
+    salesAccounts,
+    indirectRevenueAccounts,
+    directExpenseAccounts,
+    indirectExpenseAccounts,
+    totalSalesRevenue,
+    totalDirectExpenses,
+    totalTradingDebit,
+    totalTradingCredit,
+    grossProfit,
+    totalIndirectIncome,
+    totalIndirectExpenses,
+    totalPlCredits,
+    totalPlDebits,
+    netProfit,
+  } = useMemo(() => {
+    const groups = data.accountGroups;
+    const catOf = (a: Account) => getEffectiveAccountCategory(a, groups);
+    const assets: Account[] = [];
+    const liabs: Account[] = [];
+    const equities: Account[] = [];
+    const revs: Account[] = [];
+    const exps: Account[] = [];
 
-  // Direct Expenses (Purchases & Direct Costs) vs Indirect Expenses — keep Purchase Accounts first on Dr. side
-  const isPurchaseAccount = (a: Account) =>
-    `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
-  const directExpenseAccounts = expenseAccounts
-    .filter(a => isDirectExpenseLedger(a, data.accountGroups))
-    .sort((a, b) => (isPurchaseAccount(a) ? 0 : 1) - (isPurchaseAccount(b) ? 0 : 1));
-  const indirectExpenseAccounts = expenseAccounts.filter(a => !directExpenseAccounts.some(d => d.id === a.id));
+    for (const a of allMergedAccounts) {
+      const cat = catOf(a);
+      if (cat === 'ASSET') assets.push(a);
+      else if (cat === 'LIABILITY') liabs.push(a);
+      else if (cat === 'EQUITY') equities.push(a);
+      else if (cat === 'REVENUE') revs.push(a);
+      else if (cat === 'EXPENSE') exps.push(a);
+    }
 
-  // Opening Stock Value (signed Dr opening on acc_inventory or fallback stock-in-hand)
-  const openingStock = getEffectiveOpeningStock(data);
+    const sales: Account[] = [];
+    const indRev: Account[] = [];
+    for (const a of revs) {
+      if (isDirectRevenueLedger(a, groups)) sales.push(a);
+      else indRev.push(a);
+    }
+
+    const isPurchaseAcc = (a: Account) =>
+      `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
+    const dirExp: Account[] = [];
+    const indExp: Account[] = [];
+    for (const a of exps) {
+      if (isDirectExpenseLedger(a, groups)) dirExp.push(a);
+      else indExp.push(a);
+    }
+    dirExp.sort((a, b) => (isPurchaseAcc(a) ? 0 : 1) - (isPurchaseAcc(b) ? 0 : 1));
+
+    let salesRev = 0;
+    for (const acc of sales) {
+      salesRev += getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+    }
+    let dirExpTotal = 0;
+    for (const acc of dirExp) {
+      dirExpTotal += getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+    }
+    const trDr = openingStock + dirExpTotal;
+    const trCr = salesRev + closingStock;
+    const gp = trCr - trDr;
+
+    let indIncTotal = 0;
+    for (const acc of indRev) {
+      indIncTotal += getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+    }
+    let indExpTotal = 0;
+    for (const acc of indExp) {
+      indExpTotal += getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+    }
+    const plCr = (gp > 0 ? gp : 0) + indIncTotal;
+    const plDr = (gp < 0 ? Math.abs(gp) : 0) + indExpTotal;
+    const np = plCr - plDr;
+
+    return {
+      assetAccounts: assets,
+      liabilityAccounts: liabs,
+      equityAccounts: equities,
+      salesAccounts: sales,
+      indirectRevenueAccounts: indRev,
+      directExpenseAccounts: dirExp,
+      indirectExpenseAccounts: indExp,
+      totalSalesRevenue: salesRev,
+      totalDirectExpenses: dirExpTotal,
+      totalTradingDebit: trDr,
+      totalTradingCredit: trCr,
+      grossProfit: gp,
+      totalIndirectIncome: indIncTotal,
+      totalIndirectExpenses: indExpTotal,
+      totalPlCredits: plCr,
+      totalPlDebits: plDr,
+      netProfit: np,
+    };
+  }, [allMergedAccounts, balancesMap, openingStock, closingStock, data.accountGroups]);
 
   const buildDetailRows = (accs: Account[]): FinancialGroupLedgerRow[] =>
     accs
@@ -349,36 +449,6 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     setDrillAccountTarget({ id: acc.id, name: acc.name, preferredKind: 'ACCOUNT' });
   };
 
-  // 1. TRADING ACCOUNT CALCULATIONS (Signed by natural category orientation)
-  let totalSalesRevenue = 0;
-  for (const acc of salesAccounts) {
-    totalSalesRevenue += getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-  }
-
-  let totalDirectExpenses = 0;
-  for (const acc of directExpenseAccounts) {
-    totalDirectExpenses += getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-  }
-
-  const totalTradingDebit = openingStock + totalDirectExpenses;
-  const totalTradingCredit = totalSalesRevenue + closingStock;
-  const grossProfit = totalTradingCredit - totalTradingDebit;
-
-  // 2. PROFIT & LOSS CALCULATIONS
-  let totalIndirectIncome = 0;
-  for (const acc of indirectRevenueAccounts) {
-    totalIndirectIncome += getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-  }
-
-  let totalIndirectExpenses = 0;
-  for (const acc of indirectExpenseAccounts) {
-    totalIndirectExpenses += getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-  }
-
-  const totalPlCredits = (grossProfit > 0 ? grossProfit : 0) + totalIndirectIncome;
-  const totalPlDebits = (grossProfit < 0 ? Math.abs(grossProfit) : 0) + totalIndirectExpenses;
-  const netProfit = totalPlCredits - totalPlDebits;
-
   // 3. TRIAL BALANCE BREAKDOWNS (Opening, Transactions, Closing, Condensed Groups)
   const allBalancesList = useMemo<AccountBalance[]>(() => Array.from<AccountBalance>(balancesMap.values()), [balancesMap]);
 
@@ -394,6 +464,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         const closingDr = bal.balanceType === 'DR' ? bal.netBalance : 0;
         const closingCr = bal.balanceType === 'CR' ? bal.netBalance : 0;
         const hasActivity =
+          showZeroBalanceLedgers ||
           openingDr > 0.001 ||
           openingCr > 0.001 ||
           txDebit > 0.001 ||
@@ -404,7 +475,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         return { account: acc, bal, openingDr, openingCr, txDebit, txCredit, closingDr, closingCr };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [allBalancesList]);
+  }, [allBalancesList, showZeroBalanceLedgers]);
 
   const tbColumnTotals = useMemo(() => {
     return tbAccountEntries.reduce(
@@ -424,93 +495,121 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const totalTbCredit = tbColumnTotals.closingCr;
 
   // 4. BALANCE SHEET TOTALS (Signed by natural category orientation)
-  let fixedAssetsTotal = 0;
-  let otherAssetsTotal = 0;
-  const fixedAssetAccounts: Account[] = [];
-  const otherAssetAccounts: Account[] = [];
-  for (const acc of assetAccounts) {
-    if (isEffectiveStockOpeningAccount(acc, data)) continue; // Stock handled via Closing Stock valuation
-    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-    if (isFixedAssetLedger(acc, data.accountGroups)) {
-      fixedAssetsTotal += bal;
-      fixedAssetAccounts.push(acc);
-    } else {
-      otherAssetsTotal += bal;
-      otherAssetAccounts.push(acc);
+  const {
+    fixedAssetsTotal,
+    otherAssetsTotal,
+    fixedAssetAccounts,
+    otherAssetAccounts,
+    totalAssetsCalculated,
+    totalCapitalEquity,
+    nonCurrentLiabTotal,
+    currentLiabTotal,
+    nonCurrentLiabAccounts,
+    currentLiabAccounts,
+    currentAssetsTotal,
+  } = useMemo(() => {
+    const groups = data.accountGroups;
+    const catOf = (a: Account) => getEffectiveAccountCategory(a, groups);
+    const invAcc = (data.accounts || []).find((a) => a.id === 'acc_inventory');
+    const hasExplicitInvAccOpening = Boolean(invAcc && (invAcc.openingBalance || 0) !== 0);
+    let fixedTot = 0;
+    let otherTot = 0;
+    const fixedAccs: Account[] = [];
+    const otherAccs: Account[] = [];
+    for (const acc of assetAccounts) {
+      if (isEffectiveStockOpeningAccount(acc, data, hasExplicitInvAccOpening)) continue;
+      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+      if (isFixedAssetLedger(acc, groups)) {
+        fixedTot += bal;
+        fixedAccs.push(acc);
+      } else {
+        otherTot += bal;
+        otherAccs.push(acc);
+      }
     }
-  }
 
-  const totalAssetsCalculated = fixedAssetsTotal + otherAssetsTotal + closingStock;
+    const totalAssets = fixedTot + otherTot + closingStock;
 
-  let totalCapitalEquity = 0;
-  for (const bal of allBalancesList) {
-    if (effCatOf(bal.account) === 'EQUITY') {
-      totalCapitalEquity += getSignedLedgerAmount(bal, 'EQUITY');
+    let totalCapEq = 0;
+    for (const bal of allBalancesList) {
+      if (catOf(bal.account) === 'EQUITY') {
+        totalCapEq += getSignedLedgerAmount(bal, 'EQUITY');
+      }
     }
-  }
 
-  let totalLiabilitiesVal = 0;
-  let nonCurrentLiabTotal = 0;
-  let currentLiabTotal = 0;
-  const nonCurrentLiabAccounts: Account[] = [];
-  const currentLiabAccounts: Account[] = [];
-  for (const acc of liabilityAccounts) {
-    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), effCatOf(acc));
-    totalLiabilitiesVal += bal;
-    if (isNonCurrentLiabilityLedger(acc, data.accountGroups)) {
-      nonCurrentLiabTotal += bal;
-      nonCurrentLiabAccounts.push(acc);
-    } else {
-      currentLiabTotal += bal;
-      currentLiabAccounts.push(acc);
+    let nonCurrLiab = 0;
+    let currLiab = 0;
+    const nonCurrLiabAccs: Account[] = [];
+    const currLiabAccs: Account[] = [];
+    for (const acc of liabilityAccounts) {
+      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+      if (isNonCurrentLiabilityLedger(acc, groups)) {
+        nonCurrLiab += bal;
+        nonCurrLiabAccs.push(acc);
+      } else {
+        currLiab += bal;
+        currLiabAccs.push(acc);
+      }
     }
-  }
 
-  const currentAssetsTotal = otherAssetsTotal;
+    return {
+      fixedAssetsTotal: fixedTot,
+      otherAssetsTotal: otherTot,
+      fixedAssetAccounts: fixedAccs,
+      otherAssetAccounts: otherAccs,
+      totalAssetsCalculated: totalAssets,
+      totalCapitalEquity: totalCapEq,
+      nonCurrentLiabTotal: nonCurrLiab,
+      currentLiabTotal: currLiab,
+      nonCurrentLiabAccounts: nonCurrLiabAccs,
+      currentLiabAccounts: currLiabAccs,
+      currentAssetsTotal: otherTot,
+    };
+  }, [assetAccounts, liabilityAccounts, allBalancesList, balancesMap, closingStock, data]);
 
   // Multi-Level Tally Tree Hierarchies (Group -> Sub-Group -> Parent Ledger -> Sub-Ledger / Party)
   const partyTreeMap = useMemo(() => computePartyTreeSummaries(data), [data]);
 
   const directExpTree = useMemo(
-    () => buildSubGroupHierarchy(directExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Direct Expenses & Purchases' }),
-    [directExpenseAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(directExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Direct Expenses & Purchases', includeZero: showZeroBalanceLedgers }),
+    [directExpenseAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const salesTree = useMemo(
-    () => buildSubGroupHierarchy(salesAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Sales & Direct Revenues' }),
-    [salesAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(salesAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Sales & Direct Revenues', includeZero: showZeroBalanceLedgers }),
+    [salesAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const indirectExpTree = useMemo(
-    () => buildSubGroupHierarchy(indirectExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Operating Expenses' }),
-    [indirectExpenseAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(indirectExpenseAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Operating Expenses', includeZero: showZeroBalanceLedgers }),
+    [indirectExpenseAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const indirectRevTree = useMemo(
-    () => buildSubGroupHierarchy(indirectRevenueAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Incomes & Gains' }),
-    [indirectRevenueAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(indirectRevenueAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Indirect Incomes & Gains', includeZero: showZeroBalanceLedgers }),
+    [indirectRevenueAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
 
   const equityTree = useMemo(
-    () => buildSubGroupHierarchy(equityAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Capital & Equity Accounts' }),
-    [equityAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(equityAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Capital & Equity Accounts', includeZero: showZeroBalanceLedgers }),
+    [equityAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const nonCurrentLiabTree = useMemo(
-    () => buildSubGroupHierarchy(nonCurrentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current Liabilities' }),
-    [nonCurrentLiabAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(nonCurrentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current Liabilities', includeZero: showZeroBalanceLedgers }),
+    [nonCurrentLiabAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const currentLiabTree = useMemo(
-    () => buildSubGroupHierarchy(currentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Liabilities & Payables' }),
-    [currentLiabAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(currentLiabAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Liabilities & Payables', includeZero: showZeroBalanceLedgers }),
+    [currentLiabAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const fixedAssetTree = useMemo(
-    () => buildSubGroupHierarchy(fixedAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current / Fixed Assets' }),
-    [fixedAssetAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(fixedAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Non-Current / Fixed Assets', includeZero: showZeroBalanceLedgers }),
+    [fixedAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const currentAssetTree = useMemo(
-    () => buildSubGroupHierarchy(otherAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Assets & Receivables' }),
-    [otherAssetAccounts, data, balancesMap, partyTreeMap]
+    () => buildSubGroupHierarchy(otherAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Assets & Receivables', includeZero: showZeroBalanceLedgers }),
+    [otherAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const tbPrimaryTree = useMemo(
-    () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap),
-    [allMergedAccounts, data, balancesMap, partyTreeMap]
+    () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap, { includeZero: showZeroBalanceLedgers }),
+    [allMergedAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
 
   const expandAllTreeNodes = () => {
@@ -817,7 +916,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  let totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
+  const totalLiabilitiesVal = nonCurrentLiabTotal + currentLiabTotal;
+  const totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
   const bsDifference = totalAssetsCalculated - totalLiabilitiesAndEquity;
 
   const handleExportExcel = () => {
@@ -957,6 +1057,24 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsNotice(null);
+              setClosingStockDraft(
+                fullSource.company.manualClosingStock !== undefined
+                  ? String(fullSource.company.manualClosingStock)
+                  : String(Math.round(autoComputedClosingStock * 100) / 100)
+              );
+              setShowReportSettings(true);
+            }}
+            className="flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 font-extrabold text-xs px-3.5 py-2.5 rounded-xl border border-indigo-500/40 shadow transition cursor-pointer whitespace-nowrap shrink-0"
+            title={isHindi ? 'रिपोर्ट व मूल्यांकन सेटिंग्स (F12)' : 'Configure Closing Stock Valuation, Columns & View Settings'}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>{isHindi ? 'रिपोर्ट सेटिंग्स' : 'Report Settings'}</span>
+          </button>
 
           <button
             type="button"
@@ -3174,6 +3292,285 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           onEditPurchaseBill={!perms.isReadOnly ? onEditPurchaseBill : undefined}
           onEditVoucher={!perms.isReadOnly ? onEditVoucher : undefined}
         />
+      )}
+
+      {/* REPORT SETTINGS MODAL (Closing Stock Mode, View Mode, Zero Balances, TB Columns, Negative Stock Billing) */}
+      {showReportSettings && (
+        <div className="fixed inset-0 z-[96] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto">
+            <div className="hv-elevated px-5 py-4 border-b border-[var(--border-primary)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl hv-pill-indigo border">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-[var(--text-primary)]">
+                    {isHindi ? 'वित्तीय रिपोर्ट सेटिंग्स (Report Settings)' : 'Financial Report & Valuation Settings'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {isHindi ? 'स्टॉक मूल्यांकन, ट्रायल बैलेंस कॉलम और प्रदर्शन विकल्प नियंत्रित करें' : 'Configure Closing Stock mode, Trial Balance columns, and Tally accounting rules'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReportSettings(false)}
+                className="p-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] transition cursor-pointer"
+                aria-label={isHindi ? 'बंद करें' : 'Close Settings'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto text-xs">
+              {settingsNotice && (
+                <div className="hv-pill-emerald border rounded-xl px-3.5 py-2.5 font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{settingsNotice}</span>
+                </div>
+              )}
+
+              {/* 1. Closing Stock Valuation Mode */}
+              <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-sm text-[var(--text-primary)] flex items-center gap-2">
+                    <Boxes className="w-4 h-4 text-amber-500" />
+                    {isHindi ? 'अंतिम स्टॉक मूल्यांकन विधि (Closing Stock Mode)' : 'Closing Stock Valuation Mode'}
+                  </span>
+                  <span className="font-mono font-bold text-indigo-500">
+                    Auto WAC: {formatCurrency(autoComputedClosingStock, currency)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyClosingStockSetting('AUTO');
+                      setSettingsNotice(isHindi ? 'Auto WAC स्टॉक मूल्यांकन सक्रिय किया गया' : 'Switched to Auto WAC (Tally Engine) Closing Stock');
+                    }}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      !isManualClosingStock
+                        ? 'bg-indigo-600/10 border-indigo-500 text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div className="font-bold">{isHindi ? 'Auto WAC (स्वचालित Tally इंजन)' : 'Auto WAC (Tally Engine)'}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      {isHindi ? 'सभी आइटमों के भारित औसत मूल्य के आधार पर' : 'Weighted Average Cost across all active & non-moving stock'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = parseFloat(closingStockDraft);
+                      applyClosingStockSetting('MANUAL', Number.isFinite(val) ? val : autoComputedClosingStock);
+                      setSettingsNotice(isHindi ? 'मैनुअल क्लोज़िंग स्टॉक सक्रिय किया गया' : 'Manual Closing Stock Override enabled');
+                    }}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      isManualClosingStock
+                        ? 'bg-amber-500/10 border-amber-500 text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div className="font-bold">{isHindi ? 'मैनुअल ओवरराइड (Manual Value)' : 'Manual Override Value'}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      {isHindi ? 'स्वयं निर्धारित क्लोज़िंग स्टॉक राशि दर्ज करें' : 'Enter a custom audited closing stock figure'}
+                    </div>
+                  </button>
+                </div>
+
+                {isManualClosingStock && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={closingStockDraft}
+                      onChange={(e) => setClosingStockDraft(e.target.value)}
+                      placeholder="Enter Closing Stock Value"
+                      className="flex-1 hv-input border border-amber-500/50 rounded-xl px-3 py-2 font-mono text-sm outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parsed = parseFloat(closingStockDraft);
+                        if (Number.isFinite(parsed)) {
+                          applyClosingStockSetting('MANUAL', parsed);
+                          setSettingsNotice(isHindi ? 'मैनुअल स्टॉक मूल्य सहेजा गया' : 'Manual Closing Stock value updated');
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold cursor-pointer transition"
+                    >
+                      {isHindi ? 'लागू करें' : 'Apply Value'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Display & Zero-Balance Ledgers */}
+              <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
+                <div className="font-extrabold text-sm text-[var(--text-primary)]">
+                  {isHindi ? 'प्रदर्शन एवं शून्य-शेष विकल्प (Display & Hierarchy)' : 'Statement Display & Zero-Balance Rules'}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    {isHindi ? 'डिफ़ॉल्ट दृश्य (View Mode):' : 'Default View Mode:'}
+                  </span>
+                  <div className="flex items-center bg-[var(--bg-surface)] p-1 rounded-xl border border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewMode('condensed');
+                        collapseAllTreeNodes();
+                        const cfg = loadAppConfig();
+                        saveAppConfig({ ...cfg, defaultFinancialReportMode: 'condensed' });
+                      }}
+                      className={`px-3 py-1 rounded-lg font-bold transition cursor-pointer ${
+                        viewMode === 'condensed' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'संक्षिप्त (Condensed)' : 'Condensed'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewMode('detailed');
+                        const cfg = loadAppConfig();
+                        saveAppConfig({ ...cfg, defaultFinancialReportMode: 'detailed' });
+                      }}
+                      className={`px-3 py-1 rounded-lg font-bold transition cursor-pointer ${
+                        viewMode === 'detailed' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'विस्तृत (Detailed)' : 'Detailed'}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                  <div>
+                    <div className="font-bold text-[var(--text-primary)]">
+                      {isHindi ? 'शून्य-शेष वाले खाते दिखाएँ (Show Zero-Balance Ledgers)' : 'Show Zero-Balance Ledgers'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi ? 'बिना गतिविधि या 0 शेष वाले लेज़र भी रिपोर्ट में शामिल करें' : 'Include ledgers with ₹0.00 activity in P&L, Balance Sheet & Trial Balance'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={showZeroBalanceLedgers}
+                    onChange={(e) => {
+                      const nextVal = e.target.checked;
+                      setShowZeroBalanceLedgers(nextVal);
+                      const cfg = loadAppConfig();
+                      saveAppConfig({ ...cfg, showZeroBalanceLedgers: nextVal });
+                    }}
+                    className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              {/* 3. Trial Balance Columns */}
+              <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-2.5">
+                <div className="font-extrabold text-sm text-[var(--text-primary)]">
+                  {isHindi ? 'ट्रायल बैलेंस कॉलम (Trial Balance Columns)' : 'Trial Balance Column Visibility'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={tbShowOpening}
+                      onChange={(e) => setTbShowOpening(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'प्रारंभिक शेष (Opening)' : 'Opening Balance'}</span>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={tbShowTransactions}
+                      onChange={(e) => setTbShowTransactions(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अवधि लेनदेन (Transactions Dr/Cr)' : 'Period Transactions (Dr/Cr)'}</span>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={tbShowClosing}
+                      onChange={(e) => setTbShowClosing(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अंतिम शेष (Closing)' : 'Closing Balance'}</span>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={tbYearWise}
+                      onChange={(e) => setTbYearWise(e.target.checked)}
+                      className="accent-emerald-600"
+                    />
+                    <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'वर्ष-वार तुलना (Year-Wise)' : 'Year-Wise Comparison'}</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* 4. Negative Stock Accounting & Billing Rule */}
+              <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-2.5">
+                <div className="font-extrabold text-sm text-[var(--text-primary)]">
+                  {isHindi ? 'नेगेटिव स्टॉक बिलिंग व मूल्यांकन नियम (Tally Mode)' : 'Negative Stock Valuation & Billing Rule'}
+                </div>
+                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                  <div>
+                    <div className="font-bold text-[var(--text-primary)]">
+                      {isHindi ? 'नेगेटिव स्टॉक की अनुमति दें (Allow Negative Stock - Tally Mode)' : 'Allow Negative Stock (Tally Mode)'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'सक्रिय होने पर नेगेटिव स्टॉक बिलिंग एवं नेगेटिव स्टॉक समूहों का सटीक Tally मूल्यांकन मान्य रहता है'
+                        : 'Permits negative stock billing and nets negative stock groups directly in Closing Stock valuation'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={fullSource.company.allowNegativeStock !== false}
+                    onChange={(e) => {
+                      const allow = e.target.checked;
+                      const cfg = loadAppConfig();
+                      saveAppConfig({
+                        ...cfg,
+                        negativeStockMode: allow ? 'ALLOW' : 'BLOCK',
+                        negativeStockWarning: !allow,
+                      });
+                      onUpdateCompany?.({
+                        ...fullSource.company,
+                        allowNegativeStock: allow,
+                      });
+                      setSettingsNotice(
+                        allow
+                          ? (isHindi ? 'Tally नेगेटिव स्टॉक मोड सक्रिय किया गया' : 'Negative Stock Tally Mode enabled')
+                          : (isHindi ? 'नेगेटिव स्टॉक बिलिंग प्रतिबंधित की गई' : 'Negative Stock billing blocked')
+                      );
+                    }}
+                    className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="hv-elevated px-5 py-3 border-t border-[var(--border-primary)] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowReportSettings(false)}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold text-xs cursor-pointer transition shadow"
+              >
+                {isHindi ? 'हो गया (Done)' : 'Done'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

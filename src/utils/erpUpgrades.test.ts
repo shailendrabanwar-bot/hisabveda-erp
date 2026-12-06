@@ -12,8 +12,11 @@ import {
   auditBooksZeroDifference,
   buildAccountOrPartyLedgerStatement,
   buildMonthlyLedgerSummary,
+  buildStockMovementSummaryMap,
   calculateAccountBalances,
+  calculateAllPartyOutstandings,
   calculateClosingStock,
+  calculatePartyOutstanding,
   getEffectiveAccountCategory,
   getFinancialSummary,
   getItemClosingStockValue,
@@ -23,7 +26,8 @@ import {
   normalizeVoucherWithRoundOff,
 } from './accounting';
 import { buildPeriodicFinancialBreakdown } from './periodicReports';
-import { filterAppDataByFinancialYear } from './fiscalYear';
+import { filterAppDataByDateRange, filterAppDataByFinancialYear } from './fiscalYear';
+import { findDuplicateLedgersAndParties } from './ledgerDeduplicator';
 import { createDefaultChartOfAccounts } from './storage';
 import { initialSampleData } from '../data/sampleData';
 import { AppData } from '../types';
@@ -1079,6 +1083,739 @@ test('Weighted Average Cost closing stock, Purchase Accounts Debit classificatio
   assert.equal(audit.balanceSheetDiff, 0);
   assert.equal(audit.isZeroDifference, true);
 });
+
+test('calculateAllPartyOutstandings matches calculatePartyOutstanding 1:1 across invoices, purchases, receipts, payments, and notes', () => {
+  const data = makeCleanErpData();
+  data.parties = [
+    {
+      id: 'pty_c1',
+      code: 'C-01',
+      name: 'Apex Distributors',
+      type: 'CUSTOMER',
+      gstin: '',
+      pan: '',
+      email: '',
+      phone: '',
+      address: '',
+      state: 'Maharashtra',
+      stateCode: '27',
+      creditLimit: 0,
+      openingBalance: 15000,
+      balanceType: 'DR',
+    },
+    {
+      id: 'pty_v1',
+      code: 'V-01',
+      name: 'Bharat Steel',
+      type: 'VENDOR',
+      gstin: '',
+      pan: '',
+      email: '',
+      phone: '',
+      address: '',
+      state: 'Maharashtra',
+      stateCode: '27',
+      creditLimit: 0,
+      openingBalance: 8000,
+      balanceType: 'CR',
+    },
+  ];
+  data.invoices = [
+    {
+      id: 'inv_m1',
+      invoiceNumber: 'INV-M1',
+      date: '2025-07-01',
+      dueDate: '2025-07-15',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'pty_c1',
+      partyName: 'Apex Distributors',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [],
+      subtotal: 10000,
+      totalDiscount: 0,
+      cgstAmount: 900,
+      sgstAmount: 900,
+      igstAmount: 0,
+      totalTax: 1800,
+      roundOff: 0,
+      grandTotal: 11800,
+      amountPaid: 5000,
+      paymentMode: 'BANK_TRANSFER',
+      status: 'PARTIAL',
+    },
+  ];
+  data.purchaseInvoices = [
+    {
+      id: 'pur_m1',
+      billNumber: 'PB-M1',
+      supplierInvoiceNo: 'BS/01',
+      date: '2025-07-03',
+      dueDate: '2025-07-20',
+      partyId: 'pty_v1',
+      partyName: 'Bharat Steel',
+      partyGstin: '',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [],
+      subtotal: 20000,
+      cgstAmount: 1800,
+      sgstAmount: 1800,
+      igstAmount: 0,
+      totalTax: 3600,
+      roundOff: 0,
+      grandTotal: 23600,
+      amountPaid: 10000,
+      paymentMode: 'BANK_TRANSFER',
+      status: 'PARTIAL',
+    },
+  ];
+  data.debitCreditNotes = [
+    {
+      id: 'cn_m1',
+      noteNumber: 'CN-M1',
+      type: 'CREDIT_NOTE',
+      date: '2025-07-10',
+      partyId: 'pty_c1',
+      partyName: 'Apex Distributors',
+      reason: 'Discount',
+      items: [],
+      subtotal: 1000,
+      cgstAmount: 90,
+      sgstAmount: 90,
+      igstAmount: 0,
+      totalTax: 180,
+      grandTotal: 1180,
+    },
+    {
+      id: 'dn_m1',
+      noteNumber: 'DN-M1',
+      type: 'DEBIT_NOTE',
+      date: '2025-07-11',
+      partyId: 'pty_v1',
+      partyName: 'Bharat Steel',
+      reason: 'Shortage',
+      items: [],
+      subtotal: 2000,
+      cgstAmount: 180,
+      sgstAmount: 180,
+      igstAmount: 0,
+      totalTax: 360,
+      grandTotal: 2360,
+    },
+  ];
+  data.vouchers = [
+    {
+      id: 'vch_rct_unlinked',
+      voucherNumber: 'RCT-U1',
+      type: 'RECEIPT',
+      date: '2025-07-12',
+      partyId: 'pty_c1',
+      partyName: 'Apex Distributors',
+      narration: 'On-account payment',
+      totalAmount: 2500,
+      entries: [
+        { id: 'e1', accountId: 'acc_cash', accountName: 'Cash in Hand', accountCode: '1001', debit: 2500, credit: 0 },
+        { id: 'e2', accountId: 'acc_debtors', accountName: 'Sundry Debtors', accountCode: '1030', debit: 0, credit: 2500 },
+      ],
+    },
+    {
+      id: 'vch_pmt_unlinked',
+      voucherNumber: 'PMT-U1',
+      type: 'PAYMENT',
+      date: '2025-07-13',
+      partyId: 'pty_v1',
+      partyName: 'Bharat Steel',
+      narration: 'Advance payment',
+      totalAmount: 3000,
+      entries: [
+        { id: 'e1', accountId: 'acc_creditors', accountName: 'Sundry Creditors', accountCode: '2010', debit: 3000, credit: 0 },
+        { id: 'e2', accountId: 'acc_cash', accountName: 'Cash in Hand', accountCode: '1001', debit: 0, credit: 3000 },
+      ],
+    },
+  ];
+
+  const batchMap = calculateAllPartyOutstandings(data);
+  for (const p of data.parties) {
+    const single = calculatePartyOutstanding(p, data);
+    const batch = batchMap.get(p.id)!;
+    assert.ok(batch);
+    assert.equal(batch.netBalance, single.netBalance);
+    assert.equal(batch.balanceType, single.balanceType);
+    assert.equal(batch.signedBalance, single.signedBalance);
+    assert.equal(batch.totalInvoiced, single.totalInvoiced);
+    assert.equal(batch.totalPaid, single.totalPaid);
+    assert.equal(batch.pendingInvoicesCount, single.pendingInvoicesCount);
+  }
+});
+
+test('buildStockMovementSummaryMap and WAC InventoryValuationReport match calculateClosingStock across non-moving and negative stock items', () => {
+  const data = makeCleanErpData();
+  data.items = [
+    {
+      id: 'itm_active',
+      code: 'ACT-1',
+      name: 'Valve Brass',
+      description: '',
+      hsnSacCode: '8481',
+      unit: 'NOS',
+      purchasePrice: 500,
+      importedPurchasePrice: 500,
+      salesPrice: 700,
+      taxRate: 18,
+      openingStock: 10,
+      openingStockValue: 4000,
+      currentStock: 14,
+      minStockLevel: 2,
+      category: 'Valves',
+    },
+    {
+      id: 'itm_nonmoving',
+      code: 'NM-1',
+      name: 'Dead Stock Flange',
+      description: '',
+      hsnSacCode: '7307',
+      unit: 'NOS',
+      purchasePrice: 250,
+      importedPurchasePrice: 250,
+      salesPrice: 400,
+      taxRate: 18,
+      openingStock: 8,
+      openingStockValue: 1960,
+      currentStock: 8,
+      importedClosingQty: 8,
+      closingStockValue: 1960,
+      minStockLevel: 1,
+      category: 'Flanges',
+    },
+    {
+      id: 'itm_negative',
+      code: 'NEG-1',
+      name: 'MS Pipe 50mm',
+      description: '',
+      hsnSacCode: '7306',
+      unit: 'MTR',
+      purchasePrice: 300,
+      importedPurchasePrice: 300,
+      salesPrice: 420,
+      taxRate: 18,
+      openingStock: 5,
+      openingStockValue: 1500,
+      currentStock: -3,
+      minStockLevel: 1,
+      category: 'MS PIPES',
+    },
+  ];
+  data.purchaseInvoices = [
+    {
+      id: 'pb_s1',
+      billNumber: 'PB-S1',
+      supplierInvoiceNo: 'S1',
+      date: '2025-07-05',
+      dueDate: '2025-08-05',
+      partyId: 'v1',
+      partyName: 'Supplier',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'l1',
+          itemId: 'itm_active',
+          itemName: 'Valve Brass',
+          hsnSacCode: '8481',
+          quantity: 10,
+          unit: 'NOS',
+          rate: 600,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 1080,
+          totalAmount: 7080,
+        },
+      ],
+      subtotal: 6000,
+      cgstAmount: 540,
+      sgstAmount: 540,
+      igstAmount: 0,
+      totalTax: 1080,
+      grandTotal: 7080,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+  data.invoices = [
+    {
+      id: 'inv_s1',
+      invoiceNumber: 'INV-S1',
+      date: '2025-07-08',
+      dueDate: '2025-08-08',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'c1',
+      partyName: 'Customer',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 's1',
+          itemId: 'itm_active',
+          itemName: 'Valve Brass',
+          hsnSacCode: '8481',
+          quantity: 6,
+          unit: 'NOS',
+          rate: 700,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 756,
+          totalAmount: 4956,
+        },
+      ],
+      subtotal: 4200,
+      totalDiscount: 0,
+      cgstAmount: 378,
+      sgstAmount: 378,
+      igstAmount: 0,
+      totalTax: 756,
+      roundOff: 0,
+      grandTotal: 4956,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+
+  const tradingClosing = calculateClosingStock(data);
+  const mvMap = buildStockMovementSummaryMap(data);
+  const mvTotal = Array.from(mvMap.values()).reduce((s, r) => s + r.closingValue, 0);
+  const wacReport = calculateInventoryValuationReport(data, 'WAC');
+
+  // Active: WAC=(4000+6000)/(10+10)=500 * 14 = 7000
+  // Non-moving: 1960
+  // Negative: -3 * (1500/5=300) = -900
+  // Sum = 7000 + 1960 - 900 = 8060
+  assert.equal(Math.round(tradingClosing * 100) / 100, 8060);
+  assert.equal(Math.round(mvTotal * 100) / 100, 8060);
+  assert.equal(Math.round(wacReport.totalCostValuation * 100) / 100, 8060);
+  assert.equal(wacReport.totalStockUnits, 19);
+
+  const activeRow = mvMap.get('itm_active')!;
+  assert.equal(activeRow.openingQty, 10);
+  assert.equal(activeRow.openingValue, 4000);
+  assert.equal(activeRow.inwardQty, 10);
+  assert.equal(activeRow.inwardValue, 6000);
+  assert.equal(activeRow.outwardQty, 6);
+  assert.equal(activeRow.closingValue, 7000);
+
+  const repActive = wacReport.items.find((i) => i.item.id === 'itm_active')!;
+  assert.equal(repActive.openingQty, 10);
+  assert.equal(repActive.inwardQty, 10);
+  assert.equal(repActive.outwardQty, 6);
+  assert.equal(repActive.valuationAmount, 7000);
+});
+
+test('Multi-FY filterAppDataByFinancialYear keeps Trading & P&L Closing Stock equal to WAC InventoryValuationReport and balanced BS', () => {
+  const data = makeCleanErpData();
+  data.company.financialYearStart = '2026-04-01';
+  data.company.booksBeginningFrom = '2025-04-01';
+  data.items = [
+    {
+      id: 'itm_multi_active',
+      code: 'MA-1',
+      name: 'Brass Valve',
+      description: '',
+      hsnSacCode: '8481',
+      unit: 'NOS',
+      purchasePrice: 500,
+      importedPurchasePrice: 500,
+      salesPrice: 750,
+      taxRate: 18,
+      openingStock: 10,
+      openingStockValue: 4000,
+      currentStock: 19,
+      minStockLevel: 2,
+      category: 'Valves',
+    },
+    {
+      id: 'itm_multi_dead',
+      code: 'MD-1',
+      name: 'Dead Gasket',
+      description: '',
+      hsnSacCode: '4016',
+      unit: 'NOS',
+      purchasePrice: 200,
+      importedPurchasePrice: 200,
+      salesPrice: 300,
+      taxRate: 18,
+      openingStock: 15,
+      openingStockValue: 2925,
+      currentStock: 15,
+      minStockLevel: 1,
+      category: 'Gaskets',
+    },
+    {
+      id: 'itm_multi_neg',
+      code: 'MN-1',
+      name: 'MS Pipe 80mm',
+      description: '',
+      hsnSacCode: '7306',
+      unit: 'MTR',
+      purchasePrice: 400,
+      importedPurchasePrice: 400,
+      salesPrice: 550,
+      taxRate: 18,
+      openingStock: 4,
+      openingStockValue: 1600,
+      currentStock: -2,
+      minStockLevel: 1,
+      category: 'MS PIPES',
+    },
+  ];
+  data.purchaseInvoices = [
+    {
+      id: 'pb_fy1',
+      billNumber: 'PB-FY1',
+      supplierInvoiceNo: 'S-FY1',
+      date: '2025-11-10',
+      dueDate: '2025-12-10',
+      partyId: 'v1',
+      partyName: 'Supplier One',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'l1',
+          itemId: 'itm_multi_active',
+          itemName: 'Brass Valve',
+          hsnSacCode: '8481',
+          quantity: 10,
+          unit: 'NOS',
+          rate: 600,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 1080,
+          totalAmount: 7080,
+        },
+      ],
+      subtotal: 6000,
+      cgstAmount: 540,
+      sgstAmount: 540,
+      igstAmount: 0,
+      totalTax: 1080,
+      grandTotal: 7080,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+    {
+      id: 'pb_fy2',
+      billNumber: 'PB-FY2',
+      supplierInvoiceNo: 'S-FY2',
+      date: '2026-06-15',
+      dueDate: '2026-07-15',
+      partyId: 'v1',
+      partyName: 'Supplier One',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'l2',
+          itemId: 'itm_multi_active',
+          itemName: 'Brass Valve',
+          hsnSacCode: '8481',
+          quantity: 5,
+          unit: 'NOS',
+          rate: 700,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 630,
+          totalAmount: 4130,
+        },
+      ],
+      subtotal: 3500,
+      cgstAmount: 315,
+      sgstAmount: 315,
+      igstAmount: 0,
+      totalTax: 630,
+      grandTotal: 4130,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+  data.invoices = [
+    {
+      id: 'inv_fy1',
+      invoiceNumber: 'INV-FY1',
+      date: '2026-01-20',
+      dueDate: '2026-02-20',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'c1',
+      partyName: 'Customer One',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 's1',
+          itemId: 'itm_multi_active',
+          itemName: 'Brass Valve',
+          hsnSacCode: '8481',
+          quantity: 4,
+          unit: 'NOS',
+          rate: 750,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 540,
+          totalAmount: 3540,
+        },
+      ],
+      subtotal: 3000,
+      totalDiscount: 0,
+      cgstAmount: 270,
+      sgstAmount: 270,
+      igstAmount: 0,
+      totalTax: 540,
+      roundOff: 0,
+      grandTotal: 3540,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+    {
+      id: 'inv_fy2',
+      invoiceNumber: 'INV-FY2',
+      date: '2026-07-01',
+      dueDate: '2026-08-01',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'c1',
+      partyName: 'Customer One',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 's2',
+          itemId: 'itm_multi_active',
+          itemName: 'Brass Valve',
+          hsnSacCode: '8481',
+          quantity: 2,
+          unit: 'NOS',
+          rate: 750,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 270,
+          totalAmount: 1770,
+        },
+        {
+          id: 's3',
+          itemId: 'itm_multi_neg',
+          itemName: 'MS Pipe 80mm',
+          hsnSacCode: '7306',
+          quantity: 6,
+          unit: 'MTR',
+          rate: 550,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 594,
+          totalAmount: 3894,
+        },
+      ],
+      subtotal: 4800,
+      totalDiscount: 0,
+      cgstAmount: 432,
+      sgstAmount: 432,
+      igstAmount: 0,
+      totalTax: 864,
+      roundOff: 0,
+      grandTotal: 5664,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+
+  const fy2627 = filterAppDataByFinancialYear(data, '2026-04-01');
+  const fyClosing = calculateClosingStock(fy2627);
+  const fullWacReport = calculateInventoryValuationReport(data, 'WAC');
+  const fyMvMap = buildStockMovementSummaryMap(fy2627);
+  const fyMvTotal = Math.round(Array.from(fyMvMap.values()).reduce((s, r) => s + r.closingValue, 0) * 100) / 100;
+
+  // Expected:
+  // Active: WAC=(4000+6000+3500)/(10+10+5)=540 * 19 = 10260
+  // Dead: 2925
+  // Negative: -2 * (1600/4=400) = -800
+  // Total = 10260 + 2925 - 800 = 12385
+  assert.equal(fyClosing, 12385);
+  assert.equal(fullWacReport.totalCostValuation, 12385);
+  assert.equal(fyMvTotal, 12385);
+  assert.equal(auditBooksZeroDifference(fy2627).balanceSheetDiff, 0);
+});
+
+test('Core accounting, FY filtering, inventory valuation, and duplicate detection complete under 100ms on 1000+ ledgers/items and 3000+ transactions', () => {
+  const data = makeCleanErpData();
+  const extraAccounts = Array.from({ length: 1000 }, (_, i) => ({
+    id: `acc_perf_${i}`,
+    code: `${5000 + i}`,
+    name: i % 250 === 0 ? `Office Stationery Supplies ${Math.floor(i / 250)}` : `Expense Ledger ${i} Pvt Ltd`,
+    category: 'EXPENSE' as const,
+    subCategory: 'Indirect Expenses',
+    mainGroup: 'Indirect Expenses',
+    openingBalance: 100,
+    balanceType: 'DR' as const,
+  }));
+  data.accounts = [...data.accounts, ...extraAccounts];
+
+  data.parties = Array.from({ length: 1000 }, (_, i) => ({
+    id: `pty_perf_${i}`,
+    code: `P-${1000 + i}`,
+    name: `Customer Trader ${i} Enterprises`,
+    type: (i % 2 === 0 ? 'CUSTOMER' : 'VENDOR') as 'CUSTOMER' | 'VENDOR',
+    gstin: '',
+    pan: '',
+    email: '',
+    phone: '',
+    address: '',
+    state: 'Maharashtra',
+    stateCode: '27',
+    creditLimit: 0,
+    openingBalance: 500,
+    balanceType: i % 2 === 0 ? ('DR' as const) : ('CR' as const),
+  }));
+
+  data.items = Array.from({ length: 1000 }, (_, i) => ({
+    id: `itm_perf_${i}`,
+    code: `SKU-${i}`,
+    name: `Industrial Valve ${i}`,
+    description: '',
+    hsnSacCode: '8481',
+    unit: 'NOS',
+    purchasePrice: 100 + (i % 50),
+    salesPrice: 150 + (i % 50),
+    taxRate: 18,
+    openingStock: 20,
+    openingStockValue: 20 * (100 + (i % 50)),
+    currentStock: 25,
+    minStockLevel: 2,
+    category: `Group ${i % 20}`,
+  }));
+
+  data.invoices = Array.from({ length: 1000 }, (_, i) => ({
+    id: `inv_perf_${i}`,
+    invoiceNumber: `INV-${i}`,
+    date: i < 300 ? '2025-11-15' : '2026-06-15',
+    dueDate: '2026-07-15',
+    invoiceType: 'TAX_INVOICE' as const,
+    partyId: `pty_perf_${(i * 2) % 1000}`,
+    partyName: `Customer Trader ${(i * 2) % 1000} Enterprises`,
+    partyGstin: '',
+    partyAddress: '',
+    partyState: 'Maharashtra',
+    placeOfSupply: 'Maharashtra',
+    isInterState: false,
+    items: [
+      {
+        id: `li_${i}`,
+        itemId: `itm_perf_${i}`,
+        itemName: `Industrial Valve ${i}`,
+        hsnSacCode: '8481',
+        quantity: 2,
+        unit: 'NOS',
+        rate: 150,
+        discountPercent: 0,
+        taxRate: 18,
+        taxAmount: 54,
+        totalAmount: 354,
+      },
+    ],
+    subtotal: 300,
+    totalDiscount: 0,
+    cgstAmount: 27,
+    sgstAmount: 27,
+    igstAmount: 0,
+    totalTax: 54,
+    roundOff: 0,
+    grandTotal: 354,
+    amountPaid: 0,
+    status: 'UNPAID' as const,
+  }));
+
+  data.purchaseInvoices = Array.from({ length: 1000 }, (_, i) => ({
+    id: `pb_perf_${i}`,
+    billNumber: `PB-${i}`,
+    supplierInvoiceNo: `SUP-${i}`,
+    date: i < 300 ? '2025-10-10' : '2026-05-10',
+    dueDate: '2026-06-10',
+    partyId: `pty_perf_${(i * 2 + 1) % 1000}`,
+    partyName: `Customer Trader ${(i * 2 + 1) % 1000} Enterprises`,
+    partyState: 'Maharashtra',
+    isInterState: false,
+    items: [
+      {
+        id: `lp_${i}`,
+        itemId: `itm_perf_${i}`,
+        itemName: `Industrial Valve ${i}`,
+        hsnSacCode: '8481',
+        quantity: 7,
+        unit: 'NOS',
+        rate: 100,
+        discountPercent: 0,
+        taxRate: 18,
+        taxAmount: 126,
+        totalAmount: 826,
+      },
+    ],
+    subtotal: 700,
+    cgstAmount: 63,
+    sgstAmount: 63,
+    igstAmount: 0,
+    totalTax: 126,
+    grandTotal: 826,
+    amountPaid: 0,
+    status: 'UNPAID' as const,
+  }));
+
+  data.vouchers = Array.from({ length: 1000 }, (_, i) => ({
+    id: `vch_perf_${i}`,
+    voucherNumber: `JV-${i}`,
+    type: 'JOURNAL' as const,
+    date: i < 300 ? '2025-12-01' : '2026-06-20',
+    narration: 'Expense entry',
+    totalAmount: 100,
+    entries: [
+      { id: `e1_${i}`, accountId: `acc_perf_${i}`, accountName: `Expense Ledger ${i} Pvt Ltd`, accountCode: `${5000 + i}`, debit: 100, credit: 0 },
+      { id: `e2_${i}`, accountId: 'acc_cash', accountName: 'Cash in Hand', accountCode: '1001', debit: 0, credit: 100 },
+    ],
+  }));
+
+  const measureMs = <T,>(fn: () => T): { ms: number; res: T } => {
+    const t0 = performance.now();
+    const res = fn();
+    return { ms: performance.now() - t0, res };
+  };
+
+  // Warmup once for JIT, then assert runtime
+  calculateAccountBalances(data);
+
+  const bRes = measureMs(() => calculateAccountBalances(data));
+  const cRes = measureMs(() => calculateClosingStock(data));
+  const aRes = measureMs(() => auditBooksZeroDifference(data, { balancesMap: bRes.res, closingStock: cRes.res }));
+  const mRes = measureMs(() => buildStockMovementSummaryMap(data));
+  const wRes = measureMs(() => calculateInventoryValuationReport(data, 'WAC'));
+  const fRes = measureMs(() => filterAppDataByDateRange(data, '2026-04-01', '2027-03-31'));
+  const dRes = measureMs(() => findDuplicateLedgersAndParties(data));
+
+  assert.ok(bRes.ms < 100, `calculateAccountBalances took ${bRes.ms.toFixed(1)}ms`);
+  assert.ok(cRes.ms < 100, `calculateClosingStock took ${cRes.ms.toFixed(1)}ms`);
+  assert.ok(aRes.ms < 100, `auditBooksZeroDifference took ${aRes.ms.toFixed(1)}ms`);
+  assert.ok(mRes.ms < 100, `buildStockMovementSummaryMap took ${mRes.ms.toFixed(1)}ms`);
+  assert.ok(wRes.ms < 100, `calculateInventoryValuationReport took ${wRes.ms.toFixed(1)}ms`);
+  assert.ok(fRes.ms < 100, `filterAppDataByDateRange took ${fRes.ms.toFixed(1)}ms`);
+  assert.ok(dRes.ms < 100, `findDuplicateLedgersAndParties took ${dRes.ms.toFixed(1)}ms`);
+});
+
 
 
 

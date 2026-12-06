@@ -253,11 +253,13 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
   const auditAnalysis = useMemo(() => {
     const purchaseInvoices = data.purchaseInvoices || [];
     const parties = data.parties || [];
+    const partyById = new Map<string, PartyMaster>();
+    for (const p of parties) partyById.set(p.id, p);
     const partyPurchaseMap = new Map<string, { party: PartyMaster; invoices: PurchaseInvoice[]; totalGross: number }>();
 
     purchaseInvoices.forEach(inv => {
       if (inv.status === 'CANCELLED') return;
-      const party = parties.find(p => p.id === inv.partyId) || {
+      const party = partyById.get(inv.partyId) || {
         id: inv.partyId,
         name: inv.partyName,
         code: 'VEND',
@@ -365,6 +367,8 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
     const list: any[] = [];
     const purchaseInvoices = data.purchaseInvoices || [];
     const parties = data.parties || [];
+    const partyById = new Map<string, PartyMaster>();
+    for (const p of parties) partyById.set(p.id, p);
 
     purchaseInvoices.forEach((inv, idx) => {
       if (inv.status === 'CANCELLED') return;
@@ -375,7 +379,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       const rate = isCompany ? secInfo.rateCompany : secInfo.rateIndividual;
       const tdsDeducted = Math.round((inv.subtotal * rate) / 100);
       const netPaid = inv.subtotal - tdsDeducted;
-      const party = parties.find(p => p.id === inv.partyId);
+      const party = partyById.get(inv.partyId);
 
       list.push({
         id: `ded_${inv.id}`,
@@ -478,7 +482,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       }
       return true;
     });
-  }, [data.purchaseInvoices, selectedSection, searchQuery, challans]);
+  }, [data.purchaseInvoices, data.parties, selectedSection, searchQuery, challans]);
 
   // Compute Totals
   const totalGross26Q = deducteeRecords26Q.reduce((sum, r) => sum + r.grossAmount, 0);

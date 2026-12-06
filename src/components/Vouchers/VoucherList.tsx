@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   Plus, 
   Search, 
@@ -89,17 +89,21 @@ export const VoucherList: React.FC<VoucherListProps> = ({
     }
   };
 
-  const filtered = data.vouchers.filter((vch) => {
-    const matchesType = filterType === 'ALL' || vch.type === filterType;
-    const matchesFromDate = !fromDate || vch.date >= fromDate;
-    const matchesToDate = !toDate || vch.date <= toDate;
-    const matchesSearch = 
-      vch.voucherNumber.toLowerCase().includes(search.toLowerCase()) ||
-      vch.narration.toLowerCase().includes(search.toLowerCase()) ||
-      (vch.referenceNo && vch.referenceNo.toLowerCase().includes(search.toLowerCase())) ||
-      (vch.partyName && vch.partyName.toLowerCase().includes(search.toLowerCase()));
-    return matchesType && matchesFromDate && matchesToDate && matchesSearch;
-  });
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return data.vouchers.filter((vch) => {
+      if (filterType !== 'ALL' && vch.type !== filterType) return false;
+      if (fromDate && vch.date < fromDate) return false;
+      if (toDate && vch.date > toDate) return false;
+      if (!q) return true;
+      return (
+        vch.voucherNumber.toLowerCase().includes(q) ||
+        vch.narration.toLowerCase().includes(q) ||
+        (vch.referenceNo && vch.referenceNo.toLowerCase().includes(q)) ||
+        (vch.partyName && vch.partyName.toLowerCase().includes(q))
+      );
+    });
+  }, [data.vouchers, filterType, fromDate, toDate, search]);
 
   const allSelected = filtered.length > 0 && selectedVoucherIds.length === filtered.length;
 

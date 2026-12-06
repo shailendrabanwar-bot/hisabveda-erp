@@ -1,5 +1,14 @@
 import { Account, AppData, BankStatementLine, CompanyDetails, ItemMaster, PartyMaster } from '../types';
-import { calculateAccountBalances, calculatePartyOutstanding, getEffectiveAccountCategory, getEffectiveOpeningStock, getItemClosingStockValue, isBankLedger } from './accounting';
+import {
+  buildInwardPurchaseStatsMap,
+  calculateAccountBalances,
+  calculateAllPartyOutstandings,
+  calculatePartyOutstanding,
+  getEffectiveAccountCategory,
+  getEffectiveOpeningStock,
+  getItemClosingStockValue,
+  isBankLedger
+} from './accounting';
 import { validateGSTIN } from './gstin';
 
 export const ALL_FINANCIAL_YEARS = 'ALL';
@@ -339,15 +348,17 @@ function accumulateItemStockDeltas(
   items: ItemMaster[]
 ): Map<string, number> {
   const deltaByItemId = new Map<string, number>();
+  const itemIdSet = new Set<string>();
   const idByNameLower = new Map<string, string>();
   items.forEach(it => {
+    itemIdSet.add(it.id);
     idByNameLower.set(it.name.trim().toLowerCase(), it.id);
   });
 
   const addDelta = (itemId: string | undefined, itemName: string | undefined, delta: number) => {
     if (!delta) return;
     let resolvedId = itemId;
-    if (!resolvedId || !items.some(i => i.id === resolvedId)) {
+    if (!resolvedId || !itemIdSet.has(resolvedId)) {
       resolvedId = itemName ? idByNameLower.get(itemName.trim().toLowerCase()) : undefined;
     }
     if (resolvedId) {
@@ -458,42 +469,6 @@ export function filterAppDataByDateRange(
   const afterNotes = allNotes.filter(n => isAfterTo(n.date));
   const afterAdjustments = allAdjustments.filter(a => isAfterTo(a.date));
 
-  // Reconstruct period Closing Stock (at normTo) and Opening Stock (at normFrom) from master items
-  const deltaAfter = accumulateItemStockDeltas(afterInvoices, afterPurchases, afterNotes, afterAdjustments, allItems);
-  const deltaInRange = accumulateItemStockDeltas(inRangeInvoices, inRangePurchases, inRangeNotes, inRangeAdjustments, allItems);
-
-  const periodItems: ItemMaster[] = allItems.map(it => {
-    const latestStock = Number(it.currentStock || 0);
-    const afterChange = deltaAfter.get(it.id) || 0;
-    const rangeChange = deltaInRange.get(it.id) || 0;
-    const stockAtEnd = Math.round((latestStock - afterChange) * 1000) / 1000;
-    const stockAtStart = Math.round((stockAtEnd - rangeChange) * 1000) / 1000;
-    const rateUnchanged =
-      it.importedPurchasePrice === undefined ||
-      Math.abs((Number(it.purchasePrice) || 0) - it.importedPurchasePrice) < 0.001;
-    const hasExactClosingVal =
-      it.closingStockValue !== undefined &&
-      it.importedClosingQty !== undefined &&
-      Math.abs(latestStock - it.importedClosingQty) < 0.001 &&
-      rateUnchanged;
-    let closingValForPeriod: number | undefined;
-    if (hasExactClosingVal) {
-      if (Math.abs(afterChange) < 0.001) {
-        closingValForPeriod = it.closingStockValue;
-      } else if (Math.abs(latestStock) > 0.0001) {
-        closingValForPeriod = Math.round((it.closingStockValue! * (stockAtEnd / latestStock)) * 100) / 100;
-      }
-    }
-    return {
-      ...it,
-      openingStock: stockAtStart,
-      currentStock: stockAtEnd,
-      ...(closingValForPeriod !== undefined
-        ? { closingStockValue: closingValForPeriod, importedClosingQty: stockAtEnd }
-        : {})
-    };
-  });
-
   const hasPriorTransactions =
     priorInvoices.length > 0 ||
     priorPurchases.length > 0 ||
@@ -501,37 +476,124 @@ export function filterAppDataByDateRange(
     priorNotes.length > 0 ||
     priorAdjustments.length > 0;
 
+  const priorData: AppData | null = hasPriorTransactions
+    ? {
+        ...masterData,
+        invoices: priorInvoices,
+        purchaseInvoices: priorPurchases,
+        vouchers: priorVouchers,
+        debitCreditNotes: priorNotes,
+        stockAdjustments: priorAdjustments,
+      }
+    : null;
+
+  const priorInwardLookup = priorData ? buildInwardPurchaseStatsMap(priorData) : undefined;
+  const upToEndData: AppData =
+    afterPurchases.length === 0
+      ? masterData
+      : {
+          ...masterData,
+          purchaseInvoices: [...priorPurchases, ...inRangePurchases],
+        };
+  const upToEndInwardLookup =
+    hasPriorTransactions || afterPurchases.length > 0 || inRangePurchases.length > 0
+      ? buildInwardPurchaseStatsMap(upToEndData)
+      : undefined;
+
+  // Reconstruct period Closing Stock (at normTo) and Opening Stock (at normFrom) from master items
+  const deltaAfter = accumulateItemStockDeltas(afterInvoices, afterPurchases, afterNotes, afterAdjustments, allItems);
+  const deltaInRange = accumulateItemStockDeltas(inRangeInvoices, inRangePurchases, inRangeNotes, inRangeAdjustments, allItems);
+
+  let openingValuesAtStartTotal = 0;
+
+  const periodItems: ItemMaster[] = allItems.map(it => {
+    const latestStock = Number(it.currentStock || 0);
+    const afterChange = deltaAfter.get(it.id) || 0;
+    const rangeChange = deltaInRange.get(it.id) || 0;
+    const stockAtEnd = Math.round((latestStock - afterChange) * 1000) / 1000;
+    const stockAtStart = Math.round((stockAtEnd - rangeChange) * 1000) / 1000;
+    const rateEditedByUser =
+      it.importedPurchasePrice !== undefined &&
+      Math.abs((Number(it.purchasePrice) || 0) - it.importedPurchasePrice) >= 0.001;
+    const hasExplicitMasterClosing =
+      it.closingStockValue !== undefined &&
+      (Math.abs(Number(it.closingStockValue)) > 0.001 || Math.abs(latestStock) <= 0.0001);
+    const hasExactClosingVal =
+      hasExplicitMasterClosing &&
+      it.importedClosingQty !== undefined &&
+      Math.abs(latestStock - it.importedClosingQty) < 0.001 &&
+      !rateEditedByUser;
+
+    let openingValAtStart: number | undefined;
+    if (!hasPriorTransactions && Math.abs(stockAtStart - Number(it.openingStock || 0)) < 0.001) {
+      openingValAtStart = it.openingStockValue;
+    } else {
+      const canUseMasterClosingAtStart =
+        Math.abs(afterChange) < 0.001 &&
+        inRangePurchases.length === 0 &&
+        Math.abs(rangeChange) < 0.001;
+      openingValAtStart = getItemClosingStockValue(
+        {
+          ...it,
+          currentStock: stockAtStart,
+          closingStockValue: canUseMasterClosingAtStart ? it.closingStockValue : undefined,
+        },
+        priorInwardLookup
+      );
+    }
+
+    const startItemVal =
+      openingValAtStart !== undefined &&
+      Number.isFinite(Number(openingValAtStart)) &&
+      (Math.abs(Number(openingValAtStart)) > 0.001 || Math.abs(stockAtStart) <= 0.0001)
+        ? Number(openingValAtStart)
+        : Math.round(stockAtStart * (Number(it.purchasePrice) || Number(it.salesPrice) || 0) * 100) / 100;
+    openingValuesAtStartTotal += startItemVal;
+
+    let closingValForPeriod: number | undefined;
+    let closingQtyMarkerForPeriod: number | undefined;
+    if (hasExactClosingVal && Math.abs(afterChange) < 0.001) {
+      closingValForPeriod = it.closingStockValue;
+      closingQtyMarkerForPeriod = stockAtEnd;
+    } else if (!rateEditedByUser && (hasPriorTransactions || Math.abs(afterChange) >= 0.001)) {
+      const canUseMasterClosingAtEnd =
+        Math.abs(afterChange) < 0.001 &&
+        it.importedClosingQty !== undefined &&
+        Math.abs(latestStock - it.importedClosingQty) < 0.001 &&
+        hasExplicitMasterClosing;
+      closingValForPeriod = getItemClosingStockValue(
+        {
+          ...it,
+          currentStock: stockAtEnd,
+          closingStockValue: canUseMasterClosingAtEnd ? it.closingStockValue : undefined,
+        },
+        upToEndInwardLookup
+      );
+      closingQtyMarkerForPeriod = stockAtEnd;
+    } else if (hasExactClosingVal && Math.abs(latestStock) > 0.0001) {
+      closingValForPeriod = Math.round((it.closingStockValue! * (stockAtEnd / latestStock)) * 100) / 100;
+      closingQtyMarkerForPeriod = stockAtEnd;
+    }
+
+    return {
+      ...it,
+      openingStock: stockAtStart,
+      ...(openingValAtStart !== undefined ? { openingStockValue: openingValAtStart } : {}),
+      currentStock: stockAtEnd,
+      ...(closingValForPeriod !== undefined
+        ? { closingStockValue: closingValForPeriod, importedClosingQty: closingQtyMarkerForPeriod ?? stockAtEnd }
+        : {})
+    };
+  });
+
   let periodAccounts: Account[] = masterData.accounts || [];
   let periodParties: PartyMaster[] = masterData.parties || [];
 
-  if (hasPriorTransactions) {
-    const priorData: AppData = {
-      ...masterData,
-      invoices: priorInvoices,
-      purchaseInvoices: priorPurchases,
-      vouchers: priorVouchers,
-      debitCreditNotes: priorNotes,
-      stockAdjustments: priorAdjustments
-    };
-
+  if (priorData) {
     const priorBalancesMap = calculateAccountBalances(priorData);
 
     // Valuation of Closing Stock at (fromDate - 1), which becomes Opening Stock at fromDate
-    const masterItemById = new Map(allItems.map(it => [it.id, it]));
-    const computedStartStockVal = Math.round(
-      periodItems.reduce((total, it) => {
-        const qty = Number(it.openingStock || 0);
-        const orig = masterItemById.get(it.id);
-        if (orig && orig.openingStockValue !== undefined && Math.abs(qty - Number(orig.openingStock || 0)) < 0.001) {
-          return total + orig.openingStockValue;
-        }
-        if (orig && Math.abs(qty - Number(orig.currentStock || 0)) < 0.001) {
-          return total + getItemClosingStockValue(orig, masterData);
-        }
-        const price = it.purchasePrice || it.salesPrice || 0;
-        return total + qty * price;
-      }, 0) * 100
-    ) / 100;
+    const computedStartStockVal = Math.round(openingValuesAtStartTotal * 100) / 100;
 
     const baseOpeningStockSigned = getEffectiveOpeningStock(masterData);
 
@@ -543,7 +605,7 @@ export function filterAppDataByDateRange(
       : 0;
 
     const effectiveOpeningStockAtStart =
-      allItems.length > 0 && (computedStartStockVal > 0 || priorInvLedgerVal === 0)
+      allItems.length > 0 && (computedStartStockVal !== 0 || priorInvLedgerVal === 0)
         ? computedStartStockVal
         : priorInvLedgerVal;
 
@@ -647,8 +709,9 @@ export function filterAppDataByDateRange(
     }
 
     // Carry forward Party Receivable / Payable opening balances strictly as of (fromDate - 1)
+    const priorPartyOutstandings = calculateAllPartyOutstandings(priorData);
     periodParties = (masterData.parties || []).map(p => {
-      const out = calculatePartyOutstanding(p, priorData);
+      const out = priorPartyOutstandings.get(p.id) || calculatePartyOutstanding(p, priorData);
       const rounded = Math.round(out.netBalance * 100) / 100;
       return {
         ...p,

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Users, Plus, Search, Trash2, Building2, Phone, Mail, Edit3, Printer, FileText, Sparkles, Loader2, CheckCircle2, ExternalLink, Clipboard, Copy, AlertTriangle, BookOpen } from 'lucide-react';
 import { AppData, PartyMaster, PartyType, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -342,11 +342,15 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     setShowAddModal(true);
   };
 
-  const filtered = data.parties.filter(p => 
-    p.name.toLowerCase().includes(search.toLowerCase()) || 
-    p.code.toLowerCase().includes(search.toLowerCase()) ||
-    (p.gstin && p.gstin.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    if (!q) return data.parties;
+    return data.parties.filter(p =>
+      p.name.toLowerCase().includes(q) ||
+      p.code.toLowerCase().includes(q) ||
+      (p.gstin && p.gstin.toLowerCase().includes(q))
+    );
+  }, [data.parties, search]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -106,6 +106,7 @@ export function getItemClosingStockValue(
     item.closingStockValue !== undefined &&
     item.importedClosingQty !== undefined &&
     Math.abs(qty - item.importedClosingQty) < 0.001 &&
+    (Math.abs(Number(item.closingStockValue)) > 0.001 || Math.abs(qty) <= 0.0001) &&
     !rateEditedByUser
   ) {
     return Math.round(item.closingStockValue * 100) / 100;
@@ -130,7 +131,9 @@ export function getItemClosingStockValue(
     lookup?.byName.get(normalizeStockItemNameForWac(item.name));
 
   const hasExplicitOpeningVal =
-    item.openingStockValue !== undefined && Number.isFinite(Number(item.openingStockValue));
+    item.openingStockValue !== undefined &&
+    Number.isFinite(Number(item.openingStockValue)) &&
+    (Math.abs(Number(item.openingStockValue)) > 0.001 || Math.abs(openingQty) <= 0.0001);
   const openingVal = hasExplicitOpeningVal
     ? Number(item.openingStockValue)
     : openingQty * (Number(item.purchasePrice) || Number(item.importedPurchasePrice) || 0);
@@ -160,6 +163,95 @@ export function getItemClosingStockValue(
   }
 
   return Math.round(qty * wacRate * 100) / 100;
+}
+
+export interface StockMovementSummaryRow {
+  item: ItemMaster;
+  category: string;
+  unit: string;
+  openingQty: number;
+  openingValue: number;
+  inwardQty: number;
+  inwardValue: number;
+  outwardQty: number;
+  outwardValue: number;
+  closingQty: number;
+  avgRate: number;
+  closingValue: number;
+}
+
+/**
+ * Single-pass Tally-style Closing Stock Valuation & Movement Summary across ALL Stock Items
+ * (Opening + Inward - Outward = Closing Qty, Weighted Average Cost Rate & Signed Value).
+ * Matches `getItemClosingStockValue` & `calculateClosingStock` to the exact paisa.
+ */
+export function buildStockMovementSummaryMap(
+  data: AppData
+): Map<string, StockMovementSummaryRow> {
+  const result = new Map<string, StockMovementSummaryRow>();
+  const items = data.items || [];
+  if (items.length === 0) return result;
+
+  const inwardLookup = buildInwardPurchaseStatsMap(data);
+
+  for (const item of items) {
+    const openingQty = Number(item.openingStock || 0);
+    const hasExplicitOpeningVal =
+      item.openingStockValue !== undefined &&
+      Number.isFinite(Number(item.openingStockValue)) &&
+      (Math.abs(Number(item.openingStockValue)) > 0.001 || Math.abs(openingQty) <= 0.0001);
+    const openingValueRaw = hasExplicitOpeningVal
+      ? Number(item.openingStockValue)
+      : openingQty * (Number(item.purchasePrice) || Number(item.importedPurchasePrice) || 0);
+    const openingValue = Math.round(openingValueRaw * 100) / 100;
+
+    const inward =
+      inwardLookup.byId.get(item.id) ||
+      inwardLookup.byName.get(normalizeStockItemNameForWac(item.name));
+    const inwardQty = Math.round((inward?.qty || 0) * 1000) / 1000;
+    const inwardValue = Math.round((inward?.value || 0) * 100) / 100;
+
+    const closingQty = Math.round((Number(item.currentStock ?? 0) || 0) * 1000) / 1000;
+    const closingValue = getItemClosingStockValue(item, inwardLookup);
+    const outwardQty = Math.round((openingQty + inwardQty - closingQty) * 1000) / 1000;
+
+    let avgRate = 0;
+    if (Math.abs(closingQty) > 0.0001) {
+      avgRate = closingValue / closingQty;
+    } else if (openingQty + inwardQty > 0.0001) {
+      avgRate = (openingValueRaw + inwardValue) / (openingQty + inwardQty);
+    } else if (openingQty !== 0 && openingValueRaw !== 0) {
+      avgRate = Math.abs(openingValueRaw / openingQty);
+    } else if (inwardQty > 0.0001 && inwardValue > 0.0001) {
+      avgRate = inwardValue / inwardQty;
+    } else {
+      avgRate =
+        inward?.lastRate ||
+        Number(item.purchasePrice) ||
+        Number(item.importedPurchasePrice) ||
+        Number(item.salesPrice) ||
+        0;
+    }
+    const cleanAvgRate = Math.round(avgRate * 100) / 100;
+    const outwardValue = Math.round(outwardQty * avgRate * 100) / 100;
+
+    result.set(item.id, {
+      item,
+      category: item.category || 'Primary',
+      unit: item.unit || 'PCS',
+      openingQty: Math.round(openingQty * 1000) / 1000,
+      openingValue,
+      inwardQty,
+      inwardValue,
+      outwardQty,
+      outwardValue,
+      closingQty,
+      avgRate: cleanAvgRate,
+      closingValue,
+    });
+  }
+
+  return result;
 }
 
 export function getEffectiveOpeningStock(data: AppData): number {
@@ -251,6 +343,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
   };
 
   const partyById = new Map((data.parties || []).map(p => [p.id, p]));
+  const settlementCtx = buildSettlementLookupContext(data);
 
   // 1. Process Vouchers (Journal, Payment, Receipt, Contra)
   for (const vch of data.vouchers) {
@@ -295,7 +388,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
   for (const inv of data.invoices) {
     if (inv.status === 'CANCELLED') continue;
 
-    const settlement = resolveSalesInvoiceSettlement(data, inv);
+    const settlement = resolveSalesInvoiceSettlement(data, inv, settlementCtx);
     let invDr = 0;
     let invCr = 0;
 
@@ -467,7 +560,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
         }
       }
 
-      const purSettlement = resolvePurchaseBillSettlement(data, pur);
+      const purSettlement = resolvePurchaseBillSettlement(data, pur, settlementCtx);
 
       // Credit Cash / Bank accounts immediately for paid Cash/UPI/Card/Bank portion
       for (const leg of purSettlement.legs) {
@@ -855,6 +948,38 @@ function inferNatureFromGroupLabel(
   return {};
 }
 
+interface AccountGroupIndexEntry {
+  length: number;
+  groupById: Map<string, AccountGroup>;
+  groupByName: Map<string, AccountGroup>;
+}
+
+const accountGroupIndexCache = new WeakMap<AccountGroup[], AccountGroupIndexEntry>();
+const EMPTY_GROUP_INDEX: AccountGroupIndexEntry = {
+  length: 0,
+  groupById: new Map(),
+  groupByName: new Map(),
+};
+
+function getAccountGroupIndexes(accountGroups?: AccountGroup[]): AccountGroupIndexEntry {
+  if (!accountGroups || accountGroups.length === 0) return EMPTY_GROUP_INDEX;
+  const cached = accountGroupIndexCache.get(accountGroups);
+  if (cached && cached.length === accountGroups.length) {
+    return cached;
+  }
+  const groupById = new Map<string, AccountGroup>();
+  const groupByName = new Map<string, AccountGroup>();
+  for (const g of accountGroups) {
+    if (!g) continue;
+    if (g.id) groupById.set(g.id, g);
+    const nk = normalizeGroupKey(g.name);
+    if (nk && !groupByName.has(nk)) groupByName.set(nk, g);
+  }
+  const entry: AccountGroupIndexEntry = { length: accountGroups.length, groupById, groupByName };
+  accountGroupIndexCache.set(accountGroups, entry);
+  return entry;
+}
+
 /**
  * Recursively traverses the AccountGroup parent-child hierarchy up to the root primary nature
  * (Income, Expense, Asset, Liability, Equity) so custom Tally sub-groups never get lost or
@@ -891,14 +1016,7 @@ export function resolveAccountClassification(
     };
   }
 
-  const groupById = new Map<string, AccountGroup>();
-  const groupByName = new Map<string, AccountGroup>();
-  for (const g of accountGroups || []) {
-    if (!g) continue;
-    if (g.id) groupById.set(g.id, g);
-    const nk = normalizeGroupKey(g.name);
-    if (nk && !groupByName.has(nk)) groupByName.set(nk, g);
-  }
+  const { groupById, groupByName } = getAccountGroupIndexes(accountGroups);
 
   const chainGroups: AccountGroup[] = [];
   const groupChain: string[] = [];
@@ -1407,7 +1525,143 @@ export function isBankPaymentMode(mode?: string): boolean {
   );
 }
 
-export function resolveCashLedgerAccount(data: AppData, preferredId?: string): Account {
+export interface SettlementLookupContext {
+  accountById: Map<string, Account>;
+  defaultCashAcc: Account;
+  banks: Account[];
+  defaultBankAcc: Account;
+  receiptsByLinkedInvoiceId: Set<string>;
+  receiptsByPartyId: Map<string, Voucher[]>;
+  receiptsByPartyName: Map<string, Voucher[]>;
+  paymentsByLinkedPurchaseId: Set<string>;
+  paymentsByPartyId: Map<string, Voucher[]>;
+  paymentsByPartyName: Map<string, Voucher[]>;
+}
+
+const FALLBACK_CASH_ACCOUNT: Account = {
+  id: 'acc_cash',
+  code: '1010',
+  name: 'Cash in Hand',
+  category: 'ASSET',
+  subCategory: 'Cash & Bank',
+  mainGroup: 'Cash & Bank Accounts',
+  openingBalance: 0,
+  balanceType: 'DR',
+  isSystem: true,
+};
+
+const FALLBACK_BANK_ACCOUNT: Account = {
+  id: 'acc_bank',
+  code: '1020',
+  name: 'Bank Account',
+  category: 'ASSET',
+  subCategory: 'Cash & Bank',
+  mainGroup: 'Cash & Bank Accounts',
+  openingBalance: 0,
+  balanceType: 'DR',
+  isSystem: true,
+};
+
+export function buildSettlementLookupContext(data: AppData): SettlementLookupContext {
+  const accounts = data.accounts || [];
+  const accountById = new Map<string, Account>();
+  const banks: Account[] = [];
+  let firstCash: Account | undefined;
+
+  for (const a of accounts) {
+    if (!a) continue;
+    accountById.set(a.id, a);
+    if (!firstCash && isCashLedger(a)) firstCash = a;
+    if (isBankLedger(a)) banks.push(a);
+  }
+
+  const defaultCashAcc =
+    accountById.get('acc_cash') ||
+    firstCash ||
+    FALLBACK_CASH_ACCOUNT;
+
+  const defaultBankAcc =
+    banks.find(a => a.id === 'acc_bank') ||
+    banks.find(a => a.id === 'acc_hdfc') ||
+    banks[0] ||
+    FALLBACK_BANK_ACCOUNT;
+
+  const receiptsByLinkedInvoiceId = new Set<string>();
+  const receiptsByPartyId = new Map<string, Voucher[]>();
+  const receiptsByPartyName = new Map<string, Voucher[]>();
+  const paymentsByLinkedPurchaseId = new Set<string>();
+  const paymentsByPartyId = new Map<string, Voucher[]>();
+  const paymentsByPartyName = new Map<string, Voucher[]>();
+
+  for (const v of data.vouchers || []) {
+    if (!v || (v as any).isOptional || (v as any).isCancelled) continue;
+    if (v.type === 'RECEIPT') {
+      if (v.linkedInvoiceId) receiptsByLinkedInvoiceId.add(v.linkedInvoiceId);
+      if (v.partyId) {
+        let list = receiptsByPartyId.get(v.partyId);
+        if (!list) {
+          list = [];
+          receiptsByPartyId.set(v.partyId, list);
+        }
+        list.push(v);
+      }
+      const pNameLow = (v.partyName || '').trim().toLowerCase();
+      if (pNameLow) {
+        let list = receiptsByPartyName.get(pNameLow);
+        if (!list) {
+          list = [];
+          receiptsByPartyName.set(pNameLow, list);
+        }
+        list.push(v);
+      }
+    } else if (v.type === 'PAYMENT') {
+      if (v.linkedPurchaseId) paymentsByLinkedPurchaseId.add(v.linkedPurchaseId);
+      if (v.partyId) {
+        let list = paymentsByPartyId.get(v.partyId);
+        if (!list) {
+          list = [];
+          paymentsByPartyId.set(v.partyId, list);
+        }
+        list.push(v);
+      }
+      const pNameLow = (v.partyName || '').trim().toLowerCase();
+      if (pNameLow) {
+        let list = paymentsByPartyName.get(pNameLow);
+        if (!list) {
+          list = [];
+          paymentsByPartyName.set(pNameLow, list);
+        }
+        list.push(v);
+      }
+    }
+  }
+
+  return {
+    accountById,
+    defaultCashAcc,
+    banks,
+    defaultBankAcc,
+    receiptsByLinkedInvoiceId,
+    receiptsByPartyId,
+    receiptsByPartyName,
+    paymentsByLinkedPurchaseId,
+    paymentsByPartyId,
+    paymentsByPartyName,
+  };
+}
+
+export function resolveCashLedgerAccount(
+  data: AppData,
+  preferredId?: string,
+  ctx?: SettlementLookupContext
+): Account {
+  if (ctx) {
+    if (preferredId) {
+      const byId = ctx.accountById.get(preferredId);
+      if (byId && isCashLedger(byId)) return byId;
+    }
+    return ctx.defaultCashAcc;
+  }
   const accounts = data.accounts || [];
   if (preferredId) {
     const byId = accounts.find(a => a.id === preferredId && isCashLedger(a));
@@ -1417,57 +1671,64 @@ export function resolveCashLedgerAccount(data: AppData, preferredId?: string): A
   if (bySystem) return bySystem;
   const firstCash = accounts.find(isCashLedger);
   if (firstCash) return firstCash;
-  return {
-    id: 'acc_cash',
-    code: '1010',
-    name: 'Cash in Hand',
-    category: 'ASSET',
-    subCategory: 'Cash & Bank',
-    mainGroup: 'Cash & Bank Accounts',
-    openingBalance: 0,
-    balanceType: 'DR',
-    isSystem: true,
-  };
+  return FALLBACK_CASH_ACCOUNT;
 }
 
 export function resolveBankLedgerAccount(
   data: AppData,
   preferredId?: string,
-  modeHint?: string
+  modeHint?: string,
+  ctx?: SettlementLookupContext
 ): Account {
-  const accounts = data.accounts || [];
-  const banks = accounts.filter(isBankLedger);
+  const banks = ctx ? ctx.banks : (data.accounts || []).filter(isBankLedger);
   if (preferredId) {
-    const byId = accounts.find(a => a.id === preferredId && isBankLedger(a));
-    if (byId) return byId;
+    const byId = ctx ? ctx.accountById.get(preferredId) : (data.accounts || []).find(a => a.id === preferredId);
+    if (byId && isBankLedger(byId)) return byId;
   }
   const hint = (modeHint || '').trim().toLowerCase();
   if (hint && hint.length >= 3 && !['upi', 'card', 'bank', 'bank_transfer', 'cheque'].includes(hint)) {
     const nameMatched = banks.find(b => (b.name || '').toLowerCase().includes(hint));
     if (nameMatched) return nameMatched;
   }
+  if (ctx) return ctx.defaultBankAcc;
   const preferredDefault =
     banks.find(a => a.id === 'acc_bank') ||
     banks.find(a => a.id === 'acc_hdfc') ||
     banks[0];
   if (preferredDefault) return preferredDefault;
-  return {
-    id: 'acc_bank',
-    code: '1020',
-    name: 'Bank Account',
-    category: 'ASSET',
-    subCategory: 'Cash & Bank',
-    mainGroup: 'Cash & Bank Accounts',
-    openingBalance: 0,
-    balanceType: 'DR',
-    isSystem: true,
-  };
+  return FALLBACK_BANK_ACCOUNT;
 }
 
-export function hasLinkedReceiptVoucherForInvoice(data: AppData, inv: SalesInvoice): boolean {
+function voucherMatchesInvoiceNumber(v: Voucher, invNo: string): boolean {
+  return (
+    (Boolean(v.referenceNo) && v.referenceNo!.trim().toLowerCase() === invNo) ||
+    (Boolean(v.narration) && v.narration!.toLowerCase().includes(invNo))
+  );
+}
+
+export function hasLinkedReceiptVoucherForInvoice(
+  data: AppData,
+  inv: SalesInvoice,
+  ctx?: SettlementLookupContext
+): boolean {
   const invNo = (inv.invoiceNumber || '').trim().toLowerCase();
   const pId = inv.partyId;
   const pNameLow = (inv.partyName || '').trim().toLowerCase();
+
+  if (ctx) {
+    if (inv.id && ctx.receiptsByLinkedInvoiceId.has(inv.id)) return true;
+    if (!invNo) return false;
+    if (pId) {
+      const list = ctx.receiptsByPartyId.get(pId);
+      if (list && list.some(v => voucherMatchesInvoiceNumber(v, invNo))) return true;
+    }
+    if (pNameLow) {
+      const list = ctx.receiptsByPartyName.get(pNameLow);
+      if (list && list.some(v => voucherMatchesInvoiceNumber(v, invNo))) return true;
+    }
+    return false;
+  }
+
   return (data.vouchers || []).some(v => {
     if ((v as any).isOptional || (v as any).isCancelled) return false;
     if (v.type !== 'RECEIPT') return false;
@@ -1476,18 +1737,41 @@ export function hasLinkedReceiptVoucherForInvoice(data: AppData, inv: SalesInvoi
       (pId && v.partyId === pId) ||
       (pNameLow && v.partyName && v.partyName.trim().toLowerCase() === pNameLow);
     if (!sameParty || !invNo) return false;
-    return (
-      (v.referenceNo && v.referenceNo.trim().toLowerCase() === invNo) ||
-      (v.narration && v.narration.toLowerCase().includes(invNo))
-    );
+    return voucherMatchesInvoiceNumber(v, invNo);
   });
 }
 
-export function hasLinkedPaymentVoucherForPurchase(data: AppData, pur: PurchaseInvoice): boolean {
+function voucherMatchesPurchaseNumbers(v: Voucher, billNo: string, suppNo: string): boolean {
+  const refLow = (v.referenceNo || '').trim().toLowerCase();
+  const narLow = (v.narration || '').toLowerCase();
+  if (billNo && (refLow === billNo || narLow.includes(billNo))) return true;
+  if (suppNo && (refLow === suppNo || narLow.includes(suppNo))) return true;
+  return false;
+}
+
+export function hasLinkedPaymentVoucherForPurchase(
+  data: AppData,
+  pur: PurchaseInvoice,
+  ctx?: SettlementLookupContext
+): boolean {
   const billNo = (pur.billNumber || '').trim().toLowerCase();
   const suppNo = (pur.supplierInvoiceNo || '').trim().toLowerCase();
   const pId = pur.partyId || (pur as any).vendorId;
   const pNameLow = (pur.partyName || '').trim().toLowerCase();
+
+  if (ctx) {
+    if (pur.id && ctx.paymentsByLinkedPurchaseId.has(pur.id)) return true;
+    if (pId) {
+      const list = ctx.paymentsByPartyId.get(pId);
+      if (list && list.some(v => voucherMatchesPurchaseNumbers(v, billNo, suppNo))) return true;
+    }
+    if (pNameLow) {
+      const list = ctx.paymentsByPartyName.get(pNameLow);
+      if (list && list.some(v => voucherMatchesPurchaseNumbers(v, billNo, suppNo))) return true;
+    }
+    return false;
+  }
+
   return (data.vouchers || []).some(v => {
     if ((v as any).isOptional || (v as any).isCancelled) return false;
     if (v.type !== 'PAYMENT') return false;
@@ -1496,11 +1780,7 @@ export function hasLinkedPaymentVoucherForPurchase(data: AppData, pur: PurchaseI
       (pId && v.partyId === pId) ||
       (pNameLow && v.partyName && v.partyName.trim().toLowerCase() === pNameLow);
     if (!sameParty) return false;
-    const refLow = (v.referenceNo || '').trim().toLowerCase();
-    const narLow = (v.narration || '').toLowerCase();
-    if (billNo && (refLow === billNo || narLow.includes(billNo))) return true;
-    if (suppNo && (refLow === suppNo || narLow.includes(suppNo))) return true;
-    return false;
+    return voucherMatchesPurchaseNumbers(v, billNo, suppNo);
   });
 }
 
@@ -1510,7 +1790,8 @@ export function hasLinkedPaymentVoucherForPurchase(data: AppData, pur: PurchaseI
  */
 export function resolveSalesInvoiceSettlement(
   data: AppData,
-  inv: SalesInvoice
+  inv: SalesInvoice,
+  ctx?: SettlementLookupContext
 ): { legs: SettlementLedgerLeg[]; debtorsAmount: number } {
   const grandTotal = Math.max(0, round2(inv.grandTotal || 0));
   if (inv.status === 'CANCELLED' || grandTotal <= 0) {
@@ -1518,12 +1799,15 @@ export function resolveSalesInvoiceSettlement(
   }
 
   // If a separate Receipt Voucher already clears this invoice, keep full bill on Debtors so Cash/Bank is not double-counted
-  if (hasLinkedReceiptVoucherForInvoice(data, inv)) {
+  if (hasLinkedReceiptVoucherForInvoice(data, inv, ctx)) {
     return { legs: [], debtorsAmount: grandTotal };
   }
 
-  const accounts = data.accounts || [];
-  const preferredAcc = inv.paymentAccountId ? accounts.find(a => a.id === inv.paymentAccountId) : undefined;
+  const preferredAcc = inv.paymentAccountId
+    ? ctx
+      ? ctx.accountById.get(inv.paymentAccountId)
+      : (data.accounts || []).find(a => a.id === inv.paymentAccountId)
+    : undefined;
   const legs: SettlementLedgerLeg[] = [];
 
   if (inv.paymentBreakdown) {
@@ -1536,14 +1820,14 @@ export function resolveSalesInvoiceSettlement(
       const cashAcc =
         preferredAcc && isCashLedger(preferredAcc)
           ? preferredAcc
-          : resolveCashLedgerAccount(data, inv.paymentAccountId);
+          : resolveCashLedgerAccount(data, inv.paymentAccountId, ctx);
       legs.push({ account: cashAcc, amount: cashAmt, modeLabel: 'Cash' });
     }
     if (bankAmt > 0.001) {
       const bankAcc =
         preferredAcc && isBankLedger(preferredAcc)
           ? preferredAcc
-          : resolveBankLedgerAccount(data, inv.paymentAccountId, inv.paymentMode);
+          : resolveBankLedgerAccount(data, inv.paymentAccountId, inv.paymentMode, ctx);
       const bankMode =
         (inv.paymentBreakdown.upi || 0) > 0 && (inv.paymentBreakdown.card || 0) > 0
           ? 'UPI + Card'
@@ -1573,9 +1857,9 @@ export function resolveSalesInvoiceSettlement(
     if (preferredAcc && isCashOrBankLedger(preferredAcc)) {
       targetAcc = preferredAcc;
     } else if (isBankPaymentMode(inv.paymentMode) || isBankPaymentMode(inv.advanceNote)) {
-      targetAcc = resolveBankLedgerAccount(data, inv.paymentAccountId, inv.paymentMode);
+      targetAcc = resolveBankLedgerAccount(data, inv.paymentAccountId, inv.paymentMode, ctx);
     } else {
-      targetAcc = resolveCashLedgerAccount(data, inv.paymentAccountId);
+      targetAcc = resolveCashLedgerAccount(data, inv.paymentAccountId, ctx);
     }
     const modeLabel = inv.paymentMode || (isCashLedger(targetAcc) ? 'Cash' : 'Bank');
     legs.push({ account: targetAcc, amount: settledAmt, modeLabel });
@@ -1591,14 +1875,15 @@ export function resolveSalesInvoiceSettlement(
  */
 export function resolvePurchaseBillSettlement(
   data: AppData,
-  pur: PurchaseInvoice
+  pur: PurchaseInvoice,
+  ctx?: SettlementLookupContext
 ): { legs: SettlementLedgerLeg[]; creditorsAmount: number } {
   const grandTotal = Math.max(0, round2(pur.grandTotal || 0));
   if (pur.status === 'CANCELLED' || grandTotal <= 0) {
     return { legs: [], creditorsAmount: grandTotal };
   }
 
-  if (hasLinkedPaymentVoucherForPurchase(data, pur)) {
+  if (hasLinkedPaymentVoucherForPurchase(data, pur, ctx)) {
     return { legs: [], creditorsAmount: grandTotal };
   }
 
@@ -1612,15 +1897,18 @@ export function resolvePurchaseBillSettlement(
 
   const legs: SettlementLedgerLeg[] = [];
   if (settledAmt > 0.001) {
-    const accounts = data.accounts || [];
-    const preferredAcc = pur.paymentAccountId ? accounts.find(a => a.id === pur.paymentAccountId) : undefined;
+    const preferredAcc = pur.paymentAccountId
+      ? ctx
+        ? ctx.accountById.get(pur.paymentAccountId)
+        : (data.accounts || []).find(a => a.id === pur.paymentAccountId)
+      : undefined;
     let targetAcc: Account;
     if (preferredAcc && isCashOrBankLedger(preferredAcc)) {
       targetAcc = preferredAcc;
     } else if (isBankPaymentMode(pur.paymentMode)) {
-      targetAcc = resolveBankLedgerAccount(data, pur.paymentAccountId, pur.paymentMode);
+      targetAcc = resolveBankLedgerAccount(data, pur.paymentAccountId, pur.paymentMode, ctx);
     } else {
-      targetAcc = resolveCashLedgerAccount(data, pur.paymentAccountId);
+      targetAcc = resolveCashLedgerAccount(data, pur.paymentAccountId, ctx);
     }
     const modeLabel = pur.paymentMode || (isCashLedger(targetAcc) ? 'Cash' : 'Bank');
     legs.push({ account: targetAcc, amount: settledAmt, modeLabel });
@@ -1930,8 +2218,14 @@ export function validateVoucherAccountingRules(
   };
 }
 
-export function getFinancialSummary(data: AppData): FinancialSummary {
-  const accountBalances = calculateAccountBalances(data);
+export function getFinancialSummary(
+  data: AppData,
+  precomputed?: {
+    balancesMap?: Map<string, AccountBalance>;
+    closingStock?: number;
+  }
+): FinancialSummary {
+  const accountBalances = precomputed?.balancesMap ?? calculateAccountBalances(data);
   const groups = data.accountGroups;
 
   let totalSalesFromInvoices = 0;
@@ -1998,7 +2292,7 @@ export function getFinancialSummary(data: AppData): FinancialSummary {
   }
 
   // Include Closing Stock & Opening Stock for accurate P&L Net Profit calculation
-  const closingStock = calculateClosingStock(data);
+  const closingStock = precomputed?.closingStock ?? calculateClosingStock(data);
   const openingStock = getEffectiveOpeningStock(data);
 
   const netProfit = (totalRevenue + closingStock) - (totalExpenses + openingStock);
@@ -2106,8 +2400,16 @@ export function performFinancialYearShift(data: AppData, newFYStart: string): { 
   });
 
   // 2. Carried Forward Parties with updated Opening Balances
+  const partyOutstandingsMap = calculateAllPartyOutstandings(data);
   const newParties: PartyMaster[] = data.parties.map(p => {
-    const out = calculatePartyOutstanding(p, data);
+    const out = partyOutstandingsMap.get(p.id) || {
+      netBalance: Math.abs(p.openingBalance || 0),
+      balanceType: p.balanceType || 'DR',
+      signedBalance: 0,
+      totalInvoiced: 0,
+      totalPaid: 0,
+      pendingInvoicesCount: 0,
+    };
     return {
       ...p,
       openingBalance: Math.round(out.netBalance * 100) / 100,
@@ -2220,6 +2522,114 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
   };
 }
 
+/**
+ * Single-pass O(Parties + Docs) version of `calculatePartyOutstanding` for list views & rollups.
+ * Guarantees 100% parity with `calculatePartyOutstanding(party, data)`.
+ */
+export function calculateAllPartyOutstandings(data: AppData): Map<string, PartyOutstanding> {
+  const parties = data.parties || [];
+  const stateById = new Map<string, { net: number; totalInvoiced: number; totalPaid: number; pendingInvoicesCount: number }>();
+  const byNameLower = new Map<string, string[]>();
+  const byNameTrimLower = new Map<string, string[]>();
+
+  for (const p of parties) {
+    const open = p.balanceType === 'DR' ? (p.openingBalance || 0) : -(p.openingBalance || 0);
+    stateById.set(p.id, { net: open, totalInvoiced: 0, totalPaid: 0, pendingInvoicesCount: 0 });
+    const rawLow = (p.name || '').toLowerCase();
+    if (rawLow) {
+      let arr = byNameLower.get(rawLow);
+      if (!arr) { arr = []; byNameLower.set(rawLow, arr); }
+      arr.push(p.id);
+    }
+    const trimLow = rawLow.trim();
+    if (trimLow) {
+      let arr = byNameTrimLower.get(trimLow);
+      if (!arr) { arr = []; byNameTrimLower.set(trimLow, arr); }
+      arr.push(p.id);
+    }
+  }
+
+  const getMatchedPartyIds = (docPartyId?: string, docPartyName?: string, trimName = false): string[] => {
+    const ids: string[] = [];
+    if (docPartyId && stateById.has(docPartyId)) {
+      ids.push(docPartyId);
+    }
+    if (docPartyName) {
+      const key = trimName ? docPartyName.trim().toLowerCase() : docPartyName.toLowerCase();
+      const nameMatches = (trimName ? byNameTrimLower : byNameLower).get(key);
+      if (nameMatches) {
+        for (const pid of nameMatches) {
+          if (pid !== docPartyId) ids.push(pid);
+        }
+      }
+    }
+    return ids;
+  };
+
+  for (const inv of data.invoices || []) {
+    if (inv.status === 'CANCELLED') continue;
+    const unpaid = inv.grandTotal - (inv.amountPaid || 0);
+    for (const pid of getMatchedPartyIds(inv.partyId, inv.partyName, false)) {
+      const st = stateById.get(pid)!;
+      st.net += unpaid;
+      st.totalInvoiced += inv.grandTotal;
+      st.totalPaid += (inv.amountPaid || 0);
+      if (unpaid > 0.01) st.pendingInvoicesCount++;
+    }
+  }
+
+  for (const pur of data.purchaseInvoices || []) {
+    if (pur.status === 'CANCELLED') continue;
+    const unpaid = pur.grandTotal - (pur.amountPaid || 0);
+    for (const pid of getMatchedPartyIds(pur.partyId, pur.partyName, false)) {
+      const st = stateById.get(pid)!;
+      st.net -= unpaid;
+      st.totalInvoiced += pur.grandTotal;
+      st.totalPaid += (pur.amountPaid || 0);
+      if (unpaid > 0.01) st.pendingInvoicesCount++;
+    }
+  }
+
+  for (const vch of data.vouchers || []) {
+    if ((vch as any).isOptional || (vch as any).isCancelled) continue;
+    if (vch.type !== 'RECEIPT' && vch.type !== 'PAYMENT') continue;
+    for (const pid of getMatchedPartyIds(vch.partyId, vch.partyName, true)) {
+      const st = stateById.get(pid)!;
+      if (vch.type === 'RECEIPT') {
+        st.net -= vch.totalAmount;
+        st.totalPaid += vch.totalAmount;
+      } else {
+        st.net += vch.totalAmount;
+        st.totalPaid += vch.totalAmount;
+      }
+    }
+  }
+
+  for (const note of data.debitCreditNotes || []) {
+    for (const pid of getMatchedPartyIds(note.partyId, note.partyName, true)) {
+      const st = stateById.get(pid)!;
+      if (note.type === 'CREDIT_NOTE') {
+        st.net -= note.grandTotal;
+      } else if (note.type === 'DEBIT_NOTE') {
+        st.net += note.grandTotal;
+      }
+    }
+  }
+
+  const out = new Map<string, PartyOutstanding>();
+  for (const [pid, st] of stateById.entries()) {
+    out.set(pid, {
+      netBalance: Math.abs(st.net),
+      balanceType: st.net >= 0 ? 'DR' : 'CR',
+      signedBalance: st.net,
+      totalInvoiced: st.totalInvoiced,
+      totalPaid: st.totalPaid,
+      pendingInvoicesCount: st.pendingInvoicesCount,
+    });
+  }
+  return out;
+}
+
 export function generateNextNumber(
   prefix: string,
   list: Array<{ invoiceNumber?: string; voucherNumber?: string; billNumber?: string; poNumber?: string }>
@@ -2286,12 +2696,17 @@ export function isFixedAssetLedger(
  */
 export function isEffectiveStockOpeningAccount(
   acc: Account | undefined | null,
-  data: AppData
+  data: AppData,
+  hasExplicitInvAccOpening?: boolean
 ): boolean {
   if (!acc) return false;
   if (acc.id === 'acc_inventory') return true;
-  const invAcc = (data.accounts || []).find(a => a.id === 'acc_inventory');
-  if (invAcc && (invAcc.openingBalance || 0) !== 0) return false;
+  if (hasExplicitInvAccOpening !== undefined) {
+    if (hasExplicitInvAccOpening) return false;
+  } else {
+    const invAcc = (data.accounts || []).find(a => a.id === 'acc_inventory');
+    if (invAcc && (invAcc.openingBalance || 0) !== 0) return false;
+  }
   return (
     acc.category === 'ASSET' &&
     ['stock-in-hand', 'stock in hand', 'opening stock'].includes((acc.name || '').toLowerCase().trim())
@@ -2481,6 +2896,24 @@ export function buildAccountOrPartyLedgerStatement(
       return false;
     };
 
+    // Pre-index this party's Receipt & Payment vouchers in a single O(V) pass for O(1) settlement checks
+    const partyReceiptVouchers: Voucher[] = [];
+    const partyReceiptRefs = new Set<string>();
+    const partyPaymentVouchers: Voucher[] = [];
+    const partyPaymentRefs = new Set<string>();
+    for (const v of data.vouchers || []) {
+      if ((v as any).isOptional || (v as any).isCancelled) continue;
+      if (v.type !== 'RECEIPT' && v.type !== 'PAYMENT') continue;
+      if (!matchesParty(v.partyId, v.partyName)) continue;
+      if (v.type === 'RECEIPT') {
+        partyReceiptVouchers.push(v);
+        if (v.referenceNo) partyReceiptRefs.add(v.referenceNo);
+      } else {
+        partyPaymentVouchers.push(v);
+        if (v.referenceNo) partyPaymentRefs.add(v.referenceNo);
+      }
+    }
+
     // 1. Sales Invoices for Party
     for (const inv of data.invoices || []) {
       if (inv.status === 'CANCELLED') continue;
@@ -2504,12 +2937,9 @@ export function buildAccountOrPartyLedgerStatement(
       });
 
       if ((inv.amountPaid || 0) > 0) {
-        const hasReceiptVch = (data.vouchers || []).some(
-          v =>
-            v.type === 'RECEIPT' &&
-            matchesParty(v.partyId, v.partyName) &&
-            (v.referenceNo === inv.invoiceNumber || (v.narration && v.narration.includes(inv.invoiceNumber)))
-        );
+        const hasReceiptVch =
+          partyReceiptRefs.has(inv.invoiceNumber) ||
+          partyReceiptVouchers.some(v => v.narration && v.narration.includes(inv.invoiceNumber));
         if (!hasReceiptVch) {
           rawLines.push({
             id: `inv_pay_${inv.id}`,
@@ -2554,12 +2984,9 @@ export function buildAccountOrPartyLedgerStatement(
       });
 
       if ((pur.amountPaid || 0) > 0) {
-        const hasPaymentVch = (data.vouchers || []).some(
-          v =>
-            v.type === 'PAYMENT' &&
-            matchesParty(v.partyId, v.partyName) &&
-            (v.referenceNo === billRef || (v.narration && v.narration.includes(pur.billNumber)))
-        );
+        const hasPaymentVch =
+          partyPaymentRefs.has(billRef) ||
+          partyPaymentVouchers.some(v => v.narration && v.narration.includes(pur.billNumber));
         if (!hasPaymentVch) {
           rawLines.push({
             id: `pur_pay_${pur.id}`,
@@ -2733,12 +3160,13 @@ export function buildAccountOrPartyLedgerStatement(
     }
 
     // 2. Sales Invoices (matches calculateAccountBalances 1:1 including Cash & Bank settlement)
+    const stmtSettlementCtx = buildSettlementLookupContext(data);
     for (const inv of data.invoices || []) {
       if (inv.status === 'CANCELLED') continue;
       const d = normDate(inv.date);
       const salesTargetId = inv.primaryAccountId || 'acc_sales';
       const salesAccName = accountById.get(salesTargetId)?.name || 'Sales Account';
-      const settlement = resolveSalesInvoiceSettlement(data, inv);
+      const settlement = resolveSalesInvoiceSettlement(data, inv, stmtSettlementCtx);
 
       if (accId === 'acc_debtors' && settlement.debtorsAmount > 0.0001) {
         rawLines.push({
@@ -2924,7 +3352,7 @@ export function buildAccountOrPartyLedgerStatement(
       const purTargetId = pur.primaryAccountId || 'acc_cogs';
       const purAccName = accountById.get(purTargetId)?.name || 'Purchase Account';
       const billRef = pur.supplierInvoiceNo || pur.billNumber;
-      const purSettlement = resolvePurchaseBillSettlement(data, pur);
+      const purSettlement = resolvePurchaseBillSettlement(data, pur, stmtSettlementCtx);
 
       if (accId === purTargetId) {
         const netPurVal = (pur.subtotal || 0) - (pur.totalDiscount || 0);
@@ -3620,10 +4048,22 @@ export interface BooksZeroDiffDiagnostic {
  * Suspense ledgers, and per-document Double-Entry Integrity (Total Debit == Total Credit)
  * across Sales, Purchases, Receipts, Payments, Contras, Journals, and Notes.
  */
-export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic {
-  const balancesMap = calculateAccountBalances(data);
+export function auditBooksZeroDifference(
+  data: AppData,
+  precomputed?: {
+    balancesMap?: Map<string, AccountBalance>;
+    closingStock?: number;
+    summary?: FinancialSummary;
+  }
+): BooksZeroDiffDiagnostic {
+  const balancesMap = precomputed?.balancesMap ?? calculateAccountBalances(data);
   const allAccounts = mergeAccountsWithBalancesMap(data, balancesMap);
-  const summary = getFinancialSummary(data);
+  const closingStock = precomputed?.closingStock ?? calculateClosingStock(data);
+  const summary = precomputed?.summary ?? getFinancialSummary(data, { balancesMap, closingStock });
+  const auditCtx = buildSettlementLookupContext(data);
+
+  const invAcc = (data.accounts || []).find(a => a.id === 'acc_inventory');
+  const hasExplicitInvAccOpening = Boolean(invAcc && (invAcc.openingBalance || 0) !== 0);
 
   let tbDr = 0;
   let tbCr = 0;
@@ -3652,14 +4092,13 @@ export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic
     }
 
     if (cls.category === 'ASSET') {
-      if (isEffectiveStockOpeningAccount(acc, data)) continue;
+      if (isEffectiveStockOpeningAccount(acc, data, hasExplicitInvAccOpening)) continue;
       totalAssetsSigned += bType === 'DR' ? net : -net;
     } else if (cls.category === 'LIABILITY' || cls.category === 'EQUITY') {
       totalLiabEqSigned += bType === 'CR' ? net : -net;
     }
   }
 
-  const closingStock = calculateClosingStock(data);
   const balanceSheetAssets = Math.round((totalAssetsSigned + closingStock) * 100) / 100;
   const balanceSheetLiabilitiesAndEquity = Math.round((totalLiabEqSigned + summary.netProfit) * 100) / 100;
 
@@ -3699,7 +4138,7 @@ export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic
   let unbalancedSalesCount = 0;
   for (const inv of data.invoices || []) {
     if (inv.status === 'CANCELLED') continue;
-    const settlement = resolveSalesInvoiceSettlement(data, inv);
+    const settlement = resolveSalesInvoiceSettlement(data, inv, auditCtx);
     let dr = settlement.debtorsAmount + settlement.legs.reduce((s, l) => s + l.amount, 0);
     let cr = ((inv.subtotal || 0) - (inv.totalDiscount || 0)) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0) + (inv.cessAmount || 0);
     if (inv.roundOff && Math.abs(inv.roundOff) > 0.0001) {
@@ -3725,7 +4164,7 @@ export function auditBooksZeroDifference(data: AppData): BooksZeroDiffDiagnostic
   let unbalancedPurchasesCount = 0;
   for (const pur of data.purchaseInvoices || []) {
     if (pur.status === 'CANCELLED') continue;
-    const purSettlement = resolvePurchaseBillSettlement(data, pur);
+    const purSettlement = resolvePurchaseBillSettlement(data, pur, auditCtx);
     let dr = ((pur.subtotal || 0) - (pur.totalDiscount || 0)) + (pur.cgstAmount || 0) + (pur.sgstAmount || 0) + (pur.igstAmount || 0) + (pur.cessAmount || 0);
     let cr = purSettlement.creditorsAmount + purSettlement.legs.reduce((s, l) => s + l.amount, 0);
     if (pur.roundOff && Math.abs(pur.roundOff) > 0.0001) {

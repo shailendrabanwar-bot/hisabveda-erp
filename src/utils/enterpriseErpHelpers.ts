@@ -12,6 +12,7 @@ import {
 } from '../types';
 import {
   calculateAccountBalances,
+  calculateAllPartyOutstandings,
   calculatePartyOutstanding,
   getAutoRoundOffAdjustment,
   getFinancialSummary,
@@ -592,8 +593,8 @@ export function buildPayrollAccountingVouchers(
  * for mobile & 2nd-PC read-only sync on the shop Wi-Fi.
  */
 export function buildLanLiveSnapshot(data: AppData, fyLabel: string): LanLiveSnapshot {
-  const summary = getFinancialSummary(data);
   const balancesMap = calculateAccountBalances(data);
+  const summary = getFinancialSummary(data, { balancesMap });
   const allAccounts = mergeAccountsWithBalancesMap(data, balancesMap);
 
   const todayIso = new Date().toISOString().split('T')[0];
@@ -626,9 +627,17 @@ export function buildLanLiveSnapshot(data: AppData, fyLabel: string): LanLiveSna
       };
     });
 
+  const partyOutstandingsMap = calculateAllPartyOutstandings(data);
   const partyOutstandings = (data.parties || [])
     .map((party) => {
-      const out = calculatePartyOutstanding(party, data);
+      const out = partyOutstandingsMap.get(party.id) || {
+        netBalance: Math.abs(party.openingBalance || 0),
+        balanceType: party.balanceType || 'DR',
+        signedBalance: 0,
+        totalInvoiced: 0,
+        totalPaid: 0,
+        pendingInvoicesCount: 0,
+      };
       return {
         id: party.id,
         name: String(party.name || '').slice(0, 80),

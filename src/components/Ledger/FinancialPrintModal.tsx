@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Printer, 
   X, 
@@ -22,6 +22,7 @@ import {
 import { Account, AppData } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
+  AccountBalance,
   calculateAccountBalances,
   calculateClosingStock,
   getEffectiveAccountCategory,
@@ -94,58 +95,110 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     setPrintConfig(updated);
   };
 
-  const balancesMap = calculateAccountBalances(data);
-  const allMergedAccounts = mergeAccountsWithBalancesMap(data, balancesMap);
-  const closingStock = calculateClosingStock(data);
+  const balancesMap = useMemo(() => calculateAccountBalances(data) as Map<string, AccountBalance>, [data]);
+  const allMergedAccounts = useMemo(() => mergeAccountsWithBalancesMap(data, balancesMap), [data, balancesMap]);
+  const closingStock = useMemo(() => calculateClosingStock(data), [data]);
+  const openingStock = useMemo(() => getEffectiveOpeningStock(data), [data]);
 
-  // Group accounts by recursive effective Category (includes dynamic system/imported ledgers)
-  const assetAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'ASSET');
-  const liabilityAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'LIABILITY');
-  const equityAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'EQUITY');
-  const revenueAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'REVENUE');
-  const expenseAccounts = allMergedAccounts.filter(a => getEffectiveAccountCategory(a, data.accountGroups) === 'EXPENSE');
-  const allBalancesList = Array.from(balancesMap.values());
+  const {
+    assetAccounts,
+    liabilityAccounts,
+    equityAccounts,
+    salesAccounts,
+    indirectRevenueAccounts,
+    directExpenseAccounts,
+    indirectExpenseAccounts,
+    allBalancesList,
+    totalSalesRevenue,
+    totalDirectExpenses,
+    totalTradingDebit,
+    totalTradingCredit,
+    grossProfit,
+    totalIndirectIncome,
+    totalIndirectExpenses,
+    totalPlCredits,
+    totalPlDebits,
+    netProfit,
+  } = useMemo(() => {
+    const groups = data.accountGroups;
+    const effCat = (a: Account) => getEffectiveAccountCategory(a, groups);
+    const assetAccs: Account[] = [];
+    const liabAccs: Account[] = [];
+    const eqAccs: Account[] = [];
+    const revAccs: Account[] = [];
+    const expAccs: Account[] = [];
 
-  // Direct Revenues vs Indirect Revenues
-  const salesAccounts = revenueAccounts.filter(a => isDirectRevenueLedger(a, data.accountGroups));
-  const indirectRevenueAccounts = revenueAccounts.filter(a => !salesAccounts.some(s => s.id === a.id));
+    for (const a of allMergedAccounts) {
+      const cat = effCat(a);
+      if (cat === 'ASSET') assetAccs.push(a);
+      else if (cat === 'LIABILITY') liabAccs.push(a);
+      else if (cat === 'EQUITY') eqAccs.push(a);
+      else if (cat === 'REVENUE') revAccs.push(a);
+      else if (cat === 'EXPENSE') expAccs.push(a);
+    }
 
-  // Direct Expenses (Purchases & Direct Costs) vs Indirect Expenses — keep Purchase Accounts first on Dr. side
-  const isPurchaseAccount = (a: Account) =>
-    `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
-  const directExpenseAccounts = expenseAccounts
-    .filter(a => isDirectExpenseLedger(a, data.accountGroups))
-    .sort((a, b) => (isPurchaseAccount(a) ? 0 : 1) - (isPurchaseAccount(b) ? 0 : 1));
-  const indirectExpenseAccounts = expenseAccounts.filter(a => !directExpenseAccounts.some(d => d.id === a.id));
+    const salesAccs: Account[] = [];
+    const indirectRevAccs: Account[] = [];
+    for (const a of revAccs) {
+      if (isDirectRevenueLedger(a, groups)) salesAccs.push(a);
+      else indirectRevAccs.push(a);
+    }
 
-  // Opening Stock
-  const openingStock = getEffectiveOpeningStock(data);
+    const isPurchaseAcc = (a: Account) =>
+      `${a.mainGroup || ''} ${a.subCategory || ''} ${a.name || ''}`.toLowerCase().includes('purchase');
+    const directExpAccs: Account[] = [];
+    const indirectExpAccs: Account[] = [];
+    for (const a of expAccs) {
+      if (isDirectExpenseLedger(a, groups)) directExpAccs.push(a);
+      else indirectExpAccs.push(a);
+    }
+    directExpAccs.sort((a, b) => (isPurchaseAcc(a) ? 0 : 1) - (isPurchaseAcc(b) ? 0 : 1));
 
-  // 1. Trading Account Calculations
-  let totalSalesRevenue = 0;
-  for (const acc of salesAccounts) {
-    totalSalesRevenue += getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
-  }
-  let totalDirectExpenses = 0;
-  for (const acc of directExpenseAccounts) {
-    totalDirectExpenses += getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
-  }
-  const totalTradingDebit = openingStock + totalDirectExpenses;
-  const totalTradingCredit = totalSalesRevenue + closingStock;
-  const grossProfit = totalTradingCredit - totalTradingDebit;
+    let salesRev = 0;
+    for (const acc of salesAccs) {
+      salesRev += getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc));
+    }
+    let dirExp = 0;
+    for (const acc of directExpAccs) {
+      dirExp += getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc));
+    }
+    const trDr = openingStock + dirExp;
+    const trCr = salesRev + closingStock;
+    const gp = trCr - trDr;
 
-  // 2. P&L Calculations
-  let totalIndirectIncome = 0;
-  for (const acc of indirectRevenueAccounts) {
-    totalIndirectIncome += getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
-  }
-  let totalIndirectExpenses = 0;
-  for (const acc of indirectExpenseAccounts) {
-    totalIndirectExpenses += getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
-  }
-  const totalPlCredits = (grossProfit > 0 ? grossProfit : 0) + totalIndirectIncome;
-  const totalPlDebits = (grossProfit < 0 ? Math.abs(grossProfit) : 0) + totalIndirectExpenses;
-  const netProfit = totalPlCredits - totalPlDebits;
+    let indInc = 0;
+    for (const acc of indirectRevAccs) {
+      indInc += getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc));
+    }
+    let indExp = 0;
+    for (const acc of indirectExpAccs) {
+      indExp += getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc));
+    }
+    const plCr = (gp > 0 ? gp : 0) + indInc;
+    const plDr = (gp < 0 ? Math.abs(gp) : 0) + indExp;
+    const np = plCr - plDr;
+
+    return {
+      assetAccounts: assetAccs,
+      liabilityAccounts: liabAccs,
+      equityAccounts: eqAccs,
+      salesAccounts: salesAccs,
+      indirectRevenueAccounts: indirectRevAccs,
+      directExpenseAccounts: directExpAccs,
+      indirectExpenseAccounts: indirectExpAccs,
+      allBalancesList: Array.from(balancesMap.values()),
+      totalSalesRevenue: salesRev,
+      totalDirectExpenses: dirExp,
+      totalTradingDebit: trDr,
+      totalTradingCredit: trCr,
+      grossProfit: gp,
+      totalIndirectIncome: indInc,
+      totalIndirectExpenses: indExp,
+      totalPlCredits: plCr,
+      totalPlDebits: plDr,
+      netProfit: np,
+    };
+  }, [allMergedAccounts, balancesMap, closingStock, openingStock, data.accountGroups]);
 
   // 3. Balance Sheet Calculations
   let fixedAssetsTotal = 0;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   ShoppingBag, 
   FileText, 
@@ -67,8 +67,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
-  const cashLedgers = getCashLedgers(data);
-  const bankLedgers = getBankLedgers(data);
+  const cashLedgers = useMemo(() => getCashLedgers(data), [data]);
+  const bankLedgers = useMemo(() => getBankLedgers(data), [data]);
   const [activeTab, setActiveTab] = useState<'BILLS' | 'ORDERS' | 'DEBIT_NOTES'>('BILLS');
   const [search, setSearch] = useState('');
 
@@ -104,7 +104,10 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
   const bills = data.purchaseInvoices || [];
   const orders = data.purchaseOrders || [];
-  const debitNotes = (data.debitCreditNotes || []).filter(n => n.type === 'DEBIT_NOTE');
+  const debitNotes = useMemo(
+    () => (data.debitCreditNotes || []).filter(n => n.type === 'DEBIT_NOTE'),
+    [data.debitCreditNotes]
+  );
 
   const handlePaySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,32 +119,50 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
     setRecordPayModal(null);
   };
 
-  const filteredBills = bills.filter(b => 
-    b.billNumber.toLowerCase().includes(search.toLowerCase()) ||
-    b.supplierInvoiceNo.toLowerCase().includes(search.toLowerCase()) ||
-    b.partyName.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredBills = useMemo(() => {
+    const q = search.toLowerCase();
+    if (!q) return bills;
+    return bills.filter(b =>
+      b.billNumber.toLowerCase().includes(q) ||
+      b.supplierInvoiceNo.toLowerCase().includes(q) ||
+      b.partyName.toLowerCase().includes(q)
+    );
+  }, [bills, search]);
 
-  const filteredOrders = orders.filter(o => 
-    o.poNumber.toLowerCase().includes(search.toLowerCase()) ||
-    o.partyName.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredOrders = useMemo(() => {
+    const q = search.toLowerCase();
+    if (!q) return orders;
+    return orders.filter(o =>
+      o.poNumber.toLowerCase().includes(q) ||
+      o.partyName.toLowerCase().includes(q)
+    );
+  }, [orders, search]);
 
-  const filteredDebitNotes = debitNotes.filter(n => {
+  const filteredDebitNotes = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
+    if (!q) return debitNotes;
+    return debitNotes.filter(n => (
       n.noteNumber.toLowerCase().includes(q) ||
       n.partyName.toLowerCase().includes(q) ||
       (n.originalInvoiceNo || '').toLowerCase().includes(q) ||
       (n.partyGstin || '').toLowerCase().includes(q)
-    );
-  });
+    ));
+  }, [debitNotes, search]);
 
   // Totals
-  const totalPurchaseValue = bills.reduce((acc, b) => acc + b.grandTotal, 0);
-  const totalPaid = bills.reduce((acc, b) => acc + b.amountPaid, 0);
-  const totalPayable = totalPurchaseValue - totalPaid;
+  const { totalPurchaseValue, totalPaid, totalPayable } = useMemo(() => {
+    let totalVal = 0;
+    let paid = 0;
+    for (const b of bills) {
+      totalVal += b.grandTotal;
+      paid += b.amountPaid;
+    }
+    return {
+      totalPurchaseValue: totalVal,
+      totalPaid: paid,
+      totalPayable: totalVal - paid,
+    };
+  }, [bills]);
 
   const handleConvertPOToBill = (po: PurchaseOrder) => {
     setSelectedPOForConversion(po);

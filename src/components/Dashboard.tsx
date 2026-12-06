@@ -70,9 +70,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
   const [showCashBankModal, setShowCashBankModal] = useState(false);
-  const summary = useMemo(() => getFinancialSummary(data), [data]);
   const currency = data.company.currency;
   const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+  const summary = useMemo(() => getFinancialSummary(data, { balancesMap }), [data, balancesMap]);
   const fyRange = useMemo(
     () => getFinancialYearRange(data.company.financialYearStart),
     [data.company.financialYearStart]

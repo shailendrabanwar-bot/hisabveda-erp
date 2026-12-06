@@ -133,13 +133,22 @@ export function computePartyTreeSummaries(data: AppData): Map<string, HierarchyC
     return matches && matches.length > 0 ? matches[0] : undefined;
   };
 
-  // Track receipt/payment vouchers tied to invoices/bills to avoid double-counting inline settlements
-  const receiptVouchers = (data.vouchers || []).filter(
-    (v) => v && !(v as any).isOptional && !(v as any).isCancelled && v.type === 'RECEIPT'
-  );
-  const paymentVouchers = (data.vouchers || []).filter(
-    (v) => v && !(v as any).isOptional && !(v as any).isCancelled && v.type === 'PAYMENT'
-  );
+  // Pre-index receipt/payment vouchers by party ID (O(V)) to avoid O(Invoices * Vouchers) scans
+  const receiptsByPid = new Map<string, typeof data.vouchers>();
+  const paymentsByPid = new Map<string, typeof data.vouchers>();
+  for (const v of data.vouchers || []) {
+    if (!v || (v as any).isOptional || (v as any).isCancelled) continue;
+    if (v.type !== 'RECEIPT' && v.type !== 'PAYMENT') continue;
+    const pid = resolvePartyId(v.partyId, v.partyName);
+    if (!pid) continue;
+    const targetMap = v.type === 'RECEIPT' ? receiptsByPid : paymentsByPid;
+    let list = targetMap.get(pid);
+    if (!list) {
+      list = [];
+      targetMap.set(pid, list);
+    }
+    list.push(v);
+  }
 
   for (const inv of data.invoices || []) {
     if (!inv || inv.status === 'CANCELLED') continue;
@@ -148,11 +157,14 @@ export function computePartyTreeSummaries(data: AppData): Map<string, HierarchyC
     const node = map.get(pid)!;
     node.periodDr = round2(node.periodDr + (Number(inv.grandTotal) || 0));
     if ((inv.amountPaid || 0) > 0) {
-      const hasLinkedReceipt = receiptVouchers.some(
-        (v) =>
-          resolvePartyId(v.partyId, v.partyName) === pid &&
-          (v.referenceNo === inv.invoiceNumber || (v.narration && v.narration.includes(inv.invoiceNumber)))
-      );
+      const partyReceipts = receiptsByPid.get(pid);
+      const hasLinkedReceipt = partyReceipts
+        ? partyReceipts.some(
+            (v) =>
+              v.referenceNo === inv.invoiceNumber ||
+              (v.narration && v.narration.includes(inv.invoiceNumber))
+          )
+        : false;
       if (!hasLinkedReceipt) {
         node.periodCr = round2(node.periodCr + (Number(inv.amountPaid) || 0));
       }
@@ -166,13 +178,15 @@ export function computePartyTreeSummaries(data: AppData): Map<string, HierarchyC
     const node = map.get(pid)!;
     node.periodCr = round2(node.periodCr + (Number(pur.grandTotal) || 0));
     if ((pur.amountPaid || 0) > 0) {
-      const hasLinkedPayment = paymentVouchers.some(
-        (v) =>
-          resolvePartyId(v.partyId, v.partyName) === pid &&
-          (v.referenceNo === pur.billNumber ||
-            (pur.supplierInvoiceNo && v.referenceNo === pur.supplierInvoiceNo) ||
-            (v.narration && v.narration.includes(pur.billNumber)))
-      );
+      const partyPayments = paymentsByPid.get(pid);
+      const hasLinkedPayment = partyPayments
+        ? partyPayments.some(
+            (v) =>
+              v.referenceNo === pur.billNumber ||
+              (pur.supplierInvoiceNo && v.referenceNo === pur.supplierInvoiceNo) ||
+              (v.narration && v.narration.includes(pur.billNumber))
+          )
+        : false;
       if (!hasLinkedPayment) {
         node.periodDr = round2(node.periodDr + (Number(pur.amountPaid) || 0));
       }
@@ -262,7 +276,8 @@ export function isNonZeroAmounts(a: AccountingAmounts): boolean {
 export function resolveAccountGroupMeta(
   acc: Account,
   effCat: AccountCategory,
-  accountGroups?: AccountGroup[]
+  accountGroups?: AccountGroup[],
+  preIndexed?: { byId: Map<string, AccountGroup>; byName: Map<string, AccountGroup> }
 ): { primaryGroupName: string; subGroupName: string } {
   const subGroupName =
     acc.mainGroup?.trim() ||
@@ -277,16 +292,29 @@ export function resolveAccountGroupMeta(
       ? 'Direct Incomes'
       : 'Indirect Expenses');
 
-  const matchedGroup = (accountGroups || []).find(
-    (g) =>
-      (acc.parentGroupId && g.id === acc.parentGroupId) ||
-      g.name.toLowerCase() === subGroupName.toLowerCase()
-  );
+  let matchedGroup: AccountGroup | undefined;
+  let parentGrp: AccountGroup | undefined;
+  if (preIndexed) {
+    matchedGroup =
+      (acc.parentGroupId ? preIndexed.byId.get(acc.parentGroupId) : undefined) ||
+      preIndexed.byName.get(subGroupName.toLowerCase());
+    if (matchedGroup?.parentGroupId && !matchedGroup.parentGroupName?.trim()) {
+      parentGrp = preIndexed.byId.get(matchedGroup.parentGroupId);
+    }
+  } else {
+    matchedGroup = (accountGroups || []).find(
+      (g) =>
+        (acc.parentGroupId && g.id === acc.parentGroupId) ||
+        g.name.toLowerCase() === subGroupName.toLowerCase()
+    );
+    if (matchedGroup?.parentGroupId && !matchedGroup.parentGroupName?.trim()) {
+      parentGrp = (accountGroups || []).find((g) => g.id === matchedGroup!.parentGroupId);
+    }
+  }
 
   let primaryGroupName = matchedGroup?.parentGroupName?.trim() || '';
-  if (!primaryGroupName && matchedGroup?.parentGroupId) {
-    const parentGrp = (accountGroups || []).find((g) => g.id === matchedGroup.parentGroupId);
-    if (parentGrp) primaryGroupName = parentGrp.name;
+  if (!primaryGroupName && parentGrp) {
+    primaryGroupName = parentGrp.name;
   }
 
   if (!primaryGroupName) {
@@ -346,6 +374,29 @@ export function buildSubGroupHierarchy(
   }
 
   const subGroupsMap = new Map<string, HierarchySubGroupNode>();
+  const groupById = new Map<string, AccountGroup>();
+  const groupByName = new Map<string, AccountGroup>();
+  for (const g of data.accountGroups || []) {
+    if (!g) continue;
+    if (g.id) groupById.set(g.id, g);
+    const low = (g.name || '').toLowerCase();
+    if (low && !groupByName.has(low)) groupByName.set(low, g);
+  }
+  const groupIndex = { byId: groupById, byName: groupByName };
+
+  // Pre-partition Debtor / Creditor party children once rather than scanning all parties per Debtor/Creditor ledger
+  const debtorPartyChildren: HierarchyChildNode[] = [];
+  const creditorPartyChildren: HierarchyChildNode[] = [];
+  for (const pNode of partyMap.values()) {
+    if (!isNonZeroAmounts(pNode)) continue;
+    const pType = pNode.party?.type;
+    if (pType === 'CUSTOMER' || (pType === 'BOTH' && (pNode.closingDr > 0.005 || pNode.closingCr <= 0.005))) {
+      debtorPartyChildren.push(pNode);
+    }
+    if (pType === 'VENDOR' || (pType === 'BOTH' && pNode.closingCr > 0.005)) {
+      creditorPartyChildren.push(pNode);
+    }
+  }
 
   for (const acc of accounts) {
     if (acc.isGroup || attachedAsChildIds.has(acc.id)) continue;
@@ -354,7 +405,7 @@ export function buildSubGroupHierarchy(
     const amounts = buildLedgerAmounts(acc, bal, effCat);
     if (!options?.includeZero && !isNonZeroAmounts(amounts)) continue;
 
-    const meta = resolveAccountGroupMeta(acc, effCat, data.accountGroups);
+    const meta = resolveAccountGroupMeta(acc, effCat, data.accountGroups, groupIndex);
     const subGroupName = meta.subGroupName;
     const parentGroupName = options?.primaryGroupLabel || meta.primaryGroupName;
 
@@ -378,24 +429,9 @@ export function buildSubGroupHierarchy(
     }
 
     if (isDebtorLedgerAccount(acc)) {
-      for (const pNode of partyMap.values()) {
-        const pType = pNode.party?.type;
-        const belongsToDebtors =
-          pType === 'CUSTOMER' ||
-          (pType === 'BOTH' && (pNode.closingDr > 0.005 || pNode.closingCr <= 0.005));
-        if (belongsToDebtors && isNonZeroAmounts(pNode)) {
-          children.push(pNode);
-        }
-      }
+      children.push(...debtorPartyChildren);
     } else if (isCreditorLedgerAccount(acc)) {
-      for (const pNode of partyMap.values()) {
-        const pType = pNode.party?.type;
-        const belongsToCreditors =
-          pType === 'VENDOR' || (pType === 'BOTH' && pNode.closingCr > 0.005);
-        if (belongsToCreditors && isNonZeroAmounts(pNode)) {
-          children.push(pNode);
-        }
-      }
+      children.push(...creditorPartyChildren);
     }
 
     children.sort(
