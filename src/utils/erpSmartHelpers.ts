@@ -217,14 +217,14 @@ export function resolveNegativeStockPolicy(
   company?: Partial<CompanyDetails>,
   appConfig?: Partial<AppConfiguration>
 ): NegativeStockPolicy {
+  if (company?.allowNegativeStock === true) return 'ALLOW';
   if (company?.negativeStockMode === 'ALLOW' || company?.negativeStockMode === 'WARN' || company?.negativeStockMode === 'BLOCK') {
     return company.negativeStockMode;
   }
   if (appConfig?.negativeStockMode === 'ALLOW' || appConfig?.negativeStockMode === 'WARN' || appConfig?.negativeStockMode === 'BLOCK') {
     return appConfig.negativeStockMode;
   }
-  if (appConfig?.negativeStockWarning === false) return 'ALLOW';
-  return 'WARN';
+  return 'ALLOW';
 }
 
 export interface NegativeStockViolation {

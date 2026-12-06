@@ -139,6 +139,11 @@ export function getItemClosingStockValue(
   const inwardVal = inward?.value || 0;
   const lastPurRate = inward?.lastRate || 0;
 
+  const outwardQty = openingQty + inwardQty - qty;
+  if (Math.abs(inwardQty) <= 0.0001 && Math.abs(outwardQty) <= 0.0001 && hasExplicitOpeningVal) {
+    return Math.round(openingVal * 100) / 100;
+  }
+
   let wacRate = 0;
   const totalQtyPool = openingQty + inwardQty;
   const totalValPool = openingVal + inwardVal;

@@ -1106,6 +1106,30 @@ FOLDER CONTENTS:
               ))}
             </div>
 
+            {/* Allow Negative Stock Billing (Tally Mode) Toggle */}
+            <div className="pt-2 border-t border-[var(--border-primary)] flex items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-[var(--text-primary)] text-xs">
+                  {isHindi ? 'नेगेटिव स्टॉक बिलिंग अनुमति (Tally Mode)' : 'Allow Negative Stock Billing (Tally Mode)'}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {isHindi ? 'शून्य या नेगेटिव स्टॉक होने पर भी बिना रुकावट बिल बनाएं' : 'Create Sales & POS invoices freely even when stock goes negative'}
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.allowNegativeStock ?? true}
+                  onChange={(e) => {
+                    handleChange('allowNegativeStock', e.target.checked);
+                    if (e.target.checked) handleChange('negativeStockMode', 'ALLOW');
+                  }}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
+
             {/* Negative Stock Control Mode */}
             <div className="pt-2 border-t border-[var(--border-primary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

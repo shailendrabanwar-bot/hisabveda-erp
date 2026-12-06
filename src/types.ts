@@ -593,6 +593,7 @@ export interface CompanyDetails {
   tdsTcsEnabled?: boolean; // Enable/Disable TDS / TCS workflows
   batchGodownEnabled?: boolean; // Enable/Disable Batch/Expiry & Multi-Godown Inventory
   negativeStockMode?: 'ALLOW' | 'WARN' | 'BLOCK'; // Negative stock control policy
+  allowNegativeStock?: boolean; // Allow negative stock billing override toggle
   financialYearStart?: string; // e.g., "2026-04-01"
   booksBeginningFrom?: string; // e.g., "2026-04-01"
   closingStockValuationMode?: 'AUTO' | 'MANUAL';
