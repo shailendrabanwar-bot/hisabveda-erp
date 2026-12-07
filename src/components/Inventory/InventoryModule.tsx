@@ -1190,7 +1190,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       {/* KPI Metric Cards */}
       <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Total Valuation (Cost Basis) */}
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden">
+        <div 
+          onClick={() => {
+            setActiveSubTab('valuation');
+            setValuationMethod('WAC');
+            setValCategoryFilter('ALL');
+          }}
+          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-indigo-500/50 hover:shadow-xl transition"
+        >
           <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
             <span>{isHindi ? 'कुल स्टॉक लागत मूल्य' : 'Total Inventory Valuation (Cost)'}</span>
             <Tag className="w-4 h-4 text-indigo-500" />
@@ -1205,7 +1212,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
 
         {/* Card 2: Retail Realizable Sales Value */}
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden">
+        <div 
+          onClick={() => {
+            setActiveSubTab('valuation');
+            setValuationMethod('SALES');
+            setValCategoryFilter('ALL');
+          }}
+          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-emerald-500/50 hover:shadow-xl transition"
+        >
           <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
             <span>{isHindi ? 'बिक्री मूल्य (Realizable Value)' : 'Retail Realizable Value'}</span>
             <TrendingUp className="w-4 h-4 text-emerald-500" />
@@ -1246,7 +1260,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
 
         {/* Card 4: Total Items & Categories */}
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden">
+        <div 
+          onClick={() => {
+            setActiveSubTab('items');
+          }}
+          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-indigo-500/50 hover:shadow-xl transition"
+        >
           <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
             <span>{isHindi ? 'सक्रिय मास्टर्स एवं श्रेणियां' : 'Master Items & Categories'}</span>
             <Layers className="w-4 h-4 text-indigo-500" />
