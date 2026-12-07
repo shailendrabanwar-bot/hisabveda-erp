@@ -1,24 +1,24 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
-  Database,
   Eye,
   FileArchive,
   FolderOpen,
-  HardDrive,
   Lock,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import {
   CaLoadedWorkspace,
   CaParsedClientFile,
-  discoverLocalWorkspacesReadOnly,
+  normalizeClientAppDataForReadOnly,
   parseClientBackupOrDatabaseFile,
 } from '../../utils/caAuditorLoader';
+import { initialSampleData } from '../../data/sampleData';
 
 interface CaAuditorFileModalProps {
   isOpen: boolean;
@@ -45,13 +45,6 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [parsedFile, setParsedFile] = useState<CaParsedClientFile | null>(null);
   const [selectedWsId, setSelectedWsId] = useState<string>('');
-
-  const localWorkspaces = useMemo(() => {
-    if (!isOpen) return [];
-    return discoverLocalWorkspacesReadOnly().filter(
-      (ws) => ws.invoiceCount > 0 || ws.voucherCount > 0 || ws.purchaseCount > 0 || ws.partyCount > 0 || ws.itemCount > 0
-    );
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -104,12 +97,41 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
     });
   };
 
-  const handleOpenLocalWorkspace = (ws: CaLoadedWorkspace) => {
+  const handleLoadSampleDemo = () => {
+    const demoData = normalizeClientAppDataForReadOnly({
+      ...initialSampleData,
+      company: {
+        ...initialSampleData.company,
+        name: 'Bharat Industrial Traders Pvt Ltd',
+        gstin: '23AABCB9876C1Z9',
+        email: 'audit@bharatindustrial.in',
+        phone: '+91 755 2551022',
+        address: 'Plot No. 45, Industrial Estate, Govindpura, Bhopal - 462023, Madhya Pradesh',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+      },
+    });
+
+    const demoWorkspace: CaLoadedWorkspace = {
+      id: 'ws_demo_audit',
+      label: 'Bharat Industrial Traders Pvt Ltd (23AABCB9876C1Z9)',
+      companyName: 'Bharat Industrial Traders Pvt Ltd',
+      gstin: '23AABCB9876C1Z9',
+      financialYearStart: demoData.company.financialYearStart,
+      invoiceCount: demoData.invoices.length,
+      voucherCount: demoData.vouchers.length,
+      purchaseCount: demoData.purchaseInvoices.length,
+      accountCount: demoData.accounts.length,
+      partyCount: demoData.parties.length,
+      itemCount: demoData.items.length,
+      data: demoData,
+    };
+
     onLoadClientWorkspaces({
-      fileName: 'Local PC Database (Read-Only Snapshot)',
-      formatLabel: 'Local Disk Snapshot',
-      workspaces: localWorkspaces.length > 0 ? localWorkspaces : [ws],
-      selectedWorkspaceId: ws.id,
+      fileName: 'Bharat_Industrial_Traders_Demo_Audit.hvbackup',
+      formatLabel: 'Interactive Sample Demo Audit Dataset',
+      workspaces: [demoWorkspace],
+      selectedWorkspaceId: demoWorkspace.id,
     });
   };
 
@@ -181,6 +203,33 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
                   {isHindi ? 'Tally XML, Audit ZIP व Excel डाउनलोड' : 'Tally XML, Excel & CA Audit Pack ready'}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Sample Demo Audit Card */}
+          <div className="hv-elevated border border-indigo-500/40 rounded-2xl p-4 bg-gradient-to-r from-indigo-500/5 via-white to-indigo-500/5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl hv-pill-indigo border shrink-0">
+                  <Sparkles className="w-4 h-4 text-indigo-500" />
+                </div>
+                <div>
+                  <h4 className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                    {isHindi ? 'इंटरैक्टिव सैंपल डेमो ऑडिट डेटासेट' : 'Interactive Sample Demo Audit Dataset'}
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                    Bharat Industrial Traders Pvt Ltd — Demo Audit File (GSTIN: 23AABCB9876C1Z9)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleLoadSampleDemo}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words"
+              >
+                <Eye className="w-4 h-4 shrink-0" />
+                <span>{isHindi ? 'सैंपल ऑडिट डेटा लोड करें (रीड-ओनली)' : 'Load Sample Audit Data (Read-Only)'}</span>
+              </button>
             </div>
           </div>
 
@@ -302,48 +351,6 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
                   <Eye className="w-4 h-4 shrink-0" />
                   <span>{isHindi ? 'रीड-ओनली ऑडिटर मोड में खोलें' : 'Open Client Books in Read-Only Auditor Mode'}</span>
                 </button>
-              </div>
-            </div>
-          )}
-
-          {/* Optional Local Workspaces (If Present on This PC) */}
-          {localWorkspaces.length > 0 && !parsedFile && (
-            <div className="hv-elevated border border-[var(--border-primary)] rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                  <HardDrive className="w-4 h-4 text-cyan-500 shrink-0" />
-                  <span>
-                    {isHindi
-                      ? 'इस कंप्यूटर पर उपलब्ध स्थानीय डेटाबेस (रीड-ओनली खोलें):'
-                      : 'Existing Local PC Database Snapshot (Open Read-Only):'}
-                  </span>
-                </span>
-                <span className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
-                  {localWorkspaces.length} found
-                </span>
-              </div>
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {localWorkspaces.map((ws) => (
-                  <div
-                    key={ws.id}
-                    className="hv-surface border border-[var(--border-primary)] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">{ws.companyName}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
-                        {ws.gstin || 'No GSTIN'} · {ws.invoiceCount} Invoices · {ws.voucherCount} Vouchers · {ws.partyCount} Parties
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenLocalWorkspace(ws)}
-                      className="px-3 py-1.5 rounded-lg hv-pill-cyan border text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Database className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isHindi ? 'रीड-ओनली खोलें' : 'Open Read-Only'}</span>
-                    </button>
-                  </div>
-                ))}
               </div>
             </div>
           )}
