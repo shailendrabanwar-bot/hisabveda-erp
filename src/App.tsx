@@ -555,8 +555,23 @@ export default function App() {
       ) {
         return false;
       }
+      if (normalizedPath === '/' || normalizedPath === '') {
+        const params = new URLSearchParams(window.location.search);
+        if (
+          params.get('app') === '1' ||
+          params.get('login') === '1' ||
+          params.get('mode') === 'activate' ||
+          params.get('mode') === 'demo' ||
+          params.get('lan') === '1' ||
+          Boolean(params.get('key'))
+        ) {
+          return true;
+        }
+        return false;
+      }
       const params = new URLSearchParams(window.location.search);
       if (
+        normalizedPath === '/app' ||
         params.get('app') === '1' ||
         params.get('login') === '1' ||
         params.get('mode') === 'activate' ||
@@ -581,6 +596,19 @@ export default function App() {
         setShowCustomerPortal(true);
         setPortalAuthMode(true);
         setShowWebAuthScreen(true);
+      } else {
+        const hashRoute = window.location.hash.startsWith('#/')
+          ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase() || '/'
+          : '';
+        const normalizedPath =
+          hashRoute ||
+          (window.location.protocol === 'file:' ? '/' : window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/');
+        if (normalizedPath === '/' || normalizedPath === '') {
+          setShowWebAuthScreen(false);
+          setShowCustomerPortal(false);
+        } else if (normalizedPath === '/app') {
+          setShowWebAuthScreen(true);
+        }
       }
     };
     window.addEventListener('popstate', syncRouteFromLocation);
@@ -4994,6 +5022,13 @@ export default function App() {
             setPortalAuthMode(false);
             setShowCustomerPortal(false);
             setShowWebAuthScreen(true);
+            try {
+              if (window.history?.pushState) {
+                window.history.pushState({ route: '/app' }, '', '/app');
+              }
+            } catch {
+              // ignore
+            }
           }}
           onOpenCustomerPortal={openCustomerPortalView}
           isSignedInPortal={Boolean(sessionUser && firebaseUser)}
