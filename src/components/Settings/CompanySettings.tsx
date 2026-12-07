@@ -2052,13 +2052,13 @@ FOLDER CONTENTS:
             )}
           </div>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-4 space-y-3">
+          <div className="w-full max-w-full overflow-hidden hv-elevated border border-[var(--border-primary)] rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                <Cpu className="w-4 h-4 text-indigo-500" />
-                <span>{isHindi ? 'आपका हार्डवेयर मशीन आईडी (Machine ID):' : 'Hardware Machine ID:'}</span>
+              <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5 min-w-0">
+                <Cpu className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span className="break-words">{isHindi ? 'आपका हार्डवेयर मशीन आईडी (Machine ID):' : 'Hardware Machine ID:'}</span>
               </span>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 max-w-full">
                 <button
                   type="button"
                   onClick={() => {
@@ -2066,23 +2066,23 @@ FOLDER CONTENTS:
                     setCopiedMachineId(true);
                     setTimeout(() => setCopiedMachineId(false), 2200);
                   }}
-                  className="text-[11px] hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-semibold cursor-pointer"
+                  className="text-[11px] hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-semibold cursor-pointer whitespace-normal text-center"
                 >
-                  {copiedMachineId ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedMachineId ? <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                   <span>{copiedMachineId ? (isHindi ? 'कॉपी हो गया' : 'Copied Machine ID') : (isHindi ? 'Machine ID कॉपी करें' : 'Copy Machine ID')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => window.open(whatsappLicenseHref, '_blank', 'noopener,noreferrer')}
-                  className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold cursor-pointer"
+                  className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold cursor-pointer whitespace-normal text-center"
                 >
-                  <MessageCircle className="w-3.5 h-3.5" />
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>{isHindi ? 'WhatsApp पर Machine ID भेजें' : 'Send Machine ID on WhatsApp'}</span>
                 </button>
               </div>
             </div>
-            <div className="hv-input border border-[var(--border-subtle)] rounded-lg px-3.5 py-2.5 font-mono text-xs font-extrabold text-[var(--text-primary)] select-all">
-              {machineId}
+            <div className="w-full max-w-full overflow-hidden hv-input border border-[var(--border-subtle)] rounded-lg px-3.5 py-2.5 font-mono text-xs font-extrabold text-[var(--text-primary)] select-all">
+              <span className="block break-all whitespace-normal max-w-full overflow-hidden">{machineId}</span>
             </div>
           </div>
 

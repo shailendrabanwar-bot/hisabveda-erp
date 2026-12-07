@@ -623,9 +623,9 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                         {trialStatus.daysRemaining >= 9000 ? 'Unlimited' : `${trialStatus.daysRemaining} Days (${trialStatus.hoursRemaining || 0}h)`}
                       </div>
                     </div>
-                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
+                    <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5 w-full max-w-full overflow-hidden">
                       <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'बाउंड मशीन ID' : 'Locked Machine'}</div>
-                      <div className="font-mono font-bold text-indigo-500 mt-0.5 truncate" title={trialStatus.boundMachineId || machineId}>
+                      <div className="font-mono font-bold text-indigo-500 mt-0.5 break-all whitespace-normal max-w-full overflow-hidden" title={trialStatus.boundMachineId || machineId}>
                         {trialStatus.boundMachineId || machineId}
                       </div>
                     </div>
@@ -661,7 +661,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed break-words max-w-full">
                     {trialStatus.vaultTampered
                       ? (isHindi
                           ? 'डिस्क पर मौजूद एन्क्रिप्टेड लाइसेंस वॉल्ट में अनधिकृत बदलाव पाया गया है। इस PC के Hardware Machine ID से बनी वैध लाइसेंस कुंजी पुनः दर्ज करें।'
@@ -692,35 +692,35 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
             </div>
 
         {/* Hardware Machine Binding (Anti-Copy Code Security) */}
-        <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-2">
+        <div className="w-full max-w-full overflow-hidden hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-              <Cpu className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? 'पीसी हार्डवेयर मशीन आईडी (Machine Fingerprint ID):' : 'Hardware Machine ID (Strict PC Lock):'}</span>
+            <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5 min-w-0">
+              <Cpu className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span className="break-words">{isHindi ? 'पीसी हार्डवेयर मशीन आईडी (Machine Fingerprint ID):' : 'Hardware Machine ID (Strict PC Lock):'}</span>
             </span>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-w-full">
               <button
                 type="button"
                 onClick={handleCopyHwid}
-                className="text-[11px] hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition cursor-pointer font-semibold"
+                className="text-[11px] hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition cursor-pointer font-semibold whitespace-normal text-center"
               >
-                {copiedHwid ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                {copiedHwid ? <Check className="w-3 h-3 text-emerald-500 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
                 <span>{copiedHwid ? (isHindi ? 'कॉपी हो गया' : 'Copied Machine ID') : (isHindi ? 'Machine ID कॉपी करें' : 'Copy Machine ID')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleSendWhatsApp}
-                className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer font-bold shadow-sm"
+                className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer font-bold shadow-sm whitespace-normal text-center"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{isHindi ? 'WhatsApp पर Machine ID भेजें' : 'Send Machine ID on WhatsApp'}</span>
               </button>
             </div>
           </div>
-          <div className="hv-surface p-3 rounded-xl border border-[var(--border-primary)] font-mono text-indigo-500 text-sm font-extrabold tracking-wider flex flex-wrap items-center justify-between gap-2 select-all">
-            <span>{machineId}</span>
-            <span className="text-[11px] text-emerald-500 font-semibold flex items-center gap-1 font-sans tracking-normal">
+          <div className="w-full max-w-full overflow-hidden hv-surface p-3 rounded-xl border border-[var(--border-primary)] font-mono text-indigo-500 text-xs sm:text-sm font-extrabold tracking-wider flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 select-all">
+            <span className="break-all whitespace-normal max-w-full overflow-hidden">{machineId}</span>
+            <span className="text-[11px] text-emerald-500 font-semibold flex items-center gap-1 font-sans tracking-normal max-w-full whitespace-normal break-words">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {hwInfo.isDesktopHardwareVerified
