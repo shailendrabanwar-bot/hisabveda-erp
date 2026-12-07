@@ -82,8 +82,8 @@ export default defineConfig(() => {
       react(), 
       tailwindcss(),
       VitePWA({
-        injectRegister: null,
-        registerType: 'prompt',
+        injectRegister: 'auto',
+        registerType: 'autoUpdate',
         includeAssets: [
           'hv-icon.ico',
           'hv-apple-touch-180.png',
@@ -125,6 +125,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
