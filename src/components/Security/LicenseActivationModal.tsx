@@ -334,47 +334,23 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-3xl max-h-[92vh] text-[var(--text-primary)] shadow-2xl relative flex flex-col overflow-hidden animate-fadeIn my-auto">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl sm:rounded-3xl w-[95vw] sm:w-full max-w-3xl max-h-[90vh] mx-auto box-border text-[var(--text-primary)] shadow-2xl relative flex flex-col overflow-hidden animate-fadeIn my-auto">
         
         {/* Top Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-primary)] px-6 py-4 hv-elevated shrink-0 flex-wrap gap-2">
-          <div className="flex items-center gap-3">
-            <div className={`p-2.5 rounded-2xl border ${
+        <div className="flex items-start sm:items-center justify-between border-b border-[var(--border-primary)] p-4 sm:px-6 sm:py-4 hv-elevated shrink-0 flex-wrap gap-2">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className={`p-2 sm:p-2.5 rounded-2xl border shrink-0 ${
               trialStatus.isLicensed 
                 ? 'hv-pill-emerald' 
                 : trialStatus.isTrialExpired 
                   ? 'hv-pill-rose' 
                   : 'hv-pill-amber'
             }`}>
-              <ShieldCheck className="w-6 h-6" />
+              <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
 
-        {/* Free CA / Auditor Read-Only Viewer Entry (Always Accessible Without License Key) */}
-        {onOpenCaAuditorMode && (
-          <div className="hv-elevated border border-emerald-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-1.5">
-                <Eye className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span>{isHindi ? 'चार्टर्ड अकाउंटेंट (CA) / ऑडिटर के लिए नि:शुल्क व्यूअर' : 'Inspecting Client Books as a Chartered Accountant / Auditor?'}</span>
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                {isHindi
-                  ? 'बिना किसी लाइसेंस कुंजी के .hvbackup या डेटाबेस फ़ाइल रीड-ओनली खोलें और Tally XML / Excel एक्सपोर्ट करें।'
-                  : 'Open any .hvbackup or database file in strict Read-Only mode with Tally XML & Excel export — zero license key needed.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenCaAuditorMode}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs flex items-center justify-center gap-2 shadow cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Eye className="w-4 h-4 shrink-0" />
-              <span>Open as CA / Auditor (Free Read-Only Viewer)</span>
-            </button>
-          </div>
-        )}
-            <div>
-              <h2 className="text-sm md:text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm md:text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap leading-snug break-words">
                 <span>{isHindi ? 'सॉफ्टवेयर लाइसेंस एवं सुरक्षा केंद्र' : 'Software Licensing & Commercial Security Center'}</span>
                 {trialStatus.isLicensed && activeEditionBadge && (
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full hv-pill-emerald border font-bold">
@@ -382,7 +358,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                   </span>
                 )}
               </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[11px] text-[var(--text-muted)] leading-snug break-words mt-0.5">
                 {isHindi 
                   ? '7-दिवसीय नि:शुल्क ट्रायल प्रबंधन, हार्डवेयर मशीन बाइंडिंग और लाइसेंस सुरक्षा' 
                   : '7-Day Free Trial, Strict Hardware Machine Binding & AES-256 Vault Security'}
@@ -390,7 +366,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {!isForcedLock && onClose && (
               <button
                 type="button"
@@ -406,16 +382,41 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
         </div>
 
         {/* Scrollable Modal Content */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-5 box-border">
+        {/* Free CA / Auditor Read-Only Viewer Entry (Always Accessible Without License Key) */}
+        {onOpenCaAuditorMode && (
+          <div className="hv-elevated border border-emerald-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full max-w-full box-border">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-extrabold text-[var(--text-primary)] flex items-start sm:items-center gap-1.5 leading-snug break-words">
+                <Eye className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
+                <span>{isHindi ? 'चार्टर्ड अकाउंटेंट (CA) / ऑडिटर के लिए नि:शुल्क व्यूअर' : 'Inspecting Client Books as a Chartered Accountant / Auditor?'}</span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug break-words">
+                {isHindi
+                  ? 'बिना किसी लाइसेंस कुंजी के .hvbackup या डेटाबेस फ़ाइल रीड-ओनली खोलें और Tally XML / Excel एक्सपोर्ट करें।'
+                  : 'Open any .hvbackup or database file in strict Read-Only mode with Tally XML & Excel export — zero license key needed.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCaAuditorMode}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs flex items-center justify-center gap-2 shadow cursor-pointer whitespace-normal text-center leading-snug break-words"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Open as CA / Auditor (Free Read-Only Viewer)</span>
+            </button>
+          </div>
+        )}
+
         {/* Top Navigation Tabs: 1-Step Free Trial (when eligible) vs Activate Key vs Email Request */}
         <div className={`grid gap-2 hv-elevated p-1.5 rounded-2xl border border-[var(--border-primary)] ${
-          canStartFreeTrial ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'
+          canStartFreeTrial ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
         }`}>
           {canStartFreeTrial && (
             <button
               type="button"
               onClick={() => setActiveTab('trial')}
-              className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer whitespace-normal text-center leading-snug break-words ${
                 activeTab === 'trial'
                   ? 'bg-emerald-600 text-white hv-keep-white shadow-lg shadow-emerald-600/25'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -429,7 +430,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('activate')}
-            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer whitespace-normal text-center leading-snug break-words ${
               activeTab === 'activate'
                 ? 'bg-indigo-600 text-white hv-keep-white shadow-lg shadow-indigo-600/25'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -442,7 +443,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('request')}
-            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer whitespace-normal text-center leading-snug break-words ${
               activeTab === 'request'
                 ? 'bg-emerald-600 text-white hv-keep-white shadow-lg shadow-emerald-600/25'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -517,8 +518,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-[var(--text-muted)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <span className="text-[11px] text-[var(--text-muted)] break-words">
                 {isHindi
                   ? '* ट्रायल प्रारंभ तिथि व मशीन ID सुरक्षित रूप से डिस्क पर लॉक की जाती है।'
                   : `* Trial start date & machine ID (${machineId.slice(0, 18)}...) are stored securely on disk.`}
@@ -527,7 +528,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               <button
                 type="submit"
                 disabled={isStartingTrial}
-                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs sm:text-sm px-6 py-3 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 flex items-center justify-center gap-2 ml-auto cursor-pointer"
+                className="w-full sm:w-auto sm:ml-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs sm:text-sm px-6 py-3 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer whitespace-normal text-center leading-snug break-words"
               >
                 <PlayCircle className="w-4 h-4 shrink-0" />
                 <span>
@@ -873,18 +874,18 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                <span className="text-[11px] text-[var(--text-muted)] flex items-start sm:items-center gap-1.5 break-words">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
                   <span>{isHindi ? 'लाइसेंस कुंजी के लिए सॉफ़्टवेयर प्रदाता से संपर्क करें या ईमेल से मंगवाएं' : 'Paste your HV-LIC-V3 certificate or request one via the Email tab'}</span>
                 </span>
 
                 <button
                   type="submit"
                   disabled={isActivating}
-                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs px-6 py-3 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 flex items-center gap-2 ml-auto cursor-pointer"
+                  className="w-full sm:w-auto sm:ml-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs px-6 py-3 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer whitespace-normal text-center leading-snug break-words"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
                     {isActivating
                       ? (isHindi ? 'सत्यापित हो रहा है...' : 'Verifying Ed25519 Certificate...')
@@ -1013,16 +1014,16 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-[var(--text-muted)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <span className="text-[11px] text-[var(--text-muted)] break-words">
                 {isHindi ? 'ईमेल मिलने के बाद "Activate License Key" टैब में पेस्ट करें।' : 'Once emailed, paste the certificate in the "Activate License Key" tab.'}
               </span>
 
               <button
                 type="submit"
-                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 transition flex items-center gap-2 ml-auto cursor-pointer"
+                className="w-full sm:w-auto sm:ml-auto bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2 cursor-pointer whitespace-normal text-center leading-snug break-words"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isHindi ? 'ईमेल पर लाइसेंस सर्टिफिकेट भेजें' : 'Send License Request via Email'}
                 </span>

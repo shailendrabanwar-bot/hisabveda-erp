@@ -180,22 +180,22 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)]">
-        <div className="p-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <ArrowUpRight className="w-5 h-5 text-emerald-500" />
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-[95vw] sm:w-full max-w-xl mx-auto max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)] box-border">
+        <div className="p-3.5 sm:p-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <ArrowUpRight className="w-5 h-5 text-emerald-500 shrink-0" />
+            <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
               {editingVoucher
                 ? (isHindi ? `रसीद वाउचर संपादित करें (${editingVoucher.voucherNumber})` : `Edit Receipt Voucher (${editingVoucher.voucherNumber})`)
                 : (isHindi ? 'नया रसीद वाउचर (Receipt Voucher - F6)' : 'Record Receipt Voucher (Inflow - F6)')}
             </h3>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] rounded-lg">
+          <button onClick={onClose} className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] rounded-lg shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
           {validationError && (
             <div className="p-3 hv-pill-rose border rounded-xl font-bold flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -208,7 +208,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-primary)]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-primary)]">
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                 {isHindi ? 'वाउचर नंबर' : 'Voucher Number'}

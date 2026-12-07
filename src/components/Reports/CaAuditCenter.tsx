@@ -609,7 +609,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
             </div>
 
             {/* 7 Workbooks Manifest Table */}
-            <div className="border border-[var(--border-primary)] rounded-lg overflow-hidden">
+            <div className="border border-[var(--border-primary)] rounded-lg overflow-x-auto w-full">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[var(--text-secondary)]">

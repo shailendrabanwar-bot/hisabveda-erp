@@ -512,7 +512,7 @@ export function buildPayrollAccountingVouchers(
       preferred ||
       (options.settlementMode === 'CASH'
         ? existingAccounts.find(isCashLedger)
-        : existingAccounts.find(isBankLedger)) ||
+        : existingAccounts.find((a) => isBankLedger(a))) ||
       existingAccounts.find(isCashOrBankLedger);
 
     if (payoutAcc) {

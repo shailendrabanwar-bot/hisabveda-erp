@@ -74,6 +74,16 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const [confirmRemoveAll, setConfirmRemoveAll] = useState<boolean>(false);
   const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<boolean>(false);
 
+  const [showMergeReviewModal, setShowMergeReviewModal] = useState<boolean>(false);
+  const [dismissedMergeIds, setDismissedMergeIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`hv_dismissed_merge_clusters_${data.company.id || 'default'}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [options, setOptions] = useState<TallyImportOptions>({
     skipDuplicates: true,
     updateCompanyInfo: true,
@@ -84,10 +94,33 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     includePurchases: true,
     includeVouchers: true,
     includeNotes: true,
+    skipEmptyDefaultLedgers: true,
   });
 
   const tallyImportedCounts = useMemo(() => countTallyImportedRecords(data), [data]);
   const dupAudit = useMemo(() => findDuplicateLedgersAndParties(data), [data]);
+  const dismissedMergeSet = useMemo(() => new Set(dismissedMergeIds), [dismissedMergeIds]);
+  const visibleAccountClusters = useMemo(
+    () => dupAudit.accountClusters.filter(c => !dismissedMergeSet.has(c.clusterId)),
+    [dupAudit.accountClusters, dismissedMergeSet]
+  );
+  const visiblePartyClusters = useMemo(
+    () => dupAudit.partyClusters.filter(c => !dismissedMergeSet.has(c.clusterId)),
+    [dupAudit.partyClusters, dismissedMergeSet]
+  );
+  const pendingMergeClustersCount = visibleAccountClusters.length + visiblePartyClusters.length;
+
+  const markMergeKeepSeparate = (clusterId: string) => {
+    setDismissedMergeIds(prev => {
+      const next = prev.includes(clusterId) ? prev : [...prev, clusterId];
+      try {
+        localStorage.setItem(`hv_dismissed_merge_clusters_${data.company.id || 'default'}`, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const parsedResult: TallyParsedResult | null = useMemo(() => {
     if (!rawXmlText.trim()) return null;
@@ -240,6 +273,9 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
       ...(parsedResult.partyUpdates?.length
         ? { partyUpdates: parsedResult.partyUpdates }
         : {}),
+      ...(options.skipEmptyDefaultLedgers && parsedResult.pruneEmptyAccountIds?.length
+        ? { pruneEmptyAccountIds: parsedResult.pruneEmptyAccountIds }
+        : {}),
       minDate: parsedResult.stats.minDate,
       maxDate: parsedResult.stats.maxDate,
     });
@@ -322,32 +358,155 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
         </div>
       </div>
 
-      {/* Smart Duplicate Ledger Check Banner */}
-      {onMergeDuplicateLedgers && dupAudit.totalDuplicateRecords > 0 && (
+      {/* Smart Merge Suggestions Banner (Requires Explicit Approval) */}
+      {onMergeDuplicateLedgers && pendingMergeClustersCount > 0 && (
         <div className="hv-pill-amber border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <p className="text-xs font-extrabold flex items-center gap-2">
               <Sparkles className="w-4 h-4 shrink-0" />
               <span>
                 {isHindi
-                  ? `स्मार्ट डुप्लीकेट जाँच: ${dupAudit.totalDuplicateRecords} डुप्लीकेट लेज़र/पार्टी मिलीं!`
-                  : `Smart Duplicate Inspector: ${dupAudit.totalDuplicateRecords} duplicate ledger/party entries detected!`}
+                  ? `AI स्मार्ट मर्ज सुझाव: ${pendingMergeClustersCount} संभावित डुप्लीकेट समूह मिले (आपकी स्वीकृति आवश्यक)`
+                  : `AI Smart Merge Suggestions: ${pendingMergeClustersCount} suspected duplicate group(s) ready for your review`}
               </span>
             </p>
             <p className="text-[11px] text-[var(--text-secondary)]">
               {isHindi
-                ? 'मल्टी-ईयर (2022–2027) XML इम्पोर्ट में एक जैसे नाम वाले लेज़र/पार्टियाँ मर्ज करके सभी बिल और वाउचर स्वतः जोड़ें।'
-                : 'Merge matching ledger & party names across multi-year XML imports and auto-link all their vouchers and invoices seamlessly.'}
+                ? 'कोई भी लेज़र अपने आप मर्ज नहीं किया जाता — दोनों पक्षों का बैलेंस देखकर स्वयं Approve Merge या Keep Separate चुनें।'
+                : 'No ledgers are ever auto-merged silently — review side-by-side balances and explicitly choose Approve Merge or Keep Separate.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onMergeDuplicateLedgers(undefined, 'KEEP_PRIMARY_OR_NONZERO')}
+            onClick={() => setShowMergeReviewModal(true)}
             className="shrink-0 flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold px-4 py-2 rounded-xl shadow transition cursor-pointer"
           >
             <GitMerge className="w-4 h-4" />
-            <span>{isHindi ? 'ऑटो-जाँच व मर्ज करें' : 'Auto-Check & Fix Duplicates'}</span>
+            <span>{isHindi ? 'सुझाव समीक्षा करें (Review)' : 'Review Merge Suggestions'}</span>
           </button>
+        </div>
+      )}
+
+      {/* Explicit Approval Modal for AI Smart Merge Suggestions */}
+      {showMergeReviewModal && onMergeDuplicateLedgers && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[var(--border-primary)] hv-elevated flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <span>{isHindi ? 'AI स्मार्ट मर्ज सुझाव समीक्षा' : 'AI Smart Merge Suggestions Review'}</span>
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  {isHindi
+                    ? 'प्रत्येक समूह के लिए Approve Merge या Keep Separate चुनें। GST सांविधिक खाते सुरक्षित हैं।'
+                    : 'Choose Approve Merge or Keep Separate for each group. Statutory GST ledgers are never suggested together.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMergeReviewModal(false)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-3 flex-1 text-xs">
+              {pendingMergeClustersCount === 0 ? (
+                <div className="p-6 text-center hv-pill-emerald border rounded-xl font-bold">
+                  {isHindi ? 'सभी मर्ज सुझाव निपटाए जा चुके हैं।' : 'No pending merge suggestions left to review.'}
+                </div>
+              ) : (
+                <>
+                  {visibleAccountClusters.map(c => {
+                    const p = c.primaryAccount;
+                    const dups = c.duplicateAccounts || [];
+                    if (!p || dups.length === 0) return null;
+                    return (
+                      <div key={c.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-bold text-[var(--text-primary)]">
+                            {p.name} ↔ {dups.map(d => d.name).join(', ')} ({c.confidence}%)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => markMergeKeepSeparate(c.clusterId)}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold text-[11px] cursor-pointer"
+                            >
+                              {isHindi ? 'Keep Separate' : 'Keep Separate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onMergeDuplicateLedgers([c.clusterId], 'KEEP_PRIMARY_OR_NONZERO')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer"
+                            >
+                              {isHindi ? 'Approve Merge' : 'Approve Merge'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                          <div className="hv-surface border border-emerald-500/40 rounded-lg p-2">
+                            PRIMARY: {p.name} • Op: ₹{(p.openingBalance || 0).toLocaleString('en-IN')} {p.balanceType} • Txns: {c.txCounts[p.id] || 0}
+                          </div>
+                          <div className="hv-surface border border-rose-500/40 rounded-lg p-2">
+                            MERGE: {dups.map(d => `${d.name} (Op: ₹${(d.openingBalance || 0).toLocaleString('en-IN')} ${d.balanceType}, Txns: ${c.txCounts[d.id] || 0})`).join(' | ')}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {visiblePartyClusters.map(c => {
+                    const p = c.primaryParty;
+                    const dups = c.duplicateParties || [];
+                    if (!p || dups.length === 0) return null;
+                    return (
+                      <div key={c.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-bold text-[var(--text-primary)]">
+                            {p.name} ↔ {dups.map(d => d.name).join(', ')} ({c.confidence}%)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => markMergeKeepSeparate(c.clusterId)}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold text-[11px] cursor-pointer"
+                            >
+                              {isHindi ? 'Keep Separate' : 'Keep Separate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onMergeDuplicateLedgers([c.clusterId], 'KEEP_PRIMARY_OR_NONZERO')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer"
+                            >
+                              {isHindi ? 'Approve Merge' : 'Approve Merge'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                          <div className="hv-surface border border-emerald-500/40 rounded-lg p-2">
+                            PRIMARY: {p.name} • Op: ₹{(p.openingBalance || 0).toLocaleString('en-IN')} {p.balanceType} • Txns: {c.txCounts[p.id] || 0}
+                          </div>
+                          <div className="hv-surface border border-rose-500/40 rounded-lg p-2">
+                            MERGE: {dups.map(d => `${d.name} (Op: ₹${(d.openingBalance || 0).toLocaleString('en-IN')} ${d.balanceType}, Txns: ${c.txCounts[d.id] || 0})`).join(' | ')}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+            <div className="p-3 border-t border-[var(--border-primary)] hv-elevated flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowMergeReviewModal(false)}
+                className="px-4 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] cursor-pointer"
+              >
+                {isHindi ? 'बंद करें' : 'Close'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -678,6 +837,25 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
               {isHindi
                 ? 'मौजूदा नाम / बिल नंबर के डुप्लीकेट स्वतः स्किप करें (सुरक्षित)'
                 : 'Auto-skip duplicates matching existing Name / Invoice / Voucher No.'}
+            </span>
+          </label>
+
+          <label className="flex items-center gap-2 hv-pill-emerald border rounded-xl px-3 py-2 cursor-pointer text-[11px] font-semibold">
+            <input
+              type="checkbox"
+              checked={options.skipEmptyDefaultLedgers !== false}
+              onChange={(e) => setOptions((prev) => ({ ...prev, skipEmptyDefaultLedgers: e.target.checked }))}
+              className="accent-emerald-500 rounded cursor-pointer"
+            />
+            <span>
+              {isHindi
+                ? 'क्लीन Tally इम्पोर्ट: ₹0.00 वाले खाली डिफ़ॉल्ट सिस्टम लेज़र हटाएँ'
+                : 'Clean Tally Import (Skip Empty ₹0.00 Default Ledgers)'}
+              {parsedResult?.pruneEmptyAccountIds?.length ? (
+                <span className="ml-1.5 font-mono font-extrabold">
+                  ({parsedResult.pruneEmptyAccountIds.length})
+                </span>
+              ) : null}
             </span>
           </label>
         </div>

@@ -759,7 +759,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   };
 
   return (
-    <div className="min-h-full overflow-y-auto pb-16 flex flex-col p-4 md:p-5 gap-3 w-full">
+    <div className="flex-1 h-full min-h-0 overflow-y-auto pb-20 flex flex-col p-4 md:p-5 gap-3 w-full">
       {/* Top Header Banner */}
       <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg">
         <div>
@@ -1078,7 +1078,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       </div>
 
       {/* Scrollable Active Statutory Tab Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-5">
+      <div className="space-y-5 shrink-0">
       {/* TAB: GSTR-9 ANNUAL RETURN FILING */}
       {activeTab === 'GSTR9' && (
         <div className="animate-fadeIn">

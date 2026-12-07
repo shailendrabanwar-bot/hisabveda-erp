@@ -33,7 +33,8 @@ import {
   isEffectiveStockOpeningAccount,
   isFixedAssetLedger,
   isNonCurrentLiabilityLedger,
-  mergeAccountsWithBalancesMap
+  mergeAccountsWithBalancesMap,
+  resolveBalanceSheetSide
 } from '../../utils/accounting';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
@@ -130,11 +131,14 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
 
     for (const a of allMergedAccounts) {
       const cat = effCat(a);
-      if (cat === 'ASSET') assetAccs.push(a);
-      else if (cat === 'LIABILITY') liabAccs.push(a);
-      else if (cat === 'EQUITY') eqAccs.push(a);
-      else if (cat === 'REVENUE') revAccs.push(a);
+      if (cat === 'REVENUE') revAccs.push(a);
       else if (cat === 'EXPENSE') expAccs.push(a);
+      else {
+        const bsSide = resolveBalanceSheetSide(a, balancesMap.get(a.id), groups);
+        if (bsSide === 'ASSET') assetAccs.push(a);
+        else if (bsSide === 'LIABILITY') liabAccs.push(a);
+        else if (bsSide === 'EQUITY') eqAccs.push(a);
+      }
     }
 
     const salesAccs: Account[] = [];
@@ -201,13 +205,16 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   }, [allMergedAccounts, balancesMap, closingStock, openingStock, data.accountGroups]);
 
   // 3. Balance Sheet Calculations
+  const bsSideOf = (a: Account) =>
+    resolveBalanceSheetSide(a, balancesMap.get(a.id), data.accountGroups) ||
+    getEffectiveAccountCategory(a, data.accountGroups);
   let fixedAssetsTotal = 0;
   let otherAssetsTotal = 0;
   const fixedAssetList = assetAccounts.filter(a => isFixedAssetLedger(a, data.accountGroups) && !isEffectiveStockOpeningAccount(a, data));
 
   for (const acc of assetAccounts) {
     if (isEffectiveStockOpeningAccount(acc, data)) continue;
-    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
+    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
     if (fixedAssetList.some(f => f.id === acc.id)) {
       fixedAssetsTotal += bal;
     } else {
@@ -226,7 +233,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   let nonCurrentLiabTotal = 0;
   let currentLiabTotal = 0;
   for (const acc of liabilityAccounts) {
-    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
+    const bal = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
     totalLiabilities += bal;
     if (isNonCurrentLiabilityLedger(acc, data.accountGroups)) {
       nonCurrentLiabTotal += bal;
@@ -423,7 +430,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
 
     bsLiabilities.push({ name: 'B. LIABILITIES (देनदारियां व दायित्व)', amount: 0, isBold: true, isHeader: true });
     for (const acc of liabilityAccounts) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
       if (Math.abs(val) > 0.005) bsLiabilities.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
   }
@@ -435,13 +442,13 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   if (viewMode === 'condensed') {
     bsAssets.push({ name: '  Property, Plant & Equipment (अचल संपत्तियां)', amount: fixedAssetsTotal, isBold: true });
     bsAssets.push({ name: 'D. CURRENT ASSETS & RECEIVABLES (चालू संपत्तियां)', amount: 0, isBold: true, isHeader: true });
-    if (closingStock > 0) {
+    if (closingStock !== 0) {
       bsAssets.push({ name: '  Closing Stock in Hand (अंतिम स्टॉक)', amount: closingStock, isBold: true });
     }
     bsAssets.push({ name: '  Cash, Bank, Debtors & Receivables (चालू संपत्तियां)', amount: otherAssetsTotal, isBold: true });
   } else {
     for (const acc of fixedAssetList) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
       if (Math.abs(val) > 0.005) bsAssets.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
     if (fixedAssetList.length === 0 && fixedAssetsTotal > 0) {
@@ -449,13 +456,13 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     }
 
     bsAssets.push({ name: 'D. CURRENT ASSETS & RECEIVABLES (चालू संपत्तियां)', amount: 0, isBold: true, isHeader: true });
-    if (closingStock > 0) {
+    if (closingStock !== 0) {
       bsAssets.push({ name: '  Closing Stock in Hand (अंतिम स्टॉक)', amount: closingStock, isBold: true });
     }
 
     const nonFixedAssets = assetAccounts.filter(a => !fixedAssetList.some(f => f.id === a.id) && !isEffectiveStockOpeningAccount(a, data));
     for (const acc of nonFixedAssets) {
-      const val = getSignedLedgerAmount(balancesMap.get(acc.id), getEffectiveAccountCategory(acc, data.accountGroups));
+      const val = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
       if (Math.abs(val) > 0.005) bsAssets.push({ name: `  ${acc.name} (${acc.code})`, amount: val });
     }
   }

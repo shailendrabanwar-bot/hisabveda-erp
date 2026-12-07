@@ -546,17 +546,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     : '';
 
   return (
-    <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full overflow-x-clip bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
+    <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
       {/* PERMANENT STICKY GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
-      <header className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-8">
+      <header className="sticky top-0 z-50 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#top"
-            className="flex items-center gap-2.5 min-w-0 shrink-0 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+            className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
           >
             <SnaLogo size="sm" showText={false} />
-            <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap truncate max-w-[185px] sm:max-w-none">
+            <span className="text-xs sm:text-base font-extrabold tracking-tight text-slate-900 truncate max-w-[135px] min-[400px]:max-w-[180px] sm:max-w-none">
               HisabVeda-ERP Accounting Solution
             </span>
           </a>
@@ -596,11 +596,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </nav>
 
           {/* Zone 3: Customer Login & Primary App CTA */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
             <button
               type="button"
               onClick={onOpenCustomerPortal || onLaunchDemo}
-              className="px-3 sm:px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-[11px] sm:text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>
@@ -616,9 +616,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
             <button
               onClick={onLaunchDemo}
-              className="px-3.5 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
             >
-              <Laptop className="w-4 h-4 shrink-0" />
+              <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>{isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}</span>
             </button>
           </div>
@@ -696,29 +696,29 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </p>
 
             {/* Focused Primary CTA Hierarchy */}
-            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-3 sm:gap-3.5 pt-2 w-full max-w-full">
               <button
                 onClick={() => setShowCheckoutModal(true)}
-                className="px-7 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-md hover:shadow-lg transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                className="w-full sm:w-auto px-5 sm:px-7 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
               >
-                <Zap className="w-4 h-4 text-amber-300" />
+                <Zap className="w-4 h-4 text-amber-300 shrink-0" />
                 <span>{isHindi ? 'सॉफ़्टवेयर लाइसेंस खरीदें' : 'Get Software License'}</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
               <button
                 onClick={onLaunchDemo}
-                className="px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl font-bold text-sm sm:text-base shadow-sm hover:shadow transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                className="w-full sm:w-auto px-5 sm:px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl font-bold text-sm sm:text-base shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
               >
-                <Laptop className="w-4 h-4 text-indigo-600" />
+                <Laptop className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span>{isHindi ? 'लाइव डेमो चलाकर देखें' : 'Try Live Demo'}</span>
               </button>
 
               <a
                 href="#download"
-                className="px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all flex items-center gap-2 whitespace-nowrap"
+                className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words"
               >
-                <Download className="w-4 h-4 text-emerald-600" />
+                <Download className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{isHindi ? 'Windows (.exe)' : 'Windows (.exe)'}</span>
               </a>
 
@@ -726,9 +726,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <button
                   type="button"
                   onClick={onToggleLanguage}
-                  className="px-4 py-3.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-3.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug cursor-pointer"
                 >
-                  <Globe className="w-4 h-4 text-slate-500" />
+                  <Globe className="w-4 h-4 text-slate-500 shrink-0" />
                   <span>{isHindi ? 'English' : 'हिंदी'}</span>
                 </button>
               )}
@@ -752,7 +752,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
 
           {/* CRISP SAAS INTERFACE PREVIEW CARD */}
-          <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm hover:shadow-md transition-all">
+          <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-4 sm:p-7 shadow-sm hover:shadow-md transition-all box-border">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 mb-5">
               <div className="text-xs sm:text-sm font-bold text-slate-900">
                 {isHindi ? 'Hisabveda ERP — लाइव डैशबोर्ड प्रीव्यू (सैंपल आंकड़े)' : 'Hisabveda ERP — Live Accounting Overview (Sample Figures)'}
@@ -1196,7 +1196,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenCaAuditorMode || onLaunchDemo}
-                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start lg:self-auto cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words self-start lg:self-auto cursor-pointer"
               >
                 <Eye className="w-4 h-4 shrink-0" />
                 <span>
@@ -1206,7 +1206,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-indigo-600 flex items-center justify-center">
                     <FileCode2 className="w-5 h-5" />
@@ -1228,7 +1228,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </p>
               </div>
 
-              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-emerald-600 flex items-center justify-center">
                     <FileArchive className="w-5 h-5" />
@@ -1250,7 +1250,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </p>
               </div>
 
-              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-amber-600 flex items-center justify-center">
                     <Eye className="w-5 h-5" />
@@ -1383,7 +1383,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </div>
             <button
               onClick={onLaunchDemo}
-              className="px-4 py-2.5 bg-white hover:bg-slate-100 border border-slate-300 text-indigo-700 font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-all whitespace-nowrap self-start lg:self-auto cursor-pointer"
+              className="w-full sm:w-auto px-4 py-2.5 bg-white hover:bg-slate-100 border border-slate-300 text-indigo-700 font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-all whitespace-normal text-center leading-snug break-words self-start lg:self-auto cursor-pointer"
             >
               {isHindi ? 'सॉफ़्टवेयर के भीतर सभी मॉड्यूल देखें →' : 'Explore Modules Inside Demo →'}
             </button>
@@ -1660,7 +1660,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {/* WINDOWS DESKTOP (.EXE) DOWNLOAD SECTION (Alternating bg-white) */}
       <section id="download" className="scroll-mt-24 py-16 bg-white border-b border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 via-white to-slate-50 p-6 sm:p-10 space-y-8 shadow-sm">
+          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 via-white to-slate-50 p-4 sm:p-10 space-y-6 sm:space-y-8 shadow-sm box-border">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-2.5 max-w-2xl">
                 <div className="text-xs font-bold tracking-wider text-emerald-700 font-mono">
@@ -1678,7 +1678,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
+              <div className="flex flex-col items-stretch lg:items-end gap-2.5 w-full lg:w-auto">
                 <a
                   href={directInstallerDownloadUrl}
                   {...(hasDirectExe
@@ -1691,18 +1691,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         : `Your HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) download has started.`
                     )
                   }
-                  className="px-6 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer"
+                  className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
                 >
-                  <Download className="w-5 h-5" />
+                  <Download className="w-5 h-5 shrink-0" />
                   <span>{`Download Windows Desktop (.exe) v${windowsExeVersion}`}</span>
                 </a>
 
-                <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center lg:justify-end gap-2 w-full sm:w-auto">
                   <a
                     href={whatsappHelpUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-4 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm"
+                    className="w-full sm:w-auto px-4 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words shadow-sm"
                   >
                     <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>{isHindi ? 'WhatsApp सहायता' : 'Request on WhatsApp'}</span>
@@ -1711,7 +1711,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCaAuditorMode || onLaunchDemo}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words shadow-sm cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span>{isHindi ? 'फ्री CA Auditor Viewer' : 'Free CA Auditor Viewer'}</span>
@@ -1720,14 +1720,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <button
                     type="button"
                     onClick={onLaunchDemo}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words shadow-sm cursor-pointer"
                   >
                     <Laptop className="w-3.5 h-3.5 shrink-0" />
                     <span>{isHindi ? 'Open Web ERP चलाएँ' : 'Open Web ERP'}</span>
                   </button>
                 </div>
 
-                <div className="mt-1 max-w-md p-3 rounded-xl bg-sky-50/90 border border-sky-200/80 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5 text-left">
+                <div className="mt-1 w-full max-w-md p-3 rounded-xl bg-sky-50/90 border border-sky-200/80 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5 text-left">
                   <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
                   <span>
                     {isHindi ? (
@@ -1750,19 +1750,19 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <span className="leading-relaxed">{downloadSuccessNotice}</span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <a
                     href={whatsappHelpUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded-lg text-xs whitespace-nowrap"
+                    className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded-lg text-xs whitespace-normal text-center"
                   >
                     {isHindi ? 'WhatsApp सहायता' : 'Request on WhatsApp'}
                   </a>
                   <button
                     type="button"
                     onClick={onLaunchDemo}
-                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs whitespace-nowrap cursor-pointer"
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs whitespace-normal text-center cursor-pointer"
                   >
                     {isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}
                   </button>
@@ -1854,13 +1854,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </div>
 
             {/* 3-Way CA Audit Ready Highlight inside Downloads */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">
                     {isHindi ? '3-Way CA Audit Ready डाउनलोड एवं उपयोग' : '3-Way CA Audit Ready System'}
                   </div>
-                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5 leading-snug break-words">
                     {isHindi
                       ? 'डेस्कटॉप इंस्टॉलर व वेब दोनों में चार्टर्ड अकाउंटेंट्स के लिए 3-तरफ़ा ऑडिट सुविधा'
                       : 'Built Into Every Desktop Installer & Web Viewer for Chartered Accountants'}
@@ -1869,7 +1869,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCaAuditorMode || onLaunchDemo}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition whitespace-normal text-center leading-snug break-words self-start sm:self-auto cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5 shrink-0" />
                   <span>{isHindi ? 'CA रीड-ओनली व्यूअर अभी खोलें' : 'Open CA Read-Only Viewer'}</span>
@@ -1950,10 +1950,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </p>
 
             {/* Clean Segmented Billing Toggle */}
-            <div className="inline-flex items-center bg-slate-200/80 p-1 rounded-xl border border-slate-200 mt-3 text-xs sm:text-sm font-bold">
+            <div className="flex flex-col sm:inline-flex sm:flex-row w-full sm:w-auto items-stretch sm:items-center bg-slate-200/80 p-1 rounded-xl border border-slate-200 mt-3 text-xs sm:text-sm font-bold gap-1 sm:gap-0">
               <button
                 onClick={() => setBillingCycle('LIFETIME')}
-                className={`px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 sm:px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-normal text-center leading-snug ${
                   billingCycle === 'LIFETIME' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1961,7 +1961,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </button>
               <button
                 onClick={() => setBillingCycle('YEARLY')}
-                className={`px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 sm:px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-normal text-center leading-snug ${
                   billingCycle === 'YEARLY' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1971,7 +1971,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
 
           {/* Pricing Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-7 items-stretch">
             {(Object.keys(plans) as Array<PlanKey>).map((planKey) => {
               const plan = plans[planKey];
               const price = billingCycle === 'LIFETIME' ? plan.lifetimePrice : plan.yearlyPrice;
@@ -1979,7 +1979,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               return (
                 <div
                   key={planKey}
-                  className={`relative rounded-2xl p-7 border flex flex-col justify-between space-y-6 transition-all duration-200 hover:-translate-y-0.5 ${
+                  className={`relative rounded-2xl p-4 sm:p-7 border flex flex-col justify-between space-y-6 transition-all duration-200 hover:-translate-y-0.5 ${
                     plan.popular
                       ? 'bg-white border-indigo-500 ring-2 ring-indigo-500/15 shadow-md hover:shadow-lg'
                       : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
@@ -2317,8 +2317,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
       {/* BUY LICENSE / CHECKOUT MODAL (Clean Light Fintech Surface) */}
       {showCheckoutModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl relative my-auto text-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-xl mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-5 shadow-2xl relative my-auto text-slate-800 box-border">
             <button
               onClick={() => {
                 setShowCheckoutModal(false);
@@ -2693,8 +2693,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
       {/* CUSTOM YOUTUBE VIDEO EMBED MODAL */}
       {showEmbedVideoModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative text-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-md mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl relative text-slate-800 box-border">
             <button
               onClick={() => setShowEmbedVideoModal(false)}
               className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 p-2 rounded-xl bg-slate-100 cursor-pointer"
@@ -2761,8 +2761,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
       {/* LEGAL, CONTACT & POLICY MODAL (URL-Addressable for Payment Gateway KYC) */}
       {activeLegalDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl relative text-xs sm:text-sm text-slate-600">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-2xl mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl relative text-xs sm:text-sm text-slate-600 box-border">
             <button
               onClick={() => openLegalDoc(null)}
               className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 cursor-pointer"

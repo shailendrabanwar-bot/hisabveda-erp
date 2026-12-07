@@ -427,16 +427,16 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 overflow-y-auto animate-fadeIn">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-5xl p-5 md:p-6 text-[var(--text-primary)] space-y-5 shadow-2xl my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto animate-fadeIn">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-[95vw] sm:w-full max-w-5xl mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 text-[var(--text-primary)] space-y-5 shadow-2xl my-auto box-border">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-amber border rounded-xl">
-              <ShoppingBag className="w-6 h-6" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-4">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2 sm:p-2.5 hv-pill-amber border rounded-xl shrink-0">
+              <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] leading-snug break-words">
                 {editingBill 
                   ? (isHindi ? `परचेज बिल अपडेट करें (${editingBill.billNumber})` : `Edit Purchase Bill #${editingBill.billNumber}`)
                   : (isHindi ? 'नया परचेज बिल / खरीद प्रविष्टि दर्ज करें' : 'Record New Purchase Invoice / Bill')}
@@ -447,7 +447,7 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onAddParty && onAddItem && (
               <button
                 type="button"

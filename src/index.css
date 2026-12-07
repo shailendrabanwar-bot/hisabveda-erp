@@ -2,12 +2,13 @@
 
 html {
   width: 100%;
+  max-width: 100%;
   min-height: 100dvh;
   margin: 0;
   padding: 0;
   scroll-behavior: smooth;
   scroll-padding-top: 90px;
-  overflow-x: clip;
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
@@ -15,10 +16,11 @@ html {
 
 body {
   width: 100%;
+  max-width: 100%;
   min-height: 100dvh;
   margin: 0;
   padding: 0;
-  overflow-x: clip;
+  overflow-x: hidden;
   overflow-y: visible;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
@@ -26,9 +28,11 @@ body {
 
 #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100dvh;
-  overflow-x: clip;
+  overflow-x: hidden;
   overflow-y: visible;
+  box-sizing: border-box;
 }
 
 .hv-marketing-font {
@@ -1091,7 +1095,25 @@ body {
     --hv-scale: 1;
   }
 
-  /* 3. Expand modal dialog widths on tablet/desktop (excluding print preview dialogs so A4/invoice preview keeps crisp paper size) */
+  /* 3. Mobile viewport safety & Tablet/Desktop modal expansion */
+  @media (max-width: 639px) {
+    .fixed.inset-0:not(.comfortable-erp-view) > div:not(.hv-sidebar):not(.print-preview-dialog):not(.fixed),
+    .fixed.inset-0:not(.comfortable-erp-view) > form {
+      width: 95vw !important;
+      max-width: 95vw !important;
+      max-height: 90dvh !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+      overflow-y: auto !important;
+      box-sizing: border-box !important;
+    }
+    .hv-workspace-content,
+    .hv-workspace-content > * {
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+  }
+
   @media (min-width: 640px) {
     .fixed.inset-0 > div.max-w-md:not(.print-preview-dialog) {
       max-width: 36rem !important;

@@ -1,6 +1,7 @@
 import { AppData, Account, AccountCategory, AccountGroup, ItemMaster, JournalEntryLine, SalesInvoice, PurchaseInvoice, Voucher, BankStatementLine, PartyMaster, CompanyDetails } from '../types';
 import { AppConfiguration } from './appConfig';
 import { getFinancialYearRange, getFinancialYearStartForDate, isDateInFinancialYear, normalizeDateISO } from './fiscalYear';
+import { calculateInventoryValuationReport } from './inventoryValuation';
 
 export interface AccountBalance {
   account: Account;
@@ -34,6 +35,13 @@ export function getSignedLedgerAmount(
   return bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance;
 }
 
+export interface ItemInwardPurchaseLine {
+  uid: number;
+  qty: number;
+  value: number;
+  rate: number;
+}
+
 export interface ItemInwardPurchaseStats {
   qty: number;
   value: number;
@@ -41,18 +49,19 @@ export interface ItemInwardPurchaseStats {
 }
 
 export interface ItemInwardPurchaseLookup {
-  byId: Map<string, ItemInwardPurchaseStats>;
-  byName: Map<string, ItemInwardPurchaseStats>;
+  byId: Map<string, ItemInwardPurchaseLine[]>;
+  byName: Map<string, ItemInwardPurchaseLine[]>;
 }
 
 const normalizeStockItemNameForWac = (raw?: string): string =>
   (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 export function buildInwardPurchaseStatsMap(data?: AppData | null): ItemInwardPurchaseLookup {
-  const byId = new Map<string, ItemInwardPurchaseStats>();
-  const byName = new Map<string, ItemInwardPurchaseStats>();
+  const byId = new Map<string, ItemInwardPurchaseLine[]>();
+  const byName = new Map<string, ItemInwardPurchaseLine[]>();
   if (!data) return { byId, byName };
 
+  let uid = 0;
   for (const bill of data.purchaseInvoices || []) {
     if (!bill || bill.status === 'CANCELLED') continue;
     for (const line of bill.items || []) {
@@ -64,24 +73,24 @@ export function buildInwardPurchaseStatsMap(data?: AppData | null): ItemInwardPu
         Number(line.totalAmount || 0) > 0
           ? Math.max(0, Number(line.totalAmount) - (Number(line.taxAmount) || 0) - (Number(line.cessAmount) || 0))
           : Math.max(0, qty * rate * (1 - disc / 100));
-      if (qty <= 0 && netVal <= 0) continue;
-      const lineRate = qty > 0 && netVal > 0 ? netVal / qty : rate;
+      const entry: ItemInwardPurchaseLine = {
+        uid: uid++,
+        qty,
+        value: netVal,
+        rate,
+      };
 
       if (line.itemId) {
-        const cur = byId.get(line.itemId) || { qty: 0, value: 0, lastRate: 0 };
-        cur.qty += qty;
-        cur.value += netVal;
-        if (lineRate > 0) cur.lastRate = lineRate;
-        byId.set(line.itemId, cur);
+        let arr = byId.get(line.itemId);
+        if (!arr) { arr = []; byId.set(line.itemId, arr); }
+        arr.push(entry);
       }
 
       const nk = normalizeStockItemNameForWac(line.itemName);
       if (nk) {
-        const cur = byName.get(nk) || { qty: 0, value: 0, lastRate: 0 };
-        cur.qty += qty;
-        cur.value += netVal;
-        if (lineRate > 0) cur.lastRate = lineRate;
-        byName.set(nk, cur);
+        let arr = byName.get(nk);
+        if (!arr) { arr = []; byName.set(nk, arr); }
+        arr.push(entry);
       }
     }
   }
@@ -91,6 +100,39 @@ export function buildInwardPurchaseStatsMap(data?: AppData | null): ItemInwardPu
 
 function isInwardLookup(val: AppData | ItemInwardPurchaseLookup): val is ItemInwardPurchaseLookup {
   return 'byId' in val && 'byName' in val;
+}
+
+function computeMergedInwardStats(
+  item: ItemMaster,
+  lookup?: ItemInwardPurchaseLookup
+): ItemInwardPurchaseStats {
+  if (!lookup) return { qty: 0, value: 0, lastRate: 0 };
+  const byIdEntries = lookup.byId.get(item.id) || [];
+  const byNameEntries = lookup.byName.get(normalizeStockItemNameForWac(item.name)) || [];
+
+  let merged: ItemInwardPurchaseLine[];
+  if (byIdEntries.length === 0) {
+    merged = byNameEntries;
+  } else if (byNameEntries.length === 0) {
+    merged = byIdEntries;
+  } else {
+    const seen = new Set(byIdEntries.map((e) => e.uid));
+    merged = [...byIdEntries];
+    for (const e of byNameEntries) {
+      if (!seen.has(e.uid)) merged.push(e);
+    }
+  }
+
+  let qty = 0;
+  let value = 0;
+  let lastRate = 0;
+  for (const e of merged) {
+    qty += e.qty;
+    value += e.value;
+    if (e.qty > 0 && e.value > 0) lastRate = e.value / e.qty;
+    else if (e.rate > 0) lastRate = e.rate;
+  }
+  return { qty, value, lastRate };
 }
 
 export function getItemClosingStockValue(
@@ -109,7 +151,7 @@ export function getItemClosingStockValue(
     (Math.abs(Number(item.closingStockValue)) > 0.001 || Math.abs(qty) <= 0.0001) &&
     !rateEditedByUser
   ) {
-    return Math.round(item.closingStockValue * 100) / 100;
+    return Math.round(Number(item.closingStockValue) * 100) / 100;
   }
 
   if (rateEditedByUser) {
@@ -126,9 +168,7 @@ export function getItemClosingStockValue(
       : buildInwardPurchaseStatsMap(dataOrLookup)
     : undefined;
 
-  const inward =
-    lookup?.byId.get(item.id) ||
-    lookup?.byName.get(normalizeStockItemNameForWac(item.name));
+  const inward = computeMergedInwardStats(item, lookup);
 
   const hasExplicitOpeningVal =
     item.openingStockValue !== undefined &&
@@ -138,9 +178,9 @@ export function getItemClosingStockValue(
     ? Number(item.openingStockValue)
     : openingQty * (Number(item.purchasePrice) || Number(item.importedPurchasePrice) || 0);
 
-  const inwardQty = inward?.qty || 0;
-  const inwardVal = inward?.value || 0;
-  const lastPurRate = inward?.lastRate || 0;
+  const inwardQty = inward.qty;
+  const inwardVal = inward.value;
+  const lastPurRate = inward.lastRate;
 
   const outwardQty = openingQty + inwardQty - qty;
   if (Math.abs(inwardQty) <= 0.0001 && Math.abs(outwardQty) <= 0.0001 && hasExplicitOpeningVal) {
@@ -156,10 +196,8 @@ export function getItemClosingStockValue(
     wacRate = Math.abs(openingVal / openingQty);
   } else if (inwardQty > 0.0001 && inwardVal > 0.0001) {
     wacRate = inwardVal / inwardQty;
-  } else if (lastPurRate > 0) {
-    wacRate = lastPurRate;
   } else {
-    wacRate = Number(item.purchasePrice) || Number(item.importedPurchasePrice) || Number(item.salesPrice) || 0;
+    wacRate = lastPurRate || Number(item.purchasePrice || item.importedPurchasePrice || 0);
   }
 
   return Math.round(qty * wacRate * 100) / 100;
@@ -182,8 +220,8 @@ export interface StockMovementSummaryRow {
 
 /**
  * Single-pass Tally-style Closing Stock Valuation & Movement Summary across ALL Stock Items
- * (Opening + Inward - Outward = Closing Qty, Weighted Average Cost Rate & Signed Value).
- * Matches `getItemClosingStockValue` & `calculateClosingStock` to the exact paisa.
+ * powered directly by the Inventory & Stock WAC engine (`calculateInventoryValuationReport(data, 'WAC')`).
+ * Ensures 100% identical values across Inventory, Trading & P&L, Balance Sheet, Breakdown Modal, Dashboard, MIS & Exports.
  */
 export function buildStockMovementSummaryMap(
   data: AppData
@@ -192,62 +230,22 @@ export function buildStockMovementSummaryMap(
   const items = data.items || [];
   if (items.length === 0) return result;
 
-  const inwardLookup = buildInwardPurchaseStatsMap(data);
-
-  for (const item of items) {
-    const openingQty = Number(item.openingStock || 0);
-    const hasExplicitOpeningVal =
-      item.openingStockValue !== undefined &&
-      Number.isFinite(Number(item.openingStockValue)) &&
-      (Math.abs(Number(item.openingStockValue)) > 0.001 || Math.abs(openingQty) <= 0.0001);
-    const openingValueRaw = hasExplicitOpeningVal
-      ? Number(item.openingStockValue)
-      : openingQty * (Number(item.purchasePrice) || Number(item.importedPurchasePrice) || 0);
-    const openingValue = Math.round(openingValueRaw * 100) / 100;
-
-    const inward =
-      inwardLookup.byId.get(item.id) ||
-      inwardLookup.byName.get(normalizeStockItemNameForWac(item.name));
-    const inwardQty = Math.round((inward?.qty || 0) * 1000) / 1000;
-    const inwardValue = Math.round((inward?.value || 0) * 100) / 100;
-
-    const closingQty = Math.round((Number(item.currentStock ?? 0) || 0) * 1000) / 1000;
-    const closingValue = getItemClosingStockValue(item, inwardLookup);
-    const outwardQty = Math.round((openingQty + inwardQty - closingQty) * 1000) / 1000;
-
-    let avgRate = 0;
-    if (Math.abs(closingQty) > 0.0001) {
-      avgRate = closingValue / closingQty;
-    } else if (openingQty + inwardQty > 0.0001) {
-      avgRate = (openingValueRaw + inwardValue) / (openingQty + inwardQty);
-    } else if (openingQty !== 0 && openingValueRaw !== 0) {
-      avgRate = Math.abs(openingValueRaw / openingQty);
-    } else if (inwardQty > 0.0001 && inwardValue > 0.0001) {
-      avgRate = inwardValue / inwardQty;
-    } else {
-      avgRate =
-        inward?.lastRate ||
-        Number(item.purchasePrice) ||
-        Number(item.importedPurchasePrice) ||
-        Number(item.salesPrice) ||
-        0;
-    }
-    const cleanAvgRate = Math.round(avgRate * 100) / 100;
-    const outwardValue = Math.round(outwardQty * avgRate * 100) / 100;
-
-    result.set(item.id, {
-      item,
-      category: item.category || 'Primary',
-      unit: item.unit || 'PCS',
-      openingQty: Math.round(openingQty * 1000) / 1000,
-      openingValue,
-      inwardQty,
-      inwardValue,
-      outwardQty,
-      outwardValue,
-      closingQty,
-      avgRate: cleanAvgRate,
-      closingValue,
+  const report = calculateInventoryValuationReport(data, 'WAC');
+  for (const row of report.items) {
+    const cleanClosingValue = Math.round((Number(row.valuationAmount) || 0) * 100) / 100;
+    result.set(row.item.id, {
+      item: row.item,
+      category: row.item.category || row.category || 'Primary',
+      unit: row.unit || 'PCS',
+      openingQty: row.openingQty,
+      openingValue: row.openingValue,
+      inwardQty: row.inwardQty,
+      inwardValue: row.inwardValue,
+      outwardQty: row.outwardQty,
+      outwardValue: row.outwardValue,
+      closingQty: row.currentStock,
+      avgRate: Math.round((Number(row.effectiveRate) || 0) * 100) / 100,
+      closingValue: cleanClosingValue,
     });
   }
 
@@ -288,9 +286,8 @@ export function calculateClosingStock(data: AppData, manualOverride?: number): n
     return Math.round(data.company.manualClosingStock * 100) / 100;
   }
   if (!data.items || data.items.length === 0) return 0;
-  const inwardLookup = buildInwardPurchaseStatsMap(data);
-  const total = data.items.reduce((sum, item) => sum + getItemClosingStockValue(item, inwardLookup), 0);
-  return Math.round(total * 100) / 100;
+  const report = calculateInventoryValuationReport(data, 'WAC');
+  return Math.round((Number(report.totalCostValuation) || 0) * 100) / 100;
 }
 
 export function calculateAccountBalances(data: AppData): Map<string, AccountBalance> {
@@ -1270,6 +1267,55 @@ export function getEffectiveAccountCategory(
 }
 
 /**
+ * Tally dynamic Balance Sheet side rule:
+ * Ledgers under "Branch / Divisions" and "Suspense A/c" are placed on Assets when their net closing
+ * balance is Debit (DR) and on Liabilities when their net closing balance is Credit (CR).
+ */
+export function isDynamicBalanceSheetSideAccount(
+  acc?: Account | null,
+  accountGroups?: AccountGroup[]
+): boolean {
+  if (!acc) return false;
+  const cls = resolveAccountClassification(acc, accountGroups);
+  if (cls.isSuspense) return true;
+  const combined = [
+    acc.name || '',
+    acc.mainGroup || '',
+    acc.subCategory || '',
+    ...cls.groupChain,
+  ]
+    .join(' | ')
+    .toLowerCase();
+  return (
+    combined.includes('branch / division') ||
+    combined.includes('branch/division') ||
+    combined.includes('branch & division') ||
+    combined.includes('branch division') ||
+    combined.includes('suspense')
+  );
+}
+
+/**
+ * Resolves the effective Balance Sheet side ('ASSET' | 'LIABILITY' | 'EQUITY') for an account,
+ * applying Tally's dynamic DR->ASSET / CR->LIABILITY rule for Branch / Divisions & Suspense A/c.
+ */
+export function resolveBalanceSheetSide(
+  acc?: Account | null,
+  bal?: AccountBalance,
+  accountGroups?: AccountGroup[]
+): 'ASSET' | 'LIABILITY' | 'EQUITY' | null {
+  if (!acc) return null;
+  const cls = resolveAccountClassification(acc, accountGroups);
+  if (cls.category === 'EQUITY') return 'EQUITY';
+  if (cls.category !== 'ASSET' && cls.category !== 'LIABILITY') return null;
+  if (isDynamicBalanceSheetSideAccount(acc, accountGroups)) {
+    const bType = bal ? bal.balanceType : acc.balanceType;
+    return bType === 'CR' ? 'LIABILITY' : 'ASSET';
+  }
+  return cls.category;
+}
+
+/**
  * Returns true strictly for Direct Expense ledgers (Trading A/c), explicitly excluding Indirect Expenses.
  * Traverses recursive AccountGroup hierarchy when provided.
  */
@@ -1327,9 +1373,10 @@ export function isNonCurrentLiabilityLedger(
 }
 
 /**
- * Returns true strictly for Bank Account ledgers (excludes Cash in Hand / Petty Cash and non-asset accounts).
+ * Returns true strictly for Bank Account ledgers (excludes Cash in Hand / Petty Cash and non-bank expense/income accounts).
+ * Supports optional `accountGroups` lookup so sub-groups under "Bank Accounts" or "Bank OD A/c" are always detected.
  */
-export function isBankLedger(acc?: Account | null): boolean {
+export function isBankLedger(acc?: Account | null, accountGroups?: AccountGroup[]): boolean {
   if (!acc || acc.isGroup) return false;
   if (isCashLedger(acc)) return false;
 
@@ -1337,14 +1384,42 @@ export function isBankLedger(acc?: Account | null): boolean {
   const sub = (acc.subCategory || '').toLowerCase().trim();
   const main = (acc.mainGroup || '').toLowerCase().trim();
   const name = (acc.name || '').toLowerCase().trim();
+  const extraGroup = `${(acc as any).tallyGroup || ''} ${(acc as any).groupName || ''}`.toLowerCase().trim();
 
-  // Allow Bank OD / Cash Credit liability accounts if explicitly marked
+  // Never classify revenue/expense/equity accounts (like "Bank Charges & Fees" or "Bank Interest") as Bank Ledgers
+  if (cat === 'EXPENSE' || cat === 'REVENUE' || cat === 'EQUITY') {
+    return false;
+  }
+
+  // Walk optional parentGroupId chain to catch nested Tally Bank groups (e.g. "HDFC Group" -> "Bank Accounts" / "Bank OD A/c")
+  let groupChainText = `${sub} ${main} ${extraGroup}`;
+  if (accountGroups && accountGroups.length > 0 && acc.parentGroupId) {
+    const grpMap = new Map(accountGroups.map(g => [g.id, g]));
+    const visited = new Set<string>();
+    let curId: string | undefined = acc.parentGroupId;
+    while (curId && !visited.has(curId)) {
+      visited.add(curId);
+      const grp = grpMap.get(curId);
+      if (!grp) break;
+      groupChainText += ` ${(grp.name || '').toLowerCase()} ${(grp.parentGroupName || '').toLowerCase()}`;
+      curId = grp.parentGroupId;
+    }
+  }
+
+  // Allow Bank OD / Cash Credit / Bank Accounts under Liability or Asset if explicitly under a Bank group
+  if (
+    groupChainText.includes('bank od') ||
+    groupChainText.includes('bank occ') ||
+    groupChainText.includes('overdraft') ||
+    groupChainText.includes('cash credit') ||
+    groupChainText.includes('bank account')
+  ) {
+    return true;
+  }
+
   if (
     cat === 'LIABILITY' &&
-    (sub.includes('bank od') ||
-      sub.includes('overdraft') ||
-      main.includes('bank od') ||
-      name.includes('overdraft') ||
+    (name.includes('overdraft') ||
       name.includes('od a/c') ||
       name.includes('cc a/c') ||
       name.includes('cash credit'))
@@ -1488,7 +1563,7 @@ export function getCashLedgers(data: AppData): Account[] {
 }
 
 export function getBankLedgers(data: AppData): Account[] {
-  return (data.accounts || []).filter(isBankLedger);
+  return (data.accounts || []).filter(a => isBankLedger(a, data.accountGroups));
 }
 
 export function getCashAndBankLedgers(data: AppData): Account[] {
@@ -1680,10 +1755,10 @@ export function resolveBankLedgerAccount(
   modeHint?: string,
   ctx?: SettlementLookupContext
 ): Account {
-  const banks = ctx ? ctx.banks : (data.accounts || []).filter(isBankLedger);
+  const banks = ctx ? ctx.banks : (data.accounts || []).filter(a => isBankLedger(a, data.accountGroups));
   if (preferredId) {
     const byId = ctx ? ctx.accountById.get(preferredId) : (data.accounts || []).find(a => a.id === preferredId);
-    if (byId && isBankLedger(byId)) return byId;
+    if (byId && isBankLedger(byId, data.accountGroups)) return byId;
   }
   const hint = (modeHint || '').trim().toLowerCase();
   if (hint && hint.length >= 3 && !['upi', 'card', 'bank', 'bank_transfer', 'cheque'].includes(hint)) {
@@ -4091,10 +4166,11 @@ export function auditBooksZeroDifference(
       suspenseBalance += net;
     }
 
-    if (cls.category === 'ASSET') {
+    const bsSide = resolveBalanceSheetSide(acc, bal, data.accountGroups);
+    if (bsSide === 'ASSET') {
       if (isEffectiveStockOpeningAccount(acc, data, hasExplicitInvAccOpening)) continue;
       totalAssetsSigned += bType === 'DR' ? net : -net;
-    } else if (cls.category === 'LIABILITY' || cls.category === 'EQUITY') {
+    } else if (bsSide === 'LIABILITY' || bsSide === 'EQUITY') {
       totalLiabEqSigned += bType === 'CR' ? net : -net;
     }
   }

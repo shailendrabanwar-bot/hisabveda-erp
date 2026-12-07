@@ -1,4 +1,4 @@
-import { Account, AppData, BankStatementLine, CompanyDetails, ItemMaster, PartyMaster } from '../types';
+import { Account, AccountGroup, AppData, BankStatementLine, CompanyDetails, ItemMaster, PartyMaster } from '../types';
 import {
   buildInwardPurchaseStatsMap,
   calculateAccountBalances,
@@ -822,8 +822,8 @@ export function filterAppDataByFYRange(
 /**
  * Returns true ONLY for actual Bank Account ledgers (strictly excludes Cash in Hand / Petty Cash).
  */
-export function isStrictBankLedger(acc: Account): boolean {
-  return isBankLedger(acc);
+export function isStrictBankLedger(acc: Account, accountGroups?: AccountGroup[]): boolean {
+  return isBankLedger(acc, accountGroups);
 }
 
 export interface BankStatementIdentityResult {
@@ -867,7 +867,7 @@ export function validateBankStatementIdentity(
   selectedBankLedger: Account | undefined,
   allAccounts: Account[]
 ): BankStatementIdentityResult {
-  const bankLedgers = allAccounts.filter(isStrictBankLedger);
+  const bankLedgers = allAccounts.filter((a) => isStrictBankLedger(a));
   if (bankLedgers.length === 0 || !selectedBankLedger || !isStrictBankLedger(selectedBankLedger)) {
     return {
       valid: false,

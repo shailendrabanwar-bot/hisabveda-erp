@@ -17,7 +17,7 @@ import {
   VoucherType,
 } from '../types';
 import { INDIAN_STATE_CODES } from './gstin';
-import { canonicalLedgerKey } from './ledgerDeduplicator';
+import { canonicalLedgerKey, findEmptyDefaultSystemLedgers } from './ledgerDeduplicator';
 import { normalizeDateISO } from './fiscalYear';
 
 export interface TallyImportOptions {
@@ -30,6 +30,7 @@ export interface TallyImportOptions {
   includePurchases: boolean;
   includeVouchers: boolean;
   includeNotes: boolean;
+  skipEmptyDefaultLedgers?: boolean;
 }
 
 export interface TallyAccountOpeningUpdate {
@@ -86,6 +87,7 @@ export interface TallyParsedResult {
   accountMetaUpdates?: TallyAccountMetaUpdate[];
   itemStockUpdates?: TallyItemStockUpdate[];
   partyUpdates?: TallyPartyUpdate[];
+  pruneEmptyAccountIds?: string[];
   stats: {
     rawGroups: number;
     rawLedgers: number;
@@ -119,6 +121,7 @@ export interface TallyImportCommitPayload {
   accountMetaUpdates?: TallyAccountMetaUpdate[];
   itemStockUpdates?: TallyItemStockUpdate[];
   partyUpdates?: TallyPartyUpdate[];
+  pruneEmptyAccountIds?: string[];
   minDate?: string;
   maxDate?: string;
 }
@@ -3210,6 +3213,52 @@ export function parseTallyXmlString(
   const itemStockUpdates = Array.from(existingItemUpdateMap.values());
   const partyUpdates = Array.from(partyUpdateMap.values());
 
+  let pruneEmptyAccountIds: string[] = [];
+  if (
+    options.skipEmptyDefaultLedgers &&
+    (importedAccounts.length > 0 || ledgerEls.length > 0 || importedVouchers.length > 0)
+  ) {
+    const xmlProtectedIds = new Set<string>();
+    accountOpeningUpdates.forEach(u => xmlProtectedIds.add(u.id));
+    accountMetaUpdates.forEach(u => xmlProtectedIds.add(u.id));
+    importedVouchers.forEach(v => {
+      if (v.bankAccountId) xmlProtectedIds.add(v.bankAccountId);
+      (v.entries || []).forEach(e => {
+        if (e.accountId) xmlProtectedIds.add(e.accountId);
+      });
+    });
+    importedInvoices.forEach(inv => {
+      if (inv.paymentAccountId) xmlProtectedIds.add(inv.paymentAccountId);
+      if (inv.primaryAccountId) xmlProtectedIds.add(inv.primaryAccountId);
+      (inv.extraLedgerLines || []).forEach(l => {
+        if (l.accountId) xmlProtectedIds.add(l.accountId);
+      });
+    });
+    importedPurchases.forEach(pur => {
+      if (pur.paymentAccountId) xmlProtectedIds.add(pur.paymentAccountId);
+      if (pur.primaryAccountId) xmlProtectedIds.add(pur.primaryAccountId);
+      (pur.extraLedgerLines || []).forEach(l => {
+        if (l.accountId) xmlProtectedIds.add(l.accountId);
+      });
+    });
+    importedNotes.forEach(n => {
+      if (n.primaryAccountId) xmlProtectedIds.add(n.primaryAccountId);
+      (n.extraLedgerLines || []).forEach(l => {
+        if (l.accountId) xmlProtectedIds.add(l.accountId);
+      });
+    });
+    const combinedPreviewData: AppData = {
+      ...existingData,
+      accounts: [...(existingData.accounts || []), ...importedAccounts],
+      vouchers: [...(existingData.vouchers || []), ...importedVouchers],
+      invoices: [...(existingData.invoices || []), ...importedInvoices],
+      purchaseInvoices: [...(existingData.purchaseInvoices || []), ...importedPurchases],
+      debitCreditNotes: [...(existingData.debitCreditNotes || []), ...importedNotes],
+    };
+    const emptyDefaults = findEmptyDefaultSystemLedgers(combinedPreviewData, xmlProtectedIds);
+    pruneEmptyAccountIds = emptyDefaults.map(s => s.account.id);
+  }
+
   return {
     success: true,
     warnings,
@@ -3234,6 +3283,7 @@ export function parseTallyXmlString(
       ? { itemStockUpdates }
       : {}),
     ...(partyUpdates.length > 0 ? { partyUpdates } : {}),
+    ...(pruneEmptyAccountIds.length > 0 ? { pruneEmptyAccountIds } : {}),
     stats: {
       rawGroups: groupEls.length,
       rawLedgers: ledgerEls.length,

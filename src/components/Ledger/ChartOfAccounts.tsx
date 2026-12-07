@@ -27,7 +27,10 @@ import * as XLSX from 'xlsx';
 import { AppData, Account, AccountCategory, AccountGroup, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { calculateAccountBalances, calculateAllPartyOutstandings } from '../../utils/accounting';
-import { findDuplicateLedgersAndParties } from '../../utils/ledgerDeduplicator';
+import {
+  findDuplicateLedgersAndParties,
+  findEmptyDefaultSystemLedgers,
+} from '../../utils/ledgerDeduplicator';
 import { printHtmlDocument } from '../../utils/printReport';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 
@@ -44,6 +47,7 @@ interface ChartOfAccountsProps {
     selectedClusterIds?: string[],
     balanceStrategy?: 'KEEP_PRIMARY_OR_NONZERO' | 'SUM'
   ) => { mergedAccountsCount: number; mergedPartiesCount: number; relinkedEntriesCount: number } | void;
+  onPruneEmptySystemLedgers?: (accountIds?: string[]) => { removedCount: number } | void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
 }
@@ -77,6 +81,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
   onAddGroup,
   onDeleteGroup,
   onMergeDuplicateLedgers,
+  onPruneEmptySystemLedgers,
   activeUserRole,
   permissions
 }) => {
@@ -86,6 +91,71 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
   const partyOutstandingsMap = useMemo(() => calculateAllPartyOutstandings(data), [data]);
 
   const dupAudit = useMemo(() => findDuplicateLedgersAndParties(data), [data]);
+  const emptyDefaultLedgers = useMemo(() => findEmptyDefaultSystemLedgers(data), [data]);
+
+  const dismissedStorageKey = `hv_dismissed_merge_clusters_${data.company.id || 'default'}`;
+  const [dismissedClusterIds, setDismissedClusterIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(dismissedStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [keptEmptyLedgerIds, setKeptEmptyLedgerIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(dismissedStorageKey);
+      setDismissedClusterIds(raw ? JSON.parse(raw) : []);
+    } catch {
+      setDismissedClusterIds([]);
+    }
+  }, [dismissedStorageKey]);
+
+  const dismissedSet = useMemo(() => new Set(dismissedClusterIds), [dismissedClusterIds]);
+  const keptEmptySet = useMemo(() => new Set(keptEmptyLedgerIds), [keptEmptyLedgerIds]);
+
+  const visibleAccountClusters = useMemo(
+    () => dupAudit.accountClusters.filter(c => !dismissedSet.has(c.clusterId)),
+    [dupAudit.accountClusters, dismissedSet]
+  );
+  const visiblePartyClusters = useMemo(
+    () => dupAudit.partyClusters.filter(c => !dismissedSet.has(c.clusterId)),
+    [dupAudit.partyClusters, dismissedSet]
+  );
+  const visibleEmptyDefaults = useMemo(
+    () => emptyDefaultLedgers.filter(s => !keptEmptySet.has(s.account.id)),
+    [emptyDefaultLedgers, keptEmptySet]
+  );
+
+  const visibleDuplicateCount =
+    visibleAccountClusters.reduce((s, c) => s + (c.duplicateAccounts?.length || 0), 0) +
+    visiblePartyClusters.reduce((s, c) => s + (c.duplicateParties?.length || 0), 0);
+  const smartSuggestionBadgeCount = visibleDuplicateCount + visibleEmptyDefaults.length;
+
+  const markClusterKeepSeparate = (clusterId: string) => {
+    setDismissedClusterIds(prev => {
+      const next = prev.includes(clusterId) ? prev : [...prev, clusterId];
+      try {
+        localStorage.setItem(dismissedStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    setSelectedDupClusterIds(prev => prev.filter(id => id !== clusterId));
+  };
+
+  const resetDismissedSuggestions = () => {
+    setDismissedClusterIds([]);
+    setKeptEmptyLedgerIds([]);
+    try {
+      localStorage.removeItem(dismissedStorageKey);
+    } catch {
+      // ignore
+    }
+  };
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -115,8 +185,8 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
   const openDupAuditModal = () => {
     const allIds = [
-      ...dupAudit.accountClusters.map(c => c.clusterId),
-      ...dupAudit.partyClusters.map(c => c.clusterId)
+      ...visibleAccountClusters.map(c => c.clusterId),
+      ...visiblePartyClusters.map(c => c.clusterId)
     ];
     setSelectedDupClusterIds(allIds);
     setShowDupAuditModal(true);
@@ -580,25 +650,25 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {onMergeDuplicateLedgers && !perms.isReadOnly && perms.canCreateEditMasters && (
+          {(onMergeDuplicateLedgers || onPruneEmptySystemLedgers) && !perms.isReadOnly && perms.canCreateEditMasters && (
             <button
               type="button"
               onClick={openDupAuditModal}
               className={`flex items-center gap-1.5 font-bold text-xs px-3.5 py-2.5 rounded-xl border transition cursor-pointer ${
-                dupAudit.totalDuplicateRecords > 0
+                smartSuggestionBadgeCount > 0
                   ? 'hv-pill-amber hover:brightness-95 shadow-lg shadow-amber-500/10'
                   : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-emerald-500 border-emerald-500/40'
               }`}
-              title={isHindi ? 'एक नाम के डुप्लीकेट लेजर व पार्टी जाँचें और मर्ज करें' : 'Inspect & auto-merge duplicate ledgers and parties'}
+              title={isHindi ? 'AI स्मार्ट मर्ज सुझाव और खाली डिफ़ॉल्ट लेज़र जाँचें' : 'Review AI Smart Merge Suggestions & unused ₹0 default ledgers'}
             >
-              <GitMerge className="w-4 h-4 shrink-0" />
-              <span>{isHindi ? 'डुप्लीकेट लेज़र जाँच' : 'Duplicate Audit'}</span>
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>{isHindi ? 'AI स्मार्ट मर्ज सुझाव' : 'AI Smart Merge Suggestions'}</span>
               <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold font-mono ${
-                dupAudit.totalDuplicateRecords > 0
+                smartSuggestionBadgeCount > 0
                   ? 'bg-amber-400 text-slate-950'
                   : 'hv-pill-emerald border'
               }`}>
-                {dupAudit.totalDuplicateRecords > 0 ? dupAudit.totalDuplicateRecords : '0 ✓'}
+                {smartSuggestionBadgeCount > 0 ? smartSuggestionBadgeCount : '0 ✓'}
               </span>
             </button>
           )}
@@ -1524,10 +1594,10 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
         </div>
       )}
 
-      {/* Smart Duplicate Ledger & Party Inspector Modal */}
+      {/* AI Smart Merge Suggestions & Empty Default Ledger Inspector Modal */}
       {showDupAuditModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
             <div className="p-4 sm:p-5 border-b border-[var(--border-primary)] flex items-start justify-between gap-3 hv-elevated">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl hv-pill-amber border flex items-center justify-center shrink-0">
@@ -1535,12 +1605,12 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-[var(--text-primary)]">
-                    {isHindi ? 'स्मार्ट डुप्लीकेट लेज़र एवं पार्टी इंस्पेक्टर' : 'Smart Duplicate Ledger & Party Inspector'}
+                    {isHindi ? 'AI स्मार्ट मर्ज सुझाव (उपयोगकर्ता स्वीकृति आवश्यक)' : 'AI Smart Merge Suggestions (Explicit Approval)'}
                   </h3>
                   <p className="text-xs text-[var(--text-muted)] mt-0.5">
                     {isHindi
-                      ? 'एक ही नाम, GSTIN, या मिलती-जुलती स्पेलिंग वाले डुप्लीकेट लेज़रों को सुरक्षित रूप से मर्ज करें (सभी वाउचर और बिल स्वतः मुख्य लेज़र से जुड़ जाएँगे)।'
-                      : 'Consolidate duplicate ledgers & parties by exact name, canonical key, GSTIN, or fuzzy match. All vouchers, bills & notes automatically relink.'}
+                      ? 'समान दिखने वाले लेज़र साइड-बाय-साइड देखें और स्वयं Approve Merge या Keep Separate चुनें। GST/सांविधिक खाते (जैसे Electronic Credit Ledger vs ITC) स्वतः सुरक्षित हैं।'
+                      : 'Review suspected duplicate ledgers side-by-side with live closing balances. Explicitly choose Approve Merge or Keep Separate. Statutory GST ledgers are never auto-merged.'}
                   </p>
                 </div>
               </div>
@@ -1554,61 +1624,85 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-              {dupAudit.accountClusters.length === 0 && dupAudit.partyClusters.length === 0 ? (
+              {(dismissedClusterIds.length > 0 || keptEmptyLedgerIds.length > 0) && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl hv-elevated border border-[var(--border-primary)]">
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi
+                      ? `${dismissedClusterIds.length + keptEmptyLedgerIds.length} सुझाव "Keep Separate" के रूप में सुरक्षित रखे गए हैं।`
+                      : `${dismissedClusterIds.length + keptEmptyLedgerIds.length} suggestion(s) kept separate by your choice.`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetDismissedSuggestions}
+                    className="text-[11px] font-bold text-indigo-500 hover:underline cursor-pointer"
+                  >
+                    {isHindi ? 'सभी फिर से दिखाएँ' : 'Show Kept-Separate'}
+                  </button>
+                </div>
+              )}
+
+              {visibleAccountClusters.length === 0 && visiblePartyClusters.length === 0 && visibleEmptyDefaults.length === 0 ? (
                 <div className="p-8 text-center space-y-2 hv-pill-emerald border rounded-2xl">
                   <CheckCircle2 className="w-10 h-10 mx-auto" />
                   <p className="font-bold text-sm">
-                    {isHindi ? 'बधाई हो! कोई डुप्लीकेट लेज़र या पार्टी नहीं मिली।' : 'No Duplicate Ledgers or Parties Found!'}
+                    {isHindi ? 'बधाई हो! कोई लंबित मर्ज या सफाई सुझाव नहीं है।' : 'All Clean! No Pending Merge or Cleanup Suggestions'}
                   </p>
                   <p className="text-[var(--text-muted)] text-xs">
                     {isHindi
-                      ? 'आपका चार्ट ऑफ़ एकाउंट्स और पार्टी मास्टर 100% साफ़ और डुप्लीकेट-मुक्त है।'
-                      : 'Your Chart of Accounts and Party Master are clean and conflict-free.'}
+                      ? 'आपका चार्ट ऑफ़ एकाउंट्स और पार्टी मास्टर 100% साफ़ और ऑडिट-सुरक्षित है।'
+                      : 'Your Chart of Accounts and Party Master are clean, verified, and GST-audit safe.'}
                   </p>
                 </div>
               ) : (
                 <>
-                  {/* Opening Balance Merge Strategy */}
-                  <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <span className="font-bold text-[var(--text-secondary)]">
-                      {isHindi ? 'ओपनिंग बैलेंस मर्ज नियम:' : 'Opening Balance Merge Rule:'}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDupMergeStrategy('KEEP_PRIMARY_OR_NONZERO')}
-                        className={`px-3 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
-                          dupMergeStrategy === 'KEEP_PRIMARY_OR_NONZERO'
-                            ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400'
-                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                        }`}
-                      >
-                        {isHindi ? 'मुख्य / गैर-शून्य बैलेंस रखें (अनुशंसित)' : 'Keep Primary / Non-Zero (Recommended)'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDupMergeStrategy('SUM')}
-                        className={`px-3 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
-                          dupMergeStrategy === 'SUM'
-                            ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400'
-                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                        }`}
-                      >
-                        {isHindi ? 'सभी का योग जोड़ें (Sum)' : 'Sum All Openings'}
-                      </button>
+                  {(visibleAccountClusters.length > 0 || visiblePartyClusters.length > 0) && (
+                    <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--text-secondary)]">
+                        {isHindi ? 'ओपनिंग बैलेंस मर्ज नियम:' : 'Opening Balance Merge Rule:'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDupMergeStrategy('KEEP_PRIMARY_OR_NONZERO')}
+                          className={`px-3 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
+                            dupMergeStrategy === 'KEEP_PRIMARY_OR_NONZERO'
+                              ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {isHindi ? 'मुख्य / गैर-शून्य बैलेंस रखें (अनुशंसित)' : 'Keep Primary / Non-Zero (Recommended)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDupMergeStrategy('SUM')}
+                          className={`px-3 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
+                            dupMergeStrategy === 'SUM'
+                              ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {isHindi ? 'सभी का योग जोड़ें (Sum)' : 'Sum All Openings'}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Account Clusters */}
-                  {dupAudit.accountClusters.length > 0 && (
-                    <div className="space-y-2.5">
+                  {/* Account Clusters — Side-by-Side Comparison */}
+                  {visibleAccountClusters.length > 0 && (
+                    <div className="space-y-3">
                       <h4 className="font-extrabold text-indigo-500 uppercase tracking-wide text-[11px]">
-                        {isHindi ? `डुप्लीकेट लेज़र खाते (${dupAudit.accountClusters.length} समूह)` : `Duplicate Ledger Accounts (${dupAudit.accountClusters.length} clusters)`}
+                        {isHindi
+                          ? `संभावित डुप्लीकेट लेज़र खाते (${visibleAccountClusters.length} सुझाव)`
+                          : `Suspected Duplicate Ledger Accounts (${visibleAccountClusters.length} suggestions)`}
                       </h4>
-                      {dupAudit.accountClusters.map((cluster) => {
+                      {visibleAccountClusters.map((cluster) => {
+                        const primary = cluster.primaryAccount;
+                        const dups = cluster.duplicateAccounts || [];
+                        if (!primary || dups.length === 0) return null;
                         const checked = selectedDupClusterIds.includes(cluster.clusterId);
+                        const primBal = balancesMap.get(primary.id);
                         return (
-                          <div key={cluster.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2">
+                          <div key={cluster.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-3">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <label className="flex items-center gap-2 cursor-pointer font-bold text-[var(--text-primary)]">
                                 <input
@@ -1623,27 +1717,83 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                                   }}
                                   className="accent-amber-500 rounded cursor-pointer"
                                 />
-                                <span>{cluster.primary.name}</span>
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded hv-pill-emerald border">
-                                  PRIMARY • {cluster.primary.code}
+                                <span>{primary.name}</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border">
+                                  {cluster.confidence}% {isHindi ? 'मिलान' : 'Match'}
                                 </span>
                               </label>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border">
-                                {cluster.reason} ({cluster.similarity}%)
-                              </span>
-                            </div>
-                            <div className="pl-6 space-y-1 text-[11px]">
-                              <div className="text-[var(--text-muted)]">
-                                Primary Opening: <strong className="text-[var(--text-primary)] font-mono">{formatCurrency(cluster.primary.openingBalance, currency)} ({cluster.primary.balanceType})</strong> | Entries linked: <strong className="text-indigo-500">{cluster.usageCounts[cluster.primary.id] || 0}</strong>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => markClusterKeepSeparate(cluster.clusterId)}
+                                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-bold text-[11px] cursor-pointer transition"
+                                >
+                                  {isHindi ? 'अलग रखें (Keep Separate)' : 'Keep Separate'}
+                                </button>
+                                {onMergeDuplicateLedgers && perms.canBulkReclassify && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onMergeDuplicateLedgers([cluster.clusterId], dupMergeStrategy);
+                                      setSelectedDupClusterIds(prev => prev.filter(id => id !== cluster.clusterId));
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer transition shadow"
+                                  >
+                                    <GitMerge className="w-3.5 h-3.5" />
+                                    <span>{isHindi ? 'मर्ज स्वीकृत करें (Approve Merge)' : 'Approve Merge'}</span>
+                                  </button>
+                                )}
                               </div>
-                              {cluster.duplicates.map((dup) => (
-                                <div key={dup.id} className="flex flex-wrap items-center justify-between gap-2 hv-pill-rose px-2.5 py-1 rounded-lg border">
-                                  <span>↳ Merge Duplicate: <strong>{dup.name}</strong> ({dup.code})</span>
-                                  <span className="font-mono text-[10px]">
-                                    Op: {formatCurrency(dup.openingBalance, currency)} ({dup.balanceType}) • Txns: {cluster.usageCounts[dup.id] || 0}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                              {/* Left: Primary Ledger */}
+                              <div className="hv-surface border border-emerald-500/40 rounded-xl p-2.5 space-y-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded hv-pill-emerald border">
+                                    PRIMARY • {primary.code}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                    {cluster.txCounts[primary.id] || 0} txns
                                   </span>
                                 </div>
-                              ))}
+                                <p className="font-bold text-[var(--text-primary)]">{primary.name}</p>
+                                <p className="text-[11px] text-[var(--text-muted)]">{primary.mainGroup || primary.subCategory} ({primary.category})</p>
+                                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-primary)] text-[11px] font-mono">
+                                  <span>Op: {formatCurrency(primary.openingBalance || 0, currency)} {primary.balanceType}</span>
+                                  <span className="font-bold text-emerald-500">
+                                    Bal: {formatCurrency(primBal?.netBalance || 0, currency)} {primBal?.balanceType || primary.balanceType}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Right: Duplicate Ledger(s) */}
+                              <div className="space-y-2">
+                                {dups.map((dup) => {
+                                  const dupBal = balancesMap.get(dup.id);
+                                  return (
+                                    <div key={dup.id} className="hv-surface border border-rose-500/40 rounded-xl p-2.5 space-y-1">
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded hv-pill-rose border">
+                                          MERGE INTO PRIMARY • {dup.code}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                          {cluster.txCounts[dup.id] || 0} txns
+                                        </span>
+                                      </div>
+                                      <p className="font-bold text-[var(--text-primary)]">{dup.name}</p>
+                                      <p className="text-[11px] text-[var(--text-muted)]">{dup.mainGroup || dup.subCategory} ({dup.category})</p>
+                                      <div className="flex items-center justify-between pt-1 border-t border-[var(--border-primary)] text-[11px] font-mono">
+                                        <span>Op: {formatCurrency(dup.openingBalance || 0, currency)} {dup.balanceType}</span>
+                                        <span className="font-bold text-rose-500">
+                                          Bal: {formatCurrency(dupBal?.netBalance || 0, currency)} {dupBal?.balanceType || dup.balanceType}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1651,16 +1801,22 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                     </div>
                   )}
 
-                  {/* Party Clusters */}
-                  {dupAudit.partyClusters.length > 0 && (
-                    <div className="space-y-2.5">
+                  {/* Party Clusters — Side-by-Side Comparison */}
+                  {visiblePartyClusters.length > 0 && (
+                    <div className="space-y-3">
                       <h4 className="font-extrabold text-emerald-500 uppercase tracking-wide text-[11px]">
-                        {isHindi ? `डुप्लीकेट पार्टियाँ / ग्राहक / सप्लायर (${dupAudit.partyClusters.length} समूह)` : `Duplicate Parties / Customers / Vendors (${dupAudit.partyClusters.length} clusters)`}
+                        {isHindi
+                          ? `संभावित डुप्लीकेट पार्टियाँ / ग्राहक / सप्लायर (${visiblePartyClusters.length} सुझाव)`
+                          : `Suspected Duplicate Parties / Customers / Vendors (${visiblePartyClusters.length} suggestions)`}
                       </h4>
-                      {dupAudit.partyClusters.map((cluster) => {
+                      {visiblePartyClusters.map((cluster) => {
+                        const primary = cluster.primaryParty;
+                        const dups = cluster.duplicateParties || [];
+                        if (!primary || dups.length === 0) return null;
                         const checked = selectedDupClusterIds.includes(cluster.clusterId);
+                        const primOut = partyOutstandingsMap.get(primary.id);
                         return (
-                          <div key={cluster.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2">
+                          <div key={cluster.clusterId} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-3">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <label className="flex items-center gap-2 cursor-pointer font-bold text-[var(--text-primary)]">
                                 <input
@@ -1675,31 +1831,147 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                                   }}
                                   className="accent-amber-500 rounded cursor-pointer"
                                 />
-                                <span>{cluster.primary.name}</span>
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded hv-pill-emerald border">
-                                  PRIMARY • {cluster.primary.gstin || cluster.primary.code}
+                                <span>{primary.name}</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border">
+                                  {cluster.confidence}% {isHindi ? 'मिलान' : 'Match'}
                                 </span>
                               </label>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border">
-                                {cluster.reason} ({cluster.similarity}%)
-                              </span>
-                            </div>
-                            <div className="pl-6 space-y-1 text-[11px]">
-                              <div className="text-[var(--text-muted)]">
-                                Primary Opening: <strong className="text-[var(--text-primary)] font-mono">{formatCurrency(cluster.primary.openingBalance, currency)} ({cluster.primary.balanceType})</strong> | Entries linked: <strong className="text-indigo-500">{cluster.usageCounts[cluster.primary.id] || 0}</strong>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => markClusterKeepSeparate(cluster.clusterId)}
+                                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-bold text-[11px] cursor-pointer transition"
+                                >
+                                  {isHindi ? 'अलग रखें (Keep Separate)' : 'Keep Separate'}
+                                </button>
+                                {onMergeDuplicateLedgers && perms.canBulkReclassify && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onMergeDuplicateLedgers([cluster.clusterId], dupMergeStrategy);
+                                      setSelectedDupClusterIds(prev => prev.filter(id => id !== cluster.clusterId));
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer transition shadow"
+                                  >
+                                    <GitMerge className="w-3.5 h-3.5" />
+                                    <span>{isHindi ? 'मर्ज स्वीकृत करें (Approve Merge)' : 'Approve Merge'}</span>
+                                  </button>
+                                )}
                               </div>
-                              {cluster.duplicates.map((dup) => (
-                                <div key={dup.id} className="flex flex-wrap items-center justify-between gap-2 hv-pill-rose px-2.5 py-1 rounded-lg border">
-                                  <span>↳ Merge Duplicate: <strong>{dup.name}</strong> ({dup.gstin || dup.code})</span>
-                                  <span className="font-mono text-[10px]">
-                                    Op: {formatCurrency(dup.openingBalance, currency)} ({dup.balanceType}) • Txns: {cluster.usageCounts[dup.id] || 0}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                              <div className="hv-surface border border-emerald-500/40 rounded-xl p-2.5 space-y-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded hv-pill-emerald border">
+                                    PRIMARY • {primary.gstin || primary.code}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                    {cluster.txCounts[primary.id] || 0} txns
                                   </span>
                                 </div>
-                              ))}
+                                <p className="font-bold text-[var(--text-primary)]">{primary.name}</p>
+                                <p className="text-[11px] text-[var(--text-muted)]">{primary.type} {primary.state ? `• ${primary.state}` : ''}</p>
+                                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-primary)] text-[11px] font-mono">
+                                  <span>Op: {formatCurrency(primary.openingBalance || 0, currency)} {primary.balanceType}</span>
+                                  <span className="font-bold text-emerald-500">
+                                    Bal: {formatCurrency(primOut?.netBalance || 0, currency)} {primOut?.balanceType || primary.balanceType}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                {dups.map((dup) => {
+                                  const dupOut = partyOutstandingsMap.get(dup.id);
+                                  return (
+                                    <div key={dup.id} className="hv-surface border border-rose-500/40 rounded-xl p-2.5 space-y-1">
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded hv-pill-rose border">
+                                          MERGE INTO PRIMARY • {dup.gstin || dup.code}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                          {cluster.txCounts[dup.id] || 0} txns
+                                        </span>
+                                      </div>
+                                      <p className="font-bold text-[var(--text-primary)]">{dup.name}</p>
+                                      <p className="text-[11px] text-[var(--text-muted)]">{dup.type} {dup.state ? `• ${dup.state}` : ''}</p>
+                                      <div className="flex items-center justify-between pt-1 border-t border-[var(--border-primary)] text-[11px] font-mono">
+                                        <span>Op: {formatCurrency(dup.openingBalance || 0, currency)} {dup.balanceType}</span>
+                                        <span className="font-bold text-rose-500">
+                                          Bal: {formatCurrency(dupOut?.netBalance || 0, currency)} {dupOut?.balanceType || dup.balanceType}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {/* Zero-Balance Default System Ledgers Cleanup */}
+                  {visibleEmptyDefaults.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-[var(--border-primary)]">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <h4 className="font-extrabold text-sky-500 uppercase tracking-wide text-[11px]">
+                            {isHindi
+                              ? `₹0.00 बिना उपयोग वाले डिफ़ॉल्ट सिस्टम लेज़र (${visibleEmptyDefaults.length})`
+                              : `Unused ₹0.00 Default System Ledgers (${visibleEmptyDefaults.length})`}
+                          </h4>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {isHindi
+                              ? 'इन डिफ़ॉल्ट खातों में ₹0.00 बैलेंस और 0 ट्रांज़ैक्शन हैं — चाहें तो इन्हें साफ करें या Keep दबाएँ।'
+                              : 'These seeded default template ledgers have ₹0.00 balance and 0 voucher references.'}
+                          </p>
+                        </div>
+                        {onPruneEmptySystemLedgers && perms.canBulkReclassify && (
+                          <button
+                            type="button"
+                            onClick={() => onPruneEmptySystemLedgers(visibleEmptyDefaults.map(s => s.account.id))}
+                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer transition shadow"
+                          >
+                            {isHindi ? `सभी खाली हटाएँ (${visibleEmptyDefaults.length})` : `Remove All Unused (${visibleEmptyDefaults.length})`}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                        {visibleEmptyDefaults.map(({ account: acc, reason }) => (
+                          <div key={acc.id} className="hv-elevated border border-[var(--border-primary)] rounded-xl p-2.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-[var(--text-primary)] truncate">
+                                [{acc.code}] {acc.name}
+                              </p>
+                              <p className="text-[10px] text-[var(--text-muted)] truncate">
+                                {acc.mainGroup || acc.subCategory} • ₹0.00 • {reason}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setKeptEmptyLedgerIds(prev => [...prev, acc.id])}
+                                className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold text-[10px] cursor-pointer"
+                              >
+                                {isHindi ? 'रखें' : 'Keep'}
+                              </button>
+                              {onPruneEmptySystemLedgers && perms.canBulkReclassify && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPruneEmptySystemLedgers([acc.id])}
+                                  className="px-2 py-1 rounded-lg hv-pill-rose border font-bold text-[10px] cursor-pointer hover:opacity-90"
+                                >
+                                  {isHindi ? 'हटाएँ' : 'Remove'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </>
@@ -1708,7 +1980,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
             <div className="p-4 border-t border-[var(--border-primary)] hv-elevated flex items-center justify-between gap-3">
               <span className="text-xs text-[var(--text-muted)]">
-                {dupAudit.totalDuplicateRecords > 0
+                {visibleDuplicateCount > 0
                   ? (isHindi
                       ? `${selectedDupClusterIds.length} समूह चुने गए`
                       : `${selectedDupClusterIds.length} cluster(s) selected for merge`)
@@ -1722,14 +1994,14 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                 >
                   {isHindi ? 'बंद करें' : 'Close'}
                 </button>
-                {onMergeDuplicateLedgers && dupAudit.totalDuplicateRecords > 0 && (
+                {onMergeDuplicateLedgers && visibleDuplicateCount > 0 && (
                   perms.canBulkReclassify ? (
                     <button
                       type="button"
                       disabled={selectedDupClusterIds.length === 0}
                       onClick={() => {
                         onMergeDuplicateLedgers(selectedDupClusterIds, dupMergeStrategy);
-                        setShowDupAuditModal(false);
+                        setSelectedDupClusterIds([]);
                       }}
                       className={`px-5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
                         selectedDupClusterIds.length > 0
@@ -1738,7 +2010,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       }`}
                     >
                       <GitMerge className="w-4 h-4" />
-                      <span>{isHindi ? 'चयनित डुप्लीकेट मर्ज करें' : 'Merge & Clean Selected'}</span>
+                      <span>{isHindi ? 'चयनित मर्ज स्वीकृत करें' : 'Approve Merge Selected'}</span>
                     </button>
                   ) : (
                     <span className="text-[11px] hv-pill-amber border px-3 py-1.5 rounded-xl font-semibold">

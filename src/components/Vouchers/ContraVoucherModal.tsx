@@ -132,17 +132,17 @@ export const ContraVoucherModal: React.FC<ContraVoucherModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden my-auto animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="hv-surface border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-2xl sm:rounded-3xl w-[95vw] sm:w-full max-w-xl mx-auto max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn box-border">
         
         {/* Header */}
-        <div className="hv-elevated p-5 border-b border-[var(--border-primary)] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-amber border rounded-xl">
-              <RefreshCw className="w-6 h-6" />
+        <div className="hv-elevated p-4 sm:p-5 border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 sm:p-2.5 hv-pill-amber border rounded-xl shrink-0">
+              <RefreshCw className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h2 className="text-base font-extrabold text-[var(--text-primary)] flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                 <span>{editingVoucher ? (isHindi ? 'कॉण्ट्रा वाउचर संपादित करें' : 'Edit Contra Voucher') : (isHindi ? 'नया कॉण्ट्रा वाउचर (Contra Voucher - F4)' : 'Create Contra Voucher (F4)')}</span>
                 <span className="hv-pill-amber text-[10px] px-2 py-0.5 rounded-full font-mono border">
                   CONTRA
@@ -156,14 +156,14 @@ export const ContraVoucherModal: React.FC<ContraVoucherModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] rounded-xl border border-[var(--border-subtle)] transition"
+            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] rounded-xl border border-[var(--border-subtle)] transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto">
           {bankAndCashAccounts.length < 2 && (
             <div className="p-3 hv-pill-amber border rounded-xl font-semibold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />

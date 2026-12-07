@@ -191,11 +191,11 @@ export const JournalVoucherModal: React.FC<JournalVoucherModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)]">
-        <div className="p-4 hv-elevated border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <ArrowRightLeft className="w-5 h-5 text-indigo-500" />
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl w-[95vw] sm:w-full max-w-3xl mx-auto max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)] box-border">
+        <div className="p-3.5 sm:p-4 hv-elevated border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <ArrowRightLeft className="w-5 h-5 text-indigo-500 shrink-0" />
+            <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
               {editingVoucher
                 ? (isHindi ? `जर्नल वाउचर संपादित करें (${editingVoucher.voucherNumber})` : `Edit Journal Voucher (${editingVoucher.voucherNumber})`)
                 : (isHindi ? 'नया जर्नल वाउचर प्रविष्टि (Journal Entry - F7)' : 'New Double-Entry Journal Voucher (F7)')}
@@ -204,13 +204,13 @@ export const JournalVoucherModal: React.FC<JournalVoucherModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] rounded-lg transition"
+            className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] rounded-lg transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-sm">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 text-sm">
           {/* Accounting Golden Rule Notice */}
           <div className="p-3 hv-pill-indigo border rounded-xl flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />

@@ -403,17 +403,17 @@ export const DebitCreditNoteModal: React.FC<DebitCreditNoteModalProps> = ({
     : (data.purchaseInvoices || []).filter(bill => !partyId || bill.partyId === partyId);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl w-full max-w-4xl shadow-2xl my-8 text-[var(--text-primary)] flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl w-[95vw] sm:w-full max-w-4xl mx-auto shadow-2xl my-auto text-[var(--text-primary)] flex flex-col max-h-[90vh] overflow-hidden box-border">
         
         {/* Header */}
-        <div className="p-5 border-b border-[var(--border-primary)] flex items-center justify-between hv-elevated rounded-t-2xl shrink-0">
-          <div className="flex items-center gap-3">
-            <div className={`p-2.5 rounded-xl border ${type === 'DEBIT_NOTE' ? 'hv-pill-rose' : 'hv-pill-emerald'}`}>
-              <FileText className="w-6 h-6" />
+        <div className="p-4 sm:p-5 border-b border-[var(--border-primary)] flex items-center justify-between gap-2 hv-elevated rounded-t-2xl shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`p-2 sm:p-2.5 rounded-xl border shrink-0 ${type === 'DEBIT_NOTE' ? 'hv-pill-rose' : 'hv-pill-emerald'}`}>
+              <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h3 className="text-lg font-bold text-[var(--text-primary)]">
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug break-words">
                 {editingNote
                   ? (type === 'DEBIT_NOTE'
                       ? (isHindi ? 'डेबिट नोट संपादित करें (Edit Debit Note)' : 'Edit Debit Note (Purchase Return)')
@@ -422,7 +422,7 @@ export const DebitCreditNoteModal: React.FC<DebitCreditNoteModalProps> = ({
                       ? (isHindi ? 'डेबिट नोट बनाएं (Debit Note - Purchase Return)' : 'Create Debit Note (Purchase Return)')
                       : (isHindi ? 'क्रेडिट नोट बनाएं (Credit Note - Sales Return)' : 'Create Credit Note (Sales Return)'))}
               </h3>
-              <p className="text-sm text-[var(--text-muted)]">
+              <p className="text-xs sm:text-sm text-[var(--text-muted)]">
                 {isHindi ? 'जीएसटी अनुपालन एवं स्वचालित राउंड ऑफ लेज़र सहित डेबिट/क्रेडिट नोट दर्ज करें' : 'Record Debit/Credit note with full GST & zero-difference double-entry routing'}
               </p>
             </div>
@@ -430,14 +430,14 @@ export const DebitCreditNoteModal: React.FC<DebitCreditNoteModalProps> = ({
           <button 
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] transition"
+            className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto flex-1 text-sm tabular-nums">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm tabular-nums">
           {validationError && (
             <div className="p-3 hv-pill-rose border rounded-xl text-sm font-bold flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">

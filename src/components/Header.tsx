@@ -39,7 +39,8 @@ import {
   Calendar,
   ScanBarcode,
   Keyboard,
-  ToggleRight
+  ToggleRight,
+  Menu
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
 import { TrialStatus } from '../utils/license';
@@ -108,6 +109,7 @@ interface HeaderProps {
   isCaAuditorMode?: boolean;
   onOpenCaClientLoader?: () => void;
   onExitCaAuditorMode?: () => void;
+  onOpenMobileMenu?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -158,7 +160,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCustomerPortal,
   isCaAuditorMode = false,
   onOpenCaClientLoader,
-  onExitCaAuditorMode
+  onExitCaAuditorMode,
+  onOpenMobileMenu
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -701,10 +704,21 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ============================================================
           1. MOBILE TOP TASKBAR (For small phone screens < md)
           ============================================================ */}
-      <div className="flex md:hidden items-center justify-between w-full gap-1 min-w-0">
-        {/* Left: Brand Icon + Company Switcher + Mobile FY Switcher */}
+      <div className="flex md:hidden items-center justify-between w-full gap-1.5 min-w-0">
+        {/* Left: Hamburger Toggle + Brand Icon + Company Switcher + Mobile FY Switcher */}
         <div className="flex items-center gap-1 min-w-0 flex-1">
-          <div className="shrink-0 scale-90 sm:scale-100 origin-left">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              className="p-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0 cursor-pointer transition"
+              aria-label={isHindi ? 'मेनू खोलें' : 'Open navigation menu'}
+              title={isHindi ? 'सभी मेनू खोलें' : 'Open Menu'}
+            >
+              <Menu className="w-4 h-4 text-indigo-500" />
+            </button>
+          )}
+          <div className="shrink-0 scale-90 origin-left hidden min-[390px]:block">
             <SnaLogo size="sm" showText={false} />
           </div>
           <button
@@ -713,7 +727,7 @@ export const Header: React.FC<HeaderProps> = ({
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[96px] sm:max-w-[160px] shadow-sm ${
+            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[92px] sm:max-w-[160px] shadow-sm ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
@@ -2131,8 +2145,8 @@ export const Header: React.FC<HeaderProps> = ({
           4. MOBILE TRANSACTION BOTTOM SHEET MODAL
           ============================================================ */}
       {showMobileTxSheet && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fadeIn">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-3.5 text-[var(--text-primary)]">
+        <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4 animate-fadeIn overflow-y-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl sm:rounded-3xl p-4 sm:p-5 w-[95vw] sm:w-full max-w-sm mx-auto max-h-[90vh] overflow-y-auto shadow-2xl space-y-3.5 text-[var(--text-primary)] box-border">
             <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl hv-pill-indigo border">

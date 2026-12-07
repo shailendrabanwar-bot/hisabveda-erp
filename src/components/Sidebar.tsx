@@ -15,7 +15,6 @@ import {
   PiggyBank,
   ShieldCheck,
   Database,
-  Menu,
   X,
   Search,
   Check,
@@ -345,9 +344,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     item => canAccessTab(normalizedRole, item.id, isCustomerView) && isNavTabEnabled(item.id, effectiveConfig)
   );
 
-  const currentItem = menuItems.find(m => m.id === activeTab) || menuItems[0] || rawMenuItems[0];
-  const CurrentIcon = currentItem.icon;
-
   const handleTabClick = (tabId: NavTab) => {
     onSelectTab(tabId);
     setMenuOpen(false);
@@ -361,56 +357,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )
     : menuItems;
 
-  const totalAlerts = (pendingInvoicesCount > 0 ? 1 : 0) + (lowStockCount > 0 ? 1 : 0) + (unreconciledCount > 0 ? 1 : 0);
-
   return (
     <>
-      {/* 1. MOBILE MODULE SUB-BAR (Visible on mobile screens < md) */}
-      <div className="flex md:hidden items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-primary)] bg-[var(--bg-header)] backdrop-blur-md shrink-0 w-full z-20">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl text-xs font-bold text-[var(--text-primary)] truncate max-w-[210px] shadow-sm">
-            <CurrentIcon className={`w-4 h-4 ${currentItem.iconColor} shrink-0`} />
-            <span className="truncate">{currentItem.label}</span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setMenuOpen(true)}
-          className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white px-3.5 py-2 rounded-xl text-sm font-bold shadow-md border border-indigo-400/50 transition cursor-pointer shrink-0"
-        >
-          <Menu className="w-4 h-4 text-amber-200" />
-          <span>{isHindi ? 'सभी मेनू' : 'All Menus'}</span>
-          {totalAlerts > 0 && (
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-300 ring-2 ring-indigo-900" />
-          )}
-        </button>
-      </div>
-
-      {/* 2. MOBILE FULL-SCREEN NAVIGATION MODAL DRAWER */}
+      {/* 1. MOBILE SLIDE-OVER NAVIGATION DRAWER (Triggered from Top Header Hamburger) */}
       {isMenuOpen && (
-        <div className="hv-sidebar md:hidden fixed inset-0 z-50 flex flex-col backdrop-blur-2xl animate-fadeIn">
-          {/* Drawer Header */}
-          <div className="hv-sidebar-card flex items-center justify-between p-4 border-b shrink-0">
-            <div className="flex items-center gap-2.5">
-              <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
-              <span className="text-xs bg-indigo-500/25 text-indigo-200 font-bold px-2.5 py-0.5 rounded-full border border-indigo-400/40">
-                ERP Navigator
-              </span>
-            </div>
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex animate-fadeIn"
+          onClick={() => {
+            setMenuOpen(false);
+            setMenuSearch('');
+          }}
+        >
+          <div
+            className="hv-sidebar w-[85vw] max-w-[320px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="hv-sidebar-card flex items-center justify-between gap-2 p-3.5 border-b shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+              </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setMenuSearch('');
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-white rounded-xl text-sm font-bold border border-[var(--border-sidebar)] transition cursor-pointer"
-            >
-              <X className="w-4 h-4 text-rose-400" />
-              <span>{isHindi ? 'बंद करें' : 'Close'}</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMenuSearch('');
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-white rounded-xl text-xs font-bold border border-[var(--border-sidebar)] transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4 text-rose-400" />
+                <span>{isHindi ? 'बंद' : 'Close'}</span>
+              </button>
+            </div>
 
           {/* Quick Search inside Drawer */}
           <div className="p-3.5 border-b border-[var(--border-sidebar)] bg-[var(--bg-sidebar-card)] shrink-0">
@@ -516,6 +495,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <p className="text-emerald-300 text-xs mt-0.5 font-medium">
               {isHindi ? '● मल्टी-सिस्टम क्लाउड लाइव सिंक सक्रिय' : '● Multi-System Cloud Live Sync Active'}
             </p>
+          </div>
           </div>
         </div>
       )}

@@ -194,15 +194,15 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 overflow-y-auto animate-fadeIn">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-4xl p-5 md:p-6 text-[var(--text-primary)] space-y-5 shadow-2xl my-auto">
-        <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-indigo border rounded-xl">
-              <FileText className="w-6 h-6" />
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto animate-fadeIn">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-[95vw] sm:w-full max-w-4xl mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 text-[var(--text-primary)] space-y-5 shadow-2xl my-auto box-border">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-4">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2 sm:p-2.5 hv-pill-indigo border rounded-xl shrink-0">
+              <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] leading-snug break-words">
                 {editingPO 
                   ? (isHindi ? `परचेज ऑर्डर अपडेट करें (${editingPO.poNumber})` : `Edit Purchase Order #${editingPO.poNumber}`)
                   : (isHindi ? 'नया परचेज ऑर्डर जारी करें (Issue Purchase Order)' : 'Create New Purchase Order')}
@@ -213,7 +213,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onAddParty && onAddItem && (
               <button
                 type="button"

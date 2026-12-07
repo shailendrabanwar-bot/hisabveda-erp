@@ -317,6 +317,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     return calculateInventoryValuationReport(data, valuationMethod);
   }, [data, valuationMethod]);
 
+  const valuationById = useMemo(() => {
+    const map = new Map<string, (typeof valuationReport.items)[number]>();
+    for (const row of valuationReport.items) {
+      map.set(row.item.id, row);
+    }
+    return map;
+  }, [valuationReport]);
+
   const filteredValuationRows = useMemo(() => {
     if (valCategoryFilter === 'ALL') return valuationReport.items;
     return valuationReport.items.filter(r => r.category === valCategoryFilter);
@@ -1447,8 +1455,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       const reorderPoint = Number(item.minStockLevel || item.minStockAlert || 5);
                       const isLow = stock > 0 && stock <= reorderPoint;
                       const isOut = stock <= 0;
-                      const costValuation = stock * (Number(item.purchasePrice) || 0);
-                      const salesValuation = stock * (Number(item.salesPrice || item.sellingPrice) || 0);
+                      const valRow = valuationById.get(item.id);
+                      const costValuation = valRow ? valRow.valuationAmount : stock * (Number(item.purchasePrice) || 0);
+                      const salesValuation = valRow ? valRow.salesValuationAmount : stock * (Number(item.salesPrice || item.sellingPrice) || 0);
 
                       return (
                         <tr key={item.id} className="hover:bg-[var(--hover-surface)] transition">
@@ -4177,9 +4186,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* MODAL 9: Transfer Slip Print Preview */}
       {printTransferSlip && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-3 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl sm:rounded-3xl w-[95vw] sm:w-full max-w-2xl mx-auto max-h-[90vh] flex flex-col overflow-hidden shadow-2xl box-border">
+            <div className="px-4 sm:px-5 py-3 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
               <span className="font-bold text-[var(--text-primary)] text-sm">Transfer Slip #{printTransferSlip.transferNumber}</span>
               <div className="flex items-center gap-2">
                 <button
@@ -4193,8 +4202,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 <button type="button" onClick={() => setPrintTransferSlip(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer">✕</button>
               </div>
             </div>
-            <div className="p-5 bg-white text-slate-900 text-xs" id="hv-transfer-slip-print">
-              <div className="border-b-2 border-slate-800 pb-3 mb-3 flex justify-between">
+            <div className="p-4 sm:p-5 bg-white text-slate-900 text-xs overflow-y-auto" id="hv-transfer-slip-print">
+              <div className="border-b-2 border-slate-800 pb-3 mb-3 flex flex-wrap justify-between gap-2">
                 <div>
                   <div className="text-base font-black">{data.company.name}</div>
                   <div className="text-[11px] text-slate-600">INTER-GODOWN STOCK TRANSFER SLIP</div>
@@ -4204,10 +4213,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   <div>Date: {printTransferSlip.date}</div>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3 mb-3 bg-slate-100 p-2.5 rounded-lg">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 bg-slate-100 p-2.5 rounded-lg">
                 <div><span className="font-bold">From Godown:</span> {printTransferSlip.fromGodownName}</div>
                 <div><span className="font-bold">To Godown:</span> {printTransferSlip.toGodownName}</div>
               </div>
+              <div className="overflow-x-auto w-full">
               <table className="w-full border-collapse border border-slate-300">
                 <thead>
                   <tr className="bg-slate-200 text-left">
@@ -4228,6 +4238,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         </div>

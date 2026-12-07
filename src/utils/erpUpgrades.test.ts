@@ -21,13 +21,21 @@ import {
   getFinancialSummary,
   getItemClosingStockValue,
   getSignedLedgerAmount,
+  isBankLedger,
   isDirectExpenseLedger,
   isDirectRevenueLedger,
   normalizeVoucherWithRoundOff,
+  resolveBalanceSheetSide,
 } from './accounting';
 import { buildPeriodicFinancialBreakdown } from './periodicReports';
-import { filterAppDataByDateRange, filterAppDataByFinancialYear } from './fiscalYear';
-import { findDuplicateLedgersAndParties } from './ledgerDeduplicator';
+import { filterAppDataByDateRange, filterAppDataByFinancialYear, isStrictBankLedger } from './fiscalYear';
+import { buildBankVoucherIndex, selectPreferredBankAccount } from './bankPeriod';
+import {
+  findDuplicateLedgersAndParties,
+  findEmptyDefaultSystemLedgers,
+  hasStatutoryOrNumericConflict,
+  pruneEmptySystemLedgers,
+} from './ledgerDeduplicator';
 import { createDefaultChartOfAccounts } from './storage';
 import { initialSampleData } from '../data/sampleData';
 import { AppData } from '../types';
@@ -1815,6 +1823,440 @@ test('Core accounting, FY filtering, inventory valuation, and duplicate detectio
   assert.ok(fRes.ms < 100, `filterAppDataByDateRange took ${fRes.ms.toFixed(1)}ms`);
   assert.ok(dRes.ms < 100, `findDuplicateLedgersAndParties took ${dRes.ms.toFixed(1)}ms`);
 });
+
+test('Single-Source-of-Truth: Closing Stock WAC matches identically across Inventory, Trading & P&L, and Movement Breakdown', () => {
+  const data = makeCleanErpData();
+  data.items = [
+    {
+      id: 'itm_non_moving',
+      code: 'NM-1',
+      name: 'Non-Moving Opening Item',
+      description: '',
+      hsnSacCode: '7308',
+      unit: 'NOS',
+      purchasePrice: 120,
+      salesPrice: 150,
+      taxRate: 18,
+      openingStock: 10,
+      openingStockValue: 1234.56,
+      currentStock: 10,
+      minStockLevel: 0,
+      category: 'Structural',
+    },
+    {
+      id: 'itm_neg',
+      code: 'NEG-1',
+      name: 'Negative Stock Item',
+      description: '',
+      hsnSacCode: '7308',
+      unit: 'NOS',
+      purchasePrice: 200,
+      salesPrice: 260,
+      taxRate: 18,
+      openingStock: 0,
+      openingStockValue: 0,
+      currentStock: -3,
+      minStockLevel: 0,
+      category: 'Fasteners',
+    },
+    {
+      id: 'itm_wac',
+      code: 'WAC-1',
+      name: 'Weighted Avg Item',
+      description: '',
+      hsnSacCode: '7308',
+      unit: 'NOS',
+      purchasePrice: 100,
+      salesPrice: 160,
+      taxRate: 18,
+      openingStock: 5,
+      openingStockValue: 500,
+      currentStock: 10,
+      minStockLevel: 0,
+      category: 'Valves',
+    },
+  ];
+  data.purchaseInvoices = [
+    {
+      id: 'pur_wac_1',
+      billNumber: 'PB-1',
+      supplierInvoiceNo: 'SUP-1',
+      date: '2025-05-01',
+      dueDate: '2025-05-31',
+      partyId: 'pty_v1',
+      partyName: 'Supplier One',
+      partyState: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'pl_1',
+          itemId: 'itm_wac',
+          itemName: 'Weighted Avg Item',
+          hsnSacCode: '7308',
+          quantity: 10,
+          unit: 'NOS',
+          rate: 160,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 288,
+          totalAmount: 1888,
+        },
+      ],
+      subtotal: 1600,
+      cgstAmount: 144,
+      sgstAmount: 144,
+      igstAmount: 0,
+      totalTax: 288,
+      grandTotal: 1888,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+  data.invoices = [
+    {
+      id: 'inv_wac_1',
+      invoiceNumber: 'INV-1',
+      date: '2025-06-01',
+      dueDate: '2025-06-30',
+      invoiceType: 'TAX_INVOICE',
+      partyId: 'pty_c1',
+      partyName: 'Customer One',
+      partyGstin: '',
+      partyAddress: '',
+      partyState: 'Maharashtra',
+      placeOfSupply: 'Maharashtra',
+      isInterState: false,
+      items: [
+        {
+          id: 'sl_1',
+          itemId: 'itm_wac',
+          itemName: 'Weighted Avg Item',
+          hsnSacCode: '7308',
+          quantity: 5,
+          unit: 'NOS',
+          rate: 220,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 198,
+          totalAmount: 1298,
+        },
+        {
+          id: 'sl_2',
+          itemId: 'itm_neg',
+          itemName: 'Negative Stock Item',
+          hsnSacCode: '7308',
+          quantity: 3,
+          unit: 'NOS',
+          rate: 260,
+          discountPercent: 0,
+          taxRate: 18,
+          taxAmount: 140.4,
+          totalAmount: 920.4,
+        },
+      ],
+      subtotal: 1880,
+      totalDiscount: 0,
+      cgstAmount: 169.2,
+      sgstAmount: 169.2,
+      igstAmount: 0,
+      totalTax: 338.4,
+      roundOff: 0,
+      grandTotal: 2218.4,
+      amountPaid: 0,
+      status: 'UNPAID',
+    },
+  ];
+
+  const invReport = calculateInventoryValuationReport(data, 'WAC');
+  const accountingClosing = calculateClosingStock(data);
+  const movementMap = buildStockMovementSummaryMap(data);
+  let movementSum = 0;
+  movementMap.forEach((row) => {
+    movementSum += row.closingValue;
+  });
+  movementSum = Math.round(movementSum * 100) / 100;
+
+  assert.equal(accountingClosing, invReport.totalCostValuation);
+  assert.equal(movementSum, invReport.totalCostValuation);
+  // itm_non_moving = 1234.56, itm_neg = -3 * 200 = -600, itm_wac = (500 + 1600)/15 * 10 = 1400 => 2034.56
+  assert.equal(accountingClosing, 2034.56);
+});
+
+test('Tally Dynamic Balance Sheet placement: Branch/Divisions DR goes to Assets positive and keeps BS difference ₹0.00', () => {
+  const data = makeCleanErpData();
+  data.accounts = [
+    ...data.accounts,
+    {
+      id: 'acc_branch_div',
+      code: '2901',
+      name: 'Infinity Services-Division',
+      category: 'LIABILITY',
+      subCategory: 'Branch / Divisions',
+      mainGroup: 'Branch / Divisions',
+      openingBalance: 181165,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+  ];
+  const capital = data.accounts.find((a) => a.id === 'acc_capital')!;
+  capital.openingBalance = 181165;
+  capital.balanceType = 'CR';
+
+  const balancesMap = calculateAccountBalances(data);
+  const branchAcc = data.accounts.find((a) => a.id === 'acc_branch_div')!;
+  const branchBal = balancesMap.get('acc_branch_div')!;
+  const placement = resolveBalanceSheetSide(branchAcc, branchBal, data.accountGroups);
+
+  assert.equal(placement, 'ASSET');
+  assert.equal(getSignedLedgerAmount(branchBal, placement!), 181165);
+
+  const audit = auditBooksZeroDifference(data, { balancesMap, closingStock: 0 });
+  assert.equal(audit.trialBalanceDiff, 0);
+  assert.equal(audit.balanceSheetDiff, 0);
+  assert.equal(audit.isZeroDifference, true);
+});
+
+test('Safe AI Merge Suggestions: never clusters statutory GST ledgers while catching genuine spelling duplicates', () => {
+  const data = makeCleanErpData();
+  data.accounts = [
+    ...data.accounts,
+    {
+      id: 'gst_1',
+      code: '7001',
+      name: 'Electronic Credit Ledger CGST',
+      category: 'ASSET',
+      subCategory: 'Duties & Taxes',
+      mainGroup: 'Duties & Taxes',
+      openingBalance: 15000,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+    {
+      id: 'gst_2',
+      code: '7002',
+      name: 'Electronic Cash Ledger CGST',
+      category: 'ASSET',
+      subCategory: 'Duties & Taxes',
+      mainGroup: 'Duties & Taxes',
+      openingBalance: 2000,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+    {
+      id: 'gst_3',
+      code: '7003',
+      name: 'Electronic Credit Ledger SGST',
+      category: 'ASSET',
+      subCategory: 'Duties & Taxes',
+      mainGroup: 'Duties & Taxes',
+      openingBalance: 12000,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+    {
+      id: 'dup_exp_1',
+      code: '7101',
+      name: 'Telephone & Internet Charges',
+      category: 'EXPENSE',
+      subCategory: 'Indirect Expenses',
+      mainGroup: 'Indirect Expenses',
+      openingBalance: 0,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+    {
+      id: 'dup_exp_2',
+      code: '7102',
+      name: 'Telephone & Internet Charge',
+      category: 'EXPENSE',
+      subCategory: 'Indirect Expenses',
+      mainGroup: 'Indirect Expenses',
+      openingBalance: 0,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+  ];
+
+  assert.equal(hasStatutoryOrNumericConflict('Electronic Credit Ledger CGST', 'Input Tax Credit - CGST'), true);
+  assert.equal(hasStatutoryOrNumericConflict('Input Tax Credit - CGST', 'Input Tax Credit - SGST'), true);
+  assert.equal(hasStatutoryOrNumericConflict('TDS 194C Payable', 'TDS 194J Payable'), true);
+
+  const report = findDuplicateLedgersAndParties(data);
+  const clusteredIds = new Set(
+    report.accountClusters.flatMap((c) => [
+      c.primaryAccount?.id,
+      ...(c.duplicateAccounts || []).map((d) => d.id),
+    ])
+  );
+
+  assert.equal(clusteredIds.has('gst_1'), false);
+  assert.equal(clusteredIds.has('gst_2'), false);
+  assert.equal(clusteredIds.has('gst_3'), false);
+  assert.equal(clusteredIds.has('acc_itc_cgst'), false);
+  assert.equal(clusteredIds.has('acc_itc_sgst'), false);
+  assert.equal(clusteredIds.has('dup_exp_1') && clusteredIds.has('dup_exp_2'), true);
+});
+
+test('Clean Tally Import: prunes only unused ₹0.00 default template ledgers and keeps used ledgers untouched', () => {
+  const data = makeCleanErpData();
+  data.accounts.push({
+    id: 'acc_hdfc_real',
+    code: '6194',
+    name: '[6194] HDFC Bank A/c',
+    category: 'ASSET',
+    subCategory: 'Cash & Bank',
+    mainGroup: 'Bank Accounts',
+    openingBalance: 50000,
+    balanceType: 'DR',
+    isSystem: false,
+  });
+  data.vouchers = [
+    {
+      id: 'vch_keep_rent',
+      voucherNumber: 'PMT-1',
+      type: 'PAYMENT',
+      date: '2025-05-01',
+      narration: 'Rent paid',
+      totalAmount: 10000,
+      entries: [
+        { id: 'e1', accountId: 'acc_rent', accountCode: '5120', accountName: 'Office / Shop Rent Expense', debit: 10000, credit: 0 },
+        { id: 'e2', accountId: 'acc_hdfc_real', accountCode: '6194', accountName: '[6194] HDFC Bank A/c', debit: 0, credit: 10000 },
+      ],
+    },
+  ];
+
+  const emptySuggestions = findEmptyDefaultSystemLedgers(data);
+  const emptyIds = new Set(emptySuggestions.map((s) => s.account.id));
+
+  assert.equal(emptyIds.has('acc_bank'), true);
+  assert.equal(emptyIds.has('acc_rent'), false);
+  assert.equal(emptyIds.has('acc_hdfc_real'), false);
+  assert.equal(emptyIds.has('acc_debtors'), false);
+  assert.equal(emptyIds.has('acc_creditors'), false);
+  assert.equal(emptyIds.has('acc_inventory'), false);
+
+  const pruneRes = pruneEmptySystemLedgers(data);
+  assert.ok(pruneRes.removedCount > 0);
+  const remainingIds = new Set(pruneRes.updatedData.accounts.map((a) => a.id));
+  assert.equal(remainingIds.has('acc_bank'), false);
+  assert.equal(remainingIds.has('acc_rent'), true);
+  assert.equal(remainingIds.has('acc_hdfc_real'), true);
+});
+
+test('BRS auto-selects first active bank ledger (including Bank OD A/c) and matches Payment/Receipt/Contra/Journal by ID, normalized name, or group', () => {
+  const data = makeCleanErpData();
+  data.accountGroups = [
+    ...(data.accountGroups || []),
+    { id: 'grp_bank_od', code: 'GRP-OD', name: 'Bank OD A/c', category: 'LIABILITY', parentGroupName: 'Loans (Liability)' },
+  ];
+  data.accounts = [
+    ...data.accounts,
+    {
+      id: 'acc_hdfc_main',
+      code: '6194',
+      name: '[6194] HDFC Bank A/c',
+      category: 'ASSET',
+      subCategory: 'Bank Accounts',
+      mainGroup: 'Bank Accounts',
+      openingBalance: 100000,
+      balanceType: 'DR',
+      isSystem: false,
+    },
+    {
+      id: 'acc_od_sbi',
+      code: '7010',
+      name: 'SBI Working Capital',
+      category: 'LIABILITY',
+      subCategory: 'Loans & Liabilities',
+      mainGroup: 'Loans & Liabilities',
+      parentGroupId: 'grp_bank_od',
+      openingBalance: 25000,
+      balanceType: 'CR',
+      isSystem: false,
+    },
+  ];
+
+  // Both asset Bank Accounts and nested Bank OD A/c are recognized
+  const banks = data.accounts.filter((a) => isStrictBankLedger(a, data.accountGroups));
+  assert.ok(banks.some((b) => b.id === 'acc_hdfc_main'));
+  assert.ok(banks.some((b) => b.id === 'acc_od_sbi'));
+  assert.equal(isBankLedger(data.accounts.find((a) => a.id === 'acc_bank_chg'), data.accountGroups), false);
+
+  data.vouchers = [
+    // 1. Receipt matched by exact ID (+15,000)
+    {
+      id: 'v_rec',
+      voucherNumber: 'REC-1',
+      type: 'RECEIPT',
+      date: '2025-05-05',
+      narration: 'Customer receipt',
+      totalAmount: 15000,
+      entries: [
+        { id: 'e1', accountId: 'acc_hdfc_main', accountCode: '6194', accountName: '[6194] HDFC Bank A/c', debit: 15000, credit: 0 },
+        { id: 'e2', accountId: 'acc_debtors', accountCode: '1100', accountName: 'Sundry Debtors', debit: 0, credit: 15000 },
+      ],
+    },
+    // 2. Payment matched by normalized name (staled/missing ID) (-10,812.21)
+    {
+      id: 'v_pay',
+      voucherNumber: 'PAY-1',
+      type: 'PAYMENT',
+      date: '2025-05-06',
+      narration: 'Vendor payment',
+      totalAmount: 10812.21,
+      entries: [
+        { id: 'e3', accountId: 'acc_creditors', accountCode: '2010', accountName: 'Sundry Creditors', debit: 10812.21, credit: 0 },
+        { id: 'e4', accountId: 'stale_hdfc_id', accountCode: '6194', accountName: 'HDFC Bank Account', debit: 0, credit: 10812.21 },
+      ],
+    },
+    // 3. Contra matched by exact ID (+5,000)
+    {
+      id: 'v_cnt',
+      voucherNumber: 'CNT-1',
+      type: 'CONTRA',
+      date: '2025-05-07',
+      narration: 'Cash deposit',
+      totalAmount: 5000,
+      entries: [
+        { id: 'e5', accountId: 'acc_hdfc_main', accountCode: '6194', accountName: '[6194] HDFC Bank A/c', debit: 5000, credit: 0 },
+        { id: 'e6', accountId: 'acc_cash', accountCode: '1010', accountName: 'Cash in Hand', debit: 0, credit: 5000 },
+      ],
+    },
+    // 4. Journal matched by generic group "Bank Accounts" (-5,000)
+    {
+      id: 'v_jrn',
+      voucherNumber: 'JRN-1',
+      type: 'JOURNAL',
+      date: '2025-05-08',
+      narration: 'Bank charges adjustment',
+      totalAmount: 5000,
+      entries: [
+        { id: 'e7', accountId: 'acc_bank_chg', accountCode: '5140', accountName: 'Bank Charges', debit: 5000, credit: 0 },
+        { id: 'e8', accountId: 'unlinked_grp_bank', accountCode: '', accountName: 'Bank Accounts', debit: 0, credit: 5000 },
+      ],
+    },
+  ];
+
+  const idx = buildBankVoucherIndex(data, banks);
+  const balMap = calculateAccountBalances(data);
+  const preferredId = selectPreferredBankAccount(banks, idx.voucherCountByBankId, balMap);
+
+  assert.equal(preferredId, 'acc_hdfc_main');
+  const hdfcVouchers = idx.vouchersByBankId.get('acc_hdfc_main') || [];
+  assert.equal(hdfcVouchers.length, 4);
+  assert.deepEqual(
+    hdfcVouchers.map((v) => v.type),
+    ['RECEIPT', 'PAYMENT', 'CONTRA', 'JOURNAL']
+  );
+
+  // Opening 1,00,000 + 15,000 - 10,812.21 + 5,000 - 5,000 = 1,04,187.79
+  const baseBal = balMap.get('acc_hdfc_main')!;
+  const signedBase = baseBal.balanceType === 'DR' ? baseBal.netBalance : -baseBal.netBalance;
+  const bookBal = Math.round((signedBase + (idx.fallbackFlowDeltaByBankId.get('acc_hdfc_main') || 0)) * 100) / 100;
+  assert.equal(bookBal, 104187.79);
+});
+
+
 
 
 

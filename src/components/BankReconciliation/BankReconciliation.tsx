@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Landmark, 
   CheckCircle2, 
@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { AppData, Account, BankStatementLine, Voucher, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
-import { getFinancialSummary, isBankAccount, isCashLedger, isCashOrBankLedger, isDateLockedByBooksLock } from '../../utils/accounting';
+import { calculateAccountBalances, getFinancialSummary, isBankAccount, isCashLedger, isCashOrBankLedger, isDateLockedByBooksLock } from '../../utils/accounting';
 import { getFinancialYearRange, isDateInFinancialYear, isStrictBankLedger } from '../../utils/fiscalYear';
 import { BankStatementImportUtility } from './BankStatementImportUtility';
 import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
@@ -46,7 +46,14 @@ import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PrintConfigPanel, getPaperPaddingClass, getPaperWidthClass } from '../Common/PrintConfigPanel';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
-import { BankPeriodGranularity, buildBankPeriodicSummary, getBankPeriodInfo } from '../../utils/bankPeriod';
+import {
+  BankPeriodGranularity,
+  buildBankPeriodicSummary,
+  buildBankVoucherIndex,
+  getBankPeriodInfo,
+  isBankNameMatch,
+  selectPreferredBankAccount,
+} from '../../utils/bankPeriod';
 
 interface BankReconciliationProps {
   data: AppData;
@@ -79,7 +86,8 @@ export interface VoucherMatchSuggestion {
 export function computeVoucherMatches(
   statementLine: BankStatementLine,
   vouchers: Voucher[],
-  selectedBankId?: string
+  selectedBankId?: string,
+  selectedBankName?: string
 ): VoucherMatchSuggestion[] {
   const lineDate = new Date(statementLine.date).getTime();
   if (isNaN(lineDate)) return [];
@@ -94,7 +102,9 @@ export function computeVoucherMatches(
 
     // 0. Direction & Transaction Type Compatibility
     const isStmtDebit = statementLine.type === 'DEBIT'; // Money out of bank
-    const bankEntry = selectedBankId ? v.entries.find(e => e.accountId === selectedBankId) : undefined;
+    const bankEntry = selectedBankId
+      ? v.entries.find(e => e.accountId === selectedBankId || (selectedBankName && isBankNameMatch(e.accountName, selectedBankName)))
+      : undefined;
     
     if (bankEntry) {
       if (isStmtDebit && bankEntry.debit > 0 && bankEntry.credit === 0) {
@@ -221,18 +231,57 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   // Active Financial Year info
   const fyRange = getFinancialYearRange(data.company.financialYearStart);
 
-  // Strict Bank Accounts list (excludes Cash in Hand / Petty Cash)
+  // Strict Bank Accounts list (excludes Cash in Hand / Petty Cash; supports Bank Accounts & Bank OD A/c groups)
   const bankAccounts = useMemo(() => {
-    return data.accounts.filter(isStrictBankLedger);
-  }, [data.accounts]);
+    return (data.accounts || []).filter(acc => isStrictBankLedger(acc, data.accountGroups));
+  }, [data.accounts, data.accountGroups]);
 
+  // Exact ledger closing balances (matches Chart of Accounts / Ledger / Balance Sheet to the paisa)
+  const accountBalancesMap = useMemo(() => calculateAccountBalances(data), [data]);
+
+  // Single-pass multi-signal voucher index (ID + normalized name + account group)
+  const bankVoucherIndex = useMemo(() => {
+    return buildBankVoucherIndex(data, bankAccounts);
+  }, [data, bankAccounts]);
+
+  const voucherCountByBankId = bankVoucherIndex.voucherCountByBankId;
+
+  const preferredBankId = useMemo(() => {
+    return selectPreferredBankAccount(bankAccounts, voucherCountByBankId, accountBalancesMap);
+  }, [bankAccounts, voucherCountByBankId, accountBalancesMap]);
+
+  const userPickedBankRef = useRef<boolean>(false);
   const [selectedBankId, setSelectedBankId] = useState<string>(
-    bankAccounts[0]?.id || ''
+    () => preferredBankId || bankAccounts[0]?.id || ''
   );
 
+  // Automatically select first bank ledger with transactions (or non-zero balance) whenever data updates
+  useEffect(() => {
+    if (bankAccounts.length === 0) {
+      if (selectedBankId !== '') setSelectedBankId('');
+      return;
+    }
+    const current = bankAccounts.find((a) => a.id === selectedBankId);
+    if (!current) {
+      userPickedBankRef.current = false;
+      setSelectedBankId(preferredBankId || bankAccounts[0].id);
+      return;
+    }
+    if (!userPickedBankRef.current && preferredBankId && preferredBankId !== current.id) {
+      const curBal = accountBalancesMap.get(current.id);
+      const curHasActivity =
+        (voucherCountByBankId.get(current.id) || 0) > 0 ||
+        Math.abs(Number(current.openingBalance) || 0) > 0.001 ||
+        Math.abs(curBal?.netBalance || 0) > 0.001;
+      if (!curHasActivity) {
+        setSelectedBankId(preferredBankId);
+      }
+    }
+  }, [bankAccounts, selectedBankId, preferredBankId, voucherCountByBankId, accountBalancesMap]);
+
   const selectedBank = useMemo(() => {
-    return bankAccounts.find(a => a.id === selectedBankId) || bankAccounts[0];
-  }, [bankAccounts, selectedBankId]);
+    return bankAccounts.find(a => a.id === selectedBankId) || bankAccounts.find(a => a.id === preferredBankId) || bankAccounts[0];
+  }, [bankAccounts, selectedBankId, preferredBankId]);
 
   const [quickBankName, setQuickBankName] = useState(data.company.bankName || '');
   const [quickBankAccNo, setQuickBankAccNo] = useState(data.company.accountNumber || '');
@@ -257,28 +306,42 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   // Filters & Search
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNRECONCILED' | 'RECONCILED'>('UNRECONCILED');
+  const [bookVoucherTypeFilter, setBookVoucherTypeFilter] = useState<'ALL' | 'PAYMENT' | 'RECEIPT' | 'CONTRA' | 'JOURNAL'>('ALL');
+  const [bookSearchFilter, setBookSearchFilter] = useState('');
   const [periodGranularity, setPeriodGranularity] = useState<BankPeriodGranularity>('ALL');
   const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>('');
   const [showPeriodBreakdown, setShowPeriodBreakdown] = useState<boolean>(true);
 
-  // Vouchers relating to selected bank
+  // All Payment, Receipt, Contra, and Journal vouchers involving selected bank (sorted chronologically)
   const bankBookVouchers = useMemo(() => {
     if (!selectedBank) return [];
-    return data.vouchers.filter(v => {
-      // Check if any entry belongs to selected bank account
-      return v.entries.some(e => e.accountId === selectedBank.id);
+    const list = bankVoucherIndex.vouchersByBankId.get(selectedBank.id) || [];
+    return [...list].sort((a, b) => {
+      const dateCmp = (a.date || '').localeCompare(b.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.voucherNumber || '').localeCompare(b.voucherNumber || '');
     });
-  }, [data.vouchers, selectedBank]);
+  }, [bankVoucherIndex, selectedBank]);
 
-  // Statement lines
+  // Statement lines (scoped to selectedBankId if line.bankAccountId is stamped, otherwise all)
   const statementLines = useMemo(() => {
-    return data.bankStatements || [];
-  }, [data.bankStatements]);
+    const allLines = data.bankStatements || [];
+    if (!selectedBank) return allLines;
+    const hasScopedLines = allLines.some(l => Boolean((l as any).bankAccountId));
+    if (!hasScopedLines) return allLines;
+    return allLines.filter(l => !(l as any).bankAccountId || (l as any).bankAccountId === selectedBank.id);
+  }, [data.bankStatements, selectedBank]);
 
   // Daily / Weekly / Monthly / Quarterly period summary buckets
   const periodicBuckets = useMemo(() => {
-    return buildBankPeriodicSummary(statementLines, bankBookVouchers, selectedBank?.id, periodGranularity);
-  }, [statementLines, bankBookVouchers, selectedBank?.id, periodGranularity]);
+    return buildBankPeriodicSummary(
+      statementLines,
+      bankBookVouchers,
+      selectedBank?.id,
+      periodGranularity,
+      selectedBank ? (v) => bankVoucherIndex.getVoucherFlowForBank(v, selectedBank) : undefined
+    );
+  }, [statementLines, bankBookVouchers, selectedBank, bankVoucherIndex, periodGranularity]);
 
   const activePeriodBucket = useMemo(() => {
     if (periodGranularity === 'ALL' || !selectedPeriodKey) return null;
@@ -358,22 +421,25 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
   // Financial Balances (Book Balance vs Statement Balance)
   const balances = useMemo(() => {
-    // 1. Bank Balance as per Company Books
+    const isVoucherCleared = (v: Voucher) => Boolean(v.isReconciled || v.bankersDate || v.reconciledDate);
+
+    // 1. Opening & Closing Bank Balance as per Company Books (exact parity with calculateAccountBalances)
+    let openingBookBalance = 0;
     let bookBalance = 0;
     if (selectedBank) {
-      // Opening Balance
-      const opBal = selectedBank.openingBalance || 0;
-      const isDr = selectedBank.balanceType === 'DR' || selectedBank.category === 'ASSET';
-      bookBalance = isDr ? opBal : -opBal;
+      const opBal = Number(selectedBank.openingBalance) || 0;
+      const isDr = selectedBank.balanceType
+        ? selectedBank.balanceType === 'DR'
+        : selectedBank.category === 'ASSET';
+      openingBookBalance = isDr ? opBal : -opBal;
 
-      // Sum all voucher entries for this bank
-      data.vouchers.forEach(v => {
-        v.entries.forEach(e => {
-          if (e.accountId === selectedBank.id) {
-            bookBalance += (e.debit || 0) - (e.credit || 0);
-          }
-        });
-      });
+      const calcBal = accountBalancesMap.get(selectedBank.id);
+      if (calcBal) {
+        bookBalance = calcBal.balanceType === 'DR' ? calcBal.netBalance : -calcBal.netBalance;
+      } else {
+        bookBalance = openingBookBalance;
+      }
+      bookBalance += bankVoucherIndex.fallbackFlowDeltaByBankId.get(selectedBank.id) || 0;
     }
 
     // 2. Unreconciled Statement Items
@@ -385,14 +451,17 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       .filter(l => !(l.reconciled || l.isReconciled) && l.type === 'CREDIT')
       .reduce((sum, l) => sum + l.amount, 0);
 
-    // 3. Unreconciled Book Vouchers
-    const unreconciledBookPayments = bankBookVouchers
-      .filter(v => !v.isReconciled && v.type === 'PAYMENT')
-      .reduce((sum, v) => sum + v.totalAmount, 0);
-
-    const unreconciledBookReceipts = bankBookVouchers
-      .filter(v => !v.isReconciled && v.type === 'RECEIPT')
-      .reduce((sum, v) => sum + v.totalAmount, 0);
+    // 3. Unreconciled Book Vouchers (Payment, Receipt, Contra, Journal bank inflows & outflows)
+    let unreconciledBookPayments = 0;
+    let unreconciledBookReceipts = 0;
+    if (selectedBank) {
+      for (const v of bankBookVouchers) {
+        if (isVoucherCleared(v)) continue;
+        const flow = bankVoucherIndex.getVoucherFlowForBank(v, selectedBank);
+        unreconciledBookReceipts += flow.debit;
+        unreconciledBookPayments += flow.credit;
+      }
+    }
 
     // 4. Statement Closing Balance
     let statementClosingBalance = bookBalance + unreconciledBookPayments - unreconciledBookReceipts + unreconciledCredits - unreconciledDebits;
@@ -414,6 +483,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
     const isFullyReconciled = difference < 0.05 && statementLines.filter(l => !(l.reconciled || l.isReconciled)).length === 0;
 
     return {
+      openingBookBalance: Math.round(openingBookBalance * 100) / 100,
       bookBalance: Math.round(bookBalance * 100) / 100,
       statementClosingBalance: Math.round(statementClosingBalance * 100) / 100,
       unreconciledDebits: Math.round(unreconciledDebits * 100) / 100,
@@ -423,26 +493,72 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       difference: Math.round(difference * 100) / 100,
       isFullyReconciled
     };
-  }, [selectedBank, data.vouchers, statementLines, bankBookVouchers]);
+  }, [selectedBank, accountBalancesMap, bankVoucherIndex, statementLines, bankBookVouchers]);
+
+  // Precomputed rows with Debit, Credit, and Running Book Balance for selected bank
+  const bookVoucherLedgerModel = useMemo(() => {
+    if (!selectedBank) {
+      return { rows: [], filteredRows: [], totalDebit: 0, totalCredit: 0, closingBalance: 0 };
+    }
+    let running = balances.openingBookBalance;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const rows = periodScopedBankVouchers.map(v => {
+      const flow = bankVoucherIndex.getVoucherFlowForBank(v, selectedBank);
+      totalDebit += flow.debit;
+      totalCredit += flow.credit;
+      running = Math.round((running + flow.debit - flow.credit) * 100) / 100;
+      const clearanceDate = v.bankersDate || v.reconciledDate || '';
+      const instrumentRef = v.instrumentNumber || v.bankReferenceNo || v.referenceNo || '';
+      const isCleared = Boolean(v.isReconciled || clearanceDate);
+      return {
+        voucher: v,
+        debit: Math.round(flow.debit * 100) / 100,
+        credit: Math.round(flow.credit * 100) / 100,
+        runningBalance: running,
+        clearanceDate,
+        instrumentRef,
+        isCleared,
+      };
+    });
+
+    const q = bookSearchFilter.toLowerCase().trim();
+    const filteredRows = rows.filter(r => {
+      if (bookVoucherTypeFilter !== 'ALL' && (r.voucher.type || '').toUpperCase() !== bookVoucherTypeFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${r.voucher.voucherNumber || ''} ${r.voucher.partyName || ''} ${r.voucher.narration || ''} ${r.instrumentRef} ${r.voucher.date || ''} ${r.debit} ${r.credit}`.toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+
+    return {
+      rows,
+      filteredRows,
+      totalDebit: Math.round(totalDebit * 100) / 100,
+      totalCredit: Math.round(totalCredit * 100) / 100,
+      closingBalance: balances.bookBalance,
+    };
+  }, [selectedBank, periodScopedBankVouchers, bankVoucherIndex, balances.openingBookBalance, balances.bookBalance, bookVoucherTypeFilter, bookSearchFilter]);
 
   // 1-Click Auto Match Handler
   const handleRunAutoMatch = () => {
-    let matchCount = 0;
     const unreconciledStatements = statementLines.filter(l => !(l.reconciled || l.isReconciled));
-    const unreconciledVouchers = bankBookVouchers.filter(v => !v.isReconciled);
+    const unreconciledVouchers = bankBookVouchers.filter(v => !(v.isReconciled || v.bankersDate || v.reconciledDate));
 
     const matchedVoucherIds = new Set<string>();
 
     unreconciledStatements.forEach(line => {
       const availableVouchers = unreconciledVouchers.filter(v => !matchedVoucherIds.has(v.id));
-      const suggestions = computeVoucherMatches(line, availableVouchers, selectedBankId);
+      const suggestions = computeVoucherMatches(line, availableVouchers, selectedBank?.id, selectedBank?.name);
       
       // Auto-match high-confidence suggestions (score >= 70)
       if (suggestions.length > 0 && suggestions[0].score >= 70) {
         const topMatch = suggestions[0].voucher;
         matchedVoucherIds.add(topMatch.id);
         onReconcileMatch(line.id, 'VOUCHER', topMatch.id);
-        matchCount++;
       }
     });
   };
@@ -545,8 +661,184 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
     setQuickVoucherLine(null);
   };
 
+  const renderBooksVouchersSection = (compactHeader?: boolean) => (
+    <div className="flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 gap-3 shadow-xl">
+      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-indigo-500" />
+            <span>
+              {compactHeader
+                ? (isHindi ? 'कंपनी बैंक बुक वाउचर्स (Payment / Receipt / Contra / Journal)' : 'Books Bank Vouchers (Payment / Receipt / Contra / Journal)')
+                : (isHindi ? 'कंपनी बैंक वही खाते (Bank Book Vouchers)' : 'Company Bank Book Vouchers')}
+            </span>
+            <span className="text-[11px] font-mono hv-pill-indigo border px-2 py-0.5 rounded-lg font-bold">
+              {bookVoucherLedgerModel.filteredRows.length} / {periodScopedBankVouchers.length}
+            </span>
+          </h3>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            {selectedBank?.name} · {isHindi ? 'पुस्तक शेष:' : 'Book Balance:'}{' '}
+            <strong className="font-mono text-[var(--text-primary)]">
+              {formatCurrency(balances.bookBalance, data.company.currency)}
+            </strong>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={bookSearchFilter}
+              onChange={(e) => setBookSearchFilter(e.target.value)}
+              placeholder={isHindi ? 'वाउचर, पार्टी या UTR खोजें...' : 'Search voucher, party, UTR...'}
+              className="hv-input border border-[var(--border-subtle)] text-xs rounded-lg pl-8 pr-3 py-1.5 w-full focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div className="flex flex-wrap rounded-lg hv-elevated p-0.5 border border-[var(--border-subtle)] text-[11px] font-bold">
+            {(['ALL', 'PAYMENT', 'RECEIPT', 'CONTRA', 'JOURNAL'] as const).map(vt => (
+              <button
+                key={vt}
+                type="button"
+                onClick={() => setBookVoucherTypeFilter(vt)}
+                className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                  bookVoucherTypeFilter === vt
+                    ? 'bg-indigo-600 text-white hv-keep-white'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {vt === 'ALL' ? (isHindi ? 'सभी' : 'All') : vt}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="border border-[var(--border-primary)] rounded-xl overflow-x-auto">
+        <table className="w-full text-left text-xs min-w-[960px]">
+          <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
+            <tr>
+              <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
+              <th className="p-3 w-32 whitespace-nowrap">{isHindi ? 'वाउचर नं.' : 'Voucher No'}</th>
+              <th className="p-3 w-24 text-center whitespace-nowrap">{isHindi ? 'प्रकार' : 'Type'}</th>
+              <th className="p-3 min-w-[200px]">{isHindi ? 'पार्टी / विवरण' : 'Party / Narration'}</th>
+              <th className="p-3 w-36 whitespace-nowrap">{isHindi ? 'इंस्ट्रूमेंट / UTR' : 'Instrument / UTR'}</th>
+              <th className="p-3 w-28 text-right whitespace-nowrap text-emerald-500">{isHindi ? 'जमा / Debit (₹)' : 'Debit / In (₹)'}</th>
+              <th className="p-3 w-28 text-right whitespace-nowrap text-rose-500">{isHindi ? 'निकासी / Credit (₹)' : 'Credit / Out (₹)'}</th>
+              <th className="p-3 w-32 text-right whitespace-nowrap">{isHindi ? 'रनिंग शेष (₹)' : 'Running Bal (₹)'}</th>
+              <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'क्लियरेंस' : 'Clearance'}</th>
+              <th className="p-3 w-28 text-center whitespace-nowrap">{isHindi ? 'स्थिति' : 'Status'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
+            <tr className="bg-[var(--bg-elevated)]/60 font-bold text-[var(--text-secondary)]">
+              <td className="p-2.5 font-mono text-[11px]" colSpan={5}>
+                {isHindi ? 'प्रारंभिक शेष (Opening Balance)' : 'Opening Balance (as per Books)'}
+              </td>
+              <td className="p-2.5 text-right font-mono tabular-nums text-emerald-500">
+                {balances.openingBookBalance > 0 ? formatCurrency(balances.openingBookBalance, data.company.currency) : '—'}
+              </td>
+              <td className="p-2.5 text-right font-mono tabular-nums text-rose-500">
+                {balances.openingBookBalance < 0 ? formatCurrency(Math.abs(balances.openingBookBalance), data.company.currency) : '—'}
+              </td>
+              <td className="p-2.5 text-right font-mono tabular-nums font-extrabold text-[var(--text-primary)]">
+                {formatCurrency(balances.openingBookBalance, data.company.currency)}
+              </td>
+              <td className="p-2.5" colSpan={2}></td>
+            </tr>
+
+            {bookVoucherLedgerModel.filteredRows.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="p-8 text-center text-xs text-[var(--text-muted)]">
+                  {isHindi
+                    ? 'इस बैंक खाते और फ़िल्टर के लिए कोई वाउचर प्रविष्टि नहीं मिली।'
+                    : 'No bank vouchers match the selected bank account and filter.'}
+                </td>
+              </tr>
+            ) : (
+              bookVoucherLedgerModel.filteredRows.map(({ voucher: v, debit, credit, runningBalance, clearanceDate, instrumentRef, isCleared }) => (
+                <tr key={v.id} className="hover:bg-[var(--hover-surface)] transition">
+                  <td className="p-3 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">{v.date}</td>
+                  <td className="p-3 font-mono font-bold text-indigo-500 whitespace-nowrap">{v.voucherNumber}</td>
+                  <td className="p-3 text-center whitespace-nowrap">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold border ${
+                      v.type === 'RECEIPT'
+                        ? 'hv-pill-emerald'
+                        : v.type === 'PAYMENT'
+                        ? 'hv-pill-rose'
+                        : v.type === 'CONTRA'
+                        ? 'hv-pill-indigo'
+                        : 'hv-pill-amber'
+                    }`}>
+                      {v.type}
+                    </span>
+                  </td>
+                  <td className="p-3 min-w-[200px]">
+                    <div className="text-[var(--text-primary)] font-semibold">{v.partyName || v.narration || 'Bank Transaction'}</div>
+                    {v.partyName && v.narration && <div className="text-[11px] text-[var(--text-muted)]">{v.narration}</div>}
+                  </td>
+                  <td className="p-3 font-mono text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
+                    {instrumentRef || <span className="text-[var(--text-muted)]">—</span>}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-500 whitespace-nowrap">
+                    {debit > 0 ? formatCurrency(debit, data.company.currency) : '—'}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums font-bold text-rose-500 whitespace-nowrap">
+                    {credit > 0 ? formatCurrency(credit, data.company.currency) : '—'}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)] whitespace-nowrap">
+                    {formatCurrency(runningBalance, data.company.currency)}
+                  </td>
+                  <td className="p-3 font-mono tabular-nums text-[11px] whitespace-nowrap">
+                    {clearanceDate ? (
+                      <span className="text-emerald-500 font-semibold">{clearanceDate}</span>
+                    ) : (
+                      <span className="text-amber-500 font-semibold">
+                        {isHindi ? 'लंबित' : 'Uncleared'}
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3 text-center whitespace-nowrap">
+                    {isCleared ? (
+                      <span className="text-emerald-500 font-bold text-xs flex items-center justify-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'क्लियर' : 'Cleared'}</span>
+                      </span>
+                    ) : (
+                      <span className="text-amber-500 font-semibold text-xs">
+                        {isHindi ? 'लंबित' : 'Uncleared'}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+          <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-extrabold text-xs">
+            <tr>
+              <td className="p-3 text-[var(--text-primary)]" colSpan={5}>
+                {isHindi ? 'कुल बैंक पुस्तक योग व अंतिम शेष (Closing Book Balance)' : 'Total Books Bank Movements & Closing Book Balance'}
+              </td>
+              <td className="p-3 text-right font-mono tabular-nums text-emerald-500 whitespace-nowrap">
+                {formatCurrency(bookVoucherLedgerModel.totalDebit, data.company.currency)}
+              </td>
+              <td className="p-3 text-right font-mono tabular-nums text-rose-500 whitespace-nowrap">
+                {formatCurrency(bookVoucherLedgerModel.totalCredit, data.company.currency)}
+              </td>
+              <td className="p-3 text-right font-mono tabular-nums text-[var(--text-primary)] whitespace-nowrap">
+                {formatCurrency(balances.bookBalance, data.company.currency)}
+              </td>
+              <td className="p-3" colSpan={2}></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="md:flex-1 md:min-h-0 flex flex-col p-3 sm:p-4 md:p-5 gap-3 max-w-7xl mx-auto w-full md:overflow-hidden">
+    <div className="h-full overflow-y-auto pb-20 flex flex-col p-3 sm:p-4 md:p-5 gap-3 max-w-7xl mx-auto w-full">
       
       {/* Top Header & Actions Bar */}
       <div className="shrink-0 hv-surface border border-[var(--border-primary)] p-3.5 md:p-4 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xl">
@@ -588,6 +880,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             <select
               value={selectedBank?.id || ''}
               onChange={(e) => {
+                userPickedBankRef.current = true;
                 setSelectedBankId(e.target.value);
                 setBrsAlert(null);
               }}
@@ -997,7 +1290,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
       {/* TAB 1: RECONCILIATION WORKSPACE (Side-by-Side Match & Create) */}
       {activeTab === 'RECONCILE' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+        <div className="flex flex-col gap-3">
           
           {/* Filter Bar */}
           <div className="shrink-0 hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -1048,29 +1341,48 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
           {/* Statement Lines Match Table */}
           {visibleStatementLines.length === 0 ? (
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-12 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl hv-pill-emerald border flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-7 h-7" />
+            <div className="space-y-3">
+              <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-6 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-2xl hv-pill-emerald border flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                  {statementLines.length === 0
+                    ? (isHindi ? 'कोई बैंक स्टेटमेंट अपलोड नहीं हुआ है — कंपनी बैंक वाउचर्स नीचे देखें' : 'No Bank Statement Uploaded Yet — Showing Books Bank Vouchers Below')
+                    : (isHindi ? 'कोई लंबित बैंक स्टेटमेंट प्रविष्टि नहीं है!' : 'No Pending Bank Statement Lines!')}
+                </h4>
+                <p className="text-xs text-[var(--text-muted)] max-w-lg mx-auto">
+                  {isHindi 
+                    ? 'CSV/PDF/Excel स्टेटमेंट अपलोड करके मिलान करें या नीचे दर्ज सभी बैंक वाउचर्स (Payment, Receipt, Contra, Journal) की समीक्षा करें।' 
+                    : 'Upload a CSV/PDF/Excel bank statement to auto-match entries, or review all recorded Payment, Receipt, Contra, and Journal vouchers below.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  {perms.canReconcileBank && (
+                    <button
+                      onClick={() => setShowImportModal(true)}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer"
+                    >
+                      {isHindi ? '+ नया बैंक स्टेटमेंट अपलोड करें' : '+ Upload Bank Statement'}
+                    </button>
+                  )}
+                  {periodScopedBankVouchers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('BOOKS')}
+                      className="hv-pill-indigo border text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer"
+                    >
+                      {isHindi
+                        ? `पूर्ण बैंक रजिस्टर खोलें (${periodScopedBankVouchers.length})`
+                        : `Open Full Books Register (${periodScopedBankVouchers.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
-              <h4 className="text-base font-bold text-[var(--text-primary)]">
-                {isHindi ? 'कोई लंबित बैंक प्रविष्टि नहीं है!' : 'No Pending Bank Statement Lines!'}
-              </h4>
-              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                {isHindi 
-                  ? 'सभी प्रविष्टियाँ समाधान हो चुकी हैं या कोई नया बैंक स्टेटमेंट अपलोड नहीं किया गया है।' 
-                  : 'All transactions are reconciled, or no statement has been uploaded yet.'}
-              </p>
-              {perms.canReconcileBank && (
-                <button
-                  onClick={() => setShowImportModal(true)}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-4 py-2 rounded-xl transition"
-                >
-                  {isHindi ? '+ नया बैंक स्टेटमेंट अपलोड करें' : '+ Upload Bank Statement'}
-                </button>
-              )}
+
+              {periodScopedBankVouchers.length > 0 && renderBooksVouchersSection(true)}
             </div>
           ) : (
-            <div className="flex-1 min-h-0 border border-[var(--border-primary)] rounded-2xl overflow-auto hv-surface shadow-xl">
+            <div className="border border-[var(--border-primary)] rounded-2xl overflow-x-auto hv-surface shadow-xl">
               <table className="w-full text-left text-xs min-w-[880px]">
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
                   <tr>
@@ -1091,7 +1403,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                       : null;
 
                     // Compute top suggestions if unreconciled
-                    const suggestions = !isReconciled ? computeVoucherMatches(line, bankBookVouchers, selectedBankId) : [];
+                    const suggestions = !isReconciled ? computeVoucherMatches(line, bankBookVouchers, selectedBank?.id, selectedBank?.name) : [];
                     const topSuggestion = suggestions.length > 0 ? suggestions[0] : null;
 
                     return (
@@ -1216,7 +1528,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
       {/* TAB 2: STATEMENT REGISTER */}
       {activeTab === 'STATEMENT' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 gap-3 md:overflow-hidden">
+        <div className="flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 gap-3">
           <div className="shrink-0 flex items-center justify-between">
             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <FileText className="w-4 h-4 text-emerald-500" />
@@ -1232,7 +1544,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             )}
           </div>
 
-          <div className="flex-1 min-h-0 border border-[var(--border-primary)] rounded-xl overflow-auto">
+          <div className="border border-[var(--border-primary)] rounded-xl overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[780px]">
               <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
                 <tr>
@@ -1268,85 +1580,11 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       )}
 
       {/* TAB 3: BOOKS BANK VOUCHERS */}
-      {activeTab === 'BOOKS' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 gap-3 md:overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Landmark className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? 'कंपनी बैंक वही खाते (Bank Book Vouchers)' : 'Company Bank Book Vouchers'}</span>
-            </h3>
-            <span className="text-xs text-[var(--text-muted)] font-medium">
-              {selectedBank?.name} ({periodScopedBankVouchers.length} {isHindi ? 'वाउचर्स' : 'vouchers'})
-            </span>
-          </div>
-
-          <div className="flex-1 min-h-0 border border-[var(--border-primary)] rounded-xl overflow-auto">
-            <table className="w-full text-left text-xs min-w-[920px]">
-              <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
-                <tr>
-                  <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
-                  <th className="p-3 w-32 whitespace-nowrap">{isHindi ? 'वाउचर नं.' : 'Voucher No'}</th>
-                  <th className="p-3 w-24 text-center whitespace-nowrap">{isHindi ? 'प्रकार' : 'Type'}</th>
-                  <th className="p-3 min-w-[200px]">{isHindi ? 'पार्टी / विवरण' : 'Party / Narration'}</th>
-                  <th className="p-3 w-36 whitespace-nowrap">{isHindi ? 'इंस्ट्रूमेंट / UTR' : 'Instrument / UTR'}</th>
-                  <th className="p-3 w-32 whitespace-nowrap">{isHindi ? 'बैंक क्लियरेंस तिथि' : 'Clearance Date'}</th>
-                  <th className="p-3 w-32 text-right whitespace-nowrap">{isHindi ? 'राशि (₹)' : 'Amount (₹)'}</th>
-                  <th className="p-3 w-32 text-center whitespace-nowrap">{isHindi ? 'स्थिति' : 'Status'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
-                {periodScopedBankVouchers.map(v => {
-                  const clearanceDate = v.bankersDate || v.reconciledDate || '';
-                  const instrumentRef = v.instrumentNumber || v.bankReferenceNo || v.referenceNo || '';
-                  const isCleared = Boolean(v.isReconciled || clearanceDate);
-                  return (
-                    <tr key={v.id} className="hover:bg-[var(--hover-surface)]">
-                      <td className="p-3 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">{v.date}</td>
-                      <td className="p-3 font-mono font-bold text-indigo-500 whitespace-nowrap">{v.voucherNumber}</td>
-                      <td className="p-3 font-bold text-[var(--text-secondary)] text-center whitespace-nowrap">{v.type}</td>
-                      <td className="p-3 min-w-[200px]">
-                        <div className="text-[var(--text-primary)] font-semibold">{v.partyName || v.narration}</div>
-                        {v.partyName && <div className="text-[11px] text-[var(--text-muted)]">{v.narration}</div>}
-                      </td>
-                      <td className="p-3 font-mono text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
-                        {instrumentRef || <span className="text-[var(--text-muted)]">—</span>}
-                      </td>
-                      <td className="p-3 font-mono tabular-nums text-[11px] whitespace-nowrap">
-                        {clearanceDate ? (
-                          <span className="text-emerald-500 font-semibold">{clearanceDate}</span>
-                        ) : (
-                          <span className="text-amber-500 font-semibold">
-                            {isHindi ? 'बैंक में लंबित' : 'Uncleared'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)] whitespace-nowrap">
-                        {formatCurrency(v.totalAmount, data.company.currency)}
-                      </td>
-                      <td className="p-3 text-center whitespace-nowrap">
-                        {isCleared ? (
-                          <span className="text-emerald-500 font-bold text-xs flex items-center justify-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{isHindi ? 'क्लियर / मिलान पूर्ण' : 'Cleared'}</span>
-                          </span>
-                        ) : (
-                          <span className="text-amber-500 font-semibold text-xs">
-                            {isHindi ? 'लंबित (Uncleared)' : 'Uncleared'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {activeTab === 'BOOKS' && renderBooksVouchersSection(false)}
 
       {/* TAB 4: OFFICIAL BRS AUDIT REPORT (Printable) */}
       {activeTab === 'REPORT' && (
-        <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-4">
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 hv-surface border border-[var(--border-primary)] p-4 rounded-2xl no-print shadow-lg">
             <div>
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -1478,7 +1716,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
           </div>
 
           {/* BRS Mathematical Table */}
-          <div className="space-y-4 text-xs">
+          <div className="space-y-4 text-xs overflow-x-auto w-full">
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b-2 border-slate-900 font-bold text-slate-800 uppercase">

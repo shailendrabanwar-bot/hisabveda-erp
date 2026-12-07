@@ -311,7 +311,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="absolute -top-40 -left-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-amber-600/20 rounded-full blur-3xl pointer-events-none"></div>
 
-      <div className="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 relative z-10 backdrop-blur-xl my-4">
+      <div className="w-full max-w-md box-border bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5 relative z-10 backdrop-blur-xl my-4">
         {onBackToWebsite && (
           <div className="flex justify-start">
             <button
@@ -595,12 +595,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <button
               type="button"
               onClick={onOpenCaAuditorMode}
-              className="w-full py-2.5 px-4 rounded-xl hv-pill-emerald border font-extrabold text-xs flex items-center justify-center gap-2 transition hover:brightness-95 cursor-pointer shadow-sm"
+              className="w-full py-2.5 px-4 rounded-xl hv-pill-emerald border font-extrabold text-xs flex items-center justify-center gap-2 transition hover:brightness-95 cursor-pointer shadow-sm whitespace-normal text-center leading-snug break-words"
             >
               <Eye className="w-4 h-4 shrink-0" />
               <span>Open as CA / Auditor (Free Read-Only Viewer)</span>
             </button>
-            <p className="text-[11px] text-center text-[var(--text-muted)]">
+            <p className="text-[11px] text-center text-[var(--text-muted)] break-words">
               {isHindi
                 ? 'बिना किसी लाइसेंस कुंजी के क्लाइंट .hvbackup / डेटाबेस देखें और Tally XML या Excel में एक्सपोर्ट करें'
                 : 'No license key required · Load client .hvbackup / database files & export Tally XML or Excel'}
@@ -611,8 +611,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       {/* Forgot Password Modal */}
       {showForgot && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 text-[var(--text-primary)] relative">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl sm:rounded-3xl p-4 sm:p-6 w-[95vw] sm:w-full max-w-md mx-auto max-h-[90vh] overflow-y-auto shadow-2xl space-y-4 text-[var(--text-primary)] relative box-border">
             <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
               <h3 className="text-sm font-bold flex items-center gap-2 text-[var(--text-primary)]">
                 <KeyRound className="w-4 h-4 text-amber-500" />

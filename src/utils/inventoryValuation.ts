@@ -75,7 +75,7 @@ interface IndexedPurchaseLine {
   netLineCost: number;
 }
 
-const normInvItemName = (s?: string): string => (s || '').trim().toLowerCase();
+const normInvItemName = (s?: string): string => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 function computeItemInwardFromEntries(
   item: ItemMaster,
@@ -330,9 +330,9 @@ export function calculateInventoryValuationReport(
         valuationAmount = stock * effectiveRate;
       } else {
         const outwardQtyRaw = openingQtyRaw + inwardInfo.inwardUnits - stock;
-        if (Math.abs(inwardInfo.inwardUnits) <= 0.0001 && Math.abs(outwardQtyRaw) <= 0.0001 && hasExplicitOpeningVal) {
+        if (Math.abs(stock) > 0.0001 && Math.abs(inwardInfo.inwardUnits) <= 0.0001 && Math.abs(outwardQtyRaw) <= 0.0001 && hasExplicitOpeningVal) {
           valuationAmount = openingValueRaw;
-          effectiveRate = Math.abs(stock) > 0.0001 ? valuationAmount / stock : inwardInfo.wacRate;
+          effectiveRate = valuationAmount / stock;
         } else {
           effectiveRate = inwardInfo.wacRate;
           valuationAmount = stock * effectiveRate;
@@ -376,6 +376,9 @@ export function calculateInventoryValuationReport(
     const cleanOutwardQty = Math.round((cleanOpeningQty + cleanInwardQty - cleanStock) * 1000) / 1000;
     const cleanOutwardValue = Math.round(cleanOutwardQty * effectiveRate * 100) / 100;
 
+    const cleanValuationAmount =
+      method === 'SALES' ? Math.round(valuationAmount * 100) / 100 : effectiveCostOrMethodVal;
+
     return {
       item,
       currentStock: cleanStock,
@@ -388,7 +391,7 @@ export function calculateInventoryValuationReport(
       costRate,
       salesRate,
       effectiveRate,
-      valuationAmount,
+      valuationAmount: cleanValuationAmount,
       salesValuationAmount: itemSalesValuation,
       potentialProfit,
       profitMarginPercent,
@@ -402,31 +405,38 @@ export function calculateInventoryValuationReport(
     };
   });
 
-  const totalPotentialProfit = Math.max(0, totalSalesValuation - totalCostValuation);
-  const overallProfitMarginPercent = totalSalesValuation > 0 ? (totalPotentialProfit / totalSalesValuation) * 100 : 0;
+  const roundedTotalCostValuation = Math.round(totalCostValuation * 100) / 100;
+  const roundedTotalSalesValuation = Math.round(totalSalesValuation * 100) / 100;
+  const totalPotentialProfit = Math.max(0, Math.round((roundedTotalSalesValuation - roundedTotalCostValuation) * 100) / 100);
+  const overallProfitMarginPercent =
+    roundedTotalSalesValuation > 0 ? (totalPotentialProfit / roundedTotalSalesValuation) * 100 : 0;
 
-  const categories: CategoryValuationSummary[] = Object.entries(categoryMap).map(([category, info]) => ({
-    category,
-    itemsCount: info.count,
-    totalQuantity: info.qty,
-    totalCostValuation: info.costVal,
-    totalSalesValuation: info.salesVal,
-    sharePercent: totalCostValuation > 0 ? (info.costVal / totalCostValuation) * 100 : 0
-  })).sort((a, b) => b.totalCostValuation - a.totalCostValuation);
+  const categories: CategoryValuationSummary[] = Object.entries(categoryMap).map(([category, info]) => {
+    const cleanCostVal = Math.round(info.costVal * 100) / 100;
+    const cleanSalesVal = Math.round(info.salesVal * 100) / 100;
+    return {
+      category,
+      itemsCount: info.count,
+      totalQuantity: info.qty,
+      totalCostValuation: cleanCostVal,
+      totalSalesValuation: cleanSalesVal,
+      sharePercent: roundedTotalCostValuation > 0 ? (cleanCostVal / roundedTotalCostValuation) * 100 : 0
+    };
+  }).sort((a, b) => b.totalCostValuation - a.totalCostValuation);
 
   return {
     items: details,
     categories,
     totalItems: items.length,
     totalStockUnits,
-    totalCostValuation,
-    totalSalesValuation,
+    totalCostValuation: roundedTotalCostValuation,
+    totalSalesValuation: roundedTotalSalesValuation,
     totalPotentialProfit,
     overallProfitMarginPercent,
     lowStockCount: lowStockCount + outOfStockCount,
     outOfStockCount,
     healthyStockCount: Math.max(0, items.length - (lowStockCount + outOfStockCount)),
-    totalRestockCostRequired,
+    totalRestockCostRequired: Math.round(totalRestockCostRequired * 100) / 100,
     method
   };
 }

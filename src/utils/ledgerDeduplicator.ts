@@ -105,10 +105,94 @@ function levenshtein(a: string, b: string, maxDist: number = 0x7fffffff): number
   return prev[n];
 }
 
+const STATUTORY_SUBHEADS = ['cgst', 'sgst', 'utgst', 'ugst', 'igst', 'cess', 'tds', 'tcs', 'vat', 'epf', 'pf', 'esi', 'esic', 'pt'] as const;
+const STATUTORY_SUBHEAD_REGEXES = STATUTORY_SUBHEADS.map(h => new RegExp(`\\b${h}\\b`, 'i'));
+
+const RX_DIGIT_TOKENS = /\d+[a-z]{0,2}\b/g;
+const RX_ELEC_CREDIT = /\belectronic\s+credit\b|\be[\s-]*credit\b/i;
+const RX_ELEC_CASH = /\belectronic\s+cash\b|\be[\s-]*cash\b/i;
+const RX_ELEC_LIAB = /\belectronic\s+liability\b|\be[\s-]*liability\b/i;
+const RX_INPUT_ITC = /\b(input\s*tax\s*credit|itc|input)\b/i;
+const RX_OUTPUT_PAYABLE = /\b(output|payable|liability)\b/i;
+
+const EXCLUSIVE_PAIR_REGEXES: Array<[RegExp, RegExp]> = [
+  [/\brcm\b|\breverse\s+charge\b/i, /\bnon[\s-]*rcm\b|\bforward\s+charge\b/i],
+  [/\bdebit\b/i, /\bcredit\b/i],
+  [/\breceivable\b|\breceived\b|\brecovered\b/i, /\bpayable\b|\bpaid\b|\ballowed\b/i],
+  [/\binward\b/i, /\boutward\b/i],
+  [/\bopening\b/i, /\bclosing\b/i],
+  [/\bsales?\b/i, /\bpurchases?\b/i],
+  [/\bdirect\b/i, /\bindirect\b/i],
+  [/\bsaving(s)?\b/i, /\bcurrent\b|\bod\b|\boverdraft\b|\bcc\b/i],
+];
+
+interface ConflictSignature {
+  numTokensKey: string;
+  statMask: number;
+  gstKind: number;
+  pairMask: number;
+}
+
+function computeConflictSignature(name: string): ConflictSignature {
+  const s = (name || '').toLowerCase();
+  const matches = s.match(RX_DIGIT_TOKENS);
+  const numTokensKey = matches && matches.length > 0 ? (matches.length === 1 ? matches[0] : [...matches].sort().join('|')) : '';
+
+  let statMask = 0;
+  for (let i = 0; i < STATUTORY_SUBHEAD_REGEXES.length; i++) {
+    if (STATUTORY_SUBHEAD_REGEXES[i].test(s)) {
+      statMask |= (1 << i);
+    }
+  }
+
+  let gstKind = 0;
+  if (RX_ELEC_CREDIT.test(s)) gstKind = 1;
+  else if (RX_ELEC_CASH.test(s)) gstKind = 2;
+  else if (RX_ELEC_LIAB.test(s)) gstKind = 3;
+  else if (RX_INPUT_ITC.test(s)) gstKind = 4;
+  else if (RX_OUTPUT_PAYABLE.test(s)) gstKind = 5;
+
+  let pairMask = 0;
+  for (let i = 0; i < EXCLUSIVE_PAIR_REGEXES.length; i++) {
+    const [rx1, rx2] = EXCLUSIVE_PAIR_REGEXES[i];
+    if (rx1.test(s)) pairMask |= (1 << (i * 2));
+    if (rx2.test(s)) pairMask |= (1 << (i * 2 + 1));
+  }
+
+  return { numTokensKey, statMask, gstKind, pairMask };
+}
+
+function hasSignatureConflict(a: ConflictSignature, b: ConflictSignature): boolean {
+  if (a.numTokensKey !== b.numTokensKey) return true;
+  if (a.statMask !== b.statMask) return true;
+  if ((a.gstKind !== 0 || b.gstKind !== 0) && a.gstKind !== b.gstKind) return true;
+  if ((((a.pairMask & 0x5555) << 1) & b.pairMask) !== 0) return true;
+  if ((((b.pairMask & 0x5555) << 1) & a.pairMask) !== 0) return true;
+  // Asymmetric RCM presence
+  if (((a.pairMask ^ b.pairMask) & 1) !== 0) return true;
+  return false;
+}
+
+/**
+ * Strict statutory & directional accounting guard.
+ * Guarantees that distinct GST/statutory/accounting ledgers such as:
+ * - "Electronic Credit Ledger CGST" vs "Input Tax Credit - CGST"
+ * - "Electronic Credit Ledger CGST" vs "Electronic Cash Ledger CGST"
+ * - "Input Tax Credit - CGST" vs "Input Tax Credit - SGST"
+ * - "CGST Input" vs "CGST Output"
+ * - "Interest Paid" vs "Interest Received"
+ * NEVER get flagged as duplicates.
+ */
+export function hasStatutoryOrNumericConflict(nameA: string, nameB: string): boolean {
+  return hasSignatureConflict(computeConflictSignature(nameA), computeConflictSignature(nameB));
+}
+
 /**
  * Computes similarity score [0..100] between two names.
  */
 export function computeNameSimilarity(nameA: string, nameB: string): number {
+  if (hasStatutoryOrNumericConflict(nameA, nameB)) return 0;
+
   const keyA = canonicalLedgerKey(nameA);
   const keyB = canonicalLedgerKey(nameB);
   if (!keyA || !keyB) return 0;
@@ -194,7 +278,7 @@ function buildUsageCountMaps(data: AppData): {
 /**
  * Audits Chart of Accounts and Party Masters for exact and fuzzy duplicate ledgers.
  */
-interface PreparedNameMeta {
+interface PreparedNameMeta extends ConflictSignature {
   key: string;
   tokJoined: string;
   sortedTokensKey: string;
@@ -202,14 +286,16 @@ interface PreparedNameMeta {
 }
 
 function prepareNameMeta(name: string): PreparedNameMeta {
+  const sig = computeConflictSignature(name);
   const key = canonicalLedgerKey(name);
   if (!key) {
-    return { key: '', tokJoined: '', sortedTokensKey: '', tokensLen: 0 };
+    return { ...sig, key: '', tokJoined: '', sortedTokensKey: '', tokensLen: 0 };
   }
   const tok = canonicalTokens(name);
   const tokJoined = tok.length > 0 ? tok.join('') : '';
   const sortedTokensKey = tok.length >= 2 ? [...tok].sort().join('|') : '';
   return {
+    ...sig,
     key,
     tokJoined,
     sortedTokensKey,
@@ -268,13 +354,14 @@ function lowerBoundGreater(arr: number[], target: number): number {
 }
 
 function collectFuzzyTrigramCandidates(
-  key: string,
+  baseMeta: PreparedNameMeta,
   trigramMap: Map<string, number[]>,
   outSet: Set<number>,
   minIdx: number,
   visitedFlags: Uint8Array,
   metas: PreparedNameMeta[]
 ) {
+  const key = baseMeta.key;
   const keyLen = key.length;
   if (keyLen < 7) return;
   const maxPossibleLen = Math.ceil(keyLen / 0.875);
@@ -289,7 +376,9 @@ function collectFuzzyTrigramCandidates(
     for (let b = start; b < len; b++) {
       const j = bucket[b];
       if (j <= minIdx || visitedFlags[j]) continue;
-      const candLen = metas[j].key.length;
+      const candMeta = metas[j];
+      if (hasSignatureConflict(baseMeta, candMeta)) continue;
+      const candLen = candMeta.key.length;
       const mx = keyLen > candLen ? keyLen : candLen;
       if (Math.abs(keyLen - candLen) <= Math.floor(mx * 0.125)) {
         outSet.add(j);
@@ -300,42 +389,41 @@ function collectFuzzyTrigramCandidates(
   if (numPos <= probeLimit) {
     for (let p = 0; p < numPos; p++) {
       const bucket = trigramMap.get(key.slice(p, p + 3));
-      if (bucket) scanBucket(bucket);
+      if (bucket && bucket.length > 1) scanBucket(bucket);
     }
     return;
   }
 
-  // Pick the 3*k + 1 rarest trigram positions without wrapper object allocations
+  // Pick the 3*k + 1 rarest trigram positions with >= 2 entries without wrapper object allocations
   const buckets: (number[] | undefined)[] = new Array(numPos);
   const lengths = new Int32Array(numPos);
   const order = new Int32Array(numPos);
   for (let p = 0; p < numPos; p++) {
     const bucket = trigramMap.get(key.slice(p, p + 3));
     buckets[p] = bucket;
-    lengths[p] = bucket && bucket.length > 1 ? bucket.length : 0;
+    lengths[p] = bucket && bucket.length > 1 ? bucket.length : 0x7fffffff;
     order[p] = p;
   }
-  // Partial selection sort for top probeLimit smallest buckets
+  // Partial selection sort for top probeLimit smallest buckets (>= 2 entries)
   for (let i = 0; i < probeLimit; i++) {
     let minPos = i;
     let minLen = lengths[order[i]];
-    if (minLen > 0) {
-      for (let j = i + 1; j < numPos; j++) {
-        const curLen = lengths[order[j]];
-        if (curLen < minLen) {
-          minLen = curLen;
-          minPos = j;
-          if (minLen === 0) break;
-        }
-      }
-      if (minPos !== i) {
-        const tmp = order[i];
-        order[i] = order[minPos];
-        order[minPos] = tmp;
+    for (let j = i + 1; j < numPos; j++) {
+      const curLen = lengths[order[j]];
+      if (curLen < minLen) {
+        minLen = curLen;
+        minPos = j;
+        if (minLen <= 2) break;
       }
     }
+    if (minLen === 0x7fffffff) break;
+    if (minPos !== i) {
+      const tmp = order[i];
+      order[i] = order[minPos];
+      order[minPos] = tmp;
+    }
     const bucket = buckets[order[i]];
-    if (bucket && lengths[order[i]] > 0) {
+    if (bucket) {
       scanBucket(bucket);
     }
   }
@@ -353,13 +441,15 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
   const accountClusters: DuplicateLedgerCluster[] = [];
 
   const accMetas = accounts.map(a => prepareNameMeta(a.name));
-  const accByCategory = new Map<string, number[]>();
+  const accByPartition = new Map<string, number[]>();
   for (let i = 0; i < accounts.length; i++) {
-    if (!accMetas[i].key) continue;
-    addToIndexBucket(accByCategory, accounts[i].category, i);
+    const m = accMetas[i];
+    if (!m.key) continue;
+    const partKey = `${accounts[i].category}\0${m.numTokensKey}\0${m.statMask}\0${m.gstKind}`;
+    addToIndexBucket(accByPartition, partKey, i);
   }
 
-  accByCategory.forEach(catIndices => {
+  accByPartition.forEach(catIndices => {
     if (catIndices.length < 2) return;
     const keyMap = new Map<string, number[]>();
     const tokJoinedMap = new Map<string, number[]>();
@@ -403,7 +493,7 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
         const sb = sortedTokMap.get(baseMeta.sortedTokensKey);
         if (sb) for (const j of sb) if (j > i && !visitedAccFlags[j]) candSet.add(j);
       }
-      collectFuzzyTrigramCandidates(baseMeta.key, trigramMap, candSet, i, visitedAccFlags, accMetas);
+      collectFuzzyTrigramCandidates(baseMeta, trigramMap, candSet, i, visitedAccFlags, accMetas);
 
       if (candSet.size === 0) continue;
       const sortedCands = Array.from(candSet).sort((a, b) => a - b);
@@ -412,6 +502,7 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
       for (let c = 0; c < sortedCands.length; c++) {
         const j = sortedCands[c];
         if (visitedAccFlags[j]) continue;
+        if (hasSignatureConflict(baseMeta, accMetas[j])) continue;
         const sim = computeSimilarityFromMeta(baseMeta, accMetas[j]);
         if (sim >= 88) {
           group.push({ idx: j, acc: accounts[j], score: sim });
@@ -471,33 +562,56 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
     const partyMetas = parties.map(p => prepareNameMeta(p.name));
     const partyGstins = parties.map(p => (p.gstin || '').toUpperCase().trim());
 
-    const keyMap = new Map<string, number[]>();
-    const tokJoinedMap = new Map<string, number[]>();
-    const sortedTokMap = new Map<string, number[]>();
     const gstinMap = new Map<string, number[]>();
-    const trigramMap = new Map<string, number[]>();
+    const partyBySig = new Map<string, number[]>();
+    const partySigKeys = new Array<string>(parties.length);
 
     for (let i = 0; i < parties.length; i++) {
       const m = partyMetas[i];
       if (m.key) {
-        addToIndexBucket(keyMap, m.key, i);
-        if (m.tokJoined) addToIndexBucket(tokJoinedMap, m.tokJoined, i);
-        if (m.tokensLen >= 2 && m.sortedTokensKey) addToIndexBucket(sortedTokMap, m.sortedTokensKey, i);
+        const sigKey = `${m.numTokensKey}\0${m.statMask}\0${m.gstKind}`;
+        partySigKeys[i] = sigKey;
+        addToIndexBucket(partyBySig, sigKey, i);
+      } else {
+        partySigKeys[i] = '';
+      }
+      if (partyGstins[i].length === 15) {
+        addToIndexBucket(gstinMap, partyGstins[i], i);
+      }
+    }
+
+    interface PartyNameIndexes {
+      keyMap: Map<string, number[]>;
+      tokJoinedMap: Map<string, number[]>;
+      sortedTokMap: Map<string, number[]>;
+      trigramMap: Map<string, number[]>;
+    }
+    const sigIndexCache = new Map<string, PartyNameIndexes>();
+    partyBySig.forEach((indices, sigKey) => {
+      if (indices.length < 2) return;
+      const keyMap = new Map<string, number[]>();
+      const tokJoinedMap = new Map<string, number[]>();
+      const sortedTokMap = new Map<string, number[]>();
+      const trigramMap = new Map<string, number[]>();
+      for (let k = 0; k < indices.length; k++) {
+        const idx = indices[k];
+        const m = partyMetas[idx];
+        addToIndexBucket(keyMap, m.key, idx);
+        if (m.tokJoined) addToIndexBucket(tokJoinedMap, m.tokJoined, idx);
+        if (m.tokensLen >= 2 && m.sortedTokensKey) addToIndexBucket(sortedTokMap, m.sortedTokensKey, idx);
         if (m.key.length >= 7) {
           const seenGrams = new Set<string>();
           for (let p = 0; p <= m.key.length - 3; p++) {
             const gram = m.key.slice(p, p + 3);
             if (!seenGrams.has(gram)) {
               seenGrams.add(gram);
-              addToIndexBucket(trigramMap, gram, i);
+              addToIndexBucket(trigramMap, gram, idx);
             }
           }
         }
       }
-      if (partyGstins[i].length === 15) {
-        addToIndexBucket(gstinMap, partyGstins[i], i);
-      }
-    }
+      sigIndexCache.set(sigKey, { keyMap, tokJoinedMap, sortedTokMap, trigramMap });
+    });
 
     const candSet = new Set<number>();
     for (let i = 0; i < parties.length; i++) {
@@ -514,18 +628,19 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
         const gb = gstinMap.get(baseGstin);
         if (gb) for (const j of gb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
       }
-      if (baseMeta.key) {
-        const kb = keyMap.get(baseMeta.key);
+      const sigIndexes = baseMeta.key ? sigIndexCache.get(partySigKeys[i]) : undefined;
+      if (sigIndexes) {
+        const kb = sigIndexes.keyMap.get(baseMeta.key);
         if (kb) for (const j of kb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
         if (baseMeta.tokJoined) {
-          const tb = tokJoinedMap.get(baseMeta.tokJoined);
+          const tb = sigIndexes.tokJoinedMap.get(baseMeta.tokJoined);
           if (tb) for (const j of tb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
         }
         if (baseMeta.tokensLen >= 2 && baseMeta.sortedTokensKey) {
-          const sb = sortedTokMap.get(baseMeta.sortedTokensKey);
+          const sb = sigIndexes.sortedTokMap.get(baseMeta.sortedTokensKey);
           if (sb) for (const j of sb) if (j > i && !visitedPartyFlags[j]) candSet.add(j);
         }
-        collectFuzzyTrigramCandidates(baseMeta.key, trigramMap, candSet, i, visitedPartyFlags, partyMetas);
+        collectFuzzyTrigramCandidates(baseMeta, sigIndexes.trigramMap, candSet, i, visitedPartyFlags, partyMetas);
       }
 
       if (candSet.size === 0) continue;
@@ -545,6 +660,11 @@ export function findDuplicateLedgersAndParties(data: AppData): DuplicateAuditRep
 
         // Do not falsely merge two parties with completely different valid 15-digit GSTINs
         if (!gstinMatch && hasValidBaseGstin && candGstin.length === 15 && candGstin !== baseGstin) {
+          continue;
+        }
+
+        // Do not falsely merge two parties with differing numeric tokens unless exact 15-digit GSTIN matches
+        if (!gstinMatch && hasSignatureConflict(baseMeta, partyMetas[j])) {
           continue;
         }
 
@@ -893,5 +1013,223 @@ export function mergeDuplicateLedgersAndParties(
     mergedAccountsCount: removedAccIds.size,
     mergedPartiesCount: removedPartyIds.size,
     relinkedEntriesCount
+  };
+}
+
+/**
+ * Built-in template ledger IDs seeded by `createDefaultChartOfAccounts()`.
+ * Core control accounts (`acc_debtors`, `acc_creditors`, `acc_inventory`) are protected when
+ * parties/items exist; unused zero-balance template ledgers can be safely identified & cleaned.
+ */
+export const DEFAULT_TEMPLATE_LEDGER_IDS = new Set<string>([
+  'acc_cash',
+  'acc_bank',
+  'acc_debtors',
+  'acc_inventory',
+  'acc_itc_cgst',
+  'acc_itc_sgst',
+  'acc_itc_igst',
+  'acc_security_deposit',
+  'acc_advance_staff',
+  'acc_prepaid_exp',
+  'acc_furniture',
+  'acc_computer_it',
+  'acc_machinery',
+  'acc_vehicle',
+  'acc_creditors',
+  'acc_gst_cgst',
+  'acc_gst_sgst',
+  'acc_gst_igst',
+  'acc_tds_payable',
+  'acc_epf_payable',
+  'acc_esi_payable',
+  'acc_tds_salary_payable',
+  'acc_pt_payable',
+  'acc_net_salary_payable',
+  'acc_outstanding_exp',
+  'acc_advance_cust',
+  'acc_unsecured_loan',
+  'acc_capital',
+  'acc_retained',
+  'acc_drawings',
+  'acc_sales',
+  'acc_services',
+  'acc_other_inc',
+  'acc_commission_rec',
+  'acc_freight_rec',
+  'acc_misc_income',
+  'acc_cogs',
+  'acc_freight_inward',
+  'acc_carriage_inward',
+  'acc_loading_unloading',
+  'acc_packing_material',
+  'acc_direct_wages',
+  'acc_factory_power',
+  'acc_factory_rent',
+  'acc_custom_clearing',
+  'acc_job_work',
+  'acc_machinery_maint',
+  'acc_raw_material',
+  'acc_transport_inward',
+  'acc_salary',
+  'acc_salary_basic',
+  'acc_hra',
+  'acc_conveyance',
+  'acc_special_allowance',
+  'acc_overtime',
+  'acc_staff_welfare',
+  'acc_bonus_incentive',
+  'acc_rent',
+  'acc_electric',
+  'acc_bank_chg',
+  'acc_software',
+  'acc_telephone_net',
+  'acc_printing_stationery',
+  'acc_postage_courier',
+  'acc_office_exp',
+  'acc_repairs_maint',
+  'acc_housekeeping',
+  'acc_travelling_exp',
+  'acc_fuel_petrol',
+  'acc_vehicle_maint',
+  'acc_freight_outward',
+  'acc_advertisement',
+  'acc_sales_commission',
+  'acc_discount_allowed',
+  'acc_bad_debts',
+  'acc_audit_legal',
+  'acc_insurance',
+  'acc_interest_paid',
+  'acc_depreciation',
+  'acc_rates_taxes',
+  'acc_late_fee_penalty',
+  'acc_donation_charity',
+  'acc_round_off',
+  'acc_suspense',
+]);
+
+const PROTECTED_CORE_CONTROL_IDS = new Set<string>([
+  'acc_debtors',
+  'acc_creditors',
+  'acc_inventory',
+]);
+
+export interface EmptySystemLedgerSuggestion {
+  account: Account;
+  reason: string;
+}
+
+export function buildReferencedAccountIdSet(data: AppData): Set<string> {
+  const used = new Set<string>();
+  const mark = (id?: string) => {
+    if (id) used.add(id);
+  };
+  (data.vouchers || []).forEach(v => {
+    mark(v.bankAccountId);
+    (v.entries || []).forEach(e => mark(e.accountId));
+  });
+  (data.invoices || []).forEach(inv => {
+    mark(inv.paymentAccountId);
+    mark(inv.primaryAccountId);
+    (inv.extraLedgerLines || []).forEach(l => mark(l.accountId));
+  });
+  (data.purchaseInvoices || []).forEach(pur => {
+    mark(pur.paymentAccountId);
+    mark(pur.primaryAccountId);
+    (pur.extraLedgerLines || []).forEach(l => mark(l.accountId));
+  });
+  (data.debitCreditNotes || []).forEach(n => {
+    mark(n.primaryAccountId);
+    (n.extraLedgerLines || []).forEach(l => mark(l.accountId));
+  });
+  (data.bankStatements || []).forEach(b => mark(b.allocatedAccountId));
+  (data.budgets || []).forEach(b => mark(b.accountId));
+  (data.accounts || []).forEach(a => mark(a.parentGroupId));
+  return used;
+}
+
+/**
+ * Finds built-in default template ledgers that have ₹0.00 opening balance and 0 references
+ * anywhere in vouchers, invoices, purchases, bank statements, or budgets.
+ */
+export function findEmptyDefaultSystemLedgers(
+  data: AppData,
+  extraProtectedAccountIds?: Set<string>
+): EmptySystemLedgerSuggestion[] {
+  const accounts = data.accounts || [];
+  if (accounts.length === 0) return [];
+  const referencedIds = buildReferencedAccountIdSet(data);
+
+  const nonDefaultBankExists = accounts.some(
+    a =>
+      a.id !== 'acc_bank' &&
+      ((a.mainGroup || '').toLowerCase().includes('bank') ||
+        (a.subCategory || '').toLowerCase().includes('bank'))
+  );
+  const nonDefaultCashExists = accounts.some(
+    a =>
+      a.id !== 'acc_cash' &&
+      ((a.mainGroup || '').toLowerCase().includes('cash') ||
+        (a.subCategory || '').toLowerCase().includes('cash'))
+  );
+  const hasImportedOrCustomLedgers = accounts.some(a => !DEFAULT_TEMPLATE_LEDGER_IDS.has(a.id));
+
+  const suggestions: EmptySystemLedgerSuggestion[] = [];
+  for (const acc of accounts) {
+    if (!DEFAULT_TEMPLATE_LEDGER_IDS.has(acc.id)) continue;
+    if (PROTECTED_CORE_CONTROL_IDS.has(acc.id)) continue;
+    if (extraProtectedAccountIds?.has(acc.id)) continue;
+    if (Math.abs(acc.openingBalance || 0) >= 0.005) continue;
+    if (referencedIds.has(acc.id)) continue;
+
+    // Keep default Cash in Hand if no custom/imported Cash ledger exists yet
+    if (acc.id === 'acc_cash' && !nonDefaultCashExists) continue;
+    // Keep default Bank Account only if user has zero other accounts at all
+    if (acc.id === 'acc_bank' && !nonDefaultBankExists && !hasImportedOrCustomLedgers) continue;
+
+    suggestions.push({
+      account: acc,
+      reason:
+        acc.id === 'acc_bank' && nonDefaultBankExists
+          ? 'Unused ₹0.00 default bank ledger (company has active bank account)'
+          : 'Unused ₹0.00 default template ledger with 0 transactions',
+    });
+  }
+  return suggestions;
+}
+
+/**
+ * Safely removes only explicitly specified (or verified unused ₹0.00) default system ledgers.
+ */
+export function pruneEmptySystemLedgers(
+  data: AppData,
+  accountIds?: string[],
+  extraProtectedAccountIds?: Set<string>
+): { updatedData: AppData; removedCount: number; removedNames: string[] } {
+  const candidates = findEmptyDefaultSystemLedgers(data, extraProtectedAccountIds);
+  const candidateMap = new Map(candidates.map(c => [c.account.id, c.account]));
+  const targetIds = new Set<string>(
+    accountIds && accountIds.length > 0
+      ? accountIds.filter(id => candidateMap.has(id))
+      : candidates.map(c => c.account.id)
+  );
+  if (targetIds.size === 0) {
+    return { updatedData: data, removedCount: 0, removedNames: [] };
+  }
+  const removedNames: string[] = [];
+  const nextAccounts = (data.accounts || []).filter(acc => {
+    if (targetIds.has(acc.id)) {
+      removedNames.push(acc.name);
+      return false;
+    }
+    return true;
+  });
+  return {
+    updatedData: {
+      ...data,
+      accounts: nextAccounts,
+    },
+    removedCount: removedNames.length,
+    removedNames,
   };
 }

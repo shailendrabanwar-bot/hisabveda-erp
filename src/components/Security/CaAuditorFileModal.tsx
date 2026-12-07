@@ -114,24 +114,24 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-2xl max-h-[92vh] text-[var(--text-primary)] shadow-2xl flex flex-col overflow-hidden animate-fadeIn my-auto">
+    <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl sm:rounded-3xl w-[95vw] sm:w-full max-w-2xl max-h-[90vh] mx-auto box-border text-[var(--text-primary)] shadow-2xl flex flex-col overflow-hidden animate-fadeIn my-auto">
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl hv-pill-indigo border shrink-0">
+        <div className="p-4 sm:px-6 sm:py-4 hv-elevated border-b border-[var(--border-primary)] flex items-start sm:items-center justify-between gap-3 shrink-0 flex-wrap">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2 sm:p-2.5 rounded-2xl hv-pill-indigo border shrink-0">
               <Eye className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)]">
+                <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] leading-snug break-words">
                   {isHindi ? 'CA / ऑडिटर क्लाइंट डेटाबेस लोडर' : 'CA / Auditor Read-Only Viewer'}
                 </h2>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-emerald border uppercase whitespace-nowrap shrink-0">
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-emerald border uppercase whitespace-normal text-center">
                   {isHindi ? 'कोई लाइसेंस कुंजी आवश्यक नहीं' : 'No License Key Required'}
                 </span>
               </div>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug break-words">
                 {isHindi
                   ? 'क्लाइंट की .hvbackup या डेटाबेस फ़ाइल सुरक्षित रीड-ओनली मोड में खोलें'
                   : 'Open any client .hvbackup archive or database .json safely with all edits locked'}
@@ -143,7 +143,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded-xl hv-surface border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)] text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-xl hv-surface border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)] text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
               <span>{hasLoadedClientFile ? (isHindi ? 'बंद करें' : 'Close') : (isHindi ? 'वापस जाएं' : 'Back')}</span>
@@ -152,7 +152,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1 box-border">
           {/* Security Guarantee Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
             <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex items-start gap-2">
@@ -225,7 +225,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
                 e.stopPropagation();
                 fileInputRef.current?.click();
               }}
-              className="mt-3.5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer whitespace-nowrap shrink-0"
+              className="mt-3.5 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer whitespace-normal text-center leading-snug break-words"
             >
               <FolderOpen className="w-4 h-4 shrink-0" />
               <span>{isHindi ? 'फ़ाइल ब्राउज़ करें (.hvbackup / .json)' : 'Browse Client File (.hvbackup / .json)'}</span>
@@ -297,7 +297,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmOpen}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-extrabold shadow-lg shadow-emerald-600/25 flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-extrabold shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 cursor-pointer whitespace-normal text-center leading-snug break-words"
                 >
                   <Eye className="w-4 h-4 shrink-0" />
                   <span>{isHindi ? 'रीड-ओनली ऑडिटर मोड में खोलें' : 'Open Client Books in Read-Only Auditor Mode'}</span>

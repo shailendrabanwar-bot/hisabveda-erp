@@ -28,6 +28,7 @@ import {
   isFixedAssetLedger,
   isNonCurrentLiabilityLedger,
   mergeAccountsWithBalancesMap,
+  resolveBalanceSheetSide,
   resolvePurchaseBillSettlement,
   resolveSalesInvoiceSettlement,
 } from './accounting';
@@ -1557,15 +1558,16 @@ export async function buildCaAuditPackZip(
     ];
     const rows: (string | number)[][] = [];
 
-    const equityAccounts = allAccounts.filter((a) => effCat(a) === 'EQUITY');
-    const liabilityAccounts = allAccounts.filter((a) => effCat(a) === 'LIABILITY');
-    const assetAccounts = allAccounts.filter((a) => effCat(a) === 'ASSET');
+    const bsSideOf = (a: Account) => resolveBalanceSheetSide(a, balancesMap.get(a.id), groups);
+    const equityAccounts = allAccounts.filter((a) => bsSideOf(a) === 'EQUITY');
+    const liabilityAccounts = allAccounts.filter((a) => bsSideOf(a) === 'LIABILITY');
+    const assetAccounts = allAccounts.filter((a) => bsSideOf(a) === 'ASSET');
 
     let totalLiabilitiesSide = 0;
     let totalAssetsSide = 0;
 
     for (const acc of equityAccounts) {
-      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc)));
+      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), 'EQUITY'));
       if (Math.abs(amt) < 0.005) continue;
       totalLiabilitiesSide += amt;
       rows.push([
@@ -1590,7 +1592,7 @@ export async function buildCaAuditPackZip(
     ]);
 
     for (const acc of liabilityAccounts) {
-      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc)));
+      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), 'LIABILITY'));
       if (Math.abs(amt) < 0.005) continue;
       totalLiabilitiesSide += amt;
       const major = isNonCurrentLiabilityLedger(acc, groups)
@@ -1609,7 +1611,7 @@ export async function buildCaAuditPackZip(
 
     for (const acc of assetAccounts) {
       if (isEffectiveStockOpeningAccount(acc, filteredData)) continue;
-      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), effCat(acc)));
+      const amt = round2(getSignedLedgerAmount(balancesMap.get(acc.id), 'ASSET'));
       if (Math.abs(amt) < 0.005) continue;
       totalAssetsSide += amt;
       const major = isFixedAssetLedger(acc, groups) ? 'Fixed Assets' : 'Current Assets';

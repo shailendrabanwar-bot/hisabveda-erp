@@ -7,7 +7,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   const isElectronBuild = process.env.VITE_ELECTRON_BUILD === 'true';
-  let pkgVersion = '2.4.7';
+  let pkgVersion = '2.4.24';
   try {
     const pkgRaw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
     const parsedPkg = JSON.parse(pkgRaw);

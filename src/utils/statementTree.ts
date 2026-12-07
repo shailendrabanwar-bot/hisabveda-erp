@@ -7,6 +7,7 @@ import {
   isEffectiveStockOpeningAccount,
   isFixedAssetLedger,
   isNonCurrentLiabilityLedger,
+  resolveBalanceSheetSide,
 } from './accounting';
 
 export interface AccountingAmounts {
@@ -353,6 +354,7 @@ export function buildSubGroupHierarchy(
   options?: {
     primaryGroupLabel?: string;
     includeZero?: boolean;
+    balanceSheetMode?: boolean;
   }
 ): HierarchySubGroupNode[] {
   const accountById = new Map<string, Account>(accounts.map((a) => [a.id, a]));
@@ -402,10 +404,13 @@ export function buildSubGroupHierarchy(
     if (acc.isGroup || attachedAsChildIds.has(acc.id)) continue;
     const effCat = getEffectiveAccountCategory(acc, data.accountGroups);
     const bal = balancesMap.get(acc.id);
-    const amounts = buildLedgerAmounts(acc, bal, effCat);
+    const displayCat = options?.balanceSheetMode
+      ? (resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCat)
+      : effCat;
+    const amounts = buildLedgerAmounts(acc, bal, displayCat);
     if (!options?.includeZero && !isNonZeroAmounts(amounts)) continue;
 
-    const meta = resolveAccountGroupMeta(acc, effCat, data.accountGroups, groupIndex);
+    const meta = resolveAccountGroupMeta(acc, displayCat, data.accountGroups, groupIndex);
     const subGroupName = meta.subGroupName;
     const parentGroupName = options?.primaryGroupLabel || meta.primaryGroupName;
 
@@ -414,7 +419,11 @@ export function buildSubGroupHierarchy(
     const childAccs = childAccountsByParentId.get(acc.id) || [];
     for (const cAcc of childAccs) {
       const cEffCat = getEffectiveAccountCategory(cAcc, data.accountGroups);
-      const cAmounts = buildLedgerAmounts(cAcc, balancesMap.get(cAcc.id), cEffCat);
+      const cBal = balancesMap.get(cAcc.id);
+      const cDisplayCat = options?.balanceSheetMode
+        ? (resolveBalanceSheetSide(cAcc, cBal, data.accountGroups) || cEffCat)
+        : cEffCat;
+      const cAmounts = buildLedgerAmounts(cAcc, cBal, cDisplayCat);
       if (options?.includeZero || isNonZeroAmounts(cAmounts)) {
         children.push({
           id: cAcc.id,
@@ -482,7 +491,7 @@ export function buildPrimaryGroupHierarchy(
   data: AppData,
   balancesMap: Map<string, AccountBalance>,
   partyMap: Map<string, HierarchyChildNode>,
-  options?: { includeZero?: boolean }
+  options?: { includeZero?: boolean; balanceSheetMode?: boolean }
 ): HierarchyPrimaryGroupNode[] {
   const subGroups = buildSubGroupHierarchy(accounts, data, balancesMap, partyMap, options);
   const primaryMap = new Map<string, HierarchyPrimaryGroupNode>();
@@ -490,7 +499,10 @@ export function buildPrimaryGroupHierarchy(
   for (const sg of subGroups) {
     const firstLedger = sg.ledgers[0]?.account;
     const cat = firstLedger
-      ? getEffectiveAccountCategory(firstLedger, data.accountGroups)
+      ? (options?.balanceSheetMode
+          ? (resolveBalanceSheetSide(firstLedger, balancesMap.get(firstLedger.id), data.accountGroups) ||
+             getEffectiveAccountCategory(firstLedger, data.accountGroups))
+          : getEffectiveAccountCategory(firstLedger, data.accountGroups))
       : 'ASSET';
     const key = sg.parentGroupName || sg.name;
     if (!primaryMap.has(key)) {
@@ -648,15 +660,17 @@ export function exportFinancialStatementExcel(params: {
   const effCatOf = (acc: Account) => getEffectiveAccountCategory(acc, data.accountGroups);
 
   if (reportType === 'BS') {
+    const bsSideOf = (a: Account) => resolveBalanceSheetSide(a, balancesMap.get(a.id), data.accountGroups);
     const assetAccs = allMergedAccounts.filter(
-      (a) => effCatOf(a) === 'ASSET' && !isEffectiveStockOpeningAccount(a, data)
+      (a) => bsSideOf(a) === 'ASSET' && !isEffectiveStockOpeningAccount(a, data)
     );
-    const liabEqAccs = allMergedAccounts.filter(
-      (a) => effCatOf(a) === 'LIABILITY' || effCatOf(a) === 'EQUITY'
-    );
+    const liabEqAccs = allMergedAccounts.filter((a) => {
+      const side = bsSideOf(a);
+      return side === 'LIABILITY' || side === 'EQUITY';
+    });
 
-    const assetGroups = buildPrimaryGroupHierarchy(assetAccs, data, balancesMap, partyMap);
-    const liabEqGroups = buildPrimaryGroupHierarchy(liabEqAccs, data, balancesMap, partyMap);
+    const assetGroups = buildPrimaryGroupHierarchy(assetAccs, data, balancesMap, partyMap, { balanceSheetMode: true });
+    const liabEqGroups = buildPrimaryGroupHierarchy(liabEqAccs, data, balancesMap, partyMap, { balanceSheetMode: true });
 
     const bsRows: any[][] = [
       [`${data.company.name} — Balance Sheet Statement (Tally Hierarchy)`],

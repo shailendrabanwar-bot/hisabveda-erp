@@ -72,7 +72,8 @@ import {
 } from './utils/fiscalYear';
 import {
   findDuplicateLedgersAndParties,
-  mergeDuplicateLedgersAndParties
+  mergeDuplicateLedgersAndParties,
+  pruneEmptySystemLedgers
 } from './utils/ledgerDeduplicator';
 import { TallyImportCommitPayload, TallyLastImportBatch } from './utils/tallyXmlImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/multiSoftwareImporter';
@@ -4388,10 +4389,18 @@ export default function App() {
         }
       });
 
+      // Clean Tally Import: safely remove only verified unused ₹0.00 default template ledgers
+      let prunedEmptyCount = 0;
+      if (cleanPayload.pruneEmptyAccountIds && cleanPayload.pruneEmptyAccountIds.length > 0) {
+        const pruneRes = pruneEmptySystemLedgers(updated, cleanPayload.pruneEmptyAccountIds);
+        updated = pruneRes.updatedData;
+        prunedEmptyCount = pruneRes.removedCount;
+      }
+
       const audited = logAuditAction(
         updated,
         'ERP XML Data Imported',
-        `Imported ERP XML (${batchRecord.fileName}): ${cleanPayload.parties.length} Parties, ${cleanPayload.accounts.length} Ledgers, ${cleanPayload.items.length} Items, ${cleanPayload.invoices.length} Sales Bills, ${cleanPayload.purchaseInvoices.length} Purchase Bills, ${cleanPayload.vouchers.length} Vouchers, ${cleanPayload.debitCreditNotes.length} Debit/Credit Notes.`
+        `Imported ERP XML (${batchRecord.fileName}): ${cleanPayload.parties.length} Parties, ${cleanPayload.accounts.length} Ledgers, ${cleanPayload.items.length} Items, ${cleanPayload.invoices.length} Sales Bills, ${cleanPayload.purchaseInvoices.length} Purchase Bills, ${cleanPayload.vouchers.length} Vouchers, ${cleanPayload.debitCreditNotes.length} Debit/Credit Notes.${prunedEmptyCount > 0 ? ` Cleaned ${prunedEmptyCount} empty ₹0 default template ledgers.` : ''}`
       );
       saveAppData(audited, sessionUser?.id);
       return audited;
@@ -4606,6 +4615,31 @@ export default function App() {
       mergedPartiesCount: res.mergedPartiesCount,
       relinkedEntriesCount: res.relinkedEntriesCount
     };
+  };
+
+  // Handler: Clean up verified unused ₹0.00 default system ledgers (explicitly approved by user)
+  const handlePruneEmptySystemLedgers = (accountIds?: string[]) => {
+    if (!requirePermission(rbac.canBulkReclassify || rbac.canDeleteRecords, 'खाली डिफ़ॉल्ट लेज़र हटाना', 'remove unused empty default ledgers')) {
+      return { removedCount: 0 };
+    }
+    const res = pruneEmptySystemLedgers(data, accountIds);
+    if (res.removedCount === 0) {
+      return { removedCount: 0 };
+    }
+    const audited = logAuditAction(
+      res.updatedData,
+      'Unused Default Ledgers Cleaned',
+      `Removed ${res.removedCount} zero-balance unused default template ledger(s): ${res.removedNames.slice(0, 8).join(', ')}${res.removedNames.length > 8 ? '...' : ''}.`
+    );
+    setData(audited);
+    saveAppData(audited, sessionUser?.id);
+    setToastMessage(
+      isHindi
+        ? `🧹 ${res.removedCount} खाली डिफ़ॉल्ट सिस्टम लेज़र सुरक्षित रूप से हटाए गए!`
+        : `🧹 Removed ${res.removedCount} unused ₹0.00 default system ledger(s) cleanly!`
+    );
+    setTimeout(() => setToastMessage(null), 4500);
+    return { removedCount: res.removedCount };
   };
 
   // Handler: Import Data from External Software (Vyapar, Busy, Marg, Zoho Books, QuickBooks, Excel/CSV)
@@ -5102,7 +5136,6 @@ export default function App() {
     activeTab === 'mis-reports' ||
     activeTab === 'ca-audit' ||
     activeTab === 'tax' ||
-    activeTab === 'reconciliation' ||
     activeTab === 'payroll' ||
     activeTab === 'budgeting' ||
     activeTab === 'audit' ||
@@ -5135,13 +5168,13 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             {caWorkspaces.length > 1 && (
               <select
                 value={caSelectedWorkspaceId}
                 onChange={(e) => applyCaWorkspaceSelection(caWorkspaces, e.target.value)}
                 aria-label="Select client workspace"
-                className="bg-amber-900/90 border border-amber-600/70 text-amber-50 rounded-lg px-2.5 py-1 text-[11px] font-bold outline-none max-w-[220px]"
+                className="bg-amber-900/90 border border-amber-600/70 text-amber-50 rounded-lg px-2.5 py-1 text-[11px] font-bold outline-none max-w-full sm:max-w-[220px]"
               >
                 {caWorkspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
@@ -5153,7 +5186,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowCaAuditorFileModal(true)}
-              className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-normal text-center leading-snug"
             >
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'दूसरी क्लाइंट फ़ाइल खोलें' : 'Load Client File (.hvbackup / .json)'}</span>
@@ -5161,7 +5194,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleExitCaAuditorMode}
-              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer whitespace-normal text-center leading-snug"
             >
               <X className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'ऑडिटर मोड बंद करें' : 'Exit Auditor Mode'}</span>
@@ -5280,6 +5313,7 @@ export default function App() {
         onOpenCustomerPortal={
           !isDesktopRuntime ? openCustomerPortalView : undefined
         }
+        onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
       />
 
       {/* GitHub Releases Auto-Update Notification Banner */}
@@ -5329,7 +5363,7 @@ export default function App() {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             {desktopUpdateState.downloaded ? (
               <button
                 type="button"
@@ -5495,9 +5529,9 @@ export default function App() {
       {/* Forced-Lock Alert Banner */}
       {isLicenseHardLocked && (
         <div
-          className="bg-rose-700 text-white hv-keep-white px-4 py-2 text-xs font-bold flex items-center justify-between gap-2 shadow shrink-0"
+          className="bg-rose-700 text-white hv-keep-white px-3 sm:px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 shadow shrink-0"
         >
-          <span>
+          <span className="min-w-0 flex-1 leading-snug break-words">
             {trialStatus.vaultTampered
               ? (isHindi
                   ? '🚨 सिक्योरिटी अलर्ट: स्थानीय लाइसेंस वॉल्ट या Ed25519 हस्ताक्षर सत्यापन विफल! वैध सर्टिफिकेट दर्ज करें।'
@@ -5520,7 +5554,7 @@ export default function App() {
           </span>
           <button
             onClick={() => setShowLicenseModal(true)}
-            className="bg-white text-slate-900 px-3 py-1 rounded-lg text-[11px] font-extrabold hover:bg-slate-100 shadow transition shrink-0"
+            className="bg-white text-slate-900 px-3 py-1 rounded-lg text-[11px] font-extrabold hover:bg-slate-100 shadow transition shrink-0 whitespace-normal text-center"
           >
             {isHindi ? 'लाइसेंस एक्टिवेट करें' : 'Activate License'}
           </button>
@@ -5566,7 +5600,7 @@ export default function App() {
 
         {/* Main Content Area */}
         <main 
-          className={`flex-1 min-h-0 flex flex-col overscroll-contain bg-[var(--bg-canvas)] touch-pan-y ${
+          className={`flex-1 min-h-0 min-w-0 w-full max-w-full overflow-x-hidden flex flex-col overscroll-contain bg-[var(--bg-canvas)] touch-pan-y ${
             isTableLockedView
               ? 'overflow-y-auto md:overflow-hidden pb-24 md:pb-0'
               : 'overflow-y-auto pb-28 md:pb-16'
@@ -5880,6 +5914,7 @@ export default function App() {
                   onAddGroup={handleAddAccountGroup}
                   onDeleteGroup={handleDeleteAccountGroup}
                   onMergeDuplicateLedgers={!rbac.isReadOnly ? handleMergeDuplicateLedgers : undefined}
+                  onPruneEmptySystemLedgers={!rbac.isReadOnly ? handlePruneEmptySystemLedgers : undefined}
                 />
               )}
             </>
@@ -6427,8 +6462,8 @@ export default function App() {
 
       {/* Reset Confirmation Modal */}
       {showResetModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl max-w-md w-full p-6 text-[var(--text-primary)] space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl w-[95vw] sm:w-full max-w-md mx-auto max-h-[90vh] overflow-y-auto p-4 sm:p-6 text-[var(--text-primary)] space-y-4 shadow-2xl box-border">
             <div className="flex items-center gap-3 text-rose-500">
               <div className="p-2.5 hv-pill-rose border rounded-xl">
                 <RotateCcw className="w-6 h-6" />
