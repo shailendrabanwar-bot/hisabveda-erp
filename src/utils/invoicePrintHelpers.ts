@@ -46,6 +46,15 @@ export interface BankRemittanceInfo {
   hasUpiId: boolean;
 }
 
+export function escapePrintHtml(val?: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function formatCompanyFullAddress(company?: Partial<CompanyDetails> | null): string {
   if (!company) return '';
   const base = (company.address || '').trim();
@@ -73,6 +82,53 @@ export function formatCompanyFullAddress(company?: Partial<CompanyDetails> | nul
   }
 
   return parts.join(', ');
+}
+
+export function formatCompanyContactParts(
+  company?: Partial<CompanyDetails> | null,
+  options?: { compact?: boolean }
+): string[] {
+  if (!company) return [];
+  const compact = Boolean(options?.compact);
+  const parts: string[] = [];
+
+  const phone = (company.phone || '').trim();
+  const alt = (company.alternatePhone || '').trim();
+  const wa = (company.whatsappNumber || '').trim();
+  const email = (company.email || '').trim();
+  const website = (company.website || '').trim();
+
+  if (phone) {
+    parts.push(`${compact ? 'Ph' : 'Mobile'}: ${phone}`);
+  }
+
+  if (alt && alt !== phone && wa && wa !== phone && wa === alt) {
+    parts.push(`${compact ? 'Alt/WA' : 'Alt / WhatsApp'}: ${alt}`);
+  } else {
+    if (alt && alt !== phone) {
+      parts.push(`${compact ? 'Alt' : 'Alt. Phone'}: ${alt}`);
+    }
+    if (wa && wa !== phone && wa !== alt) {
+      parts.push(`${compact ? 'WA' : 'WhatsApp'}: ${wa}`);
+    }
+  }
+
+  if (email) {
+    parts.push(`${compact ? 'Email' : 'Email'}: ${email}`);
+  }
+  if (website) {
+    parts.push(`${compact ? 'Web' : 'Website'}: ${website}`);
+  }
+
+  return parts;
+}
+
+export function formatCompanyContactLine(
+  company?: Partial<CompanyDetails> | null,
+  separator = ' · ',
+  options?: { compact?: boolean }
+): string {
+  return formatCompanyContactParts(company, options).join(separator);
 }
 
 export function formatCompanyStateLabel(company?: Partial<CompanyDetails> | null): string {

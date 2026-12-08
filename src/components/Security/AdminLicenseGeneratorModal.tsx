@@ -19,7 +19,9 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Users,
 } from 'lucide-react';
+import { VerifiedLeadsLogPanel } from './VerifiedLeadsLogPanel';
 import { LicenseEdition, LicenseValidity } from '../../types';
 import {
   base64ToBytes,
@@ -148,6 +150,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   // Generated result + copy feedback
   const [generated, setGenerated] = useState<GeneratedLicenseBundle | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'cert' | 'code' | 'msg' | null>(null);
+  const [modalTab, setModalTab] = useState<'generator' | 'leads'>('generator');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -435,8 +438,46 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
           </div>
         </div>
 
+        {/* Modal Mode Tabs (Web Super Admin Only) */}
+        <div className="px-5 sm:px-6 pt-3 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setModalTab('generator')}
+            className={`px-3.5 py-2 text-xs font-extrabold border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+              modalTab === 'generator'
+                ? 'border-indigo-500 text-indigo-500'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Generate License</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('leads')}
+            className={`px-3.5 py-2 text-xs font-extrabold border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+              modalTab === 'leads'
+                ? 'border-emerald-500 text-emerald-500'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Verified Leads Log</span>
+          </button>
+        </div>
+
         <div className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-          {!unlockedKeyPair ? (
+          {modalTab === 'leads' ? (
+            <VerifiedLeadsLogPanel
+              onIssueLicenseForLead={(lead) => {
+                setHwidInput((lead.machineId || '').toUpperCase());
+                setOwnerName(lead.businessName || lead.fullName);
+                setWhatsappNumber(`91${lead.phone}`);
+                setFormError('');
+                setModalTab('generator');
+              }}
+            />
+          ) : !unlockedKeyPair ? (
             /* STEP 1: STRICT PRIVATE KEY UNLOCK GATE */
             <form onSubmit={handleUnlock} className="space-y-4">
               <div className="hv-pill-amber border rounded-2xl p-4 text-xs space-y-1.5">

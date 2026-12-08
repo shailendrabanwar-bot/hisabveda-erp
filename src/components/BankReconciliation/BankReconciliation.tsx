@@ -43,6 +43,7 @@ import { getFinancialYearRange, isDateInFinancialYear, isStrictBankLedger } from
 import { BankStatementImportUtility } from './BankStatementImportUtility';
 import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PrintConfigPanel, getPaperPaddingClass, getPaperWidthClass } from '../Common/PrintConfigPanel';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -1706,7 +1707,12 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               <img src={data.company.logoUrl} alt={data.company.name} className="max-h-12 mx-auto mb-2 object-contain" />
             )}
             <h2 className="text-xl font-extrabold uppercase tracking-wide">{data.company.name || 'Company Name'}</h2>
-            <p className="text-xs text-slate-600">{data.company.address} {data.company.gstin ? `| GSTIN: ${data.company.gstin}` : ''}</p>
+            <p className="text-xs text-slate-600">
+              {formatCompanyFullAddress(data.company) || data.company.address} {data.company.gstin ? `| GSTIN: ${data.company.gstin}` : ''}
+            </p>
+            {formatCompanyContactLine(data.company, ' | ') && (
+              <p className="text-[11px] text-slate-500 mt-0.5">{formatCompanyContactLine(data.company, ' | ')}</p>
+            )}
             <h3 className="text-base font-bold text-indigo-900 mt-2">
               {isHindi ? 'बैंक समाधान विवरण (Bank Reconciliation Statement)' : 'BANK RECONCILIATION STATEMENT (BRS)'}
             </h3>

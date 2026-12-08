@@ -19,6 +19,8 @@ import { TallyImportCommitPayload } from '../../utils/tallyXmlImporter';
 interface FirstTimeCompanyWizardProps {
   data: AppData;
   isHindi: boolean;
+  prefillBusinessName?: string;
+  prefillPhone?: string;
   onCompleteCreateCompany: (company: CompanyDetails) => void;
   onImportTallyData: (payload: TallyImportCommitPayload) => void;
 }
@@ -32,13 +34,25 @@ const FY_PRESET_OPTIONS = [
 export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   data,
   isHindi,
+  prefillBusinessName = '',
+  prefillPhone = '',
   onCompleteCreateCompany,
   onImportTallyData,
 }) => {
   const [name, setName] = useState(
-    data.company?.name && data.company.name !== 'My Business' ? data.company.name : ''
+    data.company?.name && data.company.name !== 'My Business'
+      ? data.company.name
+      : prefillBusinessName.trim()
   );
   const [gstin, setGstin] = useState(data.company?.gstin || '');
+  const [phone, setPhone] = useState(data.company?.phone || prefillPhone.trim());
+  const [alternatePhone, setAlternatePhone] = useState(data.company?.alternatePhone || '');
+  const [whatsappNumber, setWhatsappNumber] = useState(data.company?.whatsappNumber || '');
+  const [email, setEmail] = useState(data.company?.email || '');
+  const [website, setWebsite] = useState(data.company?.website || '');
+  const [address, setAddress] = useState(data.company?.address || '');
+  const [city, setCity] = useState(data.company?.city || '');
+  const [pincode, setPincode] = useState(data.company?.pincode || '');
   const [stateCode, setStateCode] = useState(data.company?.stateCode || '23');
   const [stateName, setStateName] = useState(
     data.company?.state || INDIAN_STATE_CODES[data.company?.stateCode || '23'] || 'Madhya Pradesh'
@@ -102,6 +116,14 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       name: trimmedName,
       gstin: cleanGstin,
       pan: effectivePan,
+      phone: phone.trim(),
+      alternatePhone: alternatePhone.trim(),
+      whatsappNumber: whatsappNumber.trim() || alternatePhone.trim(),
+      email: email.trim(),
+      website: website.trim(),
+      address: address.trim(),
+      city: city.trim(),
+      pincode: pincode.trim(),
       state: stateName.trim() || INDIAN_STATE_CODES[stateCode] || 'Madhya Pradesh',
       stateCode: stateCode.trim() || '23',
       financialYearStart: financialYearStart || '2026-04-01',
@@ -124,6 +146,14 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       companyInfo: {
         ...(payload.companyInfo || {}),
         name: payload.companyInfo?.name || name.trim() || 'Imported Company',
+        phone: payload.companyInfo?.phone || phone.trim(),
+        alternatePhone: payload.companyInfo?.alternatePhone || alternatePhone.trim(),
+        whatsappNumber: payload.companyInfo?.whatsappNumber || whatsappNumber.trim(),
+        email: payload.companyInfo?.email || email.trim(),
+        website: payload.companyInfo?.website || website.trim(),
+        address: payload.companyInfo?.address || address.trim(),
+        city: payload.companyInfo?.city || city.trim(),
+        pincode: payload.companyInfo?.pincode || pincode.trim(),
         businessType,
         financialYearStart: payload.companyInfo?.financialYearStart || financialYearStart,
         booksBeginningFrom: payload.companyInfo?.booksBeginningFrom || financialYearStart,
@@ -193,7 +223,7 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
             />
           </div>
 
-          {/* GSTIN + State + FY */}
+          {/* GSTIN + State */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
@@ -230,6 +260,111 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Contact & Address Details */}
+          <div className="space-y-3.5 p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-primary)]">
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              {isHindi ? 'संपर्क एवं पता विवरण (इनवॉइस व रिपोर्ट हेडर के लिए)' : 'Contact & Registered Address (For Invoices & Print Headers)'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'मोबाइल नंबर (Primary Phone)' : 'Mobile Number (Primary Phone)'}
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'वैकल्पिक फोन / WhatsApp नंबर' : 'Alternate Phone / WhatsApp Number'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="tel"
+                    value={alternatePhone}
+                    onChange={(e) => setAlternatePhone(e.target.value)}
+                    placeholder={isHindi ? 'वैकल्पिक फोन' : 'Alt. Phone'}
+                    className="w-full hv-input border focus:border-indigo-500 rounded-xl px-2.5 py-2 text-xs font-mono outline-none"
+                  />
+                  <input
+                    type="tel"
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder={isHindi ? 'WhatsApp नं.' : 'WhatsApp No.'}
+                    className="w-full hv-input border focus:border-indigo-500 rounded-xl px-2.5 py-2 text-xs font-mono outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'ईमेल आईडी (Email ID)' : 'Email ID'}
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="billing@yourcompany.com"
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'वेबसाइट (Website)' : 'Website'}
+                </label>
+                <input
+                  type="text"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://www.yourcompany.com"
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-6">
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'पूरा पता (Full Address)' : 'Full Address'}
+                </label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder={isHindi ? 'दुकान / ऑफिस / बिल्डिंग का पता' : 'Shop, building, street, industrial area...'}
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'शहर (City)' : 'City'}
+                </label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="e.g. Bhopal"
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                  {isHindi ? 'पिन कोड (Pincode)' : 'Pincode'}
+                </label>
+                <input
+                  type="text"
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value)}
+                  placeholder="462047"
+                  maxLength={10}
+                  className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+                />
+              </div>
             </div>
           </div>
 

@@ -98,6 +98,7 @@ import { APP_VERSION, GITHUB_RELEASES_LATEST_PAGE_URL } from '../../utils/versio
 import { SnaLogo } from '../SnaLogo';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { UpgradePlanModal } from './UpgradePlanModal';
+import { VerifiedLeadsLogPanel } from '../Security/VerifiedLeadsLogPanel';
 
 interface CustomerDashboardProps {
   firebaseUser: FirebaseUser;
@@ -2584,6 +2585,21 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {/* Super Admin Only: Verified Mobile OTP Leads Log */}
+                  <VerifiedLeadsLogPanel
+                    compact
+                    onIssueLicenseForLead={
+                      canOpenAdminLicenseGenerator && onOpenAdminLicenseGenerator
+                        ? (lead) =>
+                            onOpenAdminLicenseGenerator({
+                              hwid: lead.machineId,
+                              ownerName: lead.businessName || lead.fullName,
+                              whatsapp: `91${lead.phone}`,
+                            })
+                        : undefined
+                    }
+                  />
 
                   {/* HWID Transfer Requests */}
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">

@@ -94,8 +94,12 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   const [activeTab, setActiveTab] = useState<'trial' | 'activate' | 'request'>(() =>
     canStartFreeTrial && !initialKey ? 'trial' : 'activate'
   );
-  const [trialBusinessName, setTrialBusinessName] = useState(initialOwnerName || '');
-  const [trialMobile, setTrialMobile] = useState('');
+  const [trialBusinessName, setTrialBusinessName] = useState(
+    initialOwnerName || (data.company?.name && data.company.name !== 'My Business' ? data.company.name : '')
+  );
+  const [trialMobile, setTrialMobile] = useState(
+    data.license?.trialMobile || data.company?.phone || ''
+  );
   const [trialError, setTrialError] = useState<string | null>(null);
   const [isStartingTrial, setIsStartingTrial] = useState(false);
 

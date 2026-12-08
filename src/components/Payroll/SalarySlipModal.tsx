@@ -5,6 +5,7 @@ import { numberToIndianWords } from '../../utils/numberToWords';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import {
   PrintConfigPanel,
   getPaperPaddingClass,
@@ -236,8 +237,13 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                 <div>
                   <h1 className="text-xl font-extrabold text-indigo-950 tracking-tight">{company.name}</h1>
                   <p className="text-slate-600 text-[11px] font-medium max-w-md mt-1">
-                    {company.address} {company.city ? `, ${company.city}` : ''} {company.state ? `, ${company.state}` : ''} {company.pincode ? `- ${company.pincode}` : ''}
+                    {formatCompanyFullAddress(company) || company.address}
                   </p>
+                  {formatCompanyContactLine(company, ' | ') && (
+                    <p className="text-slate-500 text-[10px] mt-0.5">
+                      {formatCompanyContactLine(company, ' | ')}
+                    </p>
+                  )}
                   <p className="text-slate-500 text-[10px] mt-0.5">
                     GSTIN: <strong className="text-slate-800">{company.gstin || 'N/A'}</strong> | PAN: <strong className="text-slate-800">{company.pan || 'N/A'}</strong>
                   </p>

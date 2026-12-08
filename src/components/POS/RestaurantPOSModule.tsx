@@ -36,6 +36,7 @@ import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/company
 import { resolveIsInterStateSupply } from '../../utils/gstAuditEngine';
 import { ensureGodowns, resolvePosGodownId } from '../../utils/inventoryBatches';
 import { printDomElement } from '../../utils/printReport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
@@ -1377,11 +1378,11 @@ export const RestaurantPOSModule: React.FC<RestaurantPOSModuleProps> = ({
               >
                 <div className="text-center border-b border-dashed border-slate-500 pb-2 mb-2">
                   <div className="font-black text-sm uppercase">{data.company.name}</div>
-                  {data.company.address && (
-                    <div className="text-[10px] mt-0.5">{data.company.address}</div>
+                  {formatCompanyFullAddress(data.company) && (
+                    <div className="text-[10px] mt-0.5">{formatCompanyFullAddress(data.company)}</div>
                   )}
-                  {data.company.phone && (
-                    <div className="text-[10px]">Ph: {data.company.phone}</div>
+                  {formatCompanyContactLine(data.company, ' · ', { compact: true }) && (
+                    <div className="text-[10px]">{formatCompanyContactLine(data.company, ' · ', { compact: true })}</div>
                   )}
                   {data.company.gstin && (
                     <div className="text-[10px] font-bold">GSTIN: {data.company.gstin}</div>

@@ -24,6 +24,7 @@ import {
 } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { printHtmlDocument } from '../../utils/printReport';
+import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import {
   buildAccountOrPartyLedgerStatement,
   buildMonthlyLedgerSummary,
@@ -484,10 +485,11 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
         <body>
           <div class="header">
             <div>
-              <div class="company">${company.name}</div>
-              <div>${company.address} | GSTIN: ${company.gstin}</div>
-              <div class="title">ACCOUNT LEDGER STATEMENT: ${ledgerTitle} ${
-      ledgerGstin ? `(GSTIN: ${ledgerGstin})` : ''
+              <div class="company">${escapePrintHtml(company.name)}</div>
+              <div>${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} | GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}</div>
+              ${formatCompanyContactLine(company, ' | ') ? `<div>${escapePrintHtml(formatCompanyContactLine(company, ' | '))}</div>` : ''}
+              <div class="title">ACCOUNT LEDGER STATEMENT: ${escapePrintHtml(ledgerTitle)} ${
+      ledgerGstin ? `(GSTIN: ${escapePrintHtml(ledgerGstin)})` : ''
     }</div>
             </div>
             <div class="text-right">

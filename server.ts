@@ -2181,6 +2181,530 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     }
   });
 
+  // -------------------------------------------------------------------------
+  // Mandatory Mobile OTP Verification Gate & Lead Tracking Alerts
+  // -------------------------------------------------------------------------
+  const otpSendRateLimiter = createRateLimiter(15 * 60_000, 15, 'Mobile OTP Generation');
+  const otpVerifyRateLimiter = createRateLimiter(15 * 60_000, 30, 'Mobile OTP Verification');
+  const OTP_TTL_MS = 5 * 60_000;
+  const OTP_RESEND_COOLDOWN_MS = 30_000;
+  const OTP_MAX_ATTEMPTS = 5;
+  const otpHmacSecret = String(process.env.OTP_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+
+  interface OtpChallengeRecord {
+    otpHashHex: string;
+    salt: string;
+    expiresAtMs: number;
+    createdAtMs: number;
+    attempts: number;
+    fullName: string;
+    businessName: string;
+    phone: string;
+    deviceType: 'Mobile' | 'Desktop';
+    machineId: string;
+  }
+
+  interface VerifiedLeadRecord {
+    id: string;
+    fullName: string;
+    businessName: string;
+    phone: string;
+    countryCode: string;
+    deviceType: 'Mobile' | 'Desktop';
+    machineId: string;
+    provider: 'MSG91' | 'FAST2SMS' | 'DEMO_OTP' | 'FIREBASE_PHONE_AUTH';
+    verifiedAtMs: number;
+    verifiedAtIso: string;
+    ownerUid?: string;
+    channelsNotified?: string[];
+  }
+
+  const otpChallenges = new Map<string, OtpChallengeRecord>();
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, rec] of otpChallenges.entries()) {
+      if (rec.expiresAtMs <= now) otpChallenges.delete(k);
+    }
+  }, 60_000).unref?.();
+
+  const LEADS_STORE_PATH = path.join(process.cwd(), '.hisabveda-leads.json');
+
+  const readVerifiedLeadsFile = (): VerifiedLeadRecord[] => {
+    try {
+      if (!fs.existsSync(LEADS_STORE_PATH)) return [];
+      const raw = fs.readFileSync(LEADS_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const appendVerifiedLeadRecord = (record: VerifiedLeadRecord): void => {
+    try {
+      const current = readVerifiedLeadsFile();
+      const filtered = current.filter(
+        (r) => r.id !== record.id && !(r.phone === record.phone && r.machineId === record.machineId)
+      );
+      const next = [record, ...filtered].slice(0, 5000);
+      fs.writeFileSync(LEADS_STORE_PATH, JSON.stringify(next, null, 2), 'utf8');
+    } catch {
+      // Non-fatal disk persistence fallback
+    }
+  };
+
+  const normalizeIndianMobileServer = (raw: unknown): string => {
+    let digits = String(raw ?? '').replace(/\D+/g, '');
+    if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+    return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+  };
+
+  const computeOtpHashHex = (salt: string, phone: string, otp: string): string => {
+    return crypto.createHmac('sha256', otpHmacSecret).update(`${salt}:${phone}:${otp}`).digest('hex');
+  };
+
+  const dispatchLeadVerificationNotifications = async (
+    lead: VerifiedLeadRecord,
+    clientWebhookUrl: string = ''
+  ): Promise<{ channelsNotified: string[]; whatsappFallbackUrl: string }> => {
+    const channelsNotified: string[] = [];
+    const emailTargets = Array.from(
+      new Set(
+        [
+          'support@hisbveda.com',
+          'banwarshailendra@gmail.com',
+          String(process.env.SIGNUP_ALERT_EMAIL || '').trim(),
+        ].filter(Boolean)
+      )
+    );
+
+    const formattedMobile = `+91 ${lead.phone}`;
+    const alertSubject = `✅ New Verified Lead: ${lead.fullName} — ${lead.businessName} (${formattedMobile})`;
+    const alertText = [
+      `New HisabVeda Mobile-Verified Lead`,
+      `Name: ${lead.fullName}`,
+      `Business Name: ${lead.businessName}`,
+      `Verified Mobile: ${formattedMobile}`,
+      `Device Type: ${lead.deviceType}`,
+      `Machine ID: ${lead.machineId || 'N/A'}`,
+      `Verification Mode: ${lead.provider}`,
+      `Timestamp: ${lead.verifiedAtIso}`,
+    ].join('\n');
+
+    const alertHtml = `
+      <div style="font-family:Arial,Helvetica,sans-serif;max-width:580px;margin:0 auto;background:#0f172a;color:#e2e8f0;padding:24px;border-radius:16px;border:1px solid #334155;">
+        <h2 style="margin:0 0 8px;color:#34d399;">✅ New Mobile OTP Verified Lead</h2>
+        <p style="margin:0 0 16px;color:#94a3b8;font-size:13px;">A user verified their mobile number to unlock HisabVeda ERP.</p>
+        <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;font-size:13px;line-height:1.75;">
+          <div><strong>Full Name:</strong> ${escapeAlertHtml(lead.fullName)}</div>
+          <div><strong>Business Name:</strong> ${escapeAlertHtml(lead.businessName)}</div>
+          <div><strong>Verified Mobile:</strong> ${escapeAlertHtml(formattedMobile)}</div>
+          <div><strong>Device Type:</strong> ${escapeAlertHtml(lead.deviceType)}</div>
+          <div><strong>Machine ID:</strong> <code>${escapeAlertHtml(lead.machineId || 'N/A')}</code></div>
+          <div><strong>Verification Mode:</strong> ${escapeAlertHtml(lead.provider)}</div>
+          <div><strong>Timestamp:</strong> ${escapeAlertHtml(lead.verifiedAtIso)}</div>
+        </div>
+      </div>
+    `;
+
+    // 1. Webhook triggers (env + validated HTTPS client webhook)
+    const webhookTargets = new Set<string>();
+    const envWebhook = String(process.env.SIGNUP_ALERT_WEBHOOK_URL || '').trim();
+    if (envWebhook && isSafeExternalWebhookUrl(envWebhook)) webhookTargets.add(envWebhook);
+    if (clientWebhookUrl && isSafeExternalWebhookUrl(clientWebhookUrl)) webhookTargets.add(clientWebhookUrl);
+
+    for (const hookUrl of webhookTargets) {
+      try {
+        const hookRes = await fetch(hookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            event: 'MOBILE_OTP_VERIFIED_LEAD',
+            adminEmails: emailTargets,
+            adminWhatsAppTarget: String(process.env.WHATSAPP_ADMIN_PHONE || '918109955303').trim(),
+            lead,
+            text: alertText,
+          }),
+        });
+        if (hookRes.ok) channelsNotified.push('webhook');
+      } catch {
+        // Non-fatal webhook dispatch error
+      }
+    }
+
+    // 2. Resend Email API
+    const resendApiKey = String(process.env.RESEND_API_KEY || '').trim();
+    if (resendApiKey && emailTargets.length > 0) {
+      try {
+        const fromAddr = String(process.env.SMTP_FROM || 'HisabVeda Leads <alerts@hisabveda.com>').trim();
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromAddr,
+            to: emailTargets,
+            subject: alertSubject,
+            html: alertHtml,
+            text: alertText,
+          }),
+        });
+        if (resendRes.ok) channelsNotified.push('resend');
+      } catch {
+        // Non-fatal Resend error
+      }
+    }
+
+    // 3. Nodemailer SMTP
+    const smtpHost = String(process.env.SMTP_HOST || '').trim();
+    const smtpUser = String(process.env.SMTP_USER || '').trim();
+    const smtpPass = String(process.env.SMTP_PASS || '').trim();
+    if (smtpHost && smtpUser && smtpPass && emailTargets.length > 0) {
+      try {
+        const nodemailerMod = await import('nodemailer');
+        const nodemailer = (nodemailerMod as any).default || nodemailerMod;
+        const smtpPort = Number(process.env.SMTP_PORT || 587);
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: process.env.SMTP_SECURE === 'true' || smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+        });
+        await transporter.sendMail({
+          from: String(process.env.SMTP_FROM || smtpUser).trim(),
+          to: emailTargets.join(', '),
+          subject: alertSubject,
+          html: alertHtml,
+          text: alertText,
+        });
+        channelsNotified.push('smtp');
+      } catch {
+        // Non-fatal SMTP error
+      }
+    }
+
+    // 4. EmailJS REST API
+    const emailJsService = String(process.env.EMAILJS_SERVICE_ID || '').trim();
+    const emailJsTemplate = String(process.env.EMAILJS_TEMPLATE_ID || '').trim();
+    const emailJsPublicKey = String(process.env.EMAILJS_PUBLIC_KEY || '').trim();
+    const emailJsPrivateKey = String(process.env.EMAILJS_PRIVATE_KEY || '').trim();
+    if (emailJsService && emailJsTemplate && emailJsPublicKey) {
+      for (const targetEmail of emailTargets) {
+        try {
+          const ejRes = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              service_id: emailJsService,
+              template_id: emailJsTemplate,
+              user_id: emailJsPublicKey,
+              ...(emailJsPrivateKey ? { accessToken: emailJsPrivateKey } : {}),
+              template_params: {
+                to_email: targetEmail,
+                recipient_email: targetEmail,
+                subject: alertSubject,
+                user_name: lead.fullName,
+                business_name: lead.businessName,
+                mobile_number: formattedMobile,
+                device_type: lead.deviceType,
+                machine_id: lead.machineId || 'N/A',
+                timestamp: lead.verifiedAtIso,
+                message: alertText,
+              },
+            }),
+          });
+          if (ejRes.ok && !channelsNotified.includes('emailjs')) {
+            channelsNotified.push('emailjs');
+          }
+        } catch {
+          // Non-fatal EmailJS error
+        }
+      }
+    }
+
+    // 5. WhatsApp Cloud API -> 918109955303
+    const waToken = String(process.env.WHATSAPP_CLOUD_ACCESS_TOKEN || '').trim();
+    const waPhoneId = String(process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || '').trim();
+    const waTargetRaw = String(process.env.WHATSAPP_ADMIN_PHONE || '918109955303').replace(/\D+/g, '');
+    const waTarget = waTargetRaw.length === 10 ? `91${waTargetRaw}` : waTargetRaw || '918109955303';
+    if (waToken && waPhoneId) {
+      try {
+        const waRes = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(waPhoneId)}/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${waToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: waTarget,
+            type: 'text',
+            text: { body: alertText },
+          }),
+        });
+        if (waRes.ok) channelsNotified.push('whatsapp_cloud_api');
+      } catch {
+        // Non-fatal WhatsApp Cloud API error
+      }
+    }
+
+    const whatsappFallbackUrl = `https://wa.me/${waTarget}?text=${encodeURIComponent(alertText)}`;
+    return { channelsNotified, whatsappFallbackUrl };
+  };
+
+  app.post("/api/otp/send", otpSendRateLimiter, async (req, res) => {
+    try {
+      const fullName = String(req.body?.fullName || '').trim().slice(0, 120);
+      const businessName = String(req.body?.businessName || '').trim().slice(0, 160);
+      const phone = normalizeIndianMobileServer(req.body?.phone);
+      const deviceType: 'Mobile' | 'Desktop' =
+        String(req.body?.deviceType || '').trim().toLowerCase() === 'mobile' ? 'Mobile' : 'Desktop';
+      const machineId = String(req.body?.machineId || '').trim().slice(0, 100);
+
+      if (fullName.length < 2) {
+        return res.status(400).json({ success: false, error: 'Please enter your Full Name.' });
+      }
+      if (businessName.length < 2) {
+        return res.status(400).json({ success: false, error: 'Please enter your Business Name.' });
+      }
+      if (!phone) {
+        return res.status(400).json({ success: false, error: 'Please enter a valid 10-digit Indian mobile number (+91).' });
+      }
+
+      const existingChallenge = otpChallenges.get(phone);
+      const now = Date.now();
+      if (existingChallenge && now - existingChallenge.createdAtMs < OTP_RESEND_COOLDOWN_MS) {
+        const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - existingChallenge.createdAtMs)) / 1000);
+        return res.status(429).json({
+          success: false,
+          error: `Please wait ${waitSec}s before requesting a new OTP.`,
+        });
+      }
+
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const salt = crypto.randomBytes(16).toString('hex');
+      const otpHashHex = computeOtpHashHex(salt, phone, otp);
+
+      const msg91Key = String(process.env.MSG91_AUTH_KEY || '').trim();
+      const msg91TemplateId = String(process.env.MSG91_TEMPLATE_ID || '').trim();
+      const fast2SmsKey = String(process.env.FAST2SMS_API_KEY || '').trim();
+
+      let provider: 'MSG91' | 'FAST2SMS' | 'DEMO_OTP' = 'DEMO_OTP';
+      let demoMode = false;
+
+      if (msg91Key) {
+        const msg91Payload: Record<string, unknown> = {
+          mobile: `91${phone}`,
+          otp,
+          ...(msg91TemplateId ? { template_id: msg91TemplateId } : {}),
+        };
+        const msgRes = await fetch('https://control.msg91.com/api/v5/otp', {
+          method: 'POST',
+          headers: {
+            authkey: msg91Key,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(msg91Payload),
+        });
+        if (!msgRes.ok) {
+          return res.status(502).json({ success: false, error: 'SMS gateway (MSG91) rejected the OTP request.' });
+        }
+        provider = 'MSG91';
+      } else if (fast2SmsKey) {
+        const f2Res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          headers: {
+            authorization: fast2SmsKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            route: 'otp',
+            variables_values: otp,
+            numbers: phone,
+          }),
+        });
+        if (!f2Res.ok) {
+          return res.status(502).json({ success: false, error: 'SMS gateway (Fast2SMS) rejected the OTP request.' });
+        }
+        provider = 'FAST2SMS';
+      } else {
+        provider = 'DEMO_OTP';
+        demoMode = true;
+      }
+
+      otpChallenges.set(phone, {
+        otpHashHex,
+        salt,
+        expiresAtMs: now + OTP_TTL_MS,
+        createdAtMs: now,
+        attempts: 0,
+        fullName,
+        businessName,
+        phone,
+        deviceType,
+        machineId,
+      });
+
+      return res.json({
+        success: true,
+        provider,
+        demoMode,
+        ...(demoMode ? { demoOtp: otp } : {}),
+        maskedPhone: `+91 ******${phone.slice(-4)}`,
+        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to send OTP.',
+      });
+    }
+  });
+
+  app.post("/api/otp/verify", otpVerifyRateLimiter, async (req, res) => {
+    try {
+      const phone = normalizeIndianMobileServer(req.body?.phone);
+      const fullName = String(req.body?.fullName || '').trim().slice(0, 120);
+      const businessName = String(req.body?.businessName || '').trim().slice(0, 160);
+      const deviceType: 'Mobile' | 'Desktop' =
+        String(req.body?.deviceType || '').trim().toLowerCase() === 'mobile' ? 'Mobile' : 'Desktop';
+      const machineId = String(req.body?.machineId || '').trim().slice(0, 100);
+      const firebasePhoneIdToken = typeof req.body?.firebasePhoneIdToken === 'string'
+        ? req.body.firebasePhoneIdToken.trim()
+        : '';
+      const clientWebhookUrl = typeof req.body?.webhookUrl === 'string' ? req.body.webhookUrl.trim() : '';
+
+      if (!phone) {
+        return res.status(400).json({ success: false, error: 'Valid 10-digit Indian mobile number is required.' });
+      }
+
+      let verifiedProvider: VerifiedLeadRecord['provider'] = 'DEMO_OTP';
+      let verifiedOwnerUid = '';
+      let leadFullName = fullName;
+      let leadBusinessName = businessName;
+      let leadDeviceType = deviceType;
+      let leadMachineId = machineId;
+
+      if (firebasePhoneIdToken) {
+        const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(firebasePhoneIdToken);
+        const tokenPhone = normalizeIndianMobileServer(decoded.phone_number);
+        if (!tokenPhone || tokenPhone !== phone) {
+          return res.status(403).json({
+            success: false,
+            error: 'Firebase phone verification mismatch for the supplied mobile number.',
+          });
+        }
+        verifiedProvider = 'FIREBASE_PHONE_AUTH';
+        verifiedOwnerUid = decoded.uid || '';
+      } else {
+        const otp = String(req.body?.otp || '').replace(/\D+/g, '');
+        if (!/^\d{6}$/.test(otp)) {
+          return res.status(400).json({ success: false, error: 'Please enter the 6-digit OTP.' });
+        }
+
+        const challenge = otpChallenges.get(phone);
+        if (!challenge) {
+          return res.status(400).json({ success: false, error: 'No active OTP challenge found. Please click Send OTP again.' });
+        }
+        if (Date.now() > challenge.expiresAtMs) {
+          otpChallenges.delete(phone);
+          return res.status(400).json({ success: false, error: 'OTP expired. Please request a new OTP.' });
+        }
+        if (challenge.attempts >= OTP_MAX_ATTEMPTS) {
+          otpChallenges.delete(phone);
+          return res.status(429).json({ success: false, error: 'Too many invalid OTP attempts. Please request a new OTP.' });
+        }
+
+        const candidateHex = computeOtpHashHex(challenge.salt, phone, otp);
+        const isMatch = crypto.timingSafeEqual(
+          Buffer.from(candidateHex, 'hex'),
+          Buffer.from(challenge.otpHashHex, 'hex')
+        );
+        if (!isMatch) {
+          challenge.attempts += 1;
+          return res.status(401).json({
+            success: false,
+            error: `Invalid OTP. ${Math.max(0, OTP_MAX_ATTEMPTS - challenge.attempts)} attempts remaining.`,
+          });
+        }
+
+        otpChallenges.delete(phone);
+        leadFullName = leadFullName || challenge.fullName;
+        leadBusinessName = leadBusinessName || challenge.businessName;
+        leadDeviceType = challenge.deviceType || leadDeviceType;
+        leadMachineId = leadMachineId || challenge.machineId;
+        const msg91Key = String(process.env.MSG91_AUTH_KEY || '').trim();
+        const fast2SmsKey = String(process.env.FAST2SMS_API_KEY || '').trim();
+        verifiedProvider = msg91Key ? 'MSG91' : fast2SmsKey ? 'FAST2SMS' : 'DEMO_OTP';
+      }
+
+      if (leadFullName.length < 2 || leadBusinessName.length < 2) {
+        return res.status(400).json({ success: false, error: 'Full Name and Business Name are required.' });
+      }
+
+      const nowMs = Date.now();
+      const lead: VerifiedLeadRecord = {
+        id: `lead_${nowMs}_${crypto.randomBytes(4).toString('hex')}`,
+        fullName: leadFullName,
+        businessName: leadBusinessName,
+        phone,
+        countryCode: '+91',
+        deviceType: leadDeviceType,
+        machineId: leadMachineId || 'UNKNOWN',
+        provider: verifiedProvider,
+        verifiedAtMs: nowMs,
+        verifiedAtIso: new Date(nowMs).toISOString(),
+        ...(verifiedOwnerUid ? { ownerUid: verifiedOwnerUid } : {}),
+      };
+
+      const { channelsNotified, whatsappFallbackUrl } = await dispatchLeadVerificationNotifications(lead, clientWebhookUrl);
+      lead.channelsNotified = channelsNotified;
+      appendVerifiedLeadRecord(lead);
+
+      return res.json({
+        success: true,
+        lead,
+        channelsNotified,
+        whatsappFallbackUrl,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to verify OTP.',
+      });
+    }
+  });
+
+  app.get("/api/admin/leads", async (req, res) => {
+    try {
+      const authHeader = String(req.headers.authorization || '');
+      const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+      if (!bearerMatch) {
+        return res.status(401).json({ success: false, error: 'Missing Authorization Bearer Firebase ID token.' });
+      }
+
+      const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(bearerMatch[1].trim());
+      const ownerAdminEmail = (process.env.OWNER_ADMIN_EMAIL || 'shailendrabanwar@gmail.com').trim().toLowerCase();
+      if (!decoded.email_verified || (decoded.email || '').trim().toLowerCase() !== ownerAdminEmail) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Super Admin authentication required to view verified leads.',
+        });
+      }
+
+      const leads = readVerifiedLeadsFile();
+      return res.json({ success: true, leads });
+    } catch (err: any) {
+      return res.status(401).json({
+        success: false,
+        error: err?.message || 'Unauthorized or invalid Firebase ID token.',
+      });
+    }
+  });
+
   // Return JSON 404 for unknown /api/* routes before Vite or SPA fallback
   app.use('/api', (req, res) => {
     res.status(404).json({ success: false, error: `API endpoint not found: ${req.originalUrl}` });

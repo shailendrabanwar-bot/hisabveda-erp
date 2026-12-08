@@ -4,6 +4,7 @@ import { SalesInvoice, CompanyDetails, AppData } from '../../types';
 import { createBlankCompanyDetails, formatCurrency } from '../../utils/storage';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PrintConfigPanel } from '../Common/PrintConfigPanel';
 import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
@@ -148,7 +149,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
       `\nThank you for your business.\n\n` +
       `Best regards,\n` +
       `${company.name}\n` +
-      `Phone: ${company.phone} | Email: ${company.email}`;
+      (formatCompanyFullAddress(company) ? `${formatCompanyFullAddress(company)}\n` : '') +
+      (formatCompanyContactLine(company, ' | ') || `Phone: ${company.phone || ''} | Email: ${company.email || ''}`);
 
     window.location.href = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
   };

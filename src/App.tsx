@@ -78,6 +78,10 @@ import {
 import { TallyImportCommitPayload, TallyLastImportBatch } from './utils/tallyXmlImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/multiSoftwareImporter';
 import { CaLoadedWorkspace } from './utils/caAuditorLoader';
+import {
+  getVerifiedMobileState,
+  VerifiedMobileLocalState,
+} from './utils/mobileVerification';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
 import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen } from 'lucide-react';
 
@@ -237,6 +241,7 @@ const MasterPinPasswordModal = lazyNamed(() => import('./components/Security/Mas
 const PinLockOverlay = lazyNamed(() => import('./components/Security/PinLockOverlay'), 'PinLockOverlay');
 const AuditLogView = lazyNamed(() => import('./components/Security/AuditLogView'), 'AuditLogView');
 const LicenseActivationModal = lazyNamed(() => import('./components/Security/LicenseActivationModal'), 'LicenseActivationModal');
+const MobileOtpGateModal = lazyNamed(() => import('./components/Security/MobileOtpGateModal'), 'MobileOtpGateModal');
 const UserManagementModal = lazyNamed(() => import('./components/Security/UserManagementModal'), 'UserManagementModal');
 const CaAuditorFileModal = lazyNamed(() => import('./components/Security/CaAuditorFileModal'), 'CaAuditorFileModal');
 import { SalesPage } from './components/Marketing/SalesPage';
@@ -506,6 +511,9 @@ export default function App() {
   const isSoftwareOwner = false;
   const isCustomerView = true;
   const isDesktopRuntime = isElectronDesktopRuntime();
+  const [mobileVerifiedRecord, setMobileVerifiedRecord] = useState<VerifiedMobileLocalState | null>(() =>
+    getVerifiedMobileState()
+  );
 
   const isPortalRouteRequested = (): boolean => {
     if (isDesktopRuntime || typeof window === 'undefined') return false;
@@ -1610,7 +1618,14 @@ export default function App() {
           trialStatus.lockReason === 'LICENSE_EXPIRED'
         ))
       );
-  const needsFirstTimeTrialOnboarding = isCaAuditorMode
+  const needsMobileOtpVerification =
+    !mobileVerifiedRecord &&
+    !isCaAuditorMode &&
+    !isDemoShareMode &&
+    !isOwner &&
+    !isSoftwareOwner;
+
+  const needsFirstTimeTrialOnboarding = isCaAuditorMode || needsMobileOtpVerification
     ? false
     : Boolean(
         !trialStatus.isLicensed &&
@@ -5201,6 +5216,55 @@ export default function App() {
     );
   }
 
+  // Mandatory One-Time Mobile Number & OTP Verification Gate (Desktop EXE first-launch & Mobile/Web ERP)
+  if (needsMobileOtpVerification) {
+    return (
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <MobileOtpGateModal
+            isHindi={isHindi}
+            defaultFullName={sessionUser?.name || firebaseUser?.displayName || ''}
+            defaultBusinessName={data.company?.name && data.company.name !== 'My Business' ? data.company.name : ''}
+            defaultPhone={data.company?.phone || data.license?.trialMobile || ''}
+            onOpenCaAuditorMode={() => setShowCaAuditorFileModal(true)}
+            onLogout={handleLogout}
+            onVerified={(verifiedLead) => {
+              setMobileVerifiedRecord(verifiedLead);
+              setData((prev) => {
+                const updatedCompany: CompanyDetails = {
+                  ...prev.company,
+                  phone: prev.company?.phone?.trim() ? prev.company.phone : `+91 ${verifiedLead.phone}`,
+                };
+                const updatedLicense = prev.license
+                  ? {
+                      ...prev.license,
+                      trialMobile: prev.license.trialMobile || `+91 ${verifiedLead.phone}`,
+                      registeredOwner: prev.license.registeredOwner || verifiedLead.businessName,
+                    }
+                  : prev.license;
+                const updated: AppData = {
+                  ...prev,
+                  company: updatedCompany,
+                  ...(updatedLicense ? { license: updatedLicense } : {}),
+                };
+                saveAppData(updated, sessionUser?.id, { immediate: true });
+                return updated;
+              });
+              setToastMessage(
+                isHindi
+                  ? '✅ मोबाइल नंबर सफलतापूर्वक सत्यापित हो गया!'
+                  : '✅ Mobile number verified! Continuing to setup.'
+              );
+              setTimeout(() => setToastMessage(null), 4000);
+            }}
+          />
+        </React.Suspense>
+        {renderCaAuditorFileModal()}
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
   // First-Time Company Creation Wizard (shown on launch if no company exists/configured yet)
   const companyInitializedFlag = (() => {
     try {
@@ -5235,6 +5299,8 @@ export default function App() {
           <FirstTimeCompanyWizard
             data={data}
             isHindi={isHindi}
+            prefillBusinessName={mobileVerifiedRecord?.businessName || ''}
+            prefillPhone={mobileVerifiedRecord?.phone ? `+91 ${mobileVerifiedRecord.phone}` : ''}
             onCompleteCreateCompany={(configuredCmp) => {
               const nextCmp: CompanyDetails = { ...configuredCmp, isConfigured: true };
               try {
@@ -6459,7 +6525,7 @@ export default function App() {
           isCustomerView={isCustomerView}
           isSoftwareOwner={isSoftwareOwner}
           initialKey={urlActivationKey}
-          initialOwnerName={urlClientName}
+          initialOwnerName={urlClientName || mobileVerifiedRecord?.businessName || ''}
           onOpenCaAuditorMode={() => {
             setShowLicenseModal(false);
             setShowCaAuditorFileModal(true);

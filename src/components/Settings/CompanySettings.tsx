@@ -176,6 +176,14 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const [newCmpStateCode, setNewCmpStateCode] = useState('');
   const [newCmpStateText, setNewCmpStateText] = useState('');
   const [newCmpFyStart, setNewCmpFyStart] = useState('2026-04-01');
+  const [newCmpPhone, setNewCmpPhone] = useState('');
+  const [newCmpAltPhone, setNewCmpAltPhone] = useState('');
+  const [newCmpWhatsapp, setNewCmpWhatsapp] = useState('');
+  const [newCmpEmail, setNewCmpEmail] = useState('');
+  const [newCmpWebsite, setNewCmpWebsite] = useState('');
+  const [newCmpAddress, setNewCmpAddress] = useState('');
+  const [newCmpCity, setNewCmpCity] = useState('');
+  const [newCmpPincode, setNewCmpPincode] = useState('');
 
   const companiesList: CompanyDetails[] =
     data.companiesList && data.companiesList.length > 0
@@ -673,6 +681,62 @@ FOLDER CONTENTS:
                       onChange={(e) => setNewCmpFyStart(e.target.value)}
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
                     />
+                    <input
+                      type="tel"
+                      value={newCmpPhone}
+                      onChange={(e) => setNewCmpPhone(e.target.value)}
+                      placeholder={isHindi ? 'मोबाइल नं. (Phone)' : 'Mobile / Primary Phone'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      type="tel"
+                      value={newCmpAltPhone}
+                      onChange={(e) => setNewCmpAltPhone(e.target.value)}
+                      placeholder={isHindi ? 'वैकल्पिक फोन' : 'Alternate Phone'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      type="tel"
+                      value={newCmpWhatsapp}
+                      onChange={(e) => setNewCmpWhatsapp(e.target.value)}
+                      placeholder={isHindi ? 'WhatsApp नंबर' : 'WhatsApp Number'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      type="email"
+                      value={newCmpEmail}
+                      onChange={(e) => setNewCmpEmail(e.target.value)}
+                      placeholder={isHindi ? 'ईमेल आईडी' : 'Email ID'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newCmpWebsite}
+                      onChange={(e) => setNewCmpWebsite(e.target.value)}
+                      placeholder={isHindi ? 'वेबसाइट' : 'Website (e.g. hisabveda.com)'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newCmpAddress}
+                      onChange={(e) => setNewCmpAddress(e.target.value)}
+                      placeholder={isHindi ? 'पूरा पता (Address)' : 'Full Address'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs sm:col-span-2"
+                    />
+                    <input
+                      type="text"
+                      value={newCmpCity}
+                      onChange={(e) => setNewCmpCity(e.target.value)}
+                      placeholder={isHindi ? 'शहर (City)' : 'City'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newCmpPincode}
+                      onChange={(e) => setNewCmpPincode(e.target.value)}
+                      placeholder={isHindi ? 'पिन कोड (Pincode)' : 'Pincode'}
+                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
+                    />
                   </div>
                   <div className="flex items-center justify-end gap-2">
                     <button
@@ -709,9 +773,14 @@ FOLDER CONTENTS:
                           batchGodownEnabled: false,
                           gstin: newCmpGstin.trim(),
                           pan: newCmpGstin.trim().length >= 12 ? newCmpGstin.trim().slice(2, 12) : '',
-                          email: '',
-                          phone: '',
-                          address: '',
+                          email: newCmpEmail.trim(),
+                          phone: newCmpPhone.trim(),
+                          alternatePhone: newCmpAltPhone.trim(),
+                          whatsappNumber: newCmpWhatsapp.trim() || newCmpAltPhone.trim(),
+                          website: newCmpWebsite.trim(),
+                          address: newCmpAddress.trim(),
+                          city: newCmpCity.trim(),
+                          pincode: newCmpPincode.trim(),
                           state: stName,
                           stateCode: isInd ? newCmpStateCode : '',
                           bankName: '',
@@ -722,12 +791,21 @@ FOLDER CONTENTS:
                           terms: '',
                           financialYearStart: newCmpFyStart || '2026-04-01',
                           booksBeginningFrom: newCmpFyStart || '2026-04-01',
+                          isConfigured: true,
                         };
                         onCreateNewCompany(newCmp);
                         setNewCmpName('');
                         setNewCmpGstin('');
                         setNewCmpStateCode('');
                         setNewCmpStateText('');
+                        setNewCmpPhone('');
+                        setNewCmpAltPhone('');
+                        setNewCmpWhatsapp('');
+                        setNewCmpEmail('');
+                        setNewCmpWebsite('');
+                        setNewCmpAddress('');
+                        setNewCmpCity('');
+                        setNewCmpPincode('');
                         setShowQuickCreateCompany(false);
                       }}
                       className={`px-4 py-1.5 rounded-lg text-xs font-extrabold ${
@@ -1402,27 +1480,68 @@ FOLDER CONTENTS:
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Email & Phone</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'मोबाइल नंबर एवं ईमेल (Mobile & Email)' : 'Mobile Number & Email ID'}
+                </label>
                 <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => handleChange('phone', e.target.value)}
+                    placeholder={isHindi ? 'प्राथमिक मोबाइल नं.' : '+91 9876543210'}
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
                   <input
                     type="email"
                     value={form.email}
                     onChange={(e) => handleChange('email', e.target.value)}
-                    className="hv-input border rounded-xl p-2.5"
-                  />
-                  <input
-                    type="text"
-                    value={form.phone}
-                    onChange={(e) => handleChange('phone', e.target.value)}
+                    placeholder="billing@company.com"
                     className="hv-input border rounded-xl p-2.5"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'वैकल्पिक फोन / WhatsApp नंबर' : 'Alternate Phone & WhatsApp Number'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="tel"
+                    value={form.alternatePhone || ''}
+                    onChange={(e) => handleChange('alternatePhone', e.target.value)}
+                    placeholder={isHindi ? 'वैकल्पिक फोन नं.' : 'Alternate Phone'}
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
+                  <input
+                    type="tel"
+                    value={form.whatsappNumber || ''}
+                    onChange={(e) => handleChange('whatsappNumber', e.target.value)}
+                    placeholder={isHindi ? 'WhatsApp नंबर' : 'WhatsApp Number'}
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'वेबसाइट (Website URL)' : 'Website'}
+                </label>
+                <input
+                  type="text"
+                  value={form.website || ''}
+                  onChange={(e) => handleChange('website', e.target.value)}
+                  placeholder="https://www.yourcompany.com"
+                  className="w-full hv-input border rounded-xl p-2.5"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
               <div className="sm:col-span-6">
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Office Address</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'पूरा कार्यालय / दुकान पता (Full Address)' : 'Registered Office / Shop Full Address'}
+                </label>
                 <input
                   type="text"
                   value={form.address}

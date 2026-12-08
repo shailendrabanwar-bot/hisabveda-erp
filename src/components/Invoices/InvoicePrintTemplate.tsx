@@ -15,6 +15,8 @@ import { numberToIndianWords } from '../../utils/numberToWords';
 import {
   buildDispatchMetadataItems,
   buildHsnTaxSummary,
+  formatCompanyContactLine,
+  formatCompanyContactParts,
   formatCompanyFullAddress,
   formatCompanyStateLabel,
   formatQuantitySummary,
@@ -115,6 +117,8 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
     'We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.';
 
   const fullAddress = formatCompanyFullAddress(company);
+  const contactLineCompact = formatCompanyContactLine(company, ' · ', { compact: true });
+  const contactParts = formatCompanyContactParts(company);
   const companyStateLabel = formatCompanyStateLabel(company);
   const dispatchItems = buildDispatchMetadataItems(invoice);
   const hsnSummary = buildHsnTaxSummary(invoice);
@@ -191,11 +195,9 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 {companyStateLabel}
               </p>
             )}
-            {(company.phone || company.email) && (
+            {contactLineCompact && (
               <p className="text-[11px] text-slate-600">
-                {[company.phone ? `Ph: ${company.phone}` : '', company.email]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {contactLineCompact}
               </p>
             )}
             <div className="mt-1 px-2.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold uppercase tracking-wider">
@@ -420,17 +422,20 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                     )}
                   </div>
 
-                  {(company.phone || company.email) && (
+                  {contactParts.length > 0 && (
                     <div
                       className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] ${
                         isModernTheme ? 'text-slate-300' : 'text-slate-600'
                       }`}
                     >
-                      {company.phone && <span>Phone: {company.phone}</span>}
-                      {company.phone && company.email && (
-                        <span aria-hidden="true" className="opacity-40">·</span>
-                      )}
-                      {company.email && <span>Email: {company.email}</span>}
+                      {contactParts.map((part, idx) => (
+                        <React.Fragment key={part}>
+                          {idx > 0 && (
+                            <span aria-hidden="true" className="opacity-40">·</span>
+                          )}
+                          <span>{part}</span>
+                        </React.Fragment>
+                      ))}
                     </div>
                   )}
                 </div>

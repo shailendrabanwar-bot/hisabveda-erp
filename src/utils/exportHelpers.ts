@@ -3,6 +3,7 @@ import { formatCurrency } from './storage';
 import { calculateInventoryValuationReport, ValuationMethod } from './inventoryValuation';
 import * as XLSX from 'xlsx';
 import { printHtmlDocument } from './printReport';
+import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from './invoicePrintHelpers';
 import {
   isValidB2bGstin,
   resolveIsInterStateSupply,
@@ -306,9 +307,10 @@ export function exportFinancialReportPDF(data: AppData) {
 
         <div class="header">
           <div>
-            <h1 class="company-title">${data.company.name}</h1>
-            <div class="subtitle">${data.company.address || 'Financial Record Statement'}</div>
-            <div class="subtitle">GSTIN: ${data.company.gstin || 'N/A'} | PAN: ${data.company.pan || 'N/A'}</div>
+            <h1 class="company-title">${escapePrintHtml(data.company.name)}</h1>
+            <div class="subtitle">${escapePrintHtml(formatCompanyFullAddress(data.company) || data.company.address || 'Financial Record Statement')}</div>
+            ${formatCompanyContactLine(data.company, ' | ') ? `<div class="subtitle">${escapePrintHtml(formatCompanyContactLine(data.company, ' | '))}</div>` : ''}
+            <div class="subtitle">GSTIN: ${escapePrintHtml(data.company.gstin || 'N/A')} | PAN: ${escapePrintHtml(data.company.pan || 'N/A')}</div>
           </div>
           <div class="meta">
             <div><strong>Report Type:</strong> Financial Statement Summary</div>

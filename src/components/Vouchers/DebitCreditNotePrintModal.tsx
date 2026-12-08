@@ -5,6 +5,7 @@ import { formatCurrency } from '../../utils/storage';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import {
   PrintConfigPanel,
   getPaperPaddingClass,
@@ -258,7 +259,14 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
             {isThermal ? (
               <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
                 <h1 className="text-sm font-black uppercase text-slate-900">{data.company.name}</h1>
-                {data.company.address && <p className="text-[10px] text-slate-700">{data.company.address}</p>}
+                {formatCompanyFullAddress(data.company) && (
+                  <p className="text-[10px] text-slate-700">{formatCompanyFullAddress(data.company)}</p>
+                )}
+                {formatCompanyContactLine(data.company, ' · ', { compact: true }) && (
+                  <p className="text-[10px] text-slate-700">
+                    {formatCompanyContactLine(data.company, ' · ', { compact: true })}
+                  </p>
+                )}
                 {data.company.gstin && <p className="text-[10px] font-mono text-slate-700">GSTIN: {data.company.gstin}</p>}
                 <div className="mt-1.5 inline-block px-2 py-0.5 bg-slate-900 text-white font-bold text-[10px] rounded uppercase">
                   {isDebit ? 'DEBIT NOTE (DR. NOTE)' : 'CREDIT NOTE (CR. NOTE)'}
@@ -283,10 +291,12 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
                   )}
                   <div>
                     <h1 className="text-xl font-extrabold text-slate-900">{data.company.name}</h1>
-                    {data.company.address && <p className="text-xs text-slate-600 mt-1 max-w-md">{data.company.address}</p>}
+                    {formatCompanyFullAddress(data.company) && (
+                      <p className="text-xs text-slate-600 mt-1 max-w-md">{formatCompanyFullAddress(data.company)}</p>
+                    )}
                     <p className="text-xs text-slate-600 mt-0.5">
-                      {data.company.gstin ? <>GSTIN: <span className="font-semibold font-mono">{data.company.gstin}</span> | </> : null}
-                      Phone: {data.company.phone}
+                      {data.company.gstin ? <>GSTIN: <span className="font-semibold font-mono">{data.company.gstin}</span>{formatCompanyContactLine(data.company) ? ' | ' : ''}</> : null}
+                      {formatCompanyContactLine(data.company, ' | ')}
                     </p>
                   </div>
                 </div>

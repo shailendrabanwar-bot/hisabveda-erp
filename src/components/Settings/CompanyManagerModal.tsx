@@ -103,6 +103,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [pan, setPan] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [alternatePhone, setAlternatePhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [website, setWebsite] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
@@ -215,6 +218,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setPan('');
     setEmail('');
     setPhone('');
+    setAlternatePhone('');
+    setWhatsappNumber('');
+    setWebsite('');
     setAddress('');
     setCity('');
     setPincode('');
@@ -265,6 +271,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       pan: effectivePan,
       email: email.trim(),
       phone: phone.trim(),
+      alternatePhone: alternatePhone.trim(),
+      whatsappNumber: whatsappNumber.trim() || alternatePhone.trim(),
+      website: website.trim(),
       address: address.trim(),
       city: city.trim() || undefined,
       pincode: pincode.trim() || undefined,
@@ -926,8 +935,15 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Email & Phone</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Mobile Number &amp; Email</label>
                 <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 9876543210"
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
                   <input
                     type="email"
                     value={email}
@@ -935,11 +951,31 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                     placeholder="info@company.com"
                     className="hv-input border rounded-xl p-2.5"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Alternate Phone / WhatsApp &amp; Website</label>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="tel"
+                    value={alternatePhone}
+                    onChange={(e) => setAlternatePhone(e.target.value)}
+                    placeholder="Alt. Phone"
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
+                  <input
+                    type="tel"
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder="WhatsApp No."
+                    className="hv-input border rounded-xl p-2.5 font-mono"
+                  />
                   <input
                     type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 9876543210"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="Website URL"
                     className="hv-input border rounded-xl p-2.5"
                   />
                 </div>

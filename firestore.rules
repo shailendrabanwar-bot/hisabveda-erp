@@ -201,6 +201,49 @@ service cloud.firestore {
         && data.updatedAtIso.size() <= 40;
     }
 
+    // Validation Blueprint: Mobile OTP Verified Lead
+    function isValidVerifiedLead(data, leadId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'fullName', 'businessName', 'phone',
+          'countryCode', 'deviceType', 'machineId', 'provider',
+          'verifiedAtMs', 'verifiedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'fullName', 'businessName', 'phone',
+          'countryCode', 'deviceType', 'machineId', 'provider',
+          'verifiedAtMs', 'verifiedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == leadId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.businessName is string
+        && data.businessName.size() >= 2
+        && data.businessName.size() <= 160
+        && data.phone is string
+        && data.phone.size() == 10
+        && data.phone.matches('^[6-9][0-9]{9}$')
+        && data.countryCode is string
+        && data.countryCode.size() >= 2
+        && data.countryCode.size() <= 8
+        && data.deviceType is string
+        && data.deviceType in ['Mobile', 'Desktop']
+        && data.machineId is string
+        && data.machineId.size() >= 1
+        && data.machineId.size() <= 100
+        && data.provider is string
+        && data.provider in ['MSG91', 'FAST2SMS', 'DEMO_OTP', 'FIREBASE_PHONE_AUTH']
+        && data.verifiedAtMs is number
+        && data.verifiedAtIso is string
+        && data.verifiedAtIso.size() <= 40;
+    }
+
     // Validation Blueprint: Support Ticket
     function isValidSupportTicket(data, ticketId) {
       return data.keys().hasAll([
@@ -516,6 +559,21 @@ service cloud.firestore {
           ]))
         );
       allow delete: if false;
+    }
+
+    // Mobile OTP Verified Leads (Strictly scoped to record owner or Super Admin)
+    match /verifiedLeads/{leadId} {
+      allow get: if isValidId(leadId)
+        && isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow list: if isSignedIn()
+        && (resource.data.ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow create: if isValidId(leadId)
+        && (isVerifiedSignedIn() || (isSignedIn() && request.auth.token.firebase.sign_in_provider == 'phone'))
+        && isValidVerifiedLead(incoming(), leadId)
+        && incoming().ownerUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(leadId) && isSuperAdminEmail();
     }
 
     // User profile documents: strictly isolated per verified user with anti-escalation guard

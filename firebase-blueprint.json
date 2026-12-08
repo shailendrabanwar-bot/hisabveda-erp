@@ -786,6 +786,73 @@
         }
       },
       "required": ["id", "upiId", "upiPayeeName", "updatedAtMs", "updatedAtIso"]
+    },
+    "VerifiedLead": {
+      "title": "Mobile OTP Verified Lead",
+      "description": "Captured lead record created immediately upon mandatory mobile OTP verification with device type, machine ID, and timestamp.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique lead ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID if signed in via Google, Email, or Firebase Phone Auth"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "User full name"
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Business or firm name"
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 15,
+          "description": "Verified 10-digit Indian mobile number"
+        },
+        "countryCode": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Dialing code (+91)"
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["Mobile", "Desktop"],
+          "description": "Device classification during verification"
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Desktop HWID or Mobile HV-MOB ID"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["MSG91", "FAST2SMS", "DEMO_OTP", "FIREBASE_PHONE_AUTH"],
+          "description": "OTP verification provider"
+        },
+        "verifiedAtMs": {
+          "type": "number",
+          "description": "Verification epoch timestamp in milliseconds"
+        },
+        "verifiedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Verification ISO-8601 timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "fullName", "businessName", "phone", "countryCode", "deviceType", "machineId", "provider", "verifiedAtMs", "verifiedAtIso"]
     }
   },
   "firestore": {
@@ -828,6 +895,10 @@
     "/siteSettings/{settingId}": {
       "schema": "CheckoutPaymentConfig",
       "description": "Publicly readable, Super-Admin-writable checkout payment configuration (active bank-linked UPI ID, uploaded UPI QR image, and Razorpay Key ID)."
+    },
+    "/verifiedLeads/{leadId}": {
+      "schema": "VerifiedLead",
+      "description": "Mobile OTP verified user leads readable only by owner or Super Admin (shailendrabanwar@gmail.com)."
     }
   }
 }

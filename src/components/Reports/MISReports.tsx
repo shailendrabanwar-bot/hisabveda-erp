@@ -25,6 +25,7 @@ import {
 import * as XLSX from 'xlsx';
 import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import {
   buildStockMovementSummaryMap,
@@ -338,9 +339,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         <body>
           <div class="header">
             <div>
-              <h1 class="company-title">${compName}</h1>
-              <div class="company-sub">${company.address || ''} ${company.gstin ? `| GSTIN: ${company.gstin}` : ''} ${company.phone ? `| Phone: ${company.phone}` : ''}</div>
-              <div class="report-title">${title}</div>
+              <h1 class="company-title">${escapePrintHtml(compName)}</h1>
+              <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} ${company.gstin ? `| GSTIN: ${escapePrintHtml(company.gstin)}` : ''} ${formatCompanyContactLine(company, ' | ') ? `| ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
+              <div class="report-title">${escapePrintHtml(title)}</div>
             </div>
             <div class="text-right">
               <div class="meta"><b>Period:</b> ${periodLabel}</div>

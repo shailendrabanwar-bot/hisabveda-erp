@@ -20,3 +20,5 @@ coverage/
 *secret-key*
 .hv-security-vault.json
 hisabveda-db.json
+.hisabveda-leads.json
+

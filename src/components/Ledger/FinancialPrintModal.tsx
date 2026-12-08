@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Account, AppData } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import {
   AccountBalance,
   calculateAccountBalances,
@@ -1008,8 +1009,13 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                       {company.name}
                     </h1>
                     <p className="text-[10px] text-slate-600 font-medium">
-                      {company.address} {company.phone ? `| Ph: ${company.phone}` : ''} {company.email ? `| ${company.email}` : ''}
+                      {formatCompanyFullAddress(company) || company.address}
                     </p>
+                    {formatCompanyContactLine(company, ' | ') && (
+                      <p className="text-[10px] text-slate-600 font-medium">
+                        {formatCompanyContactLine(company, ' | ')}
+                      </p>
+                    )}
                     <p className="text-[10.5px] text-slate-700 font-bold">
                       GSTIN: {company.gstin || 'URP'} | PAN: {company.pan || 'N/A'} {company.stateCode ? `| State: ${company.stateCode}` : ''}
                     </p>

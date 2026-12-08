@@ -5,6 +5,7 @@ import { formatCurrency } from '../../utils/storage';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
+import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import {
   PrintConfigPanel,
   getPaperPaddingClass,
@@ -233,9 +234,17 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
                 )}
                 <div>
                   <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900 tracking-tight`}>{data.company.name}</h1>
-                  <p className="text-xs text-slate-600 mt-0.5">{data.company.address}</p>
+                  {formatCompanyFullAddress(data.company) && (
+                    <p className="text-xs text-slate-600 mt-0.5">{formatCompanyFullAddress(data.company)}</p>
+                  )}
                   <p className="text-xs text-slate-600 mt-1">
-                    GSTIN: <span className="font-semibold text-indigo-900">{data.company.gstin}</span> | Phone: {data.company.phone}
+                    {data.company.gstin ? (
+                      <>
+                        GSTIN: <span className="font-semibold text-indigo-900">{data.company.gstin}</span>
+                        {formatCompanyContactLine(data.company) ? ' | ' : ''}
+                      </>
+                    ) : null}
+                    {formatCompanyContactLine(data.company, ' | ', { compact: isThermal })}
                   </p>
                 </div>
               </div>

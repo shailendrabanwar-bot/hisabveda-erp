@@ -568,6 +568,9 @@ export interface CompanyDetails {
   pan: string;
   email: string;
   phone: string;
+  alternatePhone?: string;
+  whatsappNumber?: string;
+  website?: string;
   address: string;
   city?: string;
   pincode?: string;
