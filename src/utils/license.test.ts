@@ -679,6 +679,47 @@ test('Dual-layer activation requires matching ACT-XXXX-XXXX code and enforces si
     const tamperedStatus = getTrialStatus(upgradeRes.license, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs + 180_000, { publicKeyB64 });
     assert.equal(tamperedStatus.vaultTampered, true);
     assert.equal(tamperedStatus.lockReason, 'VAULT_TAMPERED');
+
+    // 7. Tampering with BOTH consumed registry and sealed envelope is automatically overwritten/reset
+    //    when a valid new HV-LIC-V3 certificate + ACT-XXXX-XXXX code matching the current Machine ID is activated.
+    store.set(LICENSE_ENVELOPE_STORAGE_KEY, '{"payload":{"v":1},"hmac":"DEADBEAF"}');
+    const certRecovery = issueSignedLicenseV3(kp, {
+      clientName: 'Dual Layer Traders',
+      hwid: currentMachine,
+      plan: 'PRO_PERPETUAL',
+      nowMs: nowMs + 200_000,
+    });
+    const recoveryRes = activateLicenseOnMachine({
+      inputKey: certRecovery.certificate,
+      activationCode: certRecovery.activationCode,
+      registeredOwner: 'Dual Layer Traders',
+      currentMachineId: currentMachine,
+      existingLicense: { ...upgradeRes.license!, vaultTampered: true },
+      nowMs: nowMs + 240_000,
+      publicKeyB64,
+    });
+    assert.equal(recoveryRes.success, true);
+    assert.ok(recoveryRes.license);
+    assert.equal(recoveryRes.license!.vaultTampered, false);
+
+    const cleanReg = readConsumedActivationsRegistry(currentMachine);
+    assert.equal(cleanReg.tampered, false);
+    assert.equal(cleanReg.entries.length, 1);
+    assert.equal(cleanReg.entries[0].licenseId, certRecovery.payload.licenseId);
+
+    const cleanEnv = readSealedLicenseCacheEnvelope(currentMachine);
+    assert.equal(cleanEnv.exists, true);
+    assert.equal(cleanEnv.tampered, false);
+
+    const recoveredStatus = getTrialStatus(
+      recoveryRes.license,
+      { vouchers: [], invoices: [], purchaseInvoices: [] },
+      nowMs + 300_000,
+      { publicKeyB64 }
+    );
+    assert.equal(recoveredStatus.isLicensed, true);
+    assert.equal(recoveredStatus.vaultTampered, false);
+    assert.equal(recoveredStatus.lockReason, 'NONE');
   });
 });
 

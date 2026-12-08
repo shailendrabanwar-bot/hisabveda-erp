@@ -2023,24 +2023,25 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
 
   const payload = validation.signedPayload;
 
-  // Enforce single-use activation code / license serial check in encrypted storage
+  // Enforce single-use activation code / license serial check in encrypted storage.
+  // If the stored registry or envelope failed integrity verification (e.g. corrupted blob or
+  // stale/legacy Machine ID entry) AND the user has presented a cryptographically verified
+  // HV-LIC-V3 certificate + matching ACT-XXXX-XXXX code for this machine, automatically reset
+  // and overwrite the old tampered registry entries instead of blocking activation.
   const regCheck = readConsumedActivationsRegistry(normalizedMachineId);
-  if (regCheck.tampered) {
-    return {
-      success: false,
-      message: 'Encrypted activation registry failed integrity verification (tampered storage detected).',
-    };
-  }
 
   const nonceHash = sha256HexSync(`${payload.licenseId}|${payload.nonce || ''}|${payload.hwid}`);
   const activationCodeHash = sha256HexSync(`${validation.expectedActivationCode}|${payload.licenseId}`);
 
-  const alreadyConsumed = regCheck.entries.some(
-    (entry) =>
-      entry.licenseId === payload.licenseId ||
-      entry.nonceHash === nonceHash ||
-      entry.activationCodeHash === activationCodeHash
-  );
+  const baseConsumedEntries = regCheck.tampered ? [] : regCheck.entries;
+  const alreadyConsumed =
+    !regCheck.tampered &&
+    baseConsumedEntries.some(
+      (entry) =>
+        entry.licenseId === payload.licenseId ||
+        entry.nonceHash === nonceHash ||
+        entry.activationCodeHash === activationCodeHash
+    );
 
   if (alreadyConsumed) {
     return {
@@ -2060,7 +2061,7 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     hwid: payload.hwid === 'ANY_HARDWARE_ID' ? normalizedMachineId : payload.hwid,
     consumedAtIso: new Date(nowMs).toISOString(),
   };
-  const updatedConsumedEntries = [...regCheck.entries, newConsumedEntry];
+  const updatedConsumedEntries = [...baseConsumedEntries, newConsumedEntry];
 
   const resolvedEdition = resolveEditionFromPayload(payload);
   const resolvedValidity = resolveValidityFromPayload(payload);
@@ -2089,6 +2090,7 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
 
   const license: LicenseInfo = {
     trialStartDate: params.existingLicense?.trialStartDate || activatedAtIso,
+    trialActivated: true,
     isLicensed: true,
     licenseKey: params.inputKey.trim(),
     licenseSerial: payload.licenseId,
@@ -2121,6 +2123,9 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
       maxObservedTimeMs: Math.max(nowMs, getLastVerifiedServerTimeMs()),
       lastVerifiedServerTimeMs: getLastVerifiedServerTimeMs(),
       trialStartDate: license.trialStartDate,
+      trialActivated: true,
+      trialBusinessName: license.registeredOwner,
+      trialMobile: params.existingLicense?.trialMobile,
       license,
       consumedSerials: updatedConsumedEntries,
     },
