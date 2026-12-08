@@ -278,13 +278,6 @@ export function calculateClosingStock(data: AppData, manualOverride?: number): n
   if (typeof manualOverride === 'number' && Number.isFinite(manualOverride)) {
     return Math.round(manualOverride * 100) / 100;
   }
-  if (
-    data.company?.closingStockValuationMode === 'MANUAL' &&
-    typeof data.company?.manualClosingStock === 'number' &&
-    Number.isFinite(data.company.manualClosingStock)
-  ) {
-    return Math.round(data.company.manualClosingStock * 100) / 100;
-  }
   if (!data.items || data.items.length === 0) return 0;
   const report = calculateInventoryValuationReport(data, 'WAC');
   return Math.round((Number(report.totalCostValuation) || 0) * 100) / 100;
@@ -1263,6 +1256,17 @@ export function getEffectiveAccountCategory(
   acc?: Account | null,
   accountGroups?: AccountGroup[]
 ): AccountCategory {
+  if (!acc) return 'EXPENSE';
+  const idLow = (acc.id || '').toLowerCase();
+  const nameLow = (acc.name || '').toLowerCase();
+  if (
+    idLow.startsWith('acc_itc_') ||
+    nameLow.includes('input tax credit') ||
+    nameLow.includes('input tax') ||
+    (nameLow.includes('itc') && !nameLow.includes('receipt'))
+  ) {
+    return 'LIABILITY';
+  }
   return resolveAccountClassification(acc, accountGroups).category;
 }
 
@@ -1305,6 +1309,16 @@ export function resolveBalanceSheetSide(
   accountGroups?: AccountGroup[]
 ): 'ASSET' | 'LIABILITY' | 'EQUITY' | null {
   if (!acc) return null;
+  const idLow = (acc.id || '').toLowerCase();
+  const nameLow = (acc.name || '').toLowerCase();
+  if (
+    idLow.startsWith('acc_itc_') ||
+    nameLow.includes('input tax credit') ||
+    nameLow.includes('input tax') ||
+    (nameLow.includes('itc') && !nameLow.includes('receipt'))
+  ) {
+    return 'LIABILITY';
+  }
   const cls = resolveAccountClassification(acc, accountGroups);
   if (cls.category === 'EQUITY') return 'EQUITY';
   if (cls.category !== 'ASSET' && cls.category !== 'LIABILITY') return null;

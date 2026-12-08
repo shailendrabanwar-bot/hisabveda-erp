@@ -6027,6 +6027,10 @@ export default function App() {
               onNavigateToPurchases={isNavTabEnabled('purchases', appConfig) ? () => navigateToTab('purchases') : undefined}
               onNavigateToSales={() => navigateToTab('invoices')}
               initialSearchQuery={searchQuery}
+              onUpdateAppData={(next) => {
+                setData(next);
+                saveAppData(next, sessionUser?.id);
+              }}
             />
           )}
 

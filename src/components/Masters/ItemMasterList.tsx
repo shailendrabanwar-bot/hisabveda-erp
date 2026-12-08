@@ -22,6 +22,7 @@ export interface ItemMasterListProps {
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onUpdateAppData?: (nextData: AppData) => void;
 }
 
 export const ItemMasterList: React.FC<ItemMasterListProps> = (props) => {

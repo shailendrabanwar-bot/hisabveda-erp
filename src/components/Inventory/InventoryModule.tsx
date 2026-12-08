@@ -64,6 +64,8 @@ import {
   computeBatchStatus,
 } from '../../utils/inventoryBatches';
 import { BarcodeSvg, BarcodePrintModal, BarcodeLabelTarget } from '../Common/BarcodeSvg';
+import { findStockSmartMergeClusters, executeStockSmartMerge } from '../../utils/stockDeduplicator';
+import { StockSmartMergeModal } from './StockSmartMergeModal';
 
 interface InventoryModuleProps {
   data: AppData;
@@ -84,6 +86,7 @@ interface InventoryModuleProps {
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onUpdateAppData?: (nextData: AppData) => void;
 }
 
 export const InventoryModule: React.FC<InventoryModuleProps> = ({
@@ -104,7 +107,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   onNavigateToSales,
   initialSearchQuery = '',
   activeUserRole,
-  permissions
+  permissions,
+  onUpdateAppData
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -138,6 +142,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
   // Modals
   const [showAddEditModal, setShowAddEditModal] = useState(false);
+  const [showStockSmartMergeModal, setShowStockSmartMergeModal] = useState(false);
+  const stockMergeClusters = useMemo(() => findStockSmartMergeClusters(data), [data]);
   const [editingItem, setEditingItem] = useState<ItemMaster | null>(null);
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<ItemMaster | null>(null);
   const [quickAdjustItem, setQuickAdjustItem] = useState<ItemMaster | null>(null);
@@ -1141,6 +1147,21 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               >
                 <Plus className="w-4 h-4" />
                 <span>{isHindi ? 'नया आइटम जोड़ें' : 'Add New Item'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowStockSmartMergeModal(true)}
+                className="bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 border border-indigo-500/30 px-3.5 py-2.5 rounded-xl font-extrabold flex items-center gap-1.5 text-xs transition cursor-pointer"
+                title={isHindi ? 'AI स्टॉक स्मार्ट मर्ज (डडुप्लीकेशन)' : 'AI Stock Smart Merge & Deduplication'}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'AI स्टॉक स्मार्ट मर्ज' : 'AI Stock Smart Merge'}</span>
+                {stockMergeClusters.length > 0 && (
+                  <span className="bg-indigo-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.2 rounded-full">
+                    {stockMergeClusters.length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -4262,6 +4283,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* MODAL 10: AI Stock Smart Merge Modal */}
+      <StockSmartMergeModal
+        isOpen={showStockSmartMergeModal}
+        data={data}
+        isHindi={isHindi}
+        onClose={() => setShowStockSmartMergeModal(false)}
+        onExecuteMerge={(payload) => {
+          const next = executeStockSmartMerge(data, payload);
+          onUpdateAppData?.(next);
+        }}
+      />
     </div>
   );
 };
