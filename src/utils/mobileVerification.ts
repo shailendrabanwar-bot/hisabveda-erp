@@ -1,6 +1,6 @@
 import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { collection, doc, getDocs, limit, orderBy, query, setDoc } from 'firebase/firestore';
-import { auth, db, isFirestoreQuotaPaused } from '../lib/firebase';
+import { auth, db, isFirestoreQuotaPaused, phoneAuth } from '../lib/firebase';
 import { resolveApiUrl } from './apiBase';
 import { sendEmailJsLeadAlert } from './emailjsAlerts';
 import { getHardwareBindingInfo, getOrGenerateMachineId, isDesktopAppRuntime } from './license';
@@ -257,6 +257,107 @@ export async function requestMobileOtp(params: {
   };
 }
 
+let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
+
+export function clearFirebaseRecaptchaVerifier(containerId = 'hv-otp-recaptcha-container'): void {
+  if (activeRecaptchaVerifier) {
+    try {
+      activeRecaptchaVerifier.clear();
+    } catch {
+      // ignore verifier cleanup errors
+    }
+    activeRecaptchaVerifier = null;
+  }
+  if (typeof document !== 'undefined') {
+    const el = document.getElementById(containerId);
+    if (el) {
+      el.innerHTML = '';
+    }
+  }
+}
+
+export async function signOutPhoneAuthSession(): Promise<void> {
+  try {
+    await phoneAuth.signOut();
+  } catch {
+    // non-fatal cleanup of temporary phone auth session
+  }
+}
+
+export function shouldFallbackToDemoOtpForEnvironment(error: unknown, isDesktop: boolean): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  if (!isDesktop) {
+    return false;
+  }
+  if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
+    return true;
+  }
+  const code = String((error as any)?.code || '').toLowerCase();
+  const msg = String((error as any)?.message || error || '').toLowerCase();
+  return (
+    code === 'auth/network-request-failed' ||
+    code === 'auth/unauthorized-domain' ||
+    code === 'auth/captcha-check-failed' ||
+    code === 'auth/invalid-app-credential' ||
+    code === 'auth/missing-app-credential' ||
+    code === 'auth/internal-error' ||
+    code === 'auth/app-not-authorized' ||
+    msg.includes('network') ||
+    msg.includes('recaptcha') ||
+    msg.includes('unauthorized-domain')
+  );
+}
+
+export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): string {
+  const code = String((error as any)?.code || '').toLowerCase();
+  const rawMsg = String((error as any)?.message || '').trim();
+  const host = typeof window !== 'undefined' ? window.location?.hostname : '';
+
+  if (code === 'auth/invalid-phone-number') {
+    return isHindi
+      ? 'अमान्य मोबाइल नंबर। कृपया सही 10 अंकों का भारतीय नंबर (+91) दर्ज करें।'
+      : 'Invalid mobile number. Please enter a valid 10-digit Indian mobile number (+91).';
+  }
+  if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
+    return isHindi
+      ? 'इस नंबर पर बहुत अधिक OTP प्रयास हो चुके हैं। कृपया कुछ मिनट बाद पुनः प्रयास करें।'
+      : 'Too many OTP requests or SMS quota exceeded. Please wait a few minutes and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return isHindi
+      ? `यह डोमेन (${host || 'current domain'}) Firebase Authorized Domains में जोड़ना आवश्यक है।`
+      : `Domain "${host || 'current host'}" is not authorized in Firebase Phone Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return isHindi
+      ? 'Firebase Console में Phone Authentication (SMS) चालू नहीं है।'
+      : 'Phone Authentication provider is not enabled in Firebase Console → Authentication → Sign-in method.';
+  }
+  if (code === 'auth/invalid-verification-code') {
+    return isHindi
+      ? 'गलत 6-अंकों का OTP दर्ज किया गया है। कृपया SMS की जांच करके पुनः प्रयास करें।'
+      : 'Incorrect 6-digit SMS OTP entered. Please check your message and try again.';
+  }
+  if (code === 'auth/code-expired' || code === 'auth/session-expired') {
+    return isHindi
+      ? 'OTP की समय-सीमा समाप्त हो गई है। कृपया Resend OTP पर क्लिक करें।'
+      : 'Verification OTP has expired. Please click Resend OTP to receive a new SMS.';
+  }
+  if (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential') {
+    return isHindi
+      ? 'reCAPTCHA सत्यापन विफल रहा। कृपया पेज रीलोड करें या पुनः प्रयास करें।'
+      : 'Invisible reCAPTCHA verification failed. Please retry or check domain authorization.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return isHindi
+      ? 'इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जांचें।'
+      : 'Network error while contacting Firebase Phone Auth. Please check your internet connection.';
+  }
+  return rawMsg || (isHindi ? 'OTP भेजने/सत्यापित करने में त्रुटि हुई।' : 'Firebase Phone verification failed. Please try again.');
+}
+
 export async function startFirebasePhoneOtp(params: {
   phone: string;
   recaptchaContainerId: string;
@@ -269,9 +370,18 @@ export async function startFirebasePhoneOtp(params: {
   if (!containerEl) {
     throw new Error('reCAPTCHA container is not ready. Please try again.');
   }
-  const verifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
-  const confirmationResult = await signInWithPhoneNumber(auth, `+91${phone}`, verifier);
-  return { confirmationResult, verifier };
+
+  clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
+  const verifier = new RecaptchaVerifier(phoneAuth, containerEl, { size: 'invisible' });
+  activeRecaptchaVerifier = verifier;
+
+  try {
+    const confirmationResult = await signInWithPhoneNumber(phoneAuth, `+91${phone}`, verifier);
+    return { confirmationResult, verifier };
+  } catch (err) {
+    clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
+    throw err;
+  }
 }
 
 async function mirrorVerifiedLeadToFirestore(lead: VerifiedLeadRecord): Promise<void> {

@@ -5,7 +5,7 @@ import os from "os";
 import fs from "fs";
 import crypto from "crypto";
 import nacl from "tweetnacl";
-import { initializeApp as initializeAdminApp, getApps as getAdminApps, getApp as getAdminApp } from "firebase-admin/app";
+import { initializeApp as initializeAdminApp, getApps as getAdminApps } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -1697,9 +1697,14 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
   };
 
   // Starter-Tier Safe Firebase Admin Initialization (ONLY verifyIdToken, zero Admin Firestore/Auth calls)
-  const fbAdminApp = getAdminApps().length > 0
-    ? getAdminApp()
-    : initializeAdminApp({ projectId: getFirebaseProjectId() });
+  const fbAdminApp =
+    getAdminApps().find((a) => a.name === '[DEFAULT]') ||
+    initializeAdminApp({ projectId: getFirebaseProjectId() });
+
+  const PHONE_AUTH_PROJECT_ID = 'hisabveda';
+  const fbPhoneAdminApp =
+    getAdminApps().find((a) => a.name === 'hisabveda-phone-auth') ||
+    initializeAdminApp({ projectId: PHONE_AUTH_PROJECT_ID }, 'hisabveda-phone-auth');
 
   const fromB64Url = (val: string): Uint8Array => {
     const norm = val.replace(/-/g, '+').replace(/_/g, '/').trim();
@@ -2589,7 +2594,12 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
       let leadMachineId = machineId;
 
       if (firebasePhoneIdToken) {
-        const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(firebasePhoneIdToken);
+        let decoded;
+        try {
+          decoded = await getAdminAuth(fbPhoneAdminApp).verifyIdToken(firebasePhoneIdToken);
+        } catch {
+          decoded = await getAdminAuth(fbAdminApp).verifyIdToken(firebasePhoneIdToken);
+        }
         const tokenPhone = normalizeIndianMobileServer(decoded.phone_number);
         if (!tokenPhone || tokenPhone !== phone) {
           return res.status(403).json({

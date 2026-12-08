@@ -16,11 +16,15 @@ import {
 } from 'lucide-react';
 import { ConfirmationResult } from 'firebase/auth';
 import {
+  clearFirebaseRecaptchaVerifier,
   detectVerificationDeviceType,
+  formatFirebasePhoneAuthError,
   getActiveVerificationMachineId,
   isValidIndianMobile,
   normalizeIndianMobile,
   requestMobileOtp,
+  shouldFallbackToDemoOtpForEnvironment,
+  signOutPhoneAuthSession,
   startFirebasePhoneOtp,
   VerifiedMobileLocalState,
   verifyMobileOtpAndTrackLead,
@@ -60,12 +64,17 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
   const [infoMsg, setInfoMsg] = useState('');
   const [demoOtpBanner, setDemoOtpBanner] = useState('');
   const [resendCooldownSec, setResendCooldownSec] = useState(0);
-  const [useFirebasePhoneMode, setUseFirebasePhoneMode] = useState(false);
 
   const firebaseConfirmationRef = useRef<ConfirmationResult | null>(null);
   const deviceType = detectVerificationDeviceType();
   const machineId = getActiveVerificationMachineId();
   const isDesktop = isDesktopAppRuntime();
+
+  useEffect(() => {
+    return () => {
+      clearFirebaseRecaptchaVerifier('hv-otp-recaptcha-container');
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldownSec <= 0) return;
@@ -104,7 +113,11 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
 
     setIsSending(true);
     try {
-      if (useFirebasePhoneMode && !isDesktop) {
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const isPackagedExeFileOrigin =
+        isDesktop && typeof window !== 'undefined' && window.location?.protocol === 'file:';
+
+      if (!isOffline && !isPackagedExeFileOrigin) {
         try {
           const { confirmationResult } = await startFirebasePhoneOtp({
             phone: cleanPhone,
@@ -115,18 +128,17 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
           setResendCooldownSec(30);
           setInfoMsg(
             isHindi
-              ? `+91 ${cleanPhone} पर Firebase SMS OTP भेजा गया है।`
-              : `Firebase SMS OTP dispatched to +91 ${cleanPhone}.`
+              ? `+91 ${cleanPhone} पर Firebase SMS OTP भेजा गया है। कृपया अपना SMS चेक करें।`
+              : `Real SMS OTP sent to +91 ${cleanPhone} via Firebase Phone Auth.`
           );
           return;
         } catch (fbErr: any) {
-          // Graceful fallback to backend MSG91/Fast2SMS/Demo OTP if Firebase Phone Auth isn't enabled on project
           firebaseConfirmationRef.current = null;
-          setUseFirebasePhoneMode(false);
-          const msg = String(fbErr?.message || '');
-          if (!msg.includes('operation-not-allowed') && !msg.includes('auth/')) {
-            setErrorMsg(msg || 'Firebase Phone OTP failed; trying SMS/Demo OTP gateway...');
+          if (!shouldFallbackToDemoOtpForEnvironment(fbErr, isDesktop)) {
+            setErrorMsg(formatFirebasePhoneAuthError(fbErr, isHindi));
+            return;
           }
+          // Desktop EXE fallback when offline or reCAPTCHA domain verification is unavailable
         }
       }
 
@@ -150,8 +162,8 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
         setDemoOtpBanner(res.demoOtp);
         setInfoMsg(
           isHindi
-            ? 'SMS API कुंजी अभी कॉन्फ़िगर नहीं है — टेस्ट/डेमो OTP नीचे दिखाया गया है।'
-            : 'SMS gateway key not configured yet — Test / Demo OTP generated below.'
+            ? 'ऑफ़लाइन / Desktop EXE मोड — टेस्ट/डेमो OTP नीचे दिखाया गया है।'
+            : 'Offline / Desktop EXE fallback active — Demo OTP generated below.'
         );
       } else {
         setInfoMsg(
@@ -185,6 +197,7 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
       if (firebaseConfirmationRef.current) {
         const cred = await firebaseConfirmationRef.current.confirm(cleanOtp);
         firebasePhoneIdToken = await cred.user.getIdToken();
+        void signOutPhoneAuthSession();
       }
 
       const result = await verifyMobileOtpAndTrackLead({
@@ -210,7 +223,7 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
         result.whatsappFallbackUrl
       );
     } catch (err: any) {
-      setErrorMsg(err?.message || (isHindi ? 'OTP सत्यापन विफल रहा।' : 'OTP verification failed. Please retry.'));
+      setErrorMsg(formatFirebasePhoneAuthError(err, isHindi));
     } finally {
       setIsVerifying(false);
     }
@@ -348,17 +361,14 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
 
             {step === 'enter' ? (
               <div className="space-y-3 pt-1">
-                {!isDesktop && (
-                  <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={useFirebasePhoneMode}
-                      onChange={(e) => setUseFirebasePhoneMode(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Use Firebase Phone SMS Auth (auto-falls back if unconfigured)</span>
-                  </label>
-                )}
+                <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? 'Firebase Phone Auth के माध्यम से +91 पर रियल SMS OTP भेजा जाएगा।'
+                      : 'Live SMS OTP will be sent to +91 via Firebase Phone Authentication.'}
+                  </span>
+                </p>
                 <button
                   type="submit"
                   disabled={isSending}
@@ -378,6 +388,8 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        firebaseConfirmationRef.current = null;
+                        clearFirebaseRecaptchaVerifier('hv-otp-recaptcha-container');
                         setStep('enter');
                         setOtpInput('');
                         setDemoOtpBanner('');
