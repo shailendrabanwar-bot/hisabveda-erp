@@ -10,12 +10,15 @@ import {
   Users,
   CheckCircle2,
   Loader2,
+  Mail,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   exportVerifiedLeadsCsv,
   fetchSuperAdminVerifiedLeads,
   VerifiedLeadRecord,
 } from '../../utils/mobileVerification';
+import { sendTestEmailJsAlert } from '../../utils/emailjsAlerts';
 
 interface VerifiedLeadsLogPanelProps {
   onIssueLicenseForLead?: (lead: VerifiedLeadRecord) => void;
@@ -30,6 +33,29 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [deviceFilter, setDeviceFilter] = useState<'ALL' | 'Mobile' | 'Desktop'>('ALL');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testEmailStatus, setTestEmailStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const handleSendTestEmail = async () => {
+    setSendingTestEmail(true);
+    setTestEmailStatus(null);
+    try {
+      const res = await sendTestEmailJsAlert();
+      if (res.success) {
+        setTestEmailStatus({
+          type: 'success',
+          message: `Test Email Alert sent via EmailJS (${res.timestamp || 'IST'}) to support@hisbveda.com & banwarshailendra@gmail.com.`,
+        });
+      } else {
+        setTestEmailStatus({
+          type: 'error',
+          message: `EmailJS delivery failed: ${res.error || 'Unknown error'}`,
+        });
+      }
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
 
   const loadLeads = async () => {
     setLoading(true);
@@ -82,6 +108,16 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => void handleSendTestEmail()}
+            disabled={sendingTestEmail}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            {sendingTestEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+            <span>{sendingTestEmail ? 'Sending Test...' : 'Test Email Alert'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void loadLeads()}
             disabled={loading}
             className="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -101,6 +137,21 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {testEmailStatus && (
+        <div
+          className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-start gap-2 ${
+            testEmailStatus.type === 'success' ? 'hv-pill-emerald' : 'hv-pill-rose'
+          }`}
+        >
+          {testEmailStatus.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          )}
+          <span>{testEmailStatus.message}</span>
+        </div>
+      )}
 
       {/* Search & Device Filter */}
       <div className="flex flex-col sm:flex-row gap-2.5">

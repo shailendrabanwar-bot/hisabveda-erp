@@ -31,7 +31,9 @@ import {
   Users,
   PiggyBank,
   FileCheck2,
-  Layers
+  Layers,
+  Mail,
+  Loader2
 } from 'lucide-react';
 import {
   AppConfiguration,
@@ -42,6 +44,12 @@ import {
   saveAppConfig,
   playAudioBeep
 } from '../../utils/appConfig';
+import {
+  EMAILJS_ADMIN_TO_EMAIL,
+  EMAILJS_SERVICE_ID,
+  EMAILJS_TEMPLATE_ID,
+  sendTestEmailJsAlert
+} from '../../utils/emailjsAlerts';
 
 export type ConfigureSection = 'features' | 'general' | 'voucher' | 'inventory' | 'gst' | 'tds' | 'special' | 'reports';
 
@@ -63,6 +71,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
   const [savedToast, setSavedToast] = useState(false);
+  const [isTestingEmailJs, setIsTestingEmailJs] = useState(false);
+  const [emailJsTestFeedback, setEmailJsTestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -1754,6 +1764,68 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     placeholder="https://hooks.example.com/signup-alert"
                     className="w-full sm:w-72 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
                   />
+                </div>
+
+                {/* 10. Live EmailJS Lead & Signup Notification API */}
+                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3 hover:border-[var(--border-subtle)] transition md:col-span-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
+                        <Mail className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>{isHindi ? 'लाइव EmailJS OTP एवं साइनअप अलर्ट API' : 'Live EmailJS Lead & Signup Alert API'}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono hv-pill-emerald border">
+                          ACTIVE
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Service: <code className="font-mono font-bold">{EMAILJS_SERVICE_ID}</code> · Template:{' '}
+                        <code className="font-mono font-bold">{EMAILJS_TEMPLATE_ID}</code> · To:{' '}
+                        <span className="font-mono">{EMAILJS_ADMIN_TO_EMAIL}</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isTestingEmailJs}
+                      onClick={async () => {
+                        setIsTestingEmailJs(true);
+                        setEmailJsTestFeedback(null);
+                        try {
+                          const res = await sendTestEmailJsAlert();
+                          if (res.success) {
+                            setEmailJsTestFeedback({
+                              type: 'success',
+                              text: `Test Email Alert delivered successfully (${res.timestamp || 'IST'}).`,
+                            });
+                          } else {
+                            setEmailJsTestFeedback({
+                              type: 'error',
+                              text: `Test Email Alert failed: ${res.error || 'Unknown error'}`,
+                            });
+                          }
+                        } finally {
+                          setIsTestingEmailJs(false);
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer shrink-0"
+                    >
+                      {isTestingEmailJs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                      <span>{isTestingEmailJs ? 'Sending Test...' : 'Test Email Alert'}</span>
+                    </button>
+                  </div>
+                  {emailJsTestFeedback && (
+                    <div
+                      className={`px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
+                        emailJsTestFeedback.type === 'success' ? 'hv-pill-emerald' : 'hv-pill-rose'
+                      }`}
+                    >
+                      {emailJsTestFeedback.type === 'success' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{emailJsTestFeedback.text}</span>
+                    </div>
+                  )}
                 </div>
 
               </div>

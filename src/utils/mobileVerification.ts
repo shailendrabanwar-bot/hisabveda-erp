@@ -2,6 +2,7 @@ import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'fi
 import { collection, doc, getDocs, limit, orderBy, query, setDoc } from 'firebase/firestore';
 import { auth, db, isFirestoreQuotaPaused } from '../lib/firebase';
 import { resolveApiUrl } from './apiBase';
+import { sendEmailJsLeadAlert } from './emailjsAlerts';
 import { getHardwareBindingInfo, getOrGenerateMachineId, isDesktopAppRuntime } from './license';
 
 export type OtpProviderMode = 'MSG91' | 'FAST2SMS' | 'DEMO_OTP' | 'FIREBASE_PHONE_AUTH';
@@ -351,9 +352,26 @@ export async function verifyMobileOtpAndTrackLead(params: {
   }
 
   if (serverResponse?.success && serverResponse.lead) {
-    saveVerifiedMobileState(serverResponse.lead);
-    void mirrorVerifiedLeadToFirestore(serverResponse.lead);
-    return serverResponse;
+    const verifiedLead = serverResponse.lead;
+    saveVerifiedMobileState(verifiedLead);
+    void mirrorVerifiedLeadToFirestore(verifiedLead);
+    const emailRes = await Promise.race([
+      sendEmailJsLeadAlert({
+        user_name: verifiedLead.fullName,
+        business_name: verifiedLead.businessName,
+        mobile: verifiedLead.phone,
+        device_type: verifiedLead.deviceType,
+        machine_id: verifiedLead.machineId,
+        timestampMs: verifiedLead.verifiedAtMs,
+      }),
+      new Promise<{ success: boolean }>((resolve) => setTimeout(() => resolve({ success: false }), 2500)),
+    ]);
+    return {
+      ...serverResponse,
+      channelsNotified: emailRes.success
+        ? Array.from(new Set([...(serverResponse.channelsNotified || []), 'emailjs_browser']))
+        : serverResponse.channelsNotified,
+    };
   }
 
   // Offline / Desktop EXE fallback verification
@@ -392,6 +410,18 @@ export async function verifyMobileOtpAndTrackLead(params: {
   saveVerifiedMobileState(lead);
   void mirrorVerifiedLeadToFirestore(lead);
 
+  const emailRes = await Promise.race([
+    sendEmailJsLeadAlert({
+      user_name: lead.fullName,
+      business_name: lead.businessName,
+      mobile: lead.phone,
+      device_type: lead.deviceType,
+      machine_id: lead.machineId,
+      timestampMs: lead.verifiedAtMs,
+    }),
+    new Promise<{ success: boolean }>((resolve) => setTimeout(() => resolve({ success: false }), 2500)),
+  ]);
+
   const alertText = [
     `New HisabVeda Mobile-Verified Lead`,
     `Name: ${lead.fullName}`,
@@ -405,7 +435,7 @@ export async function verifyMobileOtpAndTrackLead(params: {
   return {
     success: true,
     lead,
-    channelsNotified: ['local_device_verified'],
+    channelsNotified: emailRes.success ? ['local_device_verified', 'emailjs_browser'] : ['local_device_verified'],
     whatsappFallbackUrl: `https://wa.me/918109955303?text=${encodeURIComponent(alertText)}`,
   };
 }

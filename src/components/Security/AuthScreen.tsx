@@ -30,6 +30,7 @@ import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
 import { resolveApiUrl } from '../../utils/apiBase';
 import { getBrowserDeviceType, getOrGenerateMachineId } from '../../utils/license';
 import { loadAppConfig } from '../../utils/appConfig';
+import { sendEmailJsLeadAlert } from '../../utils/emailjsAlerts';
 
 interface AuthScreenProps {
   isHindi: boolean;
@@ -86,16 +87,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       const cfg = loadAppConfig();
       const customWebhookUrl = (cfg.signupAlertWebhookUrl || '').trim();
+      const deviceType = getBrowserDeviceType();
+      const machineId = getOrGenerateMachineId();
+      const nowMs = Date.now();
       const payload = {
         name: params.name,
         email: params.email,
         phone: params.phone || '',
         provider: params.provider,
-        deviceType: getBrowserDeviceType(),
-        machineId: getOrGenerateMachineId(),
-        timestamp: new Date().toISOString(),
+        deviceType,
+        machineId,
+        timestamp: new Date(nowMs).toISOString(),
         ...(customWebhookUrl ? { webhookUrl: customWebhookUrl } : {}),
       };
+
+      void sendEmailJsLeadAlert({
+        user_name: params.name,
+        business_name: `${params.provider} Signup (${params.email})`,
+        mobile: params.phone || 'Not provided',
+        device_type: deviceType,
+        machine_id: machineId,
+        timestampMs: nowMs,
+      });
 
       void fetch(resolveApiUrl('/api/auth/signup-alert'), {
         method: 'POST',
