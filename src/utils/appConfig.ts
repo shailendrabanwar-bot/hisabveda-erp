@@ -81,6 +81,9 @@ export interface AppConfiguration {
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
   windowsExeVersion: string;
+
+  // Admin Webhook Notification on First-Time User Signup / Google Sign-In
+  signupAlertWebhookUrl?: string;
 }
 
 export const DEFAULT_WINDOWS_INSTALLER_URL = GITHUB_RELEASES_LATEST_PAGE_URL;
@@ -168,6 +171,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
+  signupAlertWebhookUrl: '',
 };
 
 const CONFIG_STORAGE_KEY = 'sna_app_configuration_v1';
@@ -260,6 +264,8 @@ export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean 
   switch (tab) {
     case 'pos':
       return Boolean(config.enableBarcodePos);
+    case 'restaurant-pos':
+      return true;
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

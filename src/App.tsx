@@ -227,9 +227,11 @@ const FinancialStatements = lazyNamed(() => import('./components/Ledger/Financia
 const Budgeting = lazyNamed(() => import('./components/Budgeting/Budgeting'), 'Budgeting');
 const ItemMasterList = lazyNamed(() => import('./components/Masters/ItemMasterList'), 'ItemMasterList');
 const BarcodePOSModule = lazyNamed(() => import('./components/POS/BarcodePOSModule'), 'BarcodePOSModule');
+const RestaurantPOSModule = lazyNamed(() => import('./components/POS/RestaurantPOSModule'), 'RestaurantPOSModule');
 const PartyMasterList = lazyNamed(() => import('./components/Masters/PartyMasterList'), 'PartyMasterList');
 const CompanySettings = lazyNamed(() => import('./components/Settings/CompanySettings'), 'CompanySettings');
 const CompanyManagerModal = lazyNamed(() => import('./components/Settings/CompanyManagerModal'), 'CompanyManagerModal');
+const FirstTimeCompanyWizard = lazyNamed(() => import('./components/Settings/FirstTimeCompanyWizard'), 'FirstTimeCompanyWizard');
 const SecurityBackupModal = lazyNamed(() => import('./components/Security/SecurityBackupModal'), 'SecurityBackupModal');
 const MasterPinPasswordModal = lazyNamed(() => import('./components/Security/MasterPinPasswordModal'), 'MasterPinPasswordModal');
 const PinLockOverlay = lazyNamed(() => import('./components/Security/PinLockOverlay'), 'PinLockOverlay');
@@ -1598,14 +1600,15 @@ export default function App() {
   const isLicenseHardLocked = isCaAuditorMode
     ? false
     : Boolean(
-        !trialStatus.isLicensed && (
+        trialStatus.deviceLimitExceeded ||
+        (!trialStatus.isLicensed && (
           trialStatus.isTrialExpired ||
           trialStatus.clockTampered ||
           trialStatus.machineMismatch ||
           trialStatus.vaultTampered ||
           trialStatus.lockReason === 'LICENSE_REVOKED' ||
           trialStatus.lockReason === 'LICENSE_EXPIRED'
-        )
+        ))
       );
   const needsFirstTimeTrialOnboarding = isCaAuditorMode
     ? false
@@ -1650,6 +1653,15 @@ export default function App() {
         isHindi
           ? '🚨 लाइसेंस किसी अन्य PC (Machine ID) का है। इस कंप्यूटर की वैध कुंजी दर्ज करें।'
           : '🚨 Machine ID mismatch! Activate a license key bound to this PC.'
+      );
+      setShowLicenseModal(true);
+      return false;
+    }
+    if (trialStatus.deviceLimitExceeded) {
+      showErrorToast(
+        isHindi
+          ? `🚨 डिवाइस सीमा पार (${trialStatus.activeDeviceCount}/${trialStatus.maxDevices}): कृपया 3 या 5 डिवाइस लाइसेंस प्लान में अपग्रेड करें।`
+          : `🚨 Device Limit Exceeded (${trialStatus.activeDeviceCount}/${trialStatus.maxDevices} devices). Upgrade to a 3 or 5 Device plan.`
       );
       setShowLicenseModal(true);
       return false;
@@ -2459,7 +2471,12 @@ export default function App() {
     };
 
     const newCmpId = newCompany.id || 'cmp_' + Date.now();
-    const companyWithId = { ...newCompany, id: newCmpId };
+    const companyWithId: CompanyDetails = { ...newCompany, id: newCmpId, isConfigured: true };
+    try {
+      localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+    } catch {
+      // ignore storage errors
+    }
 
     const list = data.companiesList || [data.company];
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
@@ -4221,12 +4238,23 @@ export default function App() {
       saveAppConfig(nextCfg);
       return nextCfg;
     });
+    const configuredComp: CompanyDetails =
+      comp.name && comp.name.trim() && comp.name.trim() !== 'My Business'
+        ? { ...comp, isConfigured: true }
+        : comp;
+    if (configuredComp.isConfigured) {
+      try {
+        localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
     const existingCompanies = data.companiesList || [{ ...data.company }];
-    const updatedCompanies = existingCompanies.map(c => (c.id === comp.id || c.name === comp.name) ? comp : c);
+    const updatedCompanies = existingCompanies.map(c => (c.id === configuredComp.id || c.name === configuredComp.name) ? configuredComp : c);
     const updatedData = logAuditAction(
-      { ...data, company: comp, companiesList: updatedCompanies },
+      { ...data, company: configuredComp, companiesList: updatedCompanies },
       'Company Profile Updated',
-      `Updated settings for ${comp.name}`
+      `Updated settings for ${configuredComp.name}`
     );
     setData(updatedData);
     saveAppData(updatedData);
@@ -4294,8 +4322,14 @@ export default function App() {
             ...prev.company,
             ...cleanPayload.companyInfo,
             id: prev.company.id || 'cmp_1',
+            isConfigured: true,
           }
-        : prev.company;
+        : { ...prev.company, isConfigured: true };
+      try {
+        localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+      } catch {
+        // ignore storage errors
+      }
 
       const existingCompanies =
         prev.companiesList && prev.companiesList.length > 0
@@ -4875,6 +4909,7 @@ export default function App() {
     try {
       localStorage.removeItem(tallyBatchStorageKey);
       localStorage.removeItem(externalBatchStorageKey);
+      localStorage.removeItem(`hv_company_initialized_${sessionUser?.id || 'default'}`);
     } catch {
       // ignore
     }
@@ -4918,6 +4953,12 @@ export default function App() {
     if (!requirePermission(rbac.canResetWorkspace, 'सैंपल डेमो डेटा लोड करना', 'load sample demo data')) return;
     const companyId = sessionUser?.id ? `cmp_${sessionUser.id}` : data.company.id;
     const demoData = createSampleDemoData(companyId, data.license);
+    demoData.company = { ...demoData.company, isConfigured: true };
+    try {
+      localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+    } catch {
+      // ignore
+    }
     const updated = logAuditAction(
       demoData,
       'Sample Demo Data Loaded',
@@ -5160,7 +5201,75 @@ export default function App() {
     );
   }
 
+  // First-Time Company Creation Wizard (shown on launch if no company exists/configured yet)
+  const companyInitializedFlag = (() => {
+    try {
+      return localStorage.getItem(`hv_company_initialized_${sessionUser?.id || 'default'}`) === '1';
+    } catch {
+      return false;
+    }
+  })();
+  const hasExistingTransactions =
+    (data.invoices?.length || 0) > 0 ||
+    (data.purchaseInvoices?.length || 0) > 0 ||
+    (data.vouchers?.length || 0) > 0 ||
+    (data.items?.length || 0) > 0 ||
+    (data.parties?.length || 0) > 0;
+  const isCompanyUnconfigured =
+    !data.company?.isConfigured &&
+    !companyInitializedFlag &&
+    (!data.company?.name || data.company.name.trim() === '' || data.company.name.trim() === 'My Business') &&
+    !data.company?.gstin &&
+    !hasExistingTransactions;
+
+  if (
+    !isCaAuditorMode &&
+    !isDemoShareMode &&
+    cloudSyncStatus !== 'syncing' &&
+    !isLicenseHardLocked &&
+    isCompanyUnconfigured
+  ) {
+    return (
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <FirstTimeCompanyWizard
+            data={data}
+            isHindi={isHindi}
+            onCompleteCreateCompany={(configuredCmp) => {
+              const nextCmp: CompanyDetails = { ...configuredCmp, isConfigured: true };
+              try {
+                localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+              } catch {
+                // ignore
+              }
+              handleUpdateCompany(nextCmp);
+              if (nextCmp.businessType === 'RESTAURANT') {
+                setActiveTab('restaurant-pos');
+              }
+              setToastMessage(
+                isHindi
+                  ? `🎉 कंपनी "${nextCmp.name}" सफलतापूर्वक तैयार हो गई है!`
+                  : `🎉 Company "${nextCmp.name}" created & ready!`
+              );
+              setTimeout(() => setToastMessage(null), 4500);
+            }}
+            onImportTallyData={(payload) => {
+              try {
+                localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+              } catch {
+                // ignore
+              }
+              handleImportTallyData(payload);
+            }}
+          />
+        </React.Suspense>
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
   const isTableLockedView =
+    activeTab === 'restaurant-pos' ||
     activeTab === 'invoices' ||
     activeTab === 'purchases' ||
     activeTab === 'vouchers' ||
@@ -5583,9 +5692,13 @@ export default function App() {
                     ? (isHindi
                         ? '🚨 मशीन ID बेमेल: यह लाइसेंस किसी अन्य PC का है। इस कंप्यूटर की लाइसेंस कुंजी दर्ज करें।'
                         : '🚨 Machine Mismatch: License belongs to a different PC. Activate a key for this Machine ID.')
-                    : (isHindi
-                        ? '🔴 7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है। जारी रखने के लिए कमर्शियल लाइसेंस कुंजी + एक्टिवेशन कोड दर्ज करें।'
-                        : '🔴 Free Trial Expired. Enter your Signed License Key + Activation Code to continue.')}
+                    : trialStatus.deviceLimitExceeded
+                      ? (isHindi
+                          ? `🚨 डिवाइस सीमा पूर्ण (${trialStatus.activeDeviceCount}/${trialStatus.maxDevices}): कृपया 3 या 5 डिवाइस प्लान में अपग्रेड करें।`
+                          : `🚨 Device Limit Reached (${trialStatus.activeDeviceCount}/${trialStatus.maxDevices} active devices). Upgrade to a 3 or 5 Device license plan.`)
+                      : (isHindi
+                          ? '🔴 7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है। जारी रखने के लिए कमर्शियल लाइसेंस कुंजी + एक्टिवेशन कोड दर्ज करें।'
+                          : '🔴 Free Trial Expired. Enter your Signed License Key + Activation Code to continue.')}
           </span>
           <button
             onClick={() => setShowLicenseModal(true)}
@@ -5628,6 +5741,7 @@ export default function App() {
           softwareVersion={getDisplayAppVersion()}
           isOwner={isOwner}
           allowPayroll={editionEntitlements.allowPayroll}
+          businessType={data.company?.businessType}
           onOpenAdminLicenseGenerator={
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
           }
@@ -5757,6 +5871,18 @@ export default function App() {
 
           {activeTab === 'pos' && (
             <BarcodePOSModule
+              data={fyData}
+              isHindi={isHindi}
+              activeUserRole={effectiveRole}
+              permissions={rbac}
+              onCompleteSale={(inv, autoPrint) => handleSaveInvoice(inv, { autoPrint, fromPos: true })}
+              onAddParty={handleAddParty}
+              onAddItem={handleAddItem}
+            />
+          )}
+
+          {activeTab === 'restaurant-pos' && (
+            <RestaurantPOSModule
               data={fyData}
               isHindi={isHindi}
               activeUserRole={effectiveRole}

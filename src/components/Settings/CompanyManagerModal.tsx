@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import {
+  BusinessType,
   CompanyDetails,
   CompanyGstRegistrationType,
   Currency,
@@ -85,6 +86,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [country, setCountry] = useState('India');
   const [currency, setCurrency] = useState<Currency>('INR');
   const [numberFormat, setNumberFormat] = useState<NumberFormatMode>('INDIAN');
+  const [businessType, setBusinessType] = useState<BusinessType>('GENERAL');
 
   // Statutory & Feature Toggles
   const [gstEnabled, setGstEnabled] = useState<boolean>(true);
@@ -199,6 +201,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setCountry('India');
     setCurrency('INR');
     setNumberFormat('INDIAN');
+    setBusinessType('GENERAL');
     setGstEnabled(true);
     setGstRegistrationType('REGULAR');
     setCompositionTaxRate(1);
@@ -249,6 +252,8 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       country,
       currency,
       numberFormat,
+      businessType,
+      isConfigured: true,
       gstEnabled,
       gstRegistrationType: effectiveRegType,
       compositionTaxRate: effectiveRegType === 'COMPOSITION' ? Number(compositionTaxRate) || 1 : 1,
@@ -633,6 +638,36 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                     <option value="INDIAN">Indian Lakhs / Crores (12,34,567.50)</option>
                     <option value="INTERNATIONAL">International Millions (1,234,567.50)</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'व्यवसाय का प्रकार (Business Type)' : 'Business Type / Mode'}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setBusinessType('GENERAL')}
+                    className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
+                      businessType === 'GENERAL'
+                        ? 'hv-pill-indigo border-indigo-500'
+                        : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {isHindi ? 'जनरल ट्रेडिंग / सेवाएँ (General Trading)' : 'General Trading / Wholesale / Services'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBusinessType('RESTAURANT')}
+                    className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
+                      businessType === 'RESTAURANT'
+                        ? 'hv-pill-emerald border-emerald-500'
+                        : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {isHindi ? 'होटल एवं रेस्टोरेंट (Restaurant POS & KOT)' : 'Hotel & Restaurant (Table POS & KOT Mode)'}
+                  </button>
                 </div>
               </div>
             </div>

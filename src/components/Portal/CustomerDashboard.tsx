@@ -510,9 +510,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     const finalNewHwid = pendingRebindCheck
       ? 'PENDING_NEW_PC_FORMAT'
       : newHwidInput.trim().toUpperCase();
-    if (!pendingRebindCheck && (!finalNewHwid || !finalNewHwid.startsWith('HV-HWID-'))) {
+    if (
+      !pendingRebindCheck &&
+      (!finalNewHwid || (!finalNewHwid.startsWith('HV-HWID-') && !finalNewHwid.startsWith('HV-MOB-')))
+    ) {
       setPortalError(
-        'Enter the new PC Hardware ID starting with HV-HWID-..., or check "Pending Rebind After OS Format".'
+        'Enter the new Machine ID starting with HV-HWID-... or HV-MOB-..., or check "Pending Rebind After OS Format".'
       );
       return;
     }
@@ -1520,7 +1523,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           value={newHwidInput}
                           onChange={(e) => setNewHwidInput(e.target.value.toUpperCase())}
                           disabled={pendingRebindCheck}
-                          placeholder="HV-HWID-..."
+                          placeholder="HV-HWID-... or HV-MOB-..."
                           className="w-full bg-white disabled:bg-slate-100 border border-slate-300 rounded-xl px-3.5 py-2.5 font-mono text-slate-900 focus:outline-none focus:border-indigo-500"
                         />
                         <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">

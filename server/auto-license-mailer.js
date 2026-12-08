@@ -358,8 +358,8 @@ export async function handleLicenseRequest(req, res) {
     if (!/^[0-9+\-\s()]{7,20}$/.test(mobile)) {
       return sendJson(res, 400, { error: 'Please provide a valid mobile number.' });
     }
-    if (!/^HV-HWID-[A-F0-9]{16,64}$/.test(machineId)) {
-      return sendJson(res, 400, { error: 'Invalid Hardware Machine ID format.' });
+    if (!/^HV-HWID-[A-F0-9]{16,64}$/.test(machineId) && !/^HV-MOB-[A-Z0-9]{6,16}$/.test(machineId)) {
+      return sendJson(res, 400, { error: 'Invalid Hardware or Mobile Machine ID format.' });
     }
 
     const signed = signLicenseCertificate({

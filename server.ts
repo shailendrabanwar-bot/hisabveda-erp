@@ -2000,6 +2000,187 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     void handleLicenseRequest(req, res);
   });
 
+  const signupAlertRateLimiter = createRateLimiter(15 * 60_000, 30, 'Signup Alert Notifications');
+  const escapeAlertHtml = (val: unknown): string =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const isSafeExternalWebhookUrl = (rawUrl: string): boolean => {
+    try {
+      const u = new URL(rawUrl);
+      if (u.protocol !== 'https:') return false;
+      const h = u.hostname.toLowerCase();
+      if (
+        !h ||
+        h === 'localhost' ||
+        h === '127.0.0.1' ||
+        h === '::1' ||
+        h.endsWith('.local') ||
+        /^10\./.test(h) ||
+        /^192\.168\./.test(h) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(h) ||
+        /^169\.254\./.test(h)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // New User Signup / First-Time Google Sign-In Alert Notification
+  app.post("/api/auth/signup-alert", signupAlertRateLimiter, async (req, res) => {
+    try {
+      const name = String(req.body?.name || 'New User').trim().slice(0, 120);
+      const email = String(req.body?.email || '').trim().slice(0, 180);
+      const phone = String(req.body?.phone || 'Not provided').trim().slice(0, 40);
+      const provider = String(req.body?.provider || 'Google Account').trim().slice(0, 60);
+      const deviceType = String(req.body?.deviceType || 'Desktop').trim().slice(0, 30);
+      const machineId = String(req.body?.machineId || '').trim().slice(0, 80);
+      const timestamp = String(req.body?.timestamp || new Date().toISOString()).trim().slice(0, 60);
+      const clientWebhookUrl = typeof req.body?.webhookUrl === 'string' ? req.body.webhookUrl.trim() : '';
+
+      if (!email) {
+        return res.status(400).json({ success: false, error: 'Email is required for signup notification.' });
+      }
+
+      const channelsNotified: string[] = [];
+      const adminEmailTarget = String(
+        process.env.SIGNUP_ALERT_EMAIL ||
+        process.env.ADMIN_EMAIL ||
+        process.env.OWNER_ADMIN_EMAIL ||
+        process.env.SUPPORT_EMAIL ||
+        ''
+      ).trim();
+
+      const alertSubject = `🚀 New HisabVeda Signup: ${name} (${provider})`;
+      const alertText = [
+        `New HisabVeda User Signup / Google Sign-In`,
+        `Name: ${name}`,
+        `Email: ${email}`,
+        `Phone: ${phone}`,
+        `Sign-In Method: ${provider}`,
+        `Device Type: ${deviceType}`,
+        ...(machineId ? [`Machine ID: ${machineId}`] : []),
+        `Timestamp: ${timestamp}`,
+      ].join('\n');
+
+      const alertHtml = `
+        <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;background:#0f172a;color:#e2e8f0;padding:24px;border-radius:16px;border:1px solid #334155;">
+          <h2 style="margin:0 0 8px;color:#38bdf8;">🚀 New HisabVeda User Alert</h2>
+          <p style="margin:0 0 16px;color:#94a3b8;font-size:13px;">A new user signed up / signed in for the first time.</p>
+          <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;font-size:13px;line-height:1.7;">
+            <div><strong>Name:</strong> ${escapeAlertHtml(name)}</div>
+            <div><strong>Email:</strong> ${escapeAlertHtml(email)}</div>
+            <div><strong>Phone:</strong> ${escapeAlertHtml(phone)}</div>
+            <div><strong>Provider:</strong> ${escapeAlertHtml(provider)}</div>
+            <div><strong>Device Type:</strong> ${escapeAlertHtml(deviceType)}</div>
+            ${machineId ? `<div><strong>Machine ID:</strong> <code>${escapeAlertHtml(machineId)}</code></div>` : ''}
+            <div><strong>Timestamp:</strong> ${escapeAlertHtml(timestamp)}</div>
+          </div>
+        </div>
+      `;
+
+      const webhookTargets = new Set<string>();
+      const envWebhook = String(process.env.SIGNUP_ALERT_WEBHOOK_URL || '').trim();
+      if (envWebhook && isSafeExternalWebhookUrl(envWebhook)) {
+        webhookTargets.add(envWebhook);
+      }
+      if (clientWebhookUrl && isSafeExternalWebhookUrl(clientWebhookUrl)) {
+        webhookTargets.add(clientWebhookUrl);
+      }
+
+      for (const hookUrl of webhookTargets) {
+        try {
+          const hookRes = await fetch(hookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              event: 'USER_SIGNUP_ALERT',
+              name,
+              email,
+              phone,
+              provider,
+              deviceType,
+              machineId,
+              timestamp,
+              text: alertText,
+            }),
+          });
+          if (hookRes.ok) channelsNotified.push('webhook');
+        } catch {
+          // Non-fatal webhook dispatch failure
+        }
+      }
+
+      const resendApiKey = String(process.env.RESEND_API_KEY || '').trim();
+      if (resendApiKey && adminEmailTarget) {
+        try {
+          const fromAddr = String(process.env.SMTP_FROM || 'HisabVeda Alerts <alerts@hisabveda.com>').trim();
+          const resendRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${resendApiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: fromAddr,
+              to: [adminEmailTarget],
+              subject: alertSubject,
+              html: alertHtml,
+              text: alertText,
+            }),
+          });
+          if (resendRes.ok) channelsNotified.push('resend');
+        } catch {
+          // Non-fatal Resend dispatch failure
+        }
+      }
+
+      const smtpHost = String(process.env.SMTP_HOST || '').trim();
+      const smtpUser = String(process.env.SMTP_USER || '').trim();
+      const smtpPass = String(process.env.SMTP_PASS || '').trim();
+      if (smtpHost && smtpUser && smtpPass && adminEmailTarget) {
+        try {
+          const nodemailerMod = await import('nodemailer');
+          const nodemailer = (nodemailerMod as any).default || nodemailerMod;
+          const smtpPort = Number(process.env.SMTP_PORT || 587);
+          const transporter = nodemailer.createTransport({
+            host: smtpHost,
+            port: smtpPort,
+            secure: process.env.SMTP_SECURE === 'true' || smtpPort === 465,
+            auth: { user: smtpUser, pass: smtpPass },
+          });
+          await transporter.sendMail({
+            from: String(process.env.SMTP_FROM || smtpUser).trim(),
+            to: adminEmailTarget,
+            subject: alertSubject,
+            html: alertHtml,
+            text: alertText,
+          });
+          channelsNotified.push('smtp');
+        } catch {
+          // Non-fatal SMTP dispatch failure
+        }
+      }
+
+      return res.json({
+        success: true,
+        channelsNotified,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to dispatch signup alert.',
+      });
+    }
+  });
+
   // Return JSON 404 for unknown /api/* routes before Vite or SPA fallback
   app.use('/api', (req, res) => {
     res.status(404).json({ success: false, error: `API endpoint not found: ${req.originalUrl}` });

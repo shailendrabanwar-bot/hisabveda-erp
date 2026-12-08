@@ -1734,6 +1734,28 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                   </select>
                 </div>
 
+                {/* 9. New User Signup / Google Sign-In Alert Webhook URL */}
+                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition md:col-span-2">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <span>{isHindi ? 'नया यूज़र साइनअप / Google लॉगिन अलर्ट Webhook URL' : 'New Signup / Google Sign-In Alert Webhook URL'}</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'पहली बार साइनअप या Google Sign-In होने पर इस HTTPS Webhook URL पर एडमिन अलर्ट भेजें।'
+                        : 'Optional HTTPS webhook endpoint to receive instant notifications on new signups or first-time Google Sign-In.'}
+                    </p>
+                  </div>
+                  <input
+                    type="url"
+                    value={config.signupAlertWebhookUrl || ''}
+                    onChange={(e) => handleUpdate('signupAlertWebhookUrl', e.target.value)}
+                    placeholder="https://hooks.example.com/signup-alert"
+                    className="w-full sm:w-72 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+
               </div>
             </div>
           )}

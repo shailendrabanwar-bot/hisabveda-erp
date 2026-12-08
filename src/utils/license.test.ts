@@ -18,6 +18,9 @@ import {
   getEditionEntitlements,
   formatLicenseEditionBadge,
   getOrGenerateMachineId,
+  isValidMachineIdFormat,
+  isMobileMachineId,
+  registerDeviceOnLicense,
   sealLicenseCacheEnvelope,
   readSealedLicenseCacheEnvelope,
   LICENSE_BACKUP_STORAGE_KEY,
@@ -972,4 +975,70 @@ test('Electron startup bundle resolution includes ../dist/index.html, app.asar f
   assert.match(mainJs, /https:\/\/hisabveda\.com/);
   assert.match(mainJs, /if\s*\(isMainFrame\s*===\s*false\)\s*return;/);
 });
+
+test('Validates Mobile Machine ID (HV-MOB-XXXXXX) and enforces 1/3/5 multi-device license tiers', () => {
+  withMockLocalStorage((store) => {
+    const { kp, publicKeyB64 } = createTestKeyPair();
+    const nowMs = Date.UTC(2026, 10, 1, 12, 0, 0);
+    const mobileId = 'HV-MOB-9K4P2X';
+    const desktopId = 'HV-HWID-1111111111111111111111111111111111111111111111111111111111111111';
+
+    assert.equal(isMobileMachineId(mobileId), true);
+    assert.equal(isValidMachineIdFormat(mobileId), true);
+    assert.equal(isValidMachineIdFormat(desktopId), true);
+    assert.equal(isValidMachineIdFormat('HV-MOB-12'), false);
+
+    // Issue a 3-Device Business License bound to a mobile machine ID (or multi-device pool)
+    const threeDevCert = issueSignedLicenseV3(kp, {
+      clientName: 'Hotel Taj Palace',
+      hwid: mobileId,
+      edition: 'BUSINESS',
+      validity: 'ANNUAL',
+      maxDevices: 3,
+      nowMs,
+    });
+    assert.equal(threeDevCert.payload.maxDevices, 3);
+
+    const actRes = activateLicenseOnMachine({
+      inputKey: threeDevCert.certificate,
+      activationCode: threeDevCert.activationCode,
+      registeredOwner: 'Hotel Taj Palace',
+      currentMachineId: mobileId,
+      nowMs,
+      publicKeyB64,
+    });
+    assert.equal(actRes.success, true);
+    assert.ok(actRes.license);
+    assert.equal(actRes.license.maxDevices, 3);
+
+    // Register Device 2 and Device 3 cleanly
+    const reg2 = registerDeviceOnLicense(actRes.license, 'HV-MOB-DEV002', 'Counter Tab 2', nowMs + 1000);
+    assert.equal(reg2.exceeded, false);
+    assert.equal(reg2.activeDeviceCount, 2);
+
+    const reg3 = registerDeviceOnLicense(reg2.license, desktopId, 'Office Desktop', nowMs + 2000);
+    assert.equal(reg3.exceeded, false);
+    assert.equal(reg3.activeDeviceCount, 3);
+
+    // 4th device exceeds 3-device limit
+    const reg4 = registerDeviceOnLicense(reg3.license, 'HV-MOB-DEV004', 'Phone 4', nowMs + 3000);
+    assert.equal(reg4.exceeded, true);
+    assert.equal(reg4.activeDeviceCount, 3);
+
+    // Simulate opening the synced cloud license on an unauthorized 4th device (fresh local storage)
+    store.clear();
+    const statusOnCurrent = getTrialStatus(
+      reg3.license,
+      { vouchers: [], invoices: [], purchaseInvoices: [] },
+      nowMs + 4000,
+      { publicKeyB64 }
+    );
+    assert.equal(statusOnCurrent.isLicensed, false);
+    assert.equal(statusOnCurrent.deviceLimitExceeded, true);
+    assert.equal(statusOnCurrent.lockReason, 'DEVICE_LIMIT_EXCEEDED');
+    assert.equal(statusOnCurrent.maxDevices, 3);
+    assert.equal(statusOnCurrent.activeDeviceCount, 3);
+  });
+});
+
 

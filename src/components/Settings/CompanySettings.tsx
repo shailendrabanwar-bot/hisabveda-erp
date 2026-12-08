@@ -963,6 +963,36 @@ FOLDER CONTENTS:
               </div>
             </div>
 
+            <div className="pt-1">
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                {isHindi ? 'व्यवसाय का प्रकार (Business Mode — Hotel / Restaurant POS & KOT)' : 'Business Type (Enable Hotel / Restaurant POS & KOT Mode)'}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleChange('businessType', 'GENERAL')}
+                  className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
+                    (form.businessType || 'GENERAL') === 'GENERAL'
+                      ? 'hv-pill-indigo border-indigo-500'
+                      : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {isHindi ? 'जनरल ट्रेडिंग / रिटेल / सेवाएँ (General Trading)' : 'General Trading / Wholesale / Services'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChange('businessType', 'RESTAURANT')}
+                  className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
+                    form.businessType === 'RESTAURANT'
+                      ? 'hv-pill-emerald border-emerald-500'
+                      : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {isHindi ? 'होटल एवं रेस्टोरेंट मोड (Table POS, KOT & 5% GST)' : 'Hotel & Restaurant Mode (Table POS, KOT & 5% GST)'}
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">

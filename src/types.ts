@@ -558,6 +558,8 @@ export interface PurchaseInvoice {
   externalGuid?: string;
 }
 
+export type BusinessType = 'GENERAL' | 'RESTAURANT';
+
 export interface CompanyDetails {
   id?: string;
   name: string;
@@ -585,6 +587,8 @@ export interface CompanyDetails {
   currency: Currency;
   country?: string; // e.g., 'India', 'UAE', 'United States', 'United Kingdom'
   numberFormat?: NumberFormatMode; // 'INDIAN' (Lakhs/Crores) vs 'INTERNATIONAL' (Millions)
+  businessType?: BusinessType; // 'GENERAL' (Trading/Services) vs 'RESTAURANT' (Hotel & Restaurant POS/KOT)
+  isConfigured?: boolean; // Set true once company onboarding / setup or Tally XML import is completed
   gstEnabled?: boolean; // Enable/Disable GST across billing, POS, print
   gstRegistrationType?: CompanyGstRegistrationType; // REGULAR | COMPOSITION | UNREGISTERED | SEZ_EXPORT
   compositionTaxRate?: number; // Composition dealer turnover tax % (default 1%)
@@ -621,6 +625,14 @@ export interface CategoryBudget {
 export type LicenseEdition = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
 export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'LIFETIME';
 
+export interface RegisteredDeviceEntry {
+  machineId: string;
+  deviceType: 'Desktop' | 'Mobile';
+  deviceLabel?: string;
+  registeredAtIso: string;
+  lastSeenAtIso: string;
+}
+
 export interface IssuedLicenseRecord {
   id: string;
   clientName: string;
@@ -631,6 +643,7 @@ export interface IssuedLicenseRecord {
   licenseValidity?: LicenseValidity;
   validityDays?: number;
   maxSeats: number;
+  maxDevices?: number;
   issuedDate: string;
   expiryDate?: string;
   status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
@@ -647,7 +660,7 @@ export interface LicenseInfo {
   licenseSerial?: string; // Unique certificate serial (payload.licenseId)
   activationCodeHash?: string; // SHA-256 hash of consumed single-use ACT-XXXX-XXXX code
   registeredOwner?: string; // Owner/Company name
-  machineId: string; // Unique Machine / Hardware Fingerprint
+  machineId: string; // Unique Machine / Hardware Fingerprint (or HV-MOB-XXXXXX on Mobile/Web)
   ownerPin?: string; // Master Owner Security PIN
   activatedDate?: string; // Date of activation (YYYY-MM-DD)
   activatedAtIso?: string; // Exact ISO timestamp when activated
@@ -659,6 +672,8 @@ export interface LicenseInfo {
   licenseValidity?: LicenseValidity; // TRIAL / ANNUAL / LIFETIME (derived from signed payload)
   licenseMode?: 'SINGLE_USER' | 'MULTI_USER'; // Single User (1 seat) or Multi User
   maxSeats?: number;
+  maxDevices?: number; // Multi-device license limit (1, 3, or 5 devices)
+  registeredDevices?: RegisteredDeviceEntry[]; // Active device slots consuming this license
   issuedLicenses?: IssuedLicenseRecord[];
   lastKnownTimestamp?: string; // High-water monotonic timestamp for clock-rollback detection
   clockTamperDetected?: boolean;

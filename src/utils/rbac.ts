@@ -241,6 +241,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
   ADMIN: new Set([
     'dashboard',
     'pos',
+    'restaurant-pos',
     'invoices',
     'purchases',
     'vouchers',
@@ -261,6 +262,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
   MANAGER: new Set([
     'dashboard',
     'pos',
+    'restaurant-pos',
     'invoices',
     'purchases',
     'vouchers',
@@ -281,6 +283,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
   ACCOUNTANT: new Set([
     'dashboard',
     'pos',
+    'restaurant-pos',
     'invoices',
     'purchases',
     'vouchers',
@@ -298,7 +301,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'utilities',
     'settings'
   ]),
-  BILLING: new Set(['dashboard', 'pos', 'invoices', 'parties', 'items']),
+  BILLING: new Set(['dashboard', 'pos', 'restaurant-pos', 'invoices', 'parties', 'items']),
   AUDITOR: new Set([
     'dashboard',
     'invoices',

@@ -37,6 +37,8 @@ import {
   saveLicenseToDesktopPersistence,
   formatLicenseEditionBadge,
   getEditionEntitlements,
+  isMobileMachineId,
+  DEVICE_LIMIT_TIERS,
   parseAndVerifySignedLicense,
   resolveEditionFromPayload,
   resolveValidityFromPayload,
@@ -74,6 +76,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   const trialStatus = getTrialStatus(data.license, data);
   const hwInfo = getHardwareBindingInfo();
   const machineId = hwInfo.machineId || getOrGenerateMachineId();
+  const isMobileId = isMobileMachineId(machineId);
   const isDesktop = isDesktopAppRuntime();
 
   const issuedList = data.license?.issuedLicenses || [];
@@ -84,6 +87,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
     !trialStatus.isTrialExpired &&
     !trialStatus.clockTampered &&
     !trialStatus.machineMismatch &&
+    !trialStatus.deviceLimitExceeded &&
     !trialStatus.vaultTampered &&
     !isForcedLock;
 
@@ -557,19 +561,21 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                       ? (isHindi ? 'सिक्योरिटी वॉल्ट टैंपर पकड़ा गया — नया वैध लाइसेंस आवश्यक' : 'Security Vault Tampered — Re-Activation Required')
                       : trialStatus.clockTampered
                         ? (isHindi ? 'सिस्टम क्लॉक रिवर्सल पकड़ा गया (Clock Rollback Detected)' : 'System Clock Rollback Detected — Anti-Tamper Lock')
-                        : trialStatus.machineMismatch
-                          ? (isHindi ? 'अन्य PC का कॉपी डेटाबेस / लाइसेंस अस्वीकृत (Machine ID Mismatch)' : 'Machine ID Mismatch — Copied Database Blocked')
-                          : trialStatus.lockReason === 'LICENSE_REVOKED'
-                            ? (isHindi ? 'यह लाइसेंस सर्टिफिकेट एडमिन द्वारा रद्द किया गया है' : 'License Certificate Revoked by Administrator')
-                            : trialStatus.lockReason === 'LICENSE_EXPIRED'
-                              ? (isHindi ? 'सॉफ्टवेयर लाइसेंस की अवधि समाप्त हो गई है' : 'Software License Validity Expired')
-                              : trialStatus.isLicensed 
-                                ? (isHindi ? 'सक्रिय लाइसेंस: मशीन पर लॉक व चालू (Active)' : 'Active License: Hardware-Locked & Verified')
-                                : trialStatus.lockReason === 'TRIAL_VOUCHERS_EXCEEDED'
-                                  ? (isHindi ? `50 नि:शुल्क ट्रायल वाउचर सीमा पूर्ण (${trialStatus.vouchersUsed}/50)` : `50-Voucher Free Trial Limit Reached (${trialStatus.vouchersUsed}/50)`)
-                                  : trialStatus.isTrialExpired 
-                                    ? (isHindi ? '7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है' : '7-Day Free Trial Expired')
-                                    : (isHindi ? `ट्रायल चालू: ${trialStatus.daysRemaining} दिन और ${trialStatus.vouchersRemaining} वाउचर शेष` : `Trial Active: ${trialStatus.daysRemaining} Days & ${trialStatus.vouchersRemaining} Vouchers Left`)
+                        : trialStatus.deviceLimitExceeded
+                          ? (isHindi ? `डिवाइस सीमा पूर्ण (${trialStatus.activeDeviceCount || 1}/${trialStatus.maxDevices || 1} डिवाइस)` : `Device Limit Exceeded (${trialStatus.activeDeviceCount || 1}/${trialStatus.maxDevices || 1} Devices Active)`)
+                          : trialStatus.machineMismatch
+                            ? (isHindi ? 'अन्य PC का कॉपी डेटाबेस / लाइसेंस अस्वीकृत (Machine ID Mismatch)' : 'Machine ID Mismatch — Copied Database Blocked')
+                            : trialStatus.lockReason === 'LICENSE_REVOKED'
+                              ? (isHindi ? 'यह लाइसेंस सर्टिफिकेट एडमिन द्वारा रद्द किया गया है' : 'License Certificate Revoked by Administrator')
+                              : trialStatus.lockReason === 'LICENSE_EXPIRED'
+                                ? (isHindi ? 'सॉफ्टवेयर लाइसेंस की अवधि समाप्त हो गई है' : 'Software License Validity Expired')
+                                : trialStatus.isLicensed 
+                                  ? (isHindi ? 'सक्रिय लाइसेंस: मशीन पर लॉक व चालू (Active)' : 'Active License: Verified & Locked')
+                                  : trialStatus.lockReason === 'TRIAL_VOUCHERS_EXCEEDED'
+                                    ? (isHindi ? `50 नि:शुल्क ट्रायल वाउचर सीमा पूर्ण (${trialStatus.vouchersUsed}/50)` : `50-Voucher Free Trial Limit Reached (${trialStatus.vouchersUsed}/50)`)
+                                    : trialStatus.isTrialExpired 
+                                      ? (isHindi ? '7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है' : '7-Day Free Trial Expired')
+                                      : (isHindi ? `ट्रायल चालू: ${trialStatus.daysRemaining} दिन और ${trialStatus.vouchersRemaining} वाउचर शेष` : `Trial Active: ${trialStatus.daysRemaining} Days & ${trialStatus.vouchersRemaining} Vouchers Left`)
                     }
                   </span>
                 </div>
@@ -595,13 +601,18 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-emerald border uppercase">
-                      {activeEntitlements.edition === 'STARTER'
-                        ? '1 User · 1 Company'
-                        : activeEntitlements.edition === 'ENTERPRISE'
-                          ? 'Unlimited Books & Live Sync'
-                          : 'Unlimited Companies · Multi-Counter'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-indigo border uppercase">
+                        {trialStatus.activeDeviceCount || 1} / {trialStatus.maxDevices || 1} {(trialStatus.maxDevices || 1) === 1 ? 'Device' : 'Devices'}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-emerald border uppercase">
+                        {activeEntitlements.edition === 'STARTER'
+                          ? '1 User · 1 Company'
+                          : activeEntitlements.edition === 'ENTERPRISE'
+                            ? 'Unlimited Books & Live Sync'
+                            : 'Unlimited Companies · Multi-Counter'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -618,9 +629,9 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                       </div>
                     </div>
                     <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5">
-                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'शेष समय' : 'Countdown Remaining'}</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{isHindi ? 'डिवाइस स्लॉट' : 'Device Slots'}</div>
                       <div className="font-mono font-bold text-amber-500 mt-0.5 tabular-nums">
-                        {trialStatus.daysRemaining >= 9000 ? 'Unlimited' : `${trialStatus.daysRemaining} Days (${trialStatus.hoursRemaining || 0}h)`}
+                        {trialStatus.activeDeviceCount || 1} / {trialStatus.maxDevices || 1} Active
                       </div>
                     </div>
                     <div className="hv-surface border border-emerald-500/30 rounded-xl p-2.5 w-full max-w-full overflow-hidden">
@@ -691,12 +702,68 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               )}
             </div>
 
-        {/* Hardware Machine Binding (Anti-Copy Code Security) */}
+        {/* Device Limit Exceeded Upgrade Prompt */}
+        {trialStatus.deviceLimitExceeded && (
+          <div className="hv-elevated border-2 border-amber-500/60 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                    {isHindi
+                      ? `मल्टी-डिवाइस सीमा पूर्ण (${trialStatus.activeDeviceCount || 1} / ${trialStatus.maxDevices || 1} डिवाइस सक्रिय)`
+                      : `Multi-Device Limit Reached (${trialStatus.activeDeviceCount || 1} / ${trialStatus.maxDevices || 1} Devices Active)`}
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                    {isHindi
+                      ? 'आपका वर्तमान लाइसेंस अधिकतम डिवाइस सीमा तक पहुँच गया है। अतिरिक्त PC या मोबाइल पर उपयोग के लिए 3-डिवाइस या 5-डिवाइस प्लान में अपग्रेड करें।'
+                      : 'Your current license has reached its active device limit. Upgrade to a 3-Device or 5-Device tier to unlock this PC or mobile browser.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSendWhatsApp}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition cursor-pointer shrink-0"
+              >
+                {isHindi ? 'मल्टी-डिवाइस प्लान अपग्रेड करें' : 'Upgrade to 3 or 5 Devices'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {DEVICE_LIMIT_TIERS.map((tier) => {
+                const isCurrent = (trialStatus.maxDevices || 1) === tier.id;
+                return (
+                  <div
+                    key={tier.id}
+                    className={`rounded-xl border p-2.5 text-xs ${
+                      isCurrent
+                        ? 'hv-pill-amber font-bold'
+                        : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div className="font-extrabold text-[var(--text-primary)]">
+                      {isHindi ? tier.labelHi : tier.label} {isCurrent ? '· Current' : ''}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                      {isHindi ? tier.descriptionHi : tier.description}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Hardware / Mobile Machine Binding (Anti-Copy Code Security) */}
         <div className="w-full max-w-full overflow-hidden hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5 min-w-0">
               <Cpu className="w-4 h-4 text-indigo-500 shrink-0" />
-              <span className="break-words">{isHindi ? 'पीसी हार्डवेयर मशीन आईडी (Machine Fingerprint ID):' : 'Hardware Machine ID (Strict PC Lock):'}</span>
+              <span className="break-words">
+                {isMobileId
+                  ? (isHindi ? 'मोबाइल / ब्राउज़र मशीन आईडी (Mobile Machine ID):' : 'Mobile / Browser Machine ID (Persistent Device ID):')
+                  : (isHindi ? 'पीसी हार्डवेयर मशीन आईडी (Machine Fingerprint ID):' : 'Hardware Machine ID (Strict PC Lock):')}
+              </span>
             </span>
             <div className="flex flex-wrap items-center gap-2 max-w-full">
               <button
@@ -705,7 +772,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 className="text-[11px] hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition cursor-pointer font-semibold whitespace-normal text-center"
               >
                 {copiedHwid ? <Check className="w-3 h-3 text-emerald-500 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
-                <span>{copiedHwid ? (isHindi ? 'कॉपी हो गया' : 'Copied Machine ID') : (isHindi ? 'Machine ID कॉपी करें' : 'Copy Machine ID')}</span>
+                <span>{copiedHwid ? (isHindi ? 'कॉपी हो गया' : 'Copied ID') : (isHindi ? 'ID कॉपी करें' : 'Copy ID')}</span>
               </button>
 
               <button
@@ -714,7 +781,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer font-bold shadow-sm whitespace-normal text-center"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHindi ? 'WhatsApp पर Machine ID भेजें' : 'Send Machine ID on WhatsApp'}</span>
+                <span>{isHindi ? 'WhatsApp पर Machine ID भेजें' : 'Send ID on WhatsApp'}</span>
               </button>
             </div>
           </div>
@@ -725,14 +792,20 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               <span>
                 {hwInfo.isDesktopHardwareVerified
                   ? `Desktop Hardware Verified · ${hwInfo.hostname || 'PC'}${hwInfo.cpuCores ? ` · ${hwInfo.cpuCores} Cores` : ''}${hwInfo.hasSystemUuid ? ' · BIOS UUID Locked' : ''}`
-                  : 'Browser Hardware Fingerprint Active'}
+                  : isMobileId
+                    ? 'Mobile / Browser Machine ID Active (Persisted Locally)'
+                    : 'Browser Hardware Fingerprint Active'}
               </span>
             </span>
           </div>
           <p className="text-[11px] text-[var(--text-muted)]">
-            {isHindi
-              ? '* लाइसेंस कुंजी सीधे आपके CPU / मदरबोर्ड UUID और मशीन ID से लॉक होती है। डेटाबेस फ़ोल्डर किसी दूसरे PC पर कॉपी करने पर सॉफ्टवेयर स्वतः लॉक हो जाएगा।'
-              : '* License validity is encrypted on disk and tied permanently to your CPU, motherboard/BIOS UUID, and hostname. Copying the folder to another PC triggers immediate mismatch lock.'}
+            {isMobileId
+              ? (isHindi
+                  ? '* मोबाइल/वेब ब्राउज़र के लिए यह स्थायी डिवाइस ID (HV-MOB-XXXXXX) आपके ब्राउज़र में सुरक्षित है। इसे कॉपी करके 1, 3 या 5 डिवाइस लाइसेंस के लिए एडमिन को भेजें।'
+                  : '* Persistent Mobile/Web Machine ID stored locally for this browser. Click "Copy ID" and share it to activate a 1, 3, or 5 device license.')
+              : (isHindi
+                  ? '* लाइसेंस कुंजी सीधे आपके CPU / मदरबोर्ड UUID और मशीन ID से लॉक होती है। डेटाबेस फ़ोल्डर किसी दूसरे PC पर कॉपी करने पर सॉफ्टवेयर स्वतः लॉक हो जाएगा।'
+                  : '* License validity is encrypted on disk and tied permanently to your CPU, motherboard/BIOS UUID, and hostname. Copying the folder to another PC triggers immediate mismatch lock.')}
           </p>
         </div>
 

@@ -18,7 +18,8 @@ import {
   FileText,
   X,
   ExternalLink,
-  ShoppingBag
+  ShoppingBag,
+  UtensilsCrossed
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -269,6 +270,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Quick Voucher Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
+          {data.company.businessType === 'RESTAURANT' && canAccessTab(effectiveRole, 'restaurant-pos') && (
+            <button
+              onClick={() => onNavigateTab('restaurant-pos')}
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 cursor-pointer"
+            >
+              <UtensilsCrossed className="w-4 h-4" />
+              <span>{isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS & KOT'}</span>
+            </button>
+          )}
           {perms.canCreateEditTransactions && (
             <button
               onClick={() => onOpenQuickModal('invoice')}

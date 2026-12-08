@@ -966,7 +966,7 @@ h2 { font-size: 22px; font-weight: 800; color: #ffffff; margin-bottom: 8px; }
                     type="text"
                     value={clientHwid}
                     onChange={(e) => setClientHwid(e.target.value.toUpperCase())}
-                    placeholder="HV-HWID-..."
+                    placeholder="HV-HWID-... or HV-MOB-..."
                     className="w-full hv-input border rounded-xl p-2 text-xs text-indigo-500 font-mono focus:outline-none focus:border-indigo-500"
                   />
                 </div>

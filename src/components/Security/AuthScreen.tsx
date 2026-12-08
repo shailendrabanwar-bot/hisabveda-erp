@@ -27,6 +27,9 @@ import { auth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../l
 import { UserProfile, UserRole } from '../../types';
 import { SnaLogo } from '../SnaLogo';
 import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
+import { resolveApiUrl } from '../../utils/apiBase';
+import { getBrowserDeviceType, getOrGenerateMachineId } from '../../utils/license';
+import { loadAppConfig } from '../../utils/appConfig';
 
 interface AuthScreenProps {
   isHindi: boolean;
@@ -61,12 +64,56 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const [signupName, setSignupName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupRole, setSignupRole] = useState<UserRole>('ADMIN');
 
   const [showForgot, setShowForgot] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+
+  const notifyNewUserSignup = (params: {
+    uid: string;
+    name: string;
+    email: string;
+    phone?: string;
+    provider: 'Google Account' | 'Email & Password';
+  }) => {
+    try {
+      const dedupeKey = `hv_signup_alert_sent_${params.uid}`;
+      if (localStorage.getItem(dedupeKey)) return;
+      localStorage.setItem(dedupeKey, new Date().toISOString());
+
+      const cfg = loadAppConfig();
+      const customWebhookUrl = (cfg.signupAlertWebhookUrl || '').trim();
+      const payload = {
+        name: params.name,
+        email: params.email,
+        phone: params.phone || '',
+        provider: params.provider,
+        deviceType: getBrowserDeviceType(),
+        machineId: getOrGenerateMachineId(),
+        timestamp: new Date().toISOString(),
+        ...(customWebhookUrl ? { webhookUrl: customWebhookUrl } : {}),
+      };
+
+      void fetch(resolveApiUrl('/api/auth/signup-alert'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).catch(() => {
+        if (customWebhookUrl && /^https:\/\//i.test(customWebhookUrl)) {
+          void fetch(customWebhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event: 'USER_SIGNUP_ALERT', ...payload }),
+          }).catch(() => {});
+        }
+      });
+    } catch {
+      // Non-blocking alert failure must never block login/signup
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
@@ -97,9 +144,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         name: (userData?.name || fbUser.displayName || fbUser.email?.split('@')[0] || 'Admin User').slice(0, 120),
         role: (userData?.role as UserRole) || 'ADMIN',
         email: (fbUser.email || '').slice(0, 200),
+        phone: (userData?.phone || fbUser.phoneNumber || '').slice(0, 30),
         companyId: userData?.companyId || `cmp_${fbUser.uid}`,
         pin: String(userData?.pin || '').slice(0, 10)
       };
+
+      if (!userExists) {
+        notifyNewUserSignup({
+          uid: fbUser.uid,
+          name: loggedInUser.name,
+          email: loggedInUser.email,
+          phone: loggedInUser.phone || fbUser.phoneNumber || undefined,
+          provider: 'Google Account',
+        });
+      }
 
       if (fbUser.emailVerified && !userExists) {
         try {
@@ -230,9 +288,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         name: signupName.trim().slice(0, 120),
         role: signupRole,
         email: signupEmail.trim().slice(0, 200),
+        ...(signupPhone.trim() ? { phone: signupPhone.trim().slice(0, 30) } : {}),
         companyId: uniqueCompanyId,
         pin: ''
       };
+
+      notifyNewUserSignup({
+        uid: fbUser.uid,
+        name: newUser.name,
+        email: newUser.email,
+        phone: newUser.phone,
+        provider: 'Email & Password',
+      });
 
       if (fbUser.emailVerified) {
         try {
@@ -529,6 +596,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 placeholder="name@company.com"
                 className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-[var(--text-primary)] font-medium focus:border-amber-500 focus:outline-none"
                 required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-amber-500" />
+                <span>{isHindi ? 'मोबाइल / व्हाट्सऐप नंबर (वैकल्पिक)' : 'Phone / WhatsApp Number (Optional)'}</span>
+              </label>
+              <input
+                type="tel"
+                value={signupPhone}
+                onChange={(e) => setSignupPhone(e.target.value)}
+                placeholder="+91 9876543210"
+                className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-[var(--text-primary)] font-mono focus:border-amber-500 focus:outline-none"
               />
             </div>
 

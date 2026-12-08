@@ -53,6 +53,8 @@
       ]
     },
     "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
       "artifactName": "HisabVeda-ERP-Setup-${version}.${ext}"
     },
     "portable": {

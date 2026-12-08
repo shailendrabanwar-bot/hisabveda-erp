@@ -34,6 +34,7 @@ export interface SignedLicensePayloadV3 {
   validity?: LicenseValidity;
   mode: LicenseMode;
   maxSeats: number;
+  maxDevices?: number;
   issuedAtMs: number;
   expiresAtMs: number;
   serverTimeMs: number;
@@ -131,6 +132,7 @@ export function issueSignedLicenseV3(
     validity?: LicenseValidity;
     mode?: LicenseMode;
     maxSeats?: number;
+    maxDevices?: number;
     validityDays?: number;
     nowMs?: number;
   }
@@ -186,6 +188,7 @@ export function issueSignedLicenseV3(
     validity,
     mode,
     maxSeats: mode === 'SINGLE_USER' ? 1 : Math.max(2, Number(params.maxSeats || defaultSeats)),
+    ...(params.maxDevices && params.maxDevices >= 1 ? { maxDevices: Math.floor(params.maxDevices) } : {}),
     issuedAtMs: nowMs,
     expiresAtMs,
     serverTimeMs: nowMs,

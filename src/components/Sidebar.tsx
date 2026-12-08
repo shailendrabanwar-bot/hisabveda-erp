@@ -22,10 +22,11 @@ import {
   ScanBarcode,
   ToggleRight,
   KeyRound,
-  FolderArchive
+  FolderArchive,
+  UtensilsCrossed
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
-import { UserRole } from '../types';
+import { BusinessType, UserRole } from '../types';
 import { canAccessTab, normalizeUserRole, ROLE_METADATA } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
 import { getDisplayAppVersion } from '../utils/version';
@@ -33,6 +34,7 @@ import { getDisplayAppVersion } from '../utils/version';
 export type NavTab = 
   | 'dashboard'
   | 'pos'
+  | 'restaurant-pos'
   | 'invoices'
   | 'purchases'
   | 'vouchers'
@@ -67,6 +69,7 @@ interface SidebarProps {
   onOpenAdminLicenseGenerator?: () => void;
   isOwner?: boolean;
   allowPayroll?: boolean;
+  businessType?: BusinessType;
 }
 
 interface MenuItem {
@@ -97,7 +100,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   softwareVersion,
   onOpenAdminLicenseGenerator,
   isOwner = false,
-  allowPayroll = true
+  allowPayroll = true,
+  businessType = 'GENERAL'
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -155,6 +159,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: 'POS',
       badgeColor: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40'
     },
+    ...(businessType === 'RESTAURANT'
+      ? [
+          {
+            id: 'restaurant-pos' as NavTab,
+            label: isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS & KOT',
+            category: 'core' as const,
+            categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
+            categoryLabelEng: 'Core Accounting',
+            icon: UtensilsCrossed,
+            iconColor: 'text-emerald-400',
+            badge: 'KOT / 5%',
+            badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40',
+          },
+        ]
+      : []),
     {
       id: 'invoices',
       label: isHindi ? 'सेल एवं इनवॉइस' : 'Sales & Invoices',

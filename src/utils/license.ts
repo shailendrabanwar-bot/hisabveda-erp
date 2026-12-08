@@ -1,8 +1,10 @@
 import nacl from 'tweetnacl';
-import { AppData, IssuedLicenseRecord, LicenseEdition, LicenseInfo, LicenseValidity } from '../types';
+import { AppData, IssuedLicenseRecord, LicenseEdition, LicenseInfo, LicenseValidity, RegisteredDeviceEntry } from '../types';
 import { resolveApiUrl } from './apiBase';
 
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
+export const MOBILE_MACHINE_ID_STORAGE_KEY = 'hv_mobile_machine_id_v1';
+export const DEVICE_REGISTRY_STORAGE_KEY_PREFIX = 'hv_device_registry_v1_';
 export const CLOCK_WATERMARK_STORAGE_KEY = 'hv_clock_watermark_v1';
 export const LICENSE_ENVELOPE_STORAGE_KEY = 'hv_secure_license_envelope_v1';
 export const LICENSE_BACKUP_STORAGE_KEY = 'hv_activated_license_backup_v1';
@@ -11,6 +13,38 @@ export const MAX_TRIAL_DAYS = 7;
 export const MAX_TRIAL_VOUCHERS = 50;
 export const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes tolerance for minor NTP drift
 const ACTIVATION_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export interface DeviceLimitTierOption {
+  id: 1 | 3 | 5;
+  label: string;
+  labelHi: string;
+  description: string;
+  descriptionHi: string;
+}
+
+export const DEVICE_LIMIT_TIERS: DeviceLimitTierOption[] = [
+  {
+    id: 1,
+    label: '1 Device',
+    labelHi: '1 डिवाइस',
+    description: 'Single PC or Mobile Device',
+    descriptionHi: 'केवल 1 कंप्यूटर या मोबाइल डिवाइस',
+  },
+  {
+    id: 3,
+    label: 'Up to 3 Devices',
+    labelHi: 'अधिकतम 3 डिवाइस',
+    description: 'Share across up to 3 PCs / Mobiles',
+    descriptionHi: 'अधिकतम 3 PC या मोबाइल डिवाइस पर उपयोग करें',
+  },
+  {
+    id: 5,
+    label: 'Up to 5 Devices',
+    labelHi: 'अधिकतम 5 डिवाइस',
+    description: 'Multi-counter / branch team up to 5 devices',
+    descriptionHi: 'मल्टी-काउंटर / टीम के 5 डिवाइस तक उपयोग करें',
+  },
+];
 
 /**
  * 32-byte Ed25519 Public Key ONLY (safe for browser & Electron distribution).
@@ -252,6 +286,52 @@ export function isDesktopAppRuntime(): boolean {
   return typeof window !== 'undefined' && Boolean(window.hisabvedaDesktop?.isDesktopApp || window.snaNativeAPI?.isDesktopApp);
 }
 
+export function isMobileMachineId(id?: string | null): boolean {
+  return Boolean(id && id.trim().toUpperCase().startsWith('HV-MOB-'));
+}
+
+export function isValidMachineIdFormat(id?: string | null): boolean {
+  const clean = (id || '').trim().toUpperCase();
+  if (!clean) return false;
+  if (clean === 'ANY_HARDWARE_ID') return true;
+  return /^HV-HWID-[A-F0-9]{16,64}$/.test(clean) || /^HV-MOB-[A-Z0-9]{6,16}$/.test(clean);
+}
+
+export function getBrowserDeviceType(): 'Desktop' | 'Mobile' {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'Desktop';
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return 'Mobile';
+  }
+  if (window.innerWidth > 0 && window.innerWidth <= 768 && (navigator.maxTouchPoints || 0) > 0) {
+    return 'Mobile';
+  }
+  return 'Desktop';
+}
+
+function generateMobileMachineIdCode(): string {
+  const charset = ACTIVATION_CODE_ALPHABET;
+  let code = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint8Array(6);
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < 6; i++) {
+        code += charset[buf[i] % charset.length];
+      }
+      return `HV-MOB-${code}`;
+    }
+  } catch {
+    // fallback below
+  }
+  const seed = sha256HexSync(`${Date.now()}|${Math.random()}|HISABVEDA-MOBILE`);
+  for (let i = 0; i < 6; i++) {
+    const idx = parseInt(seed.slice(i * 2, i * 2 + 2), 16) % charset.length;
+    code += charset[idx];
+  }
+  return `HV-MOB-${code}`;
+}
+
 export function getOrGenerateMachineId(): string {
   try {
     if (typeof window !== 'undefined' && window.hisabvedaDesktop?.getMachineId) {
@@ -271,22 +351,26 @@ export function getOrGenerateMachineId(): string {
       return `HV-HWID-${sha256HexSync(nodeSeed)}`;
     }
 
-    // Recompute deterministic browser trait SHA-256 rather than blindly trusting editable localStorage
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const seed = [
-      'HISABVEDA-BROWSER-HWID-V3',
-      navigator.userAgent || 'UA',
-      `${window.screen?.width || 1366}x${window.screen?.height || 768}x${window.screen?.colorDepth || 24}`,
-      String(navigator.hardwareConcurrency || 4),
-      navigator.language || 'en-IN',
-      tz,
-    ].join('|');
+    // Mobile / Web Browser where native hardware MAC/CPU UUID is unavailable:
+    // Generate and persist a unique HV-MOB-XXXXXX ID in localStorage.
+    const existingMobileId = (safeReadLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
+    if (/^HV-MOB-[A-Z0-9]{6,16}$/.test(existingMobileId)) {
+      safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, existingMobileId);
+      return existingMobileId;
+    }
 
-    const machineId = `HV-HWID-${sha256HexSync(seed)}`;
-    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, machineId);
-    return machineId;
+    const legacyStoredId = (safeReadLocalStorage(MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
+    if (/^HV-MOB-[A-Z0-9]{6,16}$/.test(legacyStoredId)) {
+      safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, legacyStoredId);
+      return legacyStoredId;
+    }
+
+    const generatedMobileId = generateMobileMachineIdCode();
+    safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, generatedMobileId);
+    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, generatedMobileId);
+    return generatedMobileId;
   } catch {
-    return `HV-HWID-${sha256HexSync('HISABVEDA-FALLBACK-TRAIT-V3')}`;
+    return `HV-MOB-${sha256HexSync('HISABVEDA-FALLBACK-MOB-V3').slice(0, 6)}`;
   }
 }
 
@@ -725,6 +809,7 @@ export interface SignedLicensePayloadV3 {
   validity?: LicenseValidity;
   mode: 'SINGLE_USER' | 'MULTI_USER';
   maxSeats: number;
+  maxDevices?: number;
   issuedAtMs: number;
   expiresAtMs: number;
   serverTimeMs?: number;
@@ -1023,6 +1108,7 @@ export type TrialLockReason =
   | 'LICENSE_REVOKED'
   | 'CLOCK_TAMPERED'
   | 'MACHINE_MISMATCH'
+  | 'DEVICE_LIMIT_EXCEEDED'
   | 'VAULT_TAMPERED';
 
 export interface TrialStatus {
@@ -1038,6 +1124,10 @@ export interface TrialStatus {
   isTrialExpired: boolean;
   clockTampered: boolean;
   machineMismatch: boolean;
+  deviceLimitExceeded?: boolean;
+  activeDeviceCount?: number;
+  maxDevices?: number;
+  registeredDevices?: RegisteredDeviceEntry[];
   vaultTampered?: boolean;
   lockReason: TrialLockReason;
   trialStartDate: Date;
@@ -1048,6 +1138,145 @@ export interface TrialStatus {
   licenseEdition?: LicenseEdition;
   licenseValidity?: LicenseValidity;
   editionBadge?: string;
+}
+
+function readLocalDeviceRegistry(licenseSerial: string): RegisteredDeviceEntry[] {
+  if (!licenseSerial) return [];
+  try {
+    const raw = safeReadLocalStorage(`${DEVICE_REGISTRY_STORAGE_KEY_PREFIX}${licenseSerial}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDeviceRegistry(licenseSerial: string, entries: RegisteredDeviceEntry[]): void {
+  if (!licenseSerial) return;
+  try {
+    safeWriteLocalStorage(`${DEVICE_REGISTRY_STORAGE_KEY_PREFIX}${licenseSerial}`, JSON.stringify(entries));
+  } catch {
+    // ignore
+  }
+}
+
+export function mergeRegisteredDevices(
+  license: LicenseInfo | undefined,
+  signedPayload?: SignedLicensePayloadV3
+): RegisteredDeviceEntry[] {
+  const serial = license?.licenseSerial || signedPayload?.licenseId || '';
+  const fromLicense = Array.isArray(license?.registeredDevices) ? license.registeredDevices : [];
+  const fromLocal = readLocalDeviceRegistry(serial);
+  const byId = new Map<string, RegisteredDeviceEntry>();
+
+  const pushEntry = (entry: RegisteredDeviceEntry) => {
+    const mid = (entry.machineId || '').trim().toUpperCase();
+    if (!mid || mid === 'ANY_HARDWARE_ID') return;
+    if (!byId.has(mid)) {
+      byId.set(mid, { ...entry, machineId: mid });
+    }
+  };
+
+  fromLicense.forEach(pushEntry);
+  fromLocal.forEach(pushEntry);
+
+  const signedHwid = (signedPayload?.hwid || '').trim().toUpperCase();
+  if (signedHwid && signedHwid !== 'ANY_HARDWARE_ID' && !byId.has(signedHwid)) {
+    byId.set(signedHwid, {
+      machineId: signedHwid,
+      deviceType: isMobileMachineId(signedHwid) ? 'Mobile' : 'Desktop',
+      deviceLabel: isMobileMachineId(signedHwid) ? 'Mobile / Web Browser' : 'Primary PC',
+      registeredAtIso: license?.activatedAtIso || new Date().toISOString(),
+      lastSeenAtIso: license?.lastKnownTimestamp || new Date().toISOString(),
+    });
+  }
+
+  return Array.from(byId.values());
+}
+
+export function resolveLicenseMaxDevices(
+  license?: LicenseInfo,
+  signedPayload?: SignedLicensePayloadV3
+): number {
+  const explicit = Number(signedPayload?.maxDevices ?? license?.maxDevices);
+  if (Number.isFinite(explicit) && explicit >= 1) {
+    return Math.floor(explicit);
+  }
+  return 1;
+}
+
+export function registerDeviceOnLicense(
+  license: LicenseInfo,
+  machineId?: string,
+  deviceLabel?: string,
+  nowMs: number = Date.now()
+): { exceeded: boolean; activeDeviceCount: number; maxDevices: number; license: LicenseInfo } {
+  const normId = (machineId || getOrGenerateMachineId()).trim().toUpperCase();
+  const serial = license.licenseSerial || '';
+  const check = parseAndVerifySignedLicense(license.licenseKey || '', normId, nowMs, {
+    skipMachineCheck: true,
+    skipExpiryCheck: true,
+  });
+  const maxDevices = resolveLicenseMaxDevices(license, check.payload);
+  const existing = mergeRegisteredDevices(license, check.payload);
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existingIdx = existing.findIndex((d) => d.machineId === normId);
+  if (existingIdx >= 0) {
+    const updatedDevices = existing.map((d, idx) =>
+      idx === existingIdx
+        ? { ...d, lastSeenAtIso: nowIso, ...(deviceLabel ? { deviceLabel } : {}) }
+        : d
+    );
+    writeLocalDeviceRegistry(serial, updatedDevices);
+    return {
+      exceeded: updatedDevices.length > maxDevices && existingIdx >= maxDevices,
+      activeDeviceCount: updatedDevices.length,
+      maxDevices,
+      license: {
+        ...license,
+        maxDevices,
+        registeredDevices: updatedDevices,
+      },
+    };
+  }
+
+  if (existing.length >= maxDevices) {
+    return {
+      exceeded: true,
+      activeDeviceCount: existing.length,
+      maxDevices,
+      license: {
+        ...license,
+        maxDevices,
+        registeredDevices: existing,
+      },
+    };
+  }
+
+  const nextDevices: RegisteredDeviceEntry[] = [
+    ...existing,
+    {
+      machineId: normId,
+      deviceType: isMobileMachineId(normId) ? 'Mobile' : getBrowserDeviceType(),
+      deviceLabel: deviceLabel || (isMobileMachineId(normId) ? 'Mobile / Browser Device' : 'Desktop PC'),
+      registeredAtIso: nowIso,
+      lastSeenAtIso: nowIso,
+    },
+  ];
+  writeLocalDeviceRegistry(serial, nextDevices);
+
+  return {
+    exceeded: false,
+    activeDeviceCount: nextDevices.length,
+    maxDevices,
+    license: {
+      ...license,
+      maxDevices,
+      registeredDevices: nextDevices,
+    },
+  };
 }
 
 export function countTrialTransactions(
@@ -1247,10 +1476,76 @@ export function getTrialStatus(
     const signedPayload = sigCheck.payload;
     const signedHwid = signedPayload.hwid.trim().toUpperCase();
     const recordHwid = (license.machineId || '').trim().toUpperCase();
+    const maxDevices = resolveLicenseMaxDevices(license, signedPayload);
+    const mergedDevices = mergeRegisteredDevices(license, signedPayload);
+    const currentDeviceIndex = mergedDevices.findIndex((d) => d.machineId === currentMachineId);
+    const currentInRegistered = currentDeviceIndex >= 0;
+
+    // Multi-device check (supports 1, 3, and 5 device tiers)
+    const activeDeviceCount = mergedDevices.length || (signedHwid !== 'ANY_HARDWARE_ID' ? 1 : 0);
+    const isMultiDeviceKey = maxDevices > 1 || signedHwid === 'ANY_HARDWARE_ID';
+
+    if (currentInRegistered && currentDeviceIndex >= maxDevices) {
+      return {
+        isLicensed: false,
+        trialActivated: true,
+        daysElapsed: MAX_TRIAL_DAYS,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        vouchersUsed,
+        vouchersRemaining,
+        maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+        maxTrialDays: MAX_TRIAL_DAYS,
+        isTrialExpired: true,
+        clockTampered: false,
+        machineMismatch: false,
+        deviceLimitExceeded: true,
+        activeDeviceCount,
+        maxDevices,
+        registeredDevices: mergedDevices,
+        vaultTampered: false,
+        lockReason: 'DEVICE_LIMIT_EXCEEDED',
+        trialStartDate,
+        boundMachineId: signedHwid !== 'ANY_HARDWARE_ID' ? signedHwid : recordHwid,
+        currentMachineId,
+        licenseType: signedPayload.plan || license.licenseType || 'DEVICE_LIMIT_EXCEEDED',
+      };
+    }
+
+    if (!currentInRegistered && isMultiDeviceKey && activeDeviceCount >= maxDevices) {
+      return {
+        isLicensed: false,
+        trialActivated: true,
+        daysElapsed: MAX_TRIAL_DAYS,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        vouchersUsed,
+        vouchersRemaining,
+        maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+        maxTrialDays: MAX_TRIAL_DAYS,
+        isTrialExpired: true,
+        clockTampered: false,
+        machineMismatch: false,
+        deviceLimitExceeded: true,
+        activeDeviceCount,
+        maxDevices,
+        registeredDevices: mergedDevices,
+        vaultTampered: false,
+        lockReason: 'DEVICE_LIMIT_EXCEEDED',
+        trialStartDate,
+        boundMachineId: signedHwid !== 'ANY_HARDWARE_ID' ? signedHwid : recordHwid,
+        currentMachineId,
+        licenseType: signedPayload.plan || license.licenseType || 'DEVICE_LIMIT_EXCEEDED',
+      };
+    }
 
     const machineMismatch = Boolean(
-      (signedHwid !== 'ANY_HARDWARE_ID' && signedHwid !== currentMachineId) ||
-      (recordHwid && recordHwid !== 'ANY_HARDWARE_ID' && recordHwid !== currentMachineId)
+      !currentInRegistered &&
+      maxDevices <= 1 &&
+      (
+        (signedHwid !== 'ANY_HARDWARE_ID' && signedHwid !== currentMachineId) ||
+        (recordHwid && recordHwid !== 'ANY_HARDWARE_ID' && recordHwid !== currentMachineId)
+      )
     );
 
     if (machineMismatch) {
@@ -1267,6 +1562,10 @@ export function getTrialStatus(
         isTrialExpired: true,
         clockTampered: false,
         machineMismatch: true,
+        deviceLimitExceeded: false,
+        activeDeviceCount,
+        maxDevices,
+        registeredDevices: mergedDevices,
         vaultTampered: false,
         lockReason: 'MACHINE_MISMATCH',
         trialStartDate,
@@ -1357,6 +1656,10 @@ export function getTrialStatus(
       isTrialExpired: false,
       clockTampered: false,
       machineMismatch: false,
+      deviceLimitExceeded: false,
+      activeDeviceCount: Math.max(1, activeDeviceCount),
+      maxDevices,
+      registeredDevices: mergedDevices,
       vaultTampered: false,
       lockReason: 'NONE',
       trialStartDate,
@@ -1442,12 +1745,37 @@ export function validateLicenseKey(
     };
   }
 
-  const verified = parseAndVerifySignedLicense(
+  let verified = parseAndVerifySignedLicense(
     trimmedKey,
     normalizedMachineId,
     clockIntegrity.effectiveNowMs,
     { publicKeyB64: options?.publicKeyB64 }
   );
+
+  let isMultiDeviceTransfer = false;
+  if (
+    !verified.isValid &&
+    verified.reason === 'MACHINE_MISMATCH' &&
+    verified.payload &&
+    resolveLicenseMaxDevices(undefined, verified.payload) > 1
+  ) {
+    const maxDev = resolveLicenseMaxDevices(undefined, verified.payload);
+    const existingDevices = mergeRegisteredDevices(undefined, verified.payload);
+    if (existingDevices.length < maxDev || existingDevices.some((d) => d.machineId === normalizedMachineId)) {
+      verified = parseAndVerifySignedLicense(
+        trimmedKey,
+        normalizedMachineId,
+        clockIntegrity.effectiveNowMs,
+        { publicKeyB64: options?.publicKeyB64, skipMachineCheck: true }
+      );
+      isMultiDeviceTransfer = true;
+    } else {
+      return {
+        isValid: false,
+        message: `Device limit exceeded (${existingDevices.length}/${maxDev} devices already active). Upgrade to a higher device tier.`,
+      };
+    }
+  }
 
   if (!verified.isValid || !verified.payload) {
     return {
@@ -1458,6 +1786,9 @@ export function validateLicenseKey(
 
   const payload = verified.payload;
   const expectedActivationCode = deriveActivationCode(trimmedKey, normalizedMachineId);
+  const primaryActivationCode = isMultiDeviceTransfer
+    ? deriveActivationCode(trimmedKey, payload.hwid)
+    : expectedActivationCode;
 
   if (options?.requireActivationCode || options?.activationCode !== undefined) {
     const providedCode = normalizeActivationCode(options?.activationCode || '');
@@ -1467,10 +1798,12 @@ export function validateLicenseKey(
         message: 'Unique Activation Code (ACT-XXXX-XXXX) is required along with the HV-LIC-V3 certificate.',
       };
     }
-    if (!expectedActivationCode || !constantTimeHexEqual(providedCode, expectedActivationCode)) {
+    const matchesCurrent = Boolean(expectedActivationCode && constantTimeHexEqual(providedCode, expectedActivationCode));
+    const matchesPrimary = Boolean(primaryActivationCode && constantTimeHexEqual(providedCode, primaryActivationCode));
+    if (!matchesCurrent && !matchesPrimary) {
       return {
         isValid: false,
-        message: 'Invalid Activation Code (ACT-XXXX-XXXX): does not match this Hardware Machine ID and HV-LIC-V3 certificate.',
+        message: 'Invalid Activation Code (ACT-XXXX-XXXX): does not match this Machine ID and HV-LIC-V3 certificate.',
       };
     }
   }
@@ -1737,6 +2070,23 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     payload.maxSeats ||
     (signedMode === 'SINGLE_USER' ? 1 : editionDefaults.maxSeats);
 
+  const signedMaxDevices = resolveLicenseMaxDevices(params.existingLicense, payload);
+  const initialRegDevices: RegisteredDeviceEntry[] = [
+    ...(Array.isArray(params.existingLicense?.registeredDevices) &&
+    params.existingLicense?.licenseSerial === payload.licenseId
+      ? params.existingLicense.registeredDevices
+      : []
+    ).filter((d) => d.machineId !== normalizedMachineId),
+    {
+      machineId: normalizedMachineId,
+      deviceType: isMobileMachineId(normalizedMachineId) ? 'Mobile' : getBrowserDeviceType(),
+      deviceLabel: isMobileMachineId(normalizedMachineId) ? 'Mobile / Web Browser' : 'Desktop PC',
+      registeredAtIso: new Date(nowMs).toISOString(),
+      lastSeenAtIso: new Date(nowMs).toISOString(),
+    },
+  ];
+  writeLocalDeviceRegistry(payload.licenseId, initialRegDevices);
+
   const license: LicenseInfo = {
     trialStartDate: params.existingLicense?.trialStartDate || activatedAtIso,
     isLicensed: true,
@@ -1756,6 +2106,8 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     licenseValidity: resolvedValidity,
     licenseMode: signedMode,
     maxSeats: signedMaxSeats,
+    maxDevices: signedMaxDevices,
+    registeredDevices: initialRegDevices,
     issuedLicenses: params.issuedLicenses || params.existingLicense?.issuedLicenses,
     lastKnownTimestamp: new Date(nowMs).toISOString(),
     clockTamperDetected: false,
@@ -2166,26 +2518,38 @@ export async function syncLicenseAcrossAllLayers(
     const cloudLic = await options.fetchCloudLicense().catch(() => null);
     if (cloudLic?.isLicensed && cloudLic.licenseKey) {
       const cloudCheck = parseAndVerifySignedLicense(cloudLic.licenseKey, liveHwid, Date.now(), {
+        skipMachineCheck: true,
         publicKeyB64: options?.publicKeyB64,
       });
       if (cloudCheck.isValid && cloudCheck.payload) {
-        chosen = {
-          ...cloudLic,
-          isLicensed: true,
-          licenseSerial: cloudLic.licenseSerial || cloudCheck.payload.licenseId,
-          registeredOwner: cloudCheck.payload.clientName || cloudLic.registeredOwner,
-          machineId: cloudCheck.payload.hwid === 'ANY_HARDWARE_ID' ? liveHwid : cloudCheck.payload.hwid,
-          licenseType: cloudCheck.payload.plan,
-          licenseEdition: resolveEditionFromPayload(cloudCheck.payload),
-          licenseValidity: resolveValidityFromPayload(cloudCheck.payload),
-          licenseMode: cloudCheck.payload.mode,
-          maxSeats: cloudCheck.payload.maxSeats,
-          expiresAtIso: new Date(cloudCheck.payload.expiresAtMs).toISOString(),
-          expiryDate: new Date(cloudCheck.payload.expiresAtMs).toISOString().split('T')[0],
-          trialActivated: true,
-          vaultTampered: false,
-        };
-        restoredFrom = 'firebase-cloud';
+        const cloudSignedHwid = cloudCheck.payload.hwid.trim().toUpperCase();
+        const resolvedMaxDevices = resolveLicenseMaxDevices(cloudLic, cloudCheck.payload);
+        const canBindCloudDevice =
+          cloudSignedHwid === 'ANY_HARDWARE_ID' ||
+          cloudSignedHwid === liveHwid ||
+          resolvedMaxDevices > 1;
+        if (canBindCloudDevice) {
+          const baseChosen: LicenseInfo = {
+            ...cloudLic,
+            isLicensed: true,
+            licenseSerial: cloudLic.licenseSerial || cloudCheck.payload.licenseId,
+            registeredOwner: cloudCheck.payload.clientName || cloudLic.registeredOwner,
+            machineId: cloudSignedHwid === 'ANY_HARDWARE_ID' ? liveHwid : cloudSignedHwid,
+            licenseType: cloudCheck.payload.plan,
+            licenseEdition: resolveEditionFromPayload(cloudCheck.payload),
+            licenseValidity: resolveValidityFromPayload(cloudCheck.payload),
+            licenseMode: cloudCheck.payload.mode,
+            maxSeats: cloudCheck.payload.maxSeats,
+            maxDevices: resolvedMaxDevices,
+            expiresAtIso: new Date(cloudCheck.payload.expiresAtMs).toISOString(),
+            expiryDate: new Date(cloudCheck.payload.expiresAtMs).toISOString().split('T')[0],
+            trialActivated: true,
+            vaultTampered: false,
+          };
+          const regResult = registerDeviceOnLicense(baseChosen, liveHwid);
+          chosen = regResult.license;
+          restoredFrom = 'firebase-cloud';
+        }
       }
     }
   }
