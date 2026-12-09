@@ -80,6 +80,8 @@ import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/mu
 import { CaLoadedWorkspace } from './utils/caAuditorLoader';
 import {
   getVerifiedMobileState,
+  isValidIndianMobile,
+  saveVerifiedMobileState,
   VerifiedMobileLocalState,
 } from './utils/mobileVerification';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
@@ -239,6 +241,7 @@ const FirstTimeCompanyWizard = lazyNamed(() => import('./components/Settings/Fir
 const SecurityBackupModal = lazyNamed(() => import('./components/Security/SecurityBackupModal'), 'SecurityBackupModal');
 const MasterPinPasswordModal = lazyNamed(() => import('./components/Security/MasterPinPasswordModal'), 'MasterPinPasswordModal');
 const PinLockOverlay = lazyNamed(() => import('./components/Security/PinLockOverlay'), 'PinLockOverlay');
+const DesktopOperatorLoginModal = lazyNamed(() => import('./components/Security/DesktopOperatorLoginModal'), 'DesktopOperatorLoginModal');
 const AuditLogView = lazyNamed(() => import('./components/Security/AuditLogView'), 'AuditLogView');
 const LicenseActivationModal = lazyNamed(() => import('./components/Security/LicenseActivationModal'), 'LicenseActivationModal');
 const MobileOtpGateModal = lazyNamed(() => import('./components/Security/MobileOtpGateModal'), 'MobileOtpGateModal');
@@ -284,6 +287,7 @@ import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'fireba
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   auth,
+  phoneAuth,
   db,
   buildFirestoreErrorInfo,
   OperationType,
@@ -302,10 +306,18 @@ import {
   canManageTargetRole
 } from './utils/rbac';
 
+const isPhoneAuthUser = (user: User | null): boolean =>
+  Boolean(user && (user.phoneNumber || user.providerData?.some((p) => p.providerId === 'phone')));
+
+const isPrimaryFirebaseVerifiedUser = (user: User | null): boolean =>
+  Boolean(user && auth.currentUser?.uid === user.uid && (user.emailVerified || isPhoneAuthUser(user)));
+
 export default function App() {
   // Authentication Session (Verified against Firebase Auth)
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
-  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(() => Boolean(auth.currentUser?.emailVerified));
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser || phoneAuth.currentUser);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(() =>
+    isPrimaryFirebaseVerifiedUser(auth.currentUser || phoneAuth.currentUser)
+  );
   const [dismissedEmailVerifyBanner, setDismissedEmailVerifyBanner] = useState<boolean>(false);
   const [isCheckingVerification, setIsCheckingVerification] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -511,6 +523,7 @@ export default function App() {
   const isSoftwareOwner = false;
   const isCustomerView = true;
   const isDesktopRuntime = isElectronDesktopRuntime();
+  const [isDesktopOperatorUnlocked, setIsDesktopOperatorUnlocked] = useState<boolean>(() => !isDesktopRuntime);
   const [mobileVerifiedRecord, setMobileVerifiedRecord] = useState<VerifiedMobileLocalState | null>(() =>
     getVerifiedMobileState()
   );
@@ -697,24 +710,39 @@ export default function App() {
   // Verify session against live Firebase Auth state & hydrate verified RBAC role from Firestore
   useEffect(() => {
     let authResolved = false;
+    let primaryAuthReady = false;
+    let phoneAuthReady = false;
+    let primaryUser: User | null = auth.currentUser;
+    let secondaryPhoneUser: User | null = phoneAuth.currentUser;
+
     const authSafetyTimer = window.setTimeout(() => {
       if (!authResolved) {
         setAuthChecked(true);
       }
     }, 3000);
 
-    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
-      authResolved = true;
-      window.clearTimeout(authSafetyTimer);
-      setFirebaseUser(fbUser);
-      setIsEmailVerified(Boolean(fbUser?.emailVerified));
-      setAuthChecked(true);
+    const resolveSession = async () => {
+      const fbUser = primaryUser || secondaryPhoneUser || null;
+      const usingPrimaryAuth = Boolean(primaryUser && fbUser && primaryUser.uid === fbUser.uid);
+
+      if (fbUser || (primaryAuthReady && phoneAuthReady)) {
+        authResolved = true;
+        window.clearTimeout(authSafetyTimer);
+        setFirebaseUser(fbUser);
+        setIsEmailVerified(
+          Boolean(usingPrimaryAuth && fbUser && (fbUser.emailVerified || isPhoneAuthUser(fbUser)))
+        );
+        setAuthChecked(true);
+      }
 
       if (isCaAuditorModeRef.current) {
         return;
       }
 
       if (!fbUser) {
+        if (!primaryAuthReady || !phoneAuthReady) {
+          return;
+        }
         setActiveStorageUserId(null);
         if (sessionUserRef.current || localStorage.getItem('sna_auth_session')) {
           localStorage.removeItem('sna_auth_session');
@@ -725,18 +753,21 @@ export default function App() {
       }
 
       setActiveStorageUserId(fbUser.uid);
+      setMobileVerifiedRecord(getVerifiedMobileState());
       const currentSession = sessionUserRef.current;
 
-      // Hydrate authoritative role & profile from Firestore `/users/{uid}` when available
+      // Hydrate authoritative role & profile from Firestore `/users/{uid}` when authenticated on primary project
       let remoteProfile: Partial<UserProfile> | null = null;
       const userDocPath = `users/${fbUser.uid}`;
-      try {
-        const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
-        if (userSnap.exists()) {
-          remoteProfile = userSnap.data() as Partial<UserProfile>;
+      if (usingPrimaryAuth) {
+        try {
+          const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
+          if (userSnap.exists()) {
+            remoteProfile = userSnap.data() as Partial<UserProfile>;
+          }
+        } catch (err) {
+          console.warn('Role hydration notice:', JSON.stringify(buildFirestoreErrorInfo(err, OperationType.GET, userDocPath)));
         }
-      } catch (err) {
-        console.warn('Role hydration notice:', JSON.stringify(buildFirestoreErrorInfo(err, OperationType.GET, userDocPath)));
       }
 
       const resolvedRole = normalizeUserRole(
@@ -746,10 +777,14 @@ export default function App() {
       );
 
       const isOwnerAccount = isOwnerEmail(fbUser.email || remoteProfile?.email);
+      const phoneFallbackDigits = (fbUser.phoneNumber || '').replace(/\D+/g, '').slice(-10);
       const rawProfileName = sanitizeLegacyBrandName(
         remoteProfile?.name ||
+          (currentSession?.id === fbUser.uid ? currentSession?.name : undefined) ||
           fbUser.displayName ||
-          (isOwnerAccount ? OFFICIAL_OWNER_COMPANY_NAME : fbUser.email?.split('@')[0]) ||
+          (isOwnerAccount
+            ? OFFICIAL_OWNER_COMPANY_NAME
+            : fbUser.email?.split('@')[0] || (phoneFallbackDigits ? `Mobile User (${phoneFallbackDigits.slice(-4)})` : '')) ||
           'Admin User'
       );
       const resolvedName =
@@ -761,8 +796,14 @@ export default function App() {
           ? OFFICIAL_OWNER_COMPANY_NAME
           : rawProfileName;
       const resolvedBusinessName =
-        sanitizeLegacyBrandName(remoteProfile?.businessName) ||
-        (isOwnerAccount ? OFFICIAL_OWNER_COMPANY_NAME : undefined);
+        sanitizeLegacyBrandName(
+          remoteProfile?.businessName || (currentSession?.id === fbUser.uid ? currentSession?.businessName : undefined)
+        ) || (isOwnerAccount ? OFFICIAL_OWNER_COMPANY_NAME : undefined);
+      const resolvedEmail =
+        fbUser.email ||
+        remoteProfile?.email ||
+        (currentSession?.id === fbUser.uid ? currentSession?.email : '') ||
+        (phoneFallbackDigits ? `${phoneFallbackDigits}@mobile.hisabveda.local` : `${fbUser.uid}@mobile.hisabveda.local`);
 
       if (
         !currentSession ||
@@ -778,12 +819,12 @@ export default function App() {
           id: fbUser.uid,
           name: resolvedName,
           role: resolvedRole,
-          email: fbUser.email || remoteProfile?.email || '',
+          email: resolvedEmail,
           companyId: remoteProfile?.companyId || `cmp_${fbUser.uid}`,
           pin: remoteProfile?.pin || '',
           ...(resolvedBusinessName ? { businessName: resolvedBusinessName } : {}),
-          ...(remoteProfile?.phone || isOwnerAccount
-            ? { phone: remoteProfile?.phone || OFFICIAL_OWNER_PHONE }
+          ...(remoteProfile?.phone || fbUser.phoneNumber || isOwnerAccount
+            ? { phone: remoteProfile?.phone || fbUser.phoneNumber || OFFICIAL_OWNER_PHONE }
             : {}),
           ...(remoteProfile?.address || isOwnerAccount
             ? { address: remoteProfile?.address || OFFICIAL_OWNER_ADDRESS }
@@ -797,14 +838,28 @@ export default function App() {
             ? prev
             : verifiedProfile
         );
-        const userLoaded = loadAppData(fbUser.uid, fbUser.email);
+        const userLoaded = loadAppData(fbUser.uid, resolvedEmail);
         setData(userLoaded);
         setIsUnlocked(!userLoaded.pinRequired || !userLoaded.securityPin);
       }
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+      primaryAuthReady = true;
+      primaryUser = fbUser;
+      void resolveSession();
     });
+
+    const unsubPhoneAuth = onAuthStateChanged(phoneAuth, (fbPhoneUser) => {
+      phoneAuthReady = true;
+      secondaryPhoneUser = fbPhoneUser;
+      void resolveSession();
+    });
+
     return () => {
       window.clearTimeout(authSafetyTimer);
       unsubAuth();
+      unsubPhoneAuth();
     };
   }, []);
 
@@ -1170,7 +1225,7 @@ export default function App() {
       return;
     }
 
-    if (storageMode === 'local' || !isEmailVerified) {
+    if (storageMode === 'local' || !isEmailVerified || auth.currentUser?.uid !== firebaseUser.uid) {
       setCloudSyncStatus('local');
       return;
     }
@@ -1366,7 +1421,9 @@ export default function App() {
   executeAppShortcutRef.current = executeAppShortcut;
 
   const isSessionReadyForShortcutsRef = useRef(false);
-  isSessionReadyForShortcutsRef.current = Boolean((sessionUser || isCaAuditorMode) && isUnlocked);
+  isSessionReadyForShortcutsRef.current = Boolean(
+    (sessionUser || isCaAuditorMode) && isUnlocked && (!isDesktopRuntime || isDesktopOperatorUnlocked)
+  );
 
   const closeTopModalRef = useRef<() => boolean>(() => false);
   closeTopModalRef.current = () => {
@@ -1624,8 +1681,12 @@ export default function App() {
           trialStatus.lockReason === 'LICENSE_EXPIRED'
         ))
       );
+  const isCompanyMobileVerified = Boolean(
+    data.company?.mobileOtpVerified && isValidIndianMobile(data.company?.verifiedMobile || '')
+  );
   const needsMobileOtpVerification =
     !mobileVerifiedRecord &&
+    !isCompanyMobileVerified &&
     !isCaAuditorMode &&
     !isDemoShareMode &&
     !isOwner &&
@@ -1828,11 +1889,47 @@ export default function App() {
     setIsCaAuditorMode(false);
     setStorageReadOnlyMode(false);
     setActiveStorageUserId(user.id);
+    const verifiedMobile = getVerifiedMobileState();
+    setMobileVerifiedRecord(verifiedMobile);
+    const activeFbUser = auth.currentUser || phoneAuth.currentUser || null;
+    if (activeFbUser) {
+      setFirebaseUser(activeFbUser);
+      setIsEmailVerified(isPrimaryFirebaseVerifiedUser(activeFbUser));
+    }
     const loaded = loadAppData(user.id, user.email);
-    setData(loaded);
+    const shouldStampOtpFromLogin =
+      !loaded.company?.mobileOtpVerified &&
+      Boolean(verifiedMobile && isValidIndianMobile(verifiedMobile.phone));
+    const nextLoaded: AppData = {
+      ...loaded,
+      company: {
+        ...loaded.company,
+        name:
+          loaded.company?.name && loaded.company.name !== 'My Business'
+            ? loaded.company.name
+            : user.businessName || verifiedMobile?.businessName || loaded.company.name,
+        phone:
+          loaded.company?.phone?.trim()
+            ? loaded.company.phone
+            : user.phone || (verifiedMobile?.phone ? `+91 ${verifiedMobile.phone}` : loaded.company.phone),
+        ...(shouldStampOtpFromLogin && verifiedMobile
+          ? {
+              mobileOtpVerified: true,
+              verifiedMobile: verifiedMobile.phone,
+              verifiedMobileAtIso: verifiedMobile.verifiedAtIso,
+              verifiedOwnerName: verifiedMobile.fullName,
+            }
+          : {}),
+      },
+    };
+    if (shouldStampOtpFromLogin) {
+      saveAppData(nextLoaded, user.id, { immediate: true });
+    }
+    setData(nextLoaded);
     setSessionUser(user);
     setActiveUser(user);
-    setIsUnlocked(!loaded.pinRequired || !loaded.securityPin);
+    setIsDesktopOperatorUnlocked(true);
+    setIsUnlocked(!nextLoaded.pinRequired || !nextLoaded.securityPin);
     localStorage.setItem('sna_auth_session', JSON.stringify(user));
   };
 
@@ -1846,15 +1943,18 @@ export default function App() {
     localStorage.removeItem('sna_auth_session');
     setSessionUser(null);
     setFirebaseUser(null);
+    setIsDesktopOperatorUnlocked(!isDesktopRuntime);
     setIsUnlocked(false);
     setData(createFreshAppData(undefined, undefined, null));
     signOut(auth).catch(() => {});
+    signOut(phoneAuth).catch(() => {});
   };
 
   const handleRegisterUser = (newUser: UserProfile) => {
     // Allow unauthenticated signup from AuthScreen; require RBAC inside authenticated session
     if (sessionUser && !requirePermission(rbac.canManageUsersAndPin, 'नया उपयोगकर्ता जोड़ना', 'register new users')) return;
-    if (sessionUser && Number.isFinite(editionEntitlements.maxSeats) && registeredUsers.length >= editionEntitlements.maxSeats) {
+    const baseProfiles = data.userProfiles && data.userProfiles.length > 0 ? data.userProfiles : registeredUsers;
+    if (sessionUser && Number.isFinite(editionEntitlements.maxSeats) && baseProfiles.length >= editionEntitlements.maxSeats) {
       showErrorToast(
         isHindi
           ? `आपका सक्रिय ${editionEntitlements.editionLabelHi} केवल ${editionEntitlements.maxSeats} यूज़र सीट की अनुमति देता है। अधिक यूज़र जोड़ने के लिए प्लान अपग्रेड करें।`
@@ -1864,7 +1964,7 @@ export default function App() {
       setShowLicenseModal(true);
       return;
     }
-    const updatedUsers = [...registeredUsers, newUser];
+    const updatedUsers = [...baseProfiles.filter(u => u.id !== newUser.id), newUser];
     setRegisteredUsers(updatedUsers);
     const updatedData = { ...data, userProfiles: updatedUsers };
     setData(updatedData);
@@ -2022,6 +2122,57 @@ export default function App() {
       saveAppData(data, sessionUser.id);
     }
   }, [data, sessionUser?.id, isCaAuditorMode]);
+
+  // Synchronize One-Time Mobile OTP verification status bidirectionally between local cache & cloud-synced AppData.company
+  useEffect(() => {
+    if (isCaAuditorMode || !sessionUser?.id) return;
+    const companyHasVerifiedOtp = Boolean(
+      data.company?.mobileOtpVerified && isValidIndianMobile(data.company?.verifiedMobile || '')
+    );
+
+    if (companyHasVerifiedOtp && !mobileVerifiedRecord && data.company?.verifiedMobile) {
+      const hydrated = saveVerifiedMobileState({
+        id: `lead_cmp_${data.company.verifiedMobile}`,
+        fullName: data.company.verifiedOwnerName || sessionUser.name || data.company.name || 'Verified Owner',
+        businessName: data.company.name || sessionUser.businessName || 'Verified Business',
+        phone: data.company.verifiedMobile,
+        countryCode: '+91',
+        deviceType: isDesktopRuntime ? 'Desktop' : 'Mobile',
+        machineId: data.license?.machineId || '',
+        provider: 'FIREBASE_PHONE_AUTH',
+        verifiedAtMs: data.company.verifiedMobileAtIso ? Date.parse(data.company.verifiedMobileAtIso) || Date.now() : Date.now(),
+        verifiedAtIso: data.company.verifiedMobileAtIso || new Date().toISOString(),
+        ownerUid: sessionUser.id,
+      });
+      setMobileVerifiedRecord(hydrated);
+      return;
+    }
+
+    if (mobileVerifiedRecord && data.company && !companyHasVerifiedOtp) {
+      setData((prev) => {
+        if (prev.company?.mobileOtpVerified && isValidIndianMobile(prev.company?.verifiedMobile || '')) {
+          return prev;
+        }
+        return {
+          ...prev,
+          company: {
+            ...prev.company,
+            mobileOtpVerified: true,
+            verifiedMobile: mobileVerifiedRecord.phone,
+            verifiedMobileAtIso: mobileVerifiedRecord.verifiedAtIso,
+            verifiedOwnerName: mobileVerifiedRecord.fullName,
+          },
+        };
+      });
+    }
+  }, [
+    isCaAuditorMode,
+    sessionUser?.id,
+    data.company?.mobileOtpVerified,
+    data.company?.verifiedMobile,
+    mobileVerifiedRecord,
+    isDesktopRuntime,
+  ]);
 
   // Sync global currency formatting (Indian Lakhs/Crores vs International Millions) with active company
   useEffect(() => {
@@ -2493,7 +2644,26 @@ export default function App() {
     };
 
     const newCmpId = newCompany.id || 'cmp_' + Date.now();
-    const companyWithId: CompanyDetails = { ...newCompany, id: newCmpId, isConfigured: true };
+    const companyWithId: CompanyDetails = {
+      ...newCompany,
+      id: newCmpId,
+      isConfigured: true,
+      ...(data.company?.mobileOtpVerified && isValidIndianMobile(data.company?.verifiedMobile || '')
+        ? {
+            mobileOtpVerified: true,
+            verifiedMobile: data.company.verifiedMobile,
+            verifiedMobileAtIso: data.company.verifiedMobileAtIso,
+            verifiedOwnerName: data.company.verifiedOwnerName,
+          }
+        : mobileVerifiedRecord && isValidIndianMobile(mobileVerifiedRecord.phone)
+          ? {
+              mobileOtpVerified: true,
+              verifiedMobile: mobileVerifiedRecord.phone,
+              verifiedMobileAtIso: mobileVerifiedRecord.verifiedAtIso,
+              verifiedOwnerName: mobileVerifiedRecord.fullName,
+            }
+          : {}),
+    };
     try {
       localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
     } catch {
@@ -2732,14 +2902,15 @@ export default function App() {
   };
 
   // Handler: Switch active operator profile without overwriting verified Firebase Auth sessionUser
-  const handleSwitchUser = (user: UserProfile) => {
+  const handleSwitchUser = (user: UserProfile, customAction?: string, customDetails?: string) => {
     setActiveUser(user);
     const updatedData = logAuditAction(
       { ...data, activeUser: user },
-      'Active User Switched',
-      `Switched active operator to ${user.name} (${user.role})`
+      customAction || 'Active User Switched',
+      customDetails || `Switched active operator to ${user.name} (${user.role})`
     );
     setData(updatedData);
+    saveAppData(updatedData, sessionUser?.id);
   };
 
   // Handler: Save Debit / Credit Note
@@ -4260,10 +4431,30 @@ export default function App() {
       saveAppConfig(nextCfg);
       return nextCfg;
     });
-    const configuredComp: CompanyDetails =
+    const baseComp: CompanyDetails =
       comp.name && comp.name.trim() && comp.name.trim() !== 'My Business'
         ? { ...comp, isConfigured: true }
         : comp;
+    const configuredComp: CompanyDetails =
+      baseComp.mobileOtpVerified && isValidIndianMobile(baseComp.verifiedMobile || '')
+        ? baseComp
+        : data.company?.mobileOtpVerified && isValidIndianMobile(data.company?.verifiedMobile || '')
+          ? {
+              ...baseComp,
+              mobileOtpVerified: true,
+              verifiedMobile: data.company.verifiedMobile,
+              verifiedMobileAtIso: data.company.verifiedMobileAtIso,
+              verifiedOwnerName: data.company.verifiedOwnerName,
+            }
+          : mobileVerifiedRecord && isValidIndianMobile(mobileVerifiedRecord.phone)
+            ? {
+                ...baseComp,
+                mobileOtpVerified: true,
+                verifiedMobile: mobileVerifiedRecord.phone,
+                verifiedMobileAtIso: mobileVerifiedRecord.verifiedAtIso,
+                verifiedOwnerName: mobileVerifiedRecord.fullName,
+              }
+            : baseComp;
     if (configuredComp.isConfigured) {
       try {
         localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
@@ -5232,28 +5423,6 @@ export default function App() {
     );
   }
 
-  // Security PIN Overlay Lock
-  if (!isUnlocked && !isCaAuditorMode && data.pinRequired && data.securityPin) {
-    return (
-      <>
-        <React.Suspense fallback={routeSuspenseFallback}>
-          <PinLockOverlay
-            storedPin={data.securityPin}
-            userEmail={firebaseUser?.email || sessionUser?.email}
-            onUnlock={() => setIsUnlocked(true)}
-            onVerifiedResetPin={(newPin: string) => {
-              handleUpdateSecurityPinAndPass(newPin, true);
-              setIsUnlocked(true);
-            }}
-            onLogout={handleLogout}
-            isHindi={isHindi}
-          />
-        </React.Suspense>
-        {renderPwaUpdateBanner()}
-      </>
-    );
-  }
-
   // Mandatory One-Time Mobile Number & OTP Verification Gate (Desktop EXE first-launch & Mobile/Web ERP)
   if (needsMobileOtpVerification) {
     return (
@@ -5272,6 +5441,10 @@ export default function App() {
                 const updatedCompany: CompanyDetails = {
                   ...prev.company,
                   phone: prev.company?.phone?.trim() ? prev.company.phone : `+91 ${verifiedLead.phone}`,
+                  mobileOtpVerified: true,
+                  verifiedMobile: verifiedLead.phone,
+                  verifiedMobileAtIso: verifiedLead.verifiedAtIso,
+                  verifiedOwnerName: verifiedLead.fullName,
                 };
                 const updatedLicense = prev.license
                   ? {
@@ -5340,13 +5513,26 @@ export default function App() {
             prefillBusinessName={mobileVerifiedRecord?.businessName || ''}
             prefillPhone={mobileVerifiedRecord?.phone ? `+91 ${mobileVerifiedRecord.phone}` : ''}
             onCompleteCreateCompany={(configuredCmp) => {
-              const nextCmp: CompanyDetails = { ...configuredCmp, isConfigured: true };
+              const nextCmp: CompanyDetails = {
+                ...configuredCmp,
+                isConfigured: true,
+                ...(mobileVerifiedRecord && isValidIndianMobile(mobileVerifiedRecord.phone)
+                  ? {
+                      mobileOtpVerified: true,
+                      verifiedMobile: mobileVerifiedRecord.phone,
+                      verifiedMobileAtIso: mobileVerifiedRecord.verifiedAtIso,
+                      verifiedOwnerName: mobileVerifiedRecord.fullName,
+                    }
+                  : {}),
+              };
               try {
                 localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
               } catch {
                 // ignore
               }
               handleUpdateCompany(nextCmp);
+              setIsDesktopOperatorUnlocked(true);
+              setIsUnlocked(true);
               if (nextCmp.businessType === 'RESTAURANT') {
                 setActiveTab('restaurant-pos');
               }
@@ -5363,8 +5549,76 @@ export default function App() {
               } catch {
                 // ignore
               }
+              setIsDesktopOperatorUnlocked(true);
+              setIsUnlocked(true);
               handleImportTallyData(payload);
             }}
+          />
+        </React.Suspense>
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
+  // Desktop (.exe) Operator Login Gate (User + Designation Dropdown + Password/PIN)
+  const isPrimaryCompanyReady =
+    !isCompanyUnconfigured &&
+    (cloudSyncStatus !== 'syncing' ||
+      Boolean(data.company?.isConfigured || companyInitializedFlag || hasExistingTransactions));
+
+  if (
+    isDesktopRuntime &&
+    !isDesktopOperatorUnlocked &&
+    !isCaAuditorMode &&
+    !isDemoShareMode &&
+    isPrimaryCompanyReady
+  ) {
+    return (
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <DesktopOperatorLoginModal
+            data={data}
+            sessionUser={sessionUser}
+            activeUser={activeUser}
+            isHindi={isHindi}
+            onAuthenticateOperator={(selectedOperator, authMethod) => {
+              handleSwitchUser(
+                selectedOperator,
+                'Desktop Operator Login',
+                `Desktop operator login: ${selectedOperator.name} (${selectedOperator.role}) via ${authMethod}`
+              );
+              setIsDesktopOperatorUnlocked(true);
+              setIsUnlocked(true);
+              setToastMessage(
+                isHindi
+                  ? `✅ स्वागत है, ${selectedOperator.name} (${selectedOperator.role})`
+                  : `✅ Signed in as ${selectedOperator.name} (${selectedOperator.role})`
+              );
+              setTimeout(() => setToastMessage(null), 3500);
+            }}
+            onCloudSignOut={handleLogout}
+          />
+        </React.Suspense>
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
+  // Security PIN Overlay Lock (Web / Mobile sessions when Master PIN Lock is enabled)
+  if (!isDesktopRuntime && !isUnlocked && !isCaAuditorMode && data.pinRequired && data.securityPin) {
+    return (
+      <>
+        <React.Suspense fallback={routeSuspenseFallback}>
+          <PinLockOverlay
+            storedPin={data.securityPin}
+            userEmail={firebaseUser?.email || sessionUser?.email}
+            onUnlock={() => setIsUnlocked(true)}
+            onVerifiedResetPin={(newPin: string) => {
+              handleUpdateSecurityPinAndPass(newPin, true);
+              setIsUnlocked(true);
+            }}
+            onLogout={handleLogout}
+            isHindi={isHindi}
           />
         </React.Suspense>
         {renderPwaUpdateBanner()}
@@ -5521,7 +5775,12 @@ export default function App() {
         activeUser={activeUser}
         activeUserRole={effectiveRole}
         permissions={rbac}
-        onLockSession={() => setIsUnlocked(false)}
+        onLockSession={() => {
+          if (isDesktopRuntime) {
+            setIsDesktopOperatorUnlocked(false);
+          }
+          setIsUnlocked(false);
+        }}
         onSearchChange={setSearchQuery}
         searchQuery={searchQuery}
         isHindi={isHindi}
@@ -5672,7 +5931,7 @@ export default function App() {
       )}
 
       {/* Email Verification Pending Banner for Email/Password Accounts */}
-      {firebaseUser && !isEmailVerified && storageMode !== 'local' && !dismissedEmailVerifyBanner && (
+      {firebaseUser && !isEmailVerified && !isPhoneAuthUser(firebaseUser) && storageMode !== 'local' && !dismissedEmailVerifyBanner && (
         <div className="hv-pill-amber px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-40 border-b shrink-0">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />

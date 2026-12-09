@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Mail,
   Key,
@@ -12,7 +12,11 @@ import {
   X,
   Send,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  Smartphone,
+  Building2,
+  ShieldCheck,
+  RefreshCw
 } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
@@ -20,10 +24,13 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  ConfirmationResult
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../lib/firebase';
+import { auth, phoneAuth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../lib/firebase';
 import { UserProfile, UserRole } from '../../types';
 import { SnaLogo } from '../SnaLogo';
 import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
@@ -31,6 +38,15 @@ import { resolveApiUrl } from '../../utils/apiBase';
 import { getBrowserDeviceType, getOrGenerateMachineId } from '../../utils/license';
 import { loadAppConfig } from '../../utils/appConfig';
 import { sendEmailJsLeadAlert } from '../../utils/emailjsAlerts';
+import {
+  detectVerificationDeviceType,
+  formatFirebasePhoneAuthError,
+  getActiveVerificationMachineId,
+  isValidIndianMobile,
+  normalizeIndianMobile,
+  saveVerifiedMobileState,
+  verifyMobileOtpAndTrackLead,
+} from '../../utils/mobileVerification';
 
 interface AuthScreenProps {
   isHindi: boolean;
@@ -52,7 +68,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onBackToWebsite,
   onOpenCaAuditorMode
 }) => {
-  const [activeTab, setActiveTab] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
+  const [activeTab, setActiveTab] = useState<'LOGIN' | 'SIGNUP' | 'MOBILE_OTP'>('LOGIN');
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
@@ -60,7 +76,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [providerDisabledNotice, setProviderDisabledNotice] = useState(false);
+  const [providerDisabledNotice, setProviderDisabledNotice] = useState<false | 'EMAIL' | 'PHONE'>(false);
   const [successMsg, setSuccessMsg] = useState('');
 
   const [signupName, setSignupName] = useState('');
@@ -69,9 +85,51 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [signupPassword, setSignupPassword] = useState('');
   const [signupRole, setSignupRole] = useState<UserRole>('ADMIN');
 
+  // Mobile OTP Auth state
+  const [otpFullName, setOtpFullName] = useState('');
+  const [otpBusinessName, setOtpBusinessName] = useState('');
+  const [otpPhone, setOtpPhone] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpStep, setOtpStep] = useState<'enter' | 'verify'>('enter');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+  const otpConfirmationRef = useRef<ConfirmationResult | null>(null);
+  const otpAuthInstanceRef = useRef<'primary' | 'phoneApp'>('primary');
+  const otpRecaptchaRef = useRef<RecaptchaVerifier | null>(null);
+
   const [showForgot, setShowForgot] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+
+  const clearAuthRecaptcha = () => {
+    if (otpRecaptchaRef.current) {
+      try {
+        otpRecaptchaRef.current.clear();
+      } catch {
+        // ignore recaptcha cleanup error
+      }
+      otpRecaptchaRef.current = null;
+    }
+    if (typeof document !== 'undefined') {
+      const container = document.getElementById('auth-recaptcha-container');
+      if (container) container.innerHTML = '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAuthRecaptcha();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (resendCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldownSec]);
 
   const notifyNewUserSignup = (params: {
     uid: string;
@@ -255,7 +313,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     } catch (err: any) {
       console.error('Login Error:', err);
       if (err?.code === 'auth/operation-not-allowed') {
-        setProviderDisabledNotice(true);
+        setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
             ? 'Firebase में Email/Password साइन-इन अभी चालू नहीं है (auth/operation-not-allowed)। तुरंत लॉगिन करने के लिए ऊपर दिए "Continue with Google" बटन पर क्लिक करें, या Firebase Console में Email/Password चालू करें।'
@@ -331,7 +389,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     } catch (err: any) {
       console.error('Signup Error:', err);
       if (err?.code === 'auth/operation-not-allowed') {
-        setProviderDisabledNotice(true);
+        setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
             ? 'Firebase में Email/Password साइन-अप अभी चालू नहीं है (auth/operation-not-allowed)। आप "Continue with Google" से सीधे नया खाता बना सकते हैं।'
@@ -367,7 +425,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setShowForgot(false);
     } catch (err: any) {
       if (err?.code === 'auth/operation-not-allowed') {
-        setProviderDisabledNotice(true);
+        setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
             ? 'Firebase Console में Email/Password प्रदाता बंद होने के कारण रीसेट ईमेल नहीं भेजा जा सका। कृपया "Continue with Google" से लॉगिन करें या Firebase Console में Email/Password सक्षम करें।'
@@ -383,6 +441,233 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
     } finally {
       setIsSendingEmail(false);
+    }
+  };
+
+  const handleSendMobileOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setProviderDisabledNotice(false);
+
+    const cleanPhone = normalizeIndianMobile(otpPhone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      setErrorMsg(
+        isHindi
+          ? 'कृपया 10 अंकों का मान्य भारतीय मोबाइल नंबर (+91) दर्ज करें।'
+          : 'Please enter a valid 10-digit Indian mobile number (+91).'
+      );
+      return;
+    }
+
+    const containerEl = typeof document !== 'undefined' ? document.getElementById('auth-recaptcha-container') : null;
+    if (!containerEl) {
+      setErrorMsg(
+        isHindi
+          ? 'reCAPTCHA सत्यापन लोड नहीं हो सका। कृपया पुनः प्रयास करें।'
+          : 'reCAPTCHA verifier container is not ready. Please try again.'
+      );
+      return;
+    }
+
+    setIsSendingOtp(true);
+    try {
+      clearAuthRecaptcha();
+      const formattedPhone = `+91${cleanPhone}`;
+
+      // Try primary Firebase Auth (`[DEFAULT]` paired with Firestore `db`) first;
+      // fall back cleanly to dedicated `hisabveda` Phone Auth app if Phone Auth is not enabled/authorized on primary.
+      try {
+        const primaryVerifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
+        otpRecaptchaRef.current = primaryVerifier;
+        const result = await signInWithPhoneNumber(auth, formattedPhone, primaryVerifier);
+        otpConfirmationRef.current = result;
+        otpAuthInstanceRef.current = 'primary';
+      } catch (primaryErr: any) {
+        const errCode = String(primaryErr?.code || '').toLowerCase();
+        const shouldTryDedicatedPhoneApp =
+          errCode === 'auth/operation-not-allowed' ||
+          errCode === 'auth/unauthorized-domain' ||
+          errCode === 'auth/invalid-app-credential' ||
+          errCode === 'auth/captcha-check-failed';
+
+        if (!shouldTryDedicatedPhoneApp) {
+          throw primaryErr;
+        }
+
+        clearAuthRecaptcha();
+        const secondaryVerifier = new RecaptchaVerifier(phoneAuth, containerEl, { size: 'invisible' });
+        otpRecaptchaRef.current = secondaryVerifier;
+        const result = await signInWithPhoneNumber(phoneAuth, formattedPhone, secondaryVerifier);
+        otpConfirmationRef.current = result;
+        otpAuthInstanceRef.current = 'phoneApp';
+      }
+
+      setOtpStep('verify');
+      setOtpCode('');
+      setResendCooldownSec(30);
+      setSuccessMsg(
+        isHindi
+          ? `+91 ${cleanPhone} पर 6-अंकों का SMS OTP भेजा गया है। कृपया अपना SMS इनबॉक्स देखें।`
+          : `6-digit SMS OTP sent to +91 ${cleanPhone}. Please check your messages.`
+      );
+    } catch (err: any) {
+      clearAuthRecaptcha();
+      otpConfirmationRef.current = null;
+      const errCode = String(err?.code || '').toLowerCase();
+      if (errCode === 'auth/operation-not-allowed') {
+        setProviderDisabledNotice('PHONE');
+      }
+      setErrorMsg(formatFirebasePhoneAuthError(err, isHindi));
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleVerifyMobileOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setProviderDisabledNotice(false);
+
+    const cleanPhone = normalizeIndianMobile(otpPhone);
+    const cleanOtp = otpCode.replace(/\D+/g, '');
+
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setErrorMsg(
+        isHindi
+          ? 'कृपया 6-अंकों का मान्य OTP दर्ज करें।'
+          : 'Please enter the valid 6-digit SMS OTP code.'
+      );
+      return;
+    }
+
+    if (!otpConfirmationRef.current) {
+      setErrorMsg(
+        isHindi
+          ? 'OTP सत्र समाप्त हो गया है। कृपया पहले "OTP भेजें" पर क्लिक करें।'
+          : 'OTP session expired. Please click "Send OTP" first.'
+      );
+      setOtpStep('enter');
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    try {
+      const credential = await otpConfirmationRef.current.confirm(cleanOtp);
+      const fbUser = credential.user;
+      const firebasePhoneIdToken = await fbUser.getIdToken();
+      clearAuthRecaptcha();
+
+      // Hydrate or create Firestore `/users/{uid}` when authenticated against primary Firebase project
+      let userData: any = null;
+      let userExists = false;
+      if (otpAuthInstanceRef.current === 'primary') {
+        try {
+          const userDocRef = doc(db, 'users', fbUser.uid);
+          const userDoc = await getDoc(userDocRef);
+          userExists = userDoc.exists();
+          userData = userExists ? userDoc.data() : null;
+        } catch (profileErr) {
+          if (isFirestoreQuotaError(profileErr)) {
+            void pauseFirestoreForQuota();
+          }
+        }
+      }
+
+      const enteredFullName = otpFullName.trim();
+      const enteredBizName = otpBusinessName.trim();
+      const resolvedName = (
+        userData?.name ||
+        enteredFullName ||
+        enteredBizName ||
+        fbUser.displayName ||
+        `Mobile User (${cleanPhone.slice(-4)})`
+      ).slice(0, 120);
+      const resolvedBiz = (userData?.businessName || enteredBizName || '').slice(0, 160);
+      const resolvedEmail = (
+        userData?.email ||
+        fbUser.email ||
+        `${cleanPhone}@mobile.hisabveda.local`
+      ).slice(0, 200);
+
+      const loggedInUser: UserProfile = {
+        id: fbUser.uid,
+        name: resolvedName,
+        role: (userData?.role as UserRole) || 'ADMIN',
+        email: resolvedEmail,
+        phone: (userData?.phone || fbUser.phoneNumber || `+91 ${cleanPhone}`).slice(0, 30),
+        companyId: userData?.companyId || `cmp_${fbUser.uid}`,
+        pin: String(userData?.pin || '').slice(0, 10),
+        ...(resolvedBiz ? { businessName: resolvedBiz } : {}),
+        ...(userData?.address ? { address: String(userData.address).slice(0, 400) } : {}),
+        ...(userData?.gstin ? { gstin: String(userData.gstin).slice(0, 20) } : {}),
+      };
+
+      if (otpAuthInstanceRef.current === 'primary' && !userExists) {
+        try {
+          await setDoc(doc(db, 'users', fbUser.uid), loggedInUser);
+        } catch (writeErr) {
+          if (isFirestoreQuotaError(writeErr)) {
+            void pauseFirestoreForQuota();
+          }
+        }
+      }
+
+      // Sync verified mobile state + EmailJS admin lead alert so MobileOtpGateModal never re-prompts
+      const deviceType = detectVerificationDeviceType();
+      const machineId = getActiveVerificationMachineId();
+      const leadFullName = resolvedName.length >= 2 ? resolvedName : `Mobile User ${cleanPhone}`;
+      const leadBusinessName = resolvedBiz.length >= 2 ? resolvedBiz : leadFullName;
+
+      const leadResult = await verifyMobileOtpAndTrackLead({
+        fullName: leadFullName,
+        businessName: leadBusinessName,
+        phone: cleanPhone,
+        firebasePhoneIdToken,
+        deviceType,
+        machineId,
+      });
+
+      if (!leadResult.success) {
+        const nowMs = Date.now();
+        saveVerifiedMobileState({
+          id: `lead_${nowMs}_${fbUser.uid.slice(0, 6)}`,
+          fullName: leadFullName,
+          businessName: leadBusinessName,
+          phone: cleanPhone,
+          countryCode: '+91',
+          deviceType,
+          machineId,
+          provider: 'FIREBASE_PHONE_AUTH',
+          verifiedAtMs: nowMs,
+          verifiedAtIso: new Date(nowMs).toISOString(),
+          ownerUid: fbUser.uid,
+        });
+        void sendEmailJsLeadAlert({
+          user_name: leadFullName,
+          business_name: leadBusinessName,
+          mobile: cleanPhone,
+          device_type: deviceType,
+          machine_id: machineId,
+          timestampMs: nowMs,
+        });
+      }
+
+      try {
+        localStorage.setItem(`hv_signup_alert_sent_${fbUser.uid}`, new Date().toISOString());
+      } catch {
+        // ignore storage quota errors
+      }
+
+      if (!userExists) {
+        onRegisterUser(loggedInUser);
+      }
+      onLoginSuccess(loggedInUser);
+    } catch (err: any) {
+      setErrorMsg(formatFirebasePhoneAuthError(err, isHindi));
+    } finally {
+      setIsVerifyingOtp(false);
     }
   };
 
@@ -449,31 +734,58 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="relative flex items-center py-0.5">
           <div className="flex-grow border-t border-[var(--border-primary)]"></div>
           <span className="flex-shrink mx-3 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-            {isHindi ? 'या ईमेल से लॉगिन करें' : 'or with email & password'}
+            {isHindi ? 'या ईमेल / मोबाइल OTP से लॉगिन करें' : 'or sign in with'}
           </span>
           <div className="flex-grow border-t border-[var(--border-primary)]"></div>
         </div>
 
-        <div className="grid grid-cols-2 bg-[var(--bg-elevated)] p-1 rounded-2xl border border-[var(--border-primary)] text-xs font-bold">
+        <div className="grid grid-cols-3 gap-1 bg-[var(--bg-elevated)] p-1 rounded-2xl border border-[var(--border-primary)] text-[11px] sm:text-xs font-bold">
           <button
             type="button"
-            onClick={() => { setActiveTab('LOGIN'); setErrorMsg(''); setSuccessMsg(''); setProviderDisabledNotice(false); }}
-            className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            onClick={() => {
+              setActiveTab('LOGIN');
+              setErrorMsg('');
+              setSuccessMsg('');
+              setProviderDisabledNotice(false);
+              clearAuthRecaptcha();
+            }}
+            className={`py-2 px-1.5 rounded-xl transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
               activeTab === 'LOGIN' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'लॉगिन करें' : 'Sign In'}</span>
+            <LogIn className="w-3.5 h-3.5 shrink-0" />
+            <span>{isHindi ? 'लॉगिन' : 'Sign In'}</span>
           </button>
           <button
             type="button"
-            onClick={() => { setActiveTab('SIGNUP'); setErrorMsg(''); setSuccessMsg(''); setProviderDisabledNotice(false); }}
-            className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            onClick={() => {
+              setActiveTab('SIGNUP');
+              setErrorMsg('');
+              setSuccessMsg('');
+              setProviderDisabledNotice(false);
+              clearAuthRecaptcha();
+            }}
+            className={`py-2 px-1.5 rounded-xl transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
               activeTab === 'SIGNUP' ? 'bg-amber-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'नया खाता बनाएँ' : 'Sign Up'}</span>
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>{isHindi ? 'नया खाता' : 'Sign Up'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('MOBILE_OTP');
+              setErrorMsg('');
+              setSuccessMsg('');
+              setProviderDisabledNotice(false);
+            }}
+            className={`py-2 px-1.5 rounded-xl transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+              activeTab === 'MOBILE_OTP' ? 'bg-emerald-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5 shrink-0" />
+            <span>{isHindi ? 'मोबाइल OTP' : 'Mobile OTP'}</span>
           </button>
         </div>
 
@@ -486,10 +798,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {providerDisabledNotice && (
               <div className="text-[11px] bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-lg p-2.5 text-[var(--text-secondary)] space-y-1">
                 <p className="font-bold text-amber-500">
-                  {isHindi ? 'Email/Password कैसे चालू करें:' : 'How to enable Email/Password:'}
+                  {providerDisabledNotice === 'PHONE'
+                    ? (isHindi ? 'Phone Auth (SMS OTP) कैसे चालू करें:' : 'How to enable Phone Auth (SMS OTP):')
+                    : (isHindi ? 'Email/Password कैसे चालू करें:' : 'How to enable Email/Password:')}
                 </p>
                 <p>
-                  Firebase Console → Authentication → Sign-in method → Email/Password → Enable
+                  {providerDisabledNotice === 'PHONE'
+                    ? 'Firebase Console → Authentication → Sign-in method → Phone → Enable (also check Authorized domains)'
+                    : 'Firebase Console → Authentication → Sign-in method → Email/Password → Enable'}
                 </p>
               </div>
             )}
@@ -683,6 +999,180 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </button>
           </form>
         )}
+
+        {/* MOBILE OTP AUTHENTICATION FORM */}
+        {activeTab === 'MOBILE_OTP' && (
+          otpStep === 'enter' ? (
+            <form onSubmit={handleSendMobileOtp} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isHindi ? 'पूरा नाम (नए यूजर के लिए)' : 'Full Name (For first-time users)'}</span>
+                </label>
+                <input
+                  type="text"
+                  value={otpFullName}
+                  onChange={(e) => setOtpFullName(e.target.value)}
+                  placeholder={isHindi ? 'जैसे: रमेश कुमार' : 'e.g. Ramesh Kumar'}
+                  className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-[var(--text-primary)] font-medium focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isHindi ? 'बिज़नेस / फर्म का नाम (वैकल्पिक)' : 'Business / Firm Name (Optional)'}</span>
+                </label>
+                <input
+                  type="text"
+                  value={otpBusinessName}
+                  onChange={(e) => setOtpBusinessName(e.target.value)}
+                  placeholder={isHindi ? 'जैसे: श्री गणेश ट्रेडर्स' : 'e.g. Shree Ganesh Traders'}
+                  className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-[var(--text-primary)] font-medium focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Smartphone className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>{isHindi ? '10-अंकों का मोबाइल नंबर (+91) *' : '10-Digit Indian Mobile (+91) *'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                    {normalizeIndianMobile(otpPhone).length}/10
+                  </span>
+                </label>
+                <div className="flex items-stretch">
+                  <span className="inline-flex items-center px-3 rounded-l-xl bg-[var(--bg-elevated)] border border-r-0 border-[var(--border-subtle)] text-[var(--text-primary)] font-bold font-mono text-xs select-none">
+                    🇮🇳 +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={otpPhone}
+                    onChange={(e) => setOtpPhone(normalizeIndianMobile(e.target.value))}
+                    placeholder="9876543210"
+                    className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-r-xl p-3 text-[var(--text-primary)] font-mono font-bold tracking-wide focus:border-emerald-500 focus:outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSendingOtp || isGoogleLoading}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white hv-keep-white font-bold py-3 rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition text-sm cursor-pointer"
+              >
+                {isSendingOtp ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isHindi ? 'OTP भेजा जा रहा है...' : 'Sending SMS OTP...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    <span>{isHindi ? 'OTP भेजें' : 'Send OTP'}</span>
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyMobileOtp} className="space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2 bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl px-3 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Smartphone className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span className="font-mono font-bold text-[var(--text-primary)] truncate">
+                    +91 {normalizeIndianMobile(otpPhone)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpStep('enter');
+                    setOtpCode('');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                    setProviderDisabledNotice(false);
+                    clearAuthRecaptcha();
+                  }}
+                  className="text-[11px] font-bold text-indigo-500 hover:underline shrink-0 cursor-pointer"
+                >
+                  {isHindi ? 'नंबर बदलें' : 'Change Number'}
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isHindi ? '6-अंकों का SMS OTP दर्ज करें *' : 'Enter 6-Digit SMS OTP *'}</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                  placeholder="• • • • • •"
+                  className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-center text-base sm:text-lg tracking-[0.45em] font-mono font-black text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none"
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isVerifyingOtp || isSendingOtp}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white hv-keep-white font-bold py-3 rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition text-sm cursor-pointer"
+              >
+                {isVerifyingOtp ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isHindi ? 'सत्यापन हो रहा है...' : 'Verifying OTP...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isHindi ? 'सत्यापित करें और लॉगिन करें' : 'Verify & Login'}</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-0.5">
+                <span>{isHindi ? 'OTP नहीं मिला?' : "Didn't receive SMS OTP?"}</span>
+                <button
+                  type="button"
+                  disabled={resendCooldownSec > 0 || isSendingOtp}
+                  onClick={() => void handleSendMobileOtp()}
+                  className="font-bold text-emerald-500 hover:underline disabled:opacity-50 disabled:no-underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSendingOtp ? 'animate-spin' : ''}`} />
+                  <span>
+                    {resendCooldownSec > 0
+                      ? (isHindi ? `पुनः भेजें (${resendCooldownSec}s)` : `Resend OTP (${resendCooldownSec}s)`)
+                      : (isHindi ? 'OTP पुनः भेजें' : 'Resend OTP')}
+                  </span>
+                </button>
+              </div>
+            </form>
+          )
+        )}
+
+        {/* Always-mounted compact reCAPTCHA host for Firebase Phone Authentication */}
+        <div className={activeTab === 'MOBILE_OTP' ? 'space-y-1.5' : ''}>
+          <div id="auth-recaptcha-container" className="min-h-[1px] flex justify-center" />
+          {activeTab === 'MOBILE_OTP' && (
+            <p className="text-[10px] text-center text-[var(--text-muted)] flex items-center justify-center gap-1">
+              <ShieldCheck className="w-3 h-3 text-emerald-500 shrink-0" />
+              <span>
+                {isHindi
+                  ? 'Firebase Phone Auth एवं Google reCAPTCHA द्वारा सुरक्षित लॉगिन'
+                  : 'Secured by Firebase Phone Auth & invisible Google reCAPTCHA'}
+              </span>
+            </p>
+          )}
+        </div>
 
         {onOpenCaAuditorMode && !portalMode && (
           <div className="pt-3 border-t border-[var(--border-primary)] space-y-2">

@@ -29,11 +29,15 @@ service cloud.firestore {
     }
 
     function isVerifiedSignedIn() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (request.auth.token.firebase.sign_in_provider == 'phone' && request.auth.token.phone_number is string)
+      );
     }
 
     function isSuperAdminEmail() {
-      return isVerifiedSignedIn()
+      return isSignedIn()
+        && request.auth.token.email_verified == true
         && request.auth.token.email is string
         && request.auth.token.email in ['shailendrabanwar@gmail.com', 'ShailendraBanwar@gmail.com'];
     }

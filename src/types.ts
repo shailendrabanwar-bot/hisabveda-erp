@@ -605,6 +605,10 @@ export interface CompanyDetails {
   booksBeginningFrom?: string; // e.g., "2026-04-01"
   closingStockValuationMode?: 'AUTO' | 'MANUAL';
   manualClosingStock?: number;
+  mobileOtpVerified?: boolean;
+  verifiedMobile?: string;
+  verifiedMobileAtIso?: string;
+  verifiedOwnerName?: string;
 }
 
 export interface AuditLog {

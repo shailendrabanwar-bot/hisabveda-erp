@@ -1586,28 +1586,51 @@ export const Header: React.FC<HeaderProps> = ({
             <span>{isHindi ? 'Eng' : 'हिंदी'}</span>
           </button>
 
-          {/* 3.6 USER PROFILE PILL */}
-          <button
-            type="button"
-            disabled={isCaAuditorMode || !rbac.canManageUsersAndPin}
-            onClick={() => {
-              if (!isCaAuditorMode && rbac.canManageUsersAndPin && onOpenUserModal) {
-                onOpenUserModal();
+          {/* 3.6 USER PROFILE PILL & SWITCH USER / LOCK TRIGGER */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isCaAuditorMode || (!rbac.canManageUsersAndPin && !isDesktopApp)}
+              onClick={() => {
+                if (isCaAuditorMode) return;
+                if (rbac.canManageUsersAndPin && onOpenUserModal) {
+                  onOpenUserModal();
+                } else if (isDesktopApp) {
+                  onLockSession();
+                }
+              }}
+              className={`px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs lg:text-sm flex items-center gap-1.5 text-[var(--text-primary)] transition shadow-sm whitespace-nowrap shrink-0 ${
+                isCaAuditorMode || (!rbac.canManageUsersAndPin && !isDesktopApp)
+                  ? 'cursor-default'
+                  : 'hover:bg-[var(--hover-surface)] cursor-pointer'
+              }`}
+              title={
+                isDesktopApp && !rbac.canManageUsersAndPin
+                  ? (isHindi ? 'ऑपरेटर बदलें / लॉक करें' : 'Switch Operator / Lock Session')
+                  : (isHindi ? `सक्रिय भूमिका: ${roleMeta.labelHi}` : `Active Role: ${roleMeta.labelEn}`)
               }
-            }}
-            className={`px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs lg:text-sm flex items-center gap-1.5 text-[var(--text-primary)] transition shadow-sm whitespace-nowrap shrink-0 ${
-              isCaAuditorMode || !rbac.canManageUsersAndPin ? 'cursor-default' : 'hover:bg-[var(--hover-surface)] cursor-pointer'
-            }`}
-            title={isHindi ? `सक्रिय भूमिका: ${roleMeta.labelHi}` : `Active Role: ${roleMeta.labelEn}`}
-          >
-            <div className="w-5 h-5 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center text-xs font-bold shrink-0">
-              {activeUser ? activeUser.name.charAt(0).toUpperCase() : 'A'}
-            </div>
-            <span className="hidden xl:inline font-semibold max-w-[90px] truncate">{activeUser ? activeUser.name.split(' ')[0] : 'Admin'}</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-bold border ${roleMeta.badgeColor}`}>
-              {effectiveRole}
-            </span>
-          </button>
+            >
+              <div className="w-5 h-5 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center text-xs font-bold shrink-0">
+                {activeUser ? activeUser.name.charAt(0).toUpperCase() : 'A'}
+              </div>
+              <span className="hidden xl:inline font-semibold max-w-[90px] truncate">{activeUser ? activeUser.name.split(' ')[0] : 'Admin'}</span>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-bold border ${roleMeta.badgeColor}`}>
+                {effectiveRole}
+              </span>
+            </button>
+
+            {isDesktopApp && !isCaAuditorMode && (
+              <button
+                type="button"
+                onClick={onLockSession}
+                className="px-2.5 py-1.5 hv-pill-amber border rounded-xl font-bold text-xs flex items-center gap-1 transition hover:brightness-95 cursor-pointer whitespace-nowrap shrink-0"
+                title={isHindi ? 'ऑपरेटर बदलें / स्क्रीन लॉक करें' : 'Switch User / Lock'}
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden 2xl:inline">{isHindi ? 'यूज़र बदलें / लॉक' : 'Switch / Lock'}</span>
+              </button>
+            )}
+          </div>
 
           {/* ============================================================
               3.7 "MORE TOOLS & SETTINGS" EXECUTIVE DROPDOWN TRIGGER
@@ -2116,43 +2139,68 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* 5. SYSTEM ACTIONS & LOGOUT */}
-                <div className="pt-2 border-t border-[var(--border-primary)] flex items-center justify-between gap-2">
-                  {rbac.canResetWorkspace ? (
+                <div className="pt-2 border-t border-[var(--border-primary)] space-y-2">
+                  {!isCaAuditorMode && (isDesktopApp || Boolean(data.pinRequired && data.securityPin)) && (
                     <button
                       type="button"
                       onClick={() => {
-                        onResetSampleData();
                         setShowMoreMenu(false);
+                        onLockSession();
                       }}
-                      className="p-2 text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      title={isHindi ? 'डेमो डेटा रीसेट करें' : 'Reset Sample Data'}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
-                      <span>{isHindi ? 'डेमो रीसेट' : 'Reset Demo'}</span>
+                      <span className="flex items-center gap-2">
+                        <Lock className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isDesktopApp
+                            ? (isHindi ? 'ऑपरेटर बदलें / लॉक स्क्रीन खोलें' : 'Switch User / Lock')
+                            : (isHindi ? 'सॉफ़्टवेयर PIN लॉक करें' : 'Lock Session (PIN)')}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
+                        {effectiveRole}
+                      </span>
                     </button>
-                  ) : (
-                    <span className={`text-[11px] font-mono px-2 py-1 rounded border ${roleMeta.badgeColor}`}>
-                      {effectiveRole}
-                    </span>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMoreMenu(false);
-                      if (isCaAuditorMode && onExitCaAuditorMode) onExitCaAuditorMode();
-                      else if (onLogout) onLogout();
-                      else onLockSession();
-                    }}
-                    className="px-3 py-1.5 hv-pill-rose hover:!bg-rose-600 hover:!text-white rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>
-                      {isCaAuditorMode
-                        ? (isHindi ? 'ऑडिटर मोड बंद करें' : 'Exit Auditor Mode')
-                        : (isHindi ? 'लॉगआउट' : 'Logout Session')}
-                    </span>
-                  </button>
+                  <div className="flex items-center justify-between gap-2">
+                    {rbac.canResetWorkspace ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetSampleData();
+                          setShowMoreMenu(false);
+                        }}
+                        className="p-2 text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        title={isHindi ? 'डेमो डेटा रीसेट करें' : 'Reset Sample Data'}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
+                        <span>{isHindi ? 'डेमो रीसेट' : 'Reset Demo'}</span>
+                      </button>
+                    ) : (
+                      <span className={`text-[11px] font-mono px-2 py-1 rounded border ${roleMeta.badgeColor}`}>
+                        {effectiveRole}
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        if (isCaAuditorMode && onExitCaAuditorMode) onExitCaAuditorMode();
+                        else if (onLogout) onLogout();
+                        else onLockSession();
+                      }}
+                      className="px-3 py-1.5 hv-pill-rose hover:!bg-rose-600 hover:!text-white rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>
+                        {isCaAuditorMode
+                          ? (isHindi ? 'ऑडिटर मोड बंद करें' : 'Exit Auditor Mode')
+                          : (isHindi ? 'लॉगआउट' : 'Logout Session')}
+                      </span>
+                    </button>
+                  </div>
                 </div>
           </div>
         </>
