@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { AppData, UserProfile, UserRole } from '../../types';
 import { SnaLogo } from '../SnaLogo';
-import { normalizeUserRole, ROLE_METADATA } from '../../utils/rbac';
+import { normalizeUserRole, ROLE_METADATA, sanitizePlainUserProfile } from '../../utils/rbac';
 
 interface DesktopOperatorLoginModalProps {
   data: AppData;
@@ -159,17 +159,32 @@ export const DesktopOperatorLoginModal: React.FC<DesktopOperatorLoginModalProps>
     setErrorMsg(null);
 
     const entered = secretInput.trim();
+    const safeOperator = sanitizePlainUserProfile(selectedUser, {
+      id: selectedUser.id || 'usr_admin',
+      name: selectedUser.name || 'Owner / Admin',
+      role: selectedRole,
+      email: selectedUser.email || sessionUser?.email || '',
+      pin: selectedUser.pin || '',
+    });
+    if (!safeOperator) {
+      setErrorMsg(
+        isHindi
+          ? 'चयनित ऑपरेटर प्रोफ़ाइल अमान्य है। कृपया पुनः चुनें।'
+          : 'Selected operator profile could not be verified. Please select a valid operator.'
+      );
+      return;
+    }
 
     if (!requiresCredential) {
-      onAuthenticateOperator(selectedUser, 'Operator Profile Access');
+      onAuthenticateOperator(safeOperator, 'Operator Profile Access');
       return;
     }
 
     if (!entered) {
       setErrorMsg(
         isHindi
-          ? `कृपया ${selectedUser.name} के लिए पासवर्ड या सुरक्षा PIN दर्ज करें।`
-          : `Please enter the Password or Security PIN for ${selectedUser.name}.`
+          ? `कृपया ${safeOperator.name} के लिए पासवर्ड या सुरक्षा PIN दर्ज करें।`
+          : `Please enter the Password or Security PIN for ${safeOperator.name}.`
       );
       inputRef.current?.focus();
       return;
@@ -182,8 +197,8 @@ export const DesktopOperatorLoginModal: React.FC<DesktopOperatorLoginModalProps>
     if (!pinMatched && !passwordMatched && !masterMatched) {
       setErrorMsg(
         isHindi
-          ? `गलत पासवर्ड या PIN! "${selectedUser.name}" के लिए सही क्रेडेंशियल दर्ज करें।`
-          : `Incorrect Password or PIN for "${selectedUser.name}". Please try again.`
+          ? `गलत पासवर्ड या PIN! "${safeOperator.name}" के लिए सही क्रेडेंशियल दर्ज करें।`
+          : `Incorrect Password or PIN for "${safeOperator.name}". Please try again.`
       );
       setSecretInput('');
       inputRef.current?.focus();
@@ -196,7 +211,7 @@ export const DesktopOperatorLoginModal: React.FC<DesktopOperatorLoginModalProps>
       ? 'Operator Password'
       : 'Operator PIN';
 
-    onAuthenticateOperator(selectedUser, methodLabel);
+    onAuthenticateOperator(safeOperator, methodLabel);
   };
 
   return (
@@ -269,7 +284,7 @@ export const DesktopOperatorLoginModal: React.FC<DesktopOperatorLoginModalProps>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white hv-keep-white font-extrabold flex items-center justify-center text-sm shrink-0">
-                  {selectedUser.name.charAt(0).toUpperCase()}
+                  {(selectedUser.name || 'A').trim().charAt(0).toUpperCase() || 'A'}
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">

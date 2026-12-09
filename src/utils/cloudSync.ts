@@ -43,15 +43,18 @@ export function logFirestoreError(
 }
 
 // Unique device/browser session ID to avoid infinite self-echo loops
-const DEVICE_SESSION_ID =
-  typeof window !== 'undefined'
-    ? sessionStorage.getItem('sna_device_session_id') ||
-      (() => {
-        const id = 'dev_' + Math.random().toString(36).substring(2, 9);
-        sessionStorage.setItem('sna_device_session_id', id);
-        return id;
-      })()
-    : 'dev_server';
+const DEVICE_SESSION_ID = (() => {
+  if (typeof window === 'undefined') return 'dev_server';
+  const fallbackId = 'dev_' + Math.random().toString(36).substring(2, 9);
+  try {
+    const existing = window.sessionStorage?.getItem('sna_device_session_id');
+    if (existing) return existing;
+    window.sessionStorage?.setItem('sna_device_session_id', fallbackId);
+    return fallbackId;
+  } catch {
+    return fallbackId;
+  }
+})();
 
 export const SHARDED_COLLECTION_KEYS = [
   'invoices',

@@ -72,7 +72,20 @@ export function isStorageReadOnlyMode(): boolean {
 }
 
 export function isElectronDesktopRuntime(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.hisabvedaDesktop?.isDesktopApp);
+  if (typeof window === 'undefined') return false;
+  try {
+    if (Boolean(window.hisabvedaDesktop?.isDesktopApp)) return true;
+    if (Boolean(window.snaNativeAPI?.isDesktopApp)) return true;
+    if (Boolean((window as any).electronAPI)) return true;
+    if (Boolean((window as any).process?.versions?.electron)) return true;
+    if (window.location?.protocol === 'app:') return true;
+    if (typeof navigator !== 'undefined' && /\belectron\b/i.test(navigator.userAgent || '')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function executeSaveToStorageNow(
@@ -95,28 +108,36 @@ function executeSaveToStorageNow(
       }
     : data;
 
-  localStorage.setItem(storageKey, JSON.stringify(stampedData));
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(stampedData));
+  } catch (err) {
+    console.warn('localStorage write skipped/failed:', err);
+  }
   if (stampedData.license && !stampedData.license.vaultTampered) {
-    const liveHwid = getOrGenerateMachineId();
-    if (stampedData.license.isLicensed) {
-      saveVerifiedLicenseBackupToLocalStorage(stampedData.license, liveHwid);
-    }
-    const existingEnv = readSealedLicenseCacheEnvelope(liveHwid);
-    if (!existingEnv.tampered) {
-      const nowMs = Date.now();
-      sealLicenseCacheEnvelope(
-        {
-          maxObservedTimeMs: Math.max(nowMs, existingEnv.envelope?.maxObservedTimeMs || 0),
-          lastVerifiedServerTimeMs: Math.max(
-            getLastVerifiedServerTimeMs(),
-            existingEnv.envelope?.lastVerifiedServerTimeMs || 0
-          ),
-          trialStartDate:
-            existingEnv.envelope?.trialStartDate || stampedData.license.trialStartDate || nowIso,
-          license: stampedData.license,
-        },
-        liveHwid
-      );
+    try {
+      const liveHwid = getOrGenerateMachineId();
+      if (stampedData.license.isLicensed) {
+        saveVerifiedLicenseBackupToLocalStorage(stampedData.license, liveHwid);
+      }
+      const existingEnv = readSealedLicenseCacheEnvelope(liveHwid);
+      if (!existingEnv.tampered) {
+        const nowMs = Date.now();
+        sealLicenseCacheEnvelope(
+          {
+            maxObservedTimeMs: Math.max(nowMs, existingEnv.envelope?.maxObservedTimeMs || 0),
+            lastVerifiedServerTimeMs: Math.max(
+              getLastVerifiedServerTimeMs(),
+              existingEnv.envelope?.lastVerifiedServerTimeMs || 0
+            ),
+            trialStartDate:
+              existingEnv.envelope?.trialStartDate || stampedData.license.trialStartDate || nowIso,
+            license: stampedData.license,
+          },
+          liveHwid
+        );
+      }
+    } catch (err) {
+      console.warn('License cache seal notice:', err);
     }
   }
   lastFlushedStorageKey = storageKey;
@@ -128,10 +149,14 @@ function executeSaveToStorageNow(
         console.warn('Desktop workspace disk mirror failed:', err);
       });
     }
-    if (!options?.suppressCloudEvent) {
-      window.dispatchEvent(new CustomEvent('sna_data_saved', {
-        detail: stampedData
-      }));
+    if (!options?.suppressCloudEvent && typeof CustomEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('sna_data_saved', {
+          detail: stampedData
+        }));
+      } catch (err) {
+        console.warn('CustomEvent dispatch skipped:', err);
+      }
     }
   }
 }

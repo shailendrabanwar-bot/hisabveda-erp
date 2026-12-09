@@ -111,7 +111,8 @@
           var btn = document.getElementById('hv-boot-reload-btn');
           if (btn) {
             btn.addEventListener('click', function() {
-              if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              var isDesktop = Boolean(window.hisabvedaDesktop || window.snaNativeAPI || /\belectron\b/i.test(navigator.userAgent || ''));
+              if (!isDesktop && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
                 navigator.serviceWorker.getRegistrations()
                   .then(function(regs) { return Promise.all(regs.map(function(r) { return r.unregister(); })); })
                   .catch(function() {})

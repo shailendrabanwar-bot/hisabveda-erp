@@ -7,7 +7,8 @@ import {
   RolePermissions,
   canManageTargetRole,
   getRolePermissions,
-  normalizeUserRole
+  normalizeUserRole,
+  sanitizePlainUserProfile
 } from '../../utils/rbac';
 
 interface UserManagementModalProps {
@@ -136,7 +137,10 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       return;
     }
 
-    onSwitchUser(selectedUserToSwitch);
+    const plainTarget = sanitizePlainUserProfile(selectedUserToSwitch);
+    if (!plainTarget) return;
+
+    onSwitchUser(plainTarget);
     onClose();
   };
 

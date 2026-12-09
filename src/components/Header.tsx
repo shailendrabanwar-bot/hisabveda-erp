@@ -1611,9 +1611,9 @@ export const Header: React.FC<HeaderProps> = ({
               }
             >
               <div className="w-5 h-5 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center text-xs font-bold shrink-0">
-                {activeUser ? activeUser.name.charAt(0).toUpperCase() : 'A'}
+                {(activeUser?.name || 'A').trim().charAt(0).toUpperCase() || 'A'}
               </div>
-              <span className="hidden xl:inline font-semibold max-w-[90px] truncate">{activeUser ? activeUser.name.split(' ')[0] : 'Admin'}</span>
+              <span className="hidden xl:inline font-semibold max-w-[90px] truncate">{(activeUser?.name || 'Admin').trim().split(' ')[0] || 'Admin'}</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-bold border ${roleMeta.badgeColor}`}>
                 {effectiveRole}
               </span>

@@ -25,6 +25,7 @@ for (const file of files) {
   // Only obfuscate first-party app entry/feature bundles; never mutate vendor/worker ESM chunks
   if (
     file.startsWith('vendor-') ||
+    file.startsWith('lazy-') ||
     file.startsWith('pdf.worker') ||
     file.startsWith('purify') ||
     file.startsWith('index.es')

@@ -1,4 +1,4 @@
-import { UserRole } from '../types';
+import { UserProfile, UserRole } from '../types';
 
 export interface RolePermissions {
   canCreateEditTransactions: boolean; // Sales Invoices, Receipts on Invoices
@@ -102,6 +102,102 @@ export function normalizeUserRole(role?: string | null): UserRole {
     return upper;
   }
   return 'VIEWER';
+}
+
+export function sanitizePlainUserProfile(
+  raw: unknown,
+  fallback?: Partial<UserProfile>
+): UserProfile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+
+  // Reject React SyntheticEvents, native DOM Events, and DOM Nodes
+  if ('nativeEvent' in candidate || 'currentTarget' in candidate || 'target' in candidate) {
+    if (
+      'preventDefault' in candidate ||
+      'stopPropagation' in candidate ||
+      'nativeEvent' in candidate ||
+      'currentTarget' in candidate
+    ) {
+      return null;
+    }
+  }
+  if (typeof Event !== 'undefined' && raw instanceof Event) return null;
+  if (typeof Node !== 'undefined' && raw instanceof Node) return null;
+  if (typeof Window !== 'undefined' && raw instanceof Window) return null;
+
+  const id = typeof candidate.id === 'string' && candidate.id.trim()
+    ? candidate.id.trim()
+    : (fallback?.id || '').trim();
+  const name = typeof candidate.name === 'string' && candidate.name.trim()
+    ? candidate.name.trim()
+    : (fallback?.name || 'Admin').trim();
+
+  if (!id && !name) return null;
+
+  const role = normalizeUserRole(
+    typeof candidate.role === 'string' ? candidate.role : fallback?.role || 'ADMIN'
+  );
+  const email = typeof candidate.email === 'string'
+    ? candidate.email.trim()
+    : (fallback?.email || '').trim();
+  const pin = candidate.pin !== undefined && candidate.pin !== null
+    ? String(candidate.pin)
+    : String(fallback?.pin || '');
+
+  const sanitized: UserProfile = {
+    id: id || 'usr_admin',
+    name: name || 'Admin',
+    role,
+    email,
+    pin,
+  };
+
+  if (typeof candidate.password === 'string' && candidate.password.length > 0) {
+    sanitized.password = candidate.password;
+  } else if (typeof fallback?.password === 'string' && fallback.password.length > 0) {
+    sanitized.password = fallback.password;
+  }
+
+  if (Array.isArray(candidate.permissions)) {
+    sanitized.permissions = candidate.permissions
+      .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+      .map((p) => p.trim());
+  } else if (Array.isArray(fallback?.permissions)) {
+    sanitized.permissions = [...fallback.permissions];
+  }
+
+  if (typeof candidate.companyId === 'string' && candidate.companyId.trim()) {
+    sanitized.companyId = candidate.companyId.trim();
+  } else if (fallback?.companyId) {
+    sanitized.companyId = fallback.companyId;
+  }
+
+  if (typeof candidate.businessName === 'string' && candidate.businessName.trim()) {
+    sanitized.businessName = candidate.businessName.trim();
+  } else if (fallback?.businessName) {
+    sanitized.businessName = fallback.businessName;
+  }
+
+  if (typeof candidate.phone === 'string' && candidate.phone.trim()) {
+    sanitized.phone = candidate.phone.trim();
+  } else if (fallback?.phone) {
+    sanitized.phone = fallback.phone;
+  }
+
+  if (typeof candidate.address === 'string' && candidate.address.trim()) {
+    sanitized.address = candidate.address.trim();
+  } else if (fallback?.address) {
+    sanitized.address = fallback.address;
+  }
+
+  if (typeof candidate.gstin === 'string' && candidate.gstin.trim()) {
+    sanitized.gstin = candidate.gstin.trim();
+  } else if (fallback?.gstin) {
+    sanitized.gstin = fallback.gstin;
+  }
+
+  return sanitized;
 }
 
 export function getRolePermissions(role?: UserRole | string | null): RolePermissions {

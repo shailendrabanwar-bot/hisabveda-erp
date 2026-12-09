@@ -928,6 +928,21 @@ export function parseTallyXmlString(
   }
 
   const sanitized = sanitizeTallyXmlString(rawXmlText);
+  if (typeof DOMParser !== 'function') {
+    return {
+      success: false,
+      error: 'XML parser is unavailable in this environment.',
+      warnings,
+      accounts: [],
+      parties: [],
+      items: [],
+      invoices: [],
+      purchaseInvoices: [],
+      vouchers: [],
+      debitCreditNotes: [],
+      stats: emptyStats,
+    };
+  }
   const parser = new DOMParser();
   const doc = parser.parseFromString(sanitized, 'text/xml');
   const parserErr = doc.getElementsByTagName('parsererror')[0];

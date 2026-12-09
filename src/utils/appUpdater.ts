@@ -1,4 +1,5 @@
 import { APP_BUILD_ID, APP_VERSION, APP_VERSION_TAG, compareSemver, normalizeVersionTag } from './version';
+import { isElectronDesktopRuntime } from './storage';
 
 export interface ServerVersionManifest {
   version: string;
@@ -15,15 +16,19 @@ export interface UpdateCheckResult {
 
 export function isWebPwaRuntimeSupported(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isElectronDesktopRuntime()) return false;
   if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return false;
-  if (Boolean(window.hisabvedaDesktop?.isDesktopApp) || Boolean(window.snaNativeAPI?.isDesktopApp)) {
-    return false;
-  }
   return true;
 }
 
 export function isServiceWorkerSupported(): boolean {
-  return isWebPwaRuntimeSupported() && 'serviceWorker' in navigator;
+  return (
+    isWebPwaRuntimeSupported() &&
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof navigator.serviceWorker?.register === 'function' &&
+    typeof navigator.serviceWorker?.getRegistrations === 'function'
+  );
 }
 
 /**
@@ -170,9 +175,28 @@ export async function checkForServerBuildUpdate(
  * strictly preserving all LocalStorage and IndexedDB user accounting data, then reloads cleanly within ~1s.
  */
 export async function applyUpdateAndClearBrowserCaches(): Promise<void> {
+  if (isElectronDesktopRuntime()) {
+    if (typeof window !== 'undefined') {
+      if (window.hisabvedaDesktop?.instantWebReload) {
+        try {
+          await window.hisabvedaDesktop.instantWebReload();
+          return;
+        } catch {
+          // fallback to reload
+        }
+      }
+      window.location.reload();
+    }
+    return;
+  }
+
   const clearCachesAndSw = async () => {
     try {
-      if ('serviceWorker' in navigator) {
+      if (
+        typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        typeof navigator.serviceWorker?.getRegistrations === 'function'
+      ) {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(
           regs.map(async (reg) => {
@@ -196,7 +220,7 @@ export async function applyUpdateAndClearBrowserCaches(): Promise<void> {
     }
 
     try {
-      if (typeof window !== 'undefined' && 'caches' in window && window.caches?.keys) {
+      if (typeof window !== 'undefined' && 'caches' in window && typeof window.caches?.keys === 'function') {
         const cacheKeys = await window.caches.keys();
         await Promise.all(cacheKeys.map((key) => window.caches.delete(key).catch(() => false)));
       }

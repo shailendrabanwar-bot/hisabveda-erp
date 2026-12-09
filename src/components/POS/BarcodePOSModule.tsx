@@ -910,7 +910,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       try {
         let decodedText = '';
         const BarcodeDetectorCtor = (window as any).BarcodeDetector;
-        if (BarcodeDetectorCtor && typeof createImageBitmap === 'function') {
+        if (typeof BarcodeDetectorCtor === 'function' && typeof createImageBitmap === 'function') {
           try {
             const bitmap = await createImageBitmap(file);
             try {
@@ -1025,7 +1025,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         };
 
         const BarcodeDetectorCtor = (window as any).BarcodeDetector;
-        if (BarcodeDetectorCtor) {
+        if (typeof BarcodeDetectorCtor === 'function') {
           const detector = new BarcodeDetectorCtor({
             formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'itf'],
           });

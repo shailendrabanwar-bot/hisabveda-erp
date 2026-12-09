@@ -331,13 +331,29 @@ export function applyErpFeaturePreset(
 
 export function playAudioBeep(type: 'success' | 'warning' | 'click' = 'success'): void {
   try {
+    if (typeof window === 'undefined') return;
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
+    if (typeof AudioCtx !== 'function') return;
     const ctx = new AudioCtx();
+    if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
+      try {
+        void ctx?.close?.();
+      } catch {
+        // ignore close failure
+      }
+      return;
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        void ctx.close?.();
+      } catch {
+        // ignore close failure
+      }
+    };
 
     if (type === 'success') {
       osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
@@ -360,7 +376,7 @@ export function playAudioBeep(type: 'success' | 'warning' | 'click' = 'success')
       osc.start();
       osc.stop(ctx.currentTime + 0.06);
     }
-  } catch (e) {
-    // Audio context may be blocked by browser policy prior to user interaction
+  } catch {
+    // Audio context may be blocked or unavailable in desktop/restricted environments
   }
 }

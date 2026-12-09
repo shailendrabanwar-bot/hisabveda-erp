@@ -5,6 +5,7 @@ import {
   isWebPwaRuntimeSupported,
   registerPwaUpdaterServiceWorker,
 } from '../utils/appUpdater';
+import { isElectronDesktopRuntime } from '../utils/storage';
 
 const UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000; // Every 5 minutes
 const FOCUS_THROTTLE_MS = 30 * 1000; // Prevent burst checks on rapid tab switching
@@ -21,7 +22,7 @@ export function useAppUpdater(isAuthenticated = true) {
   const checkInFlightRef = useRef<Promise<boolean> | null>(null);
 
   const runCheck = useCallback(async (force = false): Promise<boolean> => {
-    if (!isWebPwaRuntimeSupported()) return false;
+    if (isElectronDesktopRuntime() || !isWebPwaRuntimeSupported()) return false;
     const now = Date.now();
     if (!force && now - lastCheckAtRef.current < FOCUS_THROTTLE_MS) {
       return false;
@@ -50,7 +51,7 @@ export function useAppUpdater(isAuthenticated = true) {
   }, []);
 
   useEffect(() => {
-    if (!isWebPwaRuntimeSupported()) return;
+    if (isElectronDesktopRuntime() || !isWebPwaRuntimeSupported()) return;
 
     let isMounted = true;
 

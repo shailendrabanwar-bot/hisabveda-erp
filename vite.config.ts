@@ -81,68 +81,72 @@ export default defineConfig(() => {
       },
       react(), 
       tailwindcss(),
-      VitePWA({
-        injectRegister: 'auto',
-        registerType: 'autoUpdate',
-        includeAssets: [
-          'hv-icon.ico',
-          'hv-apple-touch-180.png',
-          'hv-app-192.png',
-          'hv-app-512.png',
-          'hv-app-maskable-512.png',
-          'assets/aistudio/HISAB_VEDA_ERP_accounting_logo_58b6a0fc.png',
-        ],
-        manifest: {
-          id: './',
-          name: 'Hisabveda ERP Software',
-          short_name: 'Hisabveda',
-          description: 'Hisabveda ERP - Indian GST billing, inventory management, e-Way bills, banking and accounts.',
-          theme_color: '#0f172a',
-          background_color: '#ffffff',
-          display: 'standalone',
-          orientation: 'any',
-          start_url: './',
-          scope: './',
-          icons: [
-            {
-              src: './hv-app-192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: './hv-app-512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: './hv-app-maskable-512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          skipWaiting: true,
-          clientsClaim: true,
-          cleanupOutdatedCaches: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/robots.txt', '**/sitemap.xml'],
-          maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/, /\/robots\.txt$/, /\/sitemap\.xml$/],
-          runtimeCaching: [
-            {
-              urlPattern: /\/version\.json/i,
-              handler: 'NetworkOnly',
-            },
-          ],
-        },
-        devOptions: {
-          enabled: false,
-        },
-      }),
+      ...(!isElectronBuild
+        ? [
+            VitePWA({
+              injectRegister: 'auto',
+              registerType: 'autoUpdate',
+              includeAssets: [
+                'hv-icon.ico',
+                'hv-apple-touch-180.png',
+                'hv-app-192.png',
+                'hv-app-512.png',
+                'hv-app-maskable-512.png',
+                'assets/aistudio/HISAB_VEDA_ERP_accounting_logo_58b6a0fc.png',
+              ],
+              manifest: {
+                id: './',
+                name: 'Hisabveda ERP Software',
+                short_name: 'Hisabveda',
+                description: 'Hisabveda ERP - Indian GST billing, inventory management, e-Way bills, banking and accounts.',
+                theme_color: '#0f172a',
+                background_color: '#ffffff',
+                display: 'standalone',
+                orientation: 'any',
+                start_url: './',
+                scope: './',
+                icons: [
+                  {
+                    src: './hv-app-192.png',
+                    sizes: '192x192',
+                    type: 'image/png',
+                    purpose: 'any',
+                  },
+                  {
+                    src: './hv-app-512.png',
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'any',
+                  },
+                  {
+                    src: './hv-app-maskable-512.png',
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'maskable',
+                  },
+                ],
+              },
+              workbox: {
+                skipWaiting: true,
+                clientsClaim: true,
+                cleanupOutdatedCaches: true,
+                globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
+                globIgnores: ['**/version.json', '**/robots.txt', '**/sitemap.xml'],
+                maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+                navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/, /\/robots\.txt$/, /\/sitemap\.xml$/],
+                runtimeCaching: [
+                  {
+                    urlPattern: /\/version\.json/i,
+                    handler: 'NetworkOnly',
+                  },
+                ],
+              },
+              devOptions: {
+                enabled: false,
+              },
+            }),
+          ]
+        : []),
     ],
     optimizeDeps: {
       include: [

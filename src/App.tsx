@@ -303,8 +303,37 @@ import {
   getRolePermissions,
   getRbacDenialMessage,
   normalizeUserRole,
-  canManageTargetRole
+  canManageTargetRole,
+  sanitizePlainUserProfile
 } from './utils/rbac';
+
+const safeGetLocalStorage = (key: string): string | null => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+};
+
+const safeSetLocalStorage = (key: string, value: string): void => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    // ignore storage quota/security errors
+  }
+};
+
+const safeRemoveLocalStorage = (key: string): void => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage access errors
+  }
+};
 
 const isPhoneAuthUser = (user: User | null): boolean =>
   Boolean(user && (user.phoneNumber || user.providerData?.some((p) => p.providerId === 'phone')));
@@ -322,7 +351,7 @@ export default function App() {
   const [isCheckingVerification, setIsCheckingVerification] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [sessionUser, setSessionUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('sna_auth_session');
+    const saved = safeGetLocalStorage('sna_auth_session');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -456,7 +485,7 @@ export default function App() {
 
   // Inner Workspace Scale / Text Zoom State (75% to 160%; presets 100% / 115% / 130%)
   const [zoomLevel, setZoomLevel] = useState<number>(() => {
-    const saved = localStorage.getItem('sna_zoom_level');
+    const saved = safeGetLocalStorage('sna_zoom_level');
     const parsed = saved ? Number(saved) : 100;
     return Number.isFinite(parsed) && parsed >= 75 && parsed <= 160 ? parsed : 100;
   });
@@ -464,18 +493,18 @@ export default function App() {
   const handleUpdateZoom = (zoom: number) => {
     const clamped = Math.min(160, Math.max(75, Math.round(zoom)));
     setZoomLevel(clamped);
-    localStorage.setItem('sna_zoom_level', clamped.toString());
+    safeSetLocalStorage('sna_zoom_level', clamped.toString());
   };
 
   // Theme Color Customization State
   const [theme, setTheme] = useState<AppTheme>(() => {
-    const saved = localStorage.getItem('sna_theme_mode');
+    const saved = safeGetLocalStorage('sna_theme_mode');
     return (saved as AppTheme) || 'slate';
   });
 
   const handleUpdateTheme = (newTheme: AppTheme) => {
     setTheme(newTheme);
-    localStorage.setItem('sna_theme_mode', newTheme);
+    safeSetLocalStorage('sna_theme_mode', newTheme);
   };
 
   useEffect(() => {
@@ -605,7 +634,7 @@ export default function App() {
       ) {
         return true;
       }
-      if (localStorage.getItem('sna_auth_session')) return true;
+      if (safeGetLocalStorage('sna_auth_session')) return true;
     } catch {
       // ignore URL/storage read failures
     }
@@ -744,8 +773,8 @@ export default function App() {
           return;
         }
         setActiveStorageUserId(null);
-        if (sessionUserRef.current || localStorage.getItem('sna_auth_session')) {
-          localStorage.removeItem('sna_auth_session');
+        if (sessionUserRef.current || safeGetLocalStorage('sna_auth_session')) {
+          safeRemoveLocalStorage('sna_auth_session');
           setSessionUser(null);
           setData(createFreshAppData(undefined, undefined, null));
         }
@@ -831,7 +860,7 @@ export default function App() {
             : {}),
           ...(remoteProfile?.gstin ? { gstin: remoteProfile.gstin } : {}),
         };
-        localStorage.setItem('sna_auth_session', JSON.stringify(verifiedProfile));
+        safeSetLocalStorage('sna_auth_session', JSON.stringify(verifiedProfile));
         setSessionUser(verifiedProfile);
         setActiveUser(prev =>
           prev && prev.id !== fbUser.uid && prev.companyId === verifiedProfile.companyId
@@ -1925,12 +1954,19 @@ export default function App() {
     if (shouldStampOtpFromLogin) {
       saveAppData(nextLoaded, user.id, { immediate: true });
     }
+    const plainUser = sanitizePlainUserProfile(user, {
+      id: user?.id || 'usr_admin',
+      name: user?.name || nextLoaded.company?.name || 'Admin',
+      role: user?.role || 'ADMIN',
+      email: user?.email || nextLoaded.company?.email || '',
+      pin: user?.pin || '',
+    }) || user;
     setData(nextLoaded);
-    setSessionUser(user);
-    setActiveUser(user);
+    setSessionUser(plainUser);
+    setActiveUser(plainUser);
     setIsDesktopOperatorUnlocked(true);
     setIsUnlocked(!nextLoaded.pinRequired || !nextLoaded.securityPin);
-    localStorage.setItem('sna_auth_session', JSON.stringify(user));
+    safeSetLocalStorage('sna_auth_session', JSON.stringify(plainUser));
   };
 
   const handleLogout = () => {
@@ -1940,7 +1976,7 @@ export default function App() {
       return;
     }
     setActiveStorageUserId(null);
-    localStorage.removeItem('sna_auth_session');
+    safeRemoveLocalStorage('sna_auth_session');
     setSessionUser(null);
     setFirebaseUser(null);
     setIsDesktopOperatorUnlocked(!isDesktopRuntime);
@@ -2903,14 +2939,31 @@ export default function App() {
 
   // Handler: Switch active operator profile without overwriting verified Firebase Auth sessionUser
   const handleSwitchUser = (user: UserProfile, customAction?: string, customDetails?: string) => {
-    setActiveUser(user);
-    const updatedData = logAuditAction(
-      { ...data, activeUser: user },
-      customAction || 'Active User Switched',
-      customDetails || `Switched active operator to ${user.name} (${user.role})`
-    );
-    setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
+    const cleanUser = sanitizePlainUserProfile(user, {
+      id: sessionUser?.id || activeUser?.id || 'usr_admin',
+      name: data.company?.name || 'Owner / Admin',
+      role: 'ADMIN',
+      email: sessionUser?.email || data.company?.email || '',
+      pin: '',
+    });
+    if (!cleanUser) return;
+
+    setActiveUser(cleanUser);
+    try {
+      const updatedData = logAuditAction(
+        { ...data, activeUser: cleanUser },
+        customAction || 'Active User Switched',
+        customDetails || `Switched active operator to ${cleanUser.name} (${cleanUser.role})`,
+        cleanUser.name
+      );
+      setData(updatedData);
+      if (sessionUser?.id) {
+        saveAppData(updatedData, sessionUser.id);
+      }
+    } catch (err) {
+      console.warn('Operator switch persistence notice:', err);
+      setData((prev) => ({ ...prev, activeUser: cleanUser }));
+    }
   };
 
   // Handler: Save Debit / Credit Note
@@ -5582,19 +5635,36 @@ export default function App() {
             activeUser={activeUser}
             isHindi={isHindi}
             onAuthenticateOperator={(selectedOperator, authMethod) => {
-              handleSwitchUser(
-                selectedOperator,
-                'Desktop Operator Login',
-                `Desktop operator login: ${selectedOperator.name} (${selectedOperator.role}) via ${authMethod}`
-              );
-              setIsDesktopOperatorUnlocked(true);
-              setIsUnlocked(true);
-              setToastMessage(
-                isHindi
-                  ? `✅ स्वागत है, ${selectedOperator.name} (${selectedOperator.role})`
-                  : `✅ Signed in as ${selectedOperator.name} (${selectedOperator.role})`
-              );
-              setTimeout(() => setToastMessage(null), 3500);
+              try {
+                const cleanOperator = sanitizePlainUserProfile(selectedOperator, {
+                  id: sessionUser?.id || activeUser?.id || 'usr_admin',
+                  name: data.company?.name || 'Owner / Admin',
+                  role: 'ADMIN',
+                  email: sessionUser?.email || data.company?.email || '',
+                  pin: '',
+                });
+                if (cleanOperator) {
+                  handleSwitchUser(
+                    cleanOperator,
+                    'Desktop Operator Login',
+                    `Desktop operator login: ${cleanOperator.name} (${cleanOperator.role}) via ${authMethod}`
+                  );
+                }
+                setIsDesktopOperatorUnlocked(true);
+                setIsUnlocked(true);
+                const displayOperatorName = cleanOperator?.name || 'Admin';
+                const displayOperatorRole = cleanOperator?.role || 'ADMIN';
+                setToastMessage(
+                  isHindi
+                    ? `✅ स्वागत है, ${displayOperatorName} (${displayOperatorRole})`
+                    : `✅ Signed in as ${displayOperatorName} (${displayOperatorRole})`
+                );
+                setTimeout(() => setToastMessage(null), 3500);
+              } catch (err) {
+                console.warn('Desktop operator unlock notice:', err);
+                setIsDesktopOperatorUnlocked(true);
+                setIsUnlocked(true);
+              }
             }}
             onCloudSignOut={handleLogout}
           />
