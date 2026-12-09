@@ -10,6 +10,7 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { normalizeAndAuditBankTransactions, parseMultiPageBankStatement } from "./src/utils/bankStatementAuditor.js";
+import { extractSupplierAndBuyerFromInvoiceText } from "./src/utils/purchaseBuyerVerification.js";
 import { handleLicenseRequest } from "./server/auto-license-mailer.js";
 
 // Indian State Codes mapping
@@ -207,21 +208,9 @@ async function startServer() {
 
   // Helper: Local deterministic invoice text parser fallback
   function parseInvoiceTextLocallyServer(text: string) {
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    
-    let vendorName = '';
-    for (const line of lines) {
-      if (!/invoice|tax invoice|bill|gstin|date|total|phone|email|copy|original|tax|due|state|address|pincode|bank|ifsc/i.test(line) && line.length > 3 && line.length < 60) {
-        if (!/^\d+$/.test(line) && !/\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}/.test(line) && !/^INV/i.test(line)) {
-          vendorName = line;
-          break;
-        }
-      }
-    }
-    if (!vendorName) vendorName = 'Supplier Vendor';
-
-    const gstinMatch = text.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})\b/i);
-    const gstin = gstinMatch ? gstinMatch[1].toUpperCase() : '';
+    const entities = extractSupplierAndBuyerFromInvoiceText(text);
+    const vendorName = entities.supplierName || 'Supplier Vendor';
+    const gstin = entities.supplierGstin || '';
 
     let invoiceNumber = '';
     const invNoMatch = text.match(/(?:Invoice\s*(?:No|Num|#|Ref)?|Bill\s*(?:No|Num|#|Ref)?|Tax\s*Invoice\s*No)\s*[:.-]?\s*([A-Z0-9\/-]+)/i);
@@ -267,6 +256,8 @@ async function startServer() {
       vendorName,
       supplierGstin: gstin,
       gstin,
+      buyerName: entities.buyerName,
+      buyerGstin: entities.buyerGstin,
       invoiceNumber,
       supplierInvoiceNo: invoiceNumber,
       invoiceDate,
@@ -305,12 +296,14 @@ async function startServer() {
 
       const prompt = `You are a highly specialized Indian GST Accounting AI expert skilled in reading and extracting Purchase Bills, Vendor Invoices, Tax Invoices, Receipts, and Scanned Bills (from Tally Prime, Busy, Zoho Books, SAP, Marg, GST Portal, CamScanner, Adobe Scan, and mobile photos).
 
-YOUR TASK: Thoroughly analyze the document image, PDF, and text. Accurately identify Supplier/Vendor metadata, Invoice number/date, EVERY individual purchase line item, ALL ADDITIONAL CHARGES / EXPENSES (such as Freight Charges, Carriage, Loading/Hamali, Packaging Charges, Insurance), AND ROUND-OFF (+ / -) to ensure the total bill value matches exactly.
+YOUR TASK: Thoroughly analyze the document image, PDF, and text. Accurately identify BOTH Supplier/Vendor (Seller) metadata AND Buyer/Recipient (Billed To) metadata, Invoice number/date, EVERY individual purchase line item, ALL ADDITIONAL CHARGES / EXPENSES (such as Freight Charges, Carriage, Loading/Hamali, Packaging Charges, Insurance), AND ROUND-OFF (+ / -) to ensure the total bill value matches exactly.
 
 Return a JSON object matching this schema EXACTLY:
 {
   "vendorName": "Full legal or trade name of the SELLER / SUPPLIER issuing the bill (e.g. 'Apex Traders Pvt Ltd', 'Mahavir Electronics'). CRITICAL: MUST be the SELLER/SUPPLIER issuing the bill, NOT the customer/buyer/consignee name!",
   "gstin": "15-character GSTIN of supplier (e.g. 27AAAAA0000A1Z5) or empty string",
+  "buyerName": "Full legal or trade name of the BUYER / RECIPIENT / BILLED TO company on the invoice (found under 'Billed To', 'Bill To', 'Buyer', 'Customer', 'Recipient', 'Consignee'), or empty string if Cash/not printed",
+  "buyerGstin": "15-character GSTIN of the BUYER / RECIPIENT (printed inside/near 'Billed To' / 'Buyer' block), or empty string if not printed / Unregistered",
   "supplierAddress": "Full address of supplier if available or empty string",
   "supplierStateCode": "2-digit Indian State Code derived from GSTIN prefix or Address (e.g. '27', '07', '23', '09', '24')",
   "supplierState": "State Name corresponding to state code (e.g. 'Maharashtra', 'Delhi', 'Madhya Pradesh', 'Uttar Pradesh')",
@@ -343,8 +336,8 @@ Return a JSON object matching this schema EXACTLY:
 
 CRITICAL RULES FOR MAXIMUM ACCURACY:
 1. SUPPLIER vs BUYER IDENTIFICATION:
-   - "vendorName": MUST be the Seller/Supplier business issuing the bill (usually at the top header, logo, or 'Billed From / Sold By / Supplier'). NEVER pick the 'Billed To', 'Ship To', 'Customer', 'Consignee', or 'Buyer' name!
-   - "gstin": Must be the Supplier's 15-digit GSTIN (printed near Supplier header).
+   - "vendorName" & "gstin": MUST belong to the Seller/Supplier issuing the bill (usually at the top header, logo, or 'Billed From / Sold By / Supplier'). NEVER pick the Buyer/Billed To here!
+   - "buyerName" & "buyerGstin": MUST belong to the Buyer / Billed To / Customer / Recipient printed on the invoice so HisabVeda can verify this invoice actually belongs to the active company! Never put the Supplier's name or GSTIN in buyerName/buyerGstin.
 2. INVOICE NUMBER:
    - Must be the exact alphanumeric invoice/bill reference number (e.g. 'INV-102', 'B-405', 'TAX/0091', '1042'). NEVER put vendor name, customer name, or GSTIN here!
 3. DATES:
@@ -474,6 +467,14 @@ CRITICAL RULES FOR MAXIMUM ACCURACY:
       if (!parsedData && text && typeof text === 'string' && text.trim().length > 20) {
         console.log("Applying local deterministic fallback parser for purchase bill...");
         parsedData = parseInvoiceTextLocallyServer(text);
+      } else if (parsedData && text && typeof text === 'string' && text.trim().length > 20) {
+        const textEntities = extractSupplierAndBuyerFromInvoiceText(text);
+        if (!parsedData.buyerName && textEntities.buyerName) {
+          parsedData.buyerName = textEntities.buyerName;
+        }
+        if (!parsedData.buyerGstin && textEntities.buyerGstin) {
+          parsedData.buyerGstin = textEntities.buyerGstin;
+        }
       }
 
       if (!parsedData) {

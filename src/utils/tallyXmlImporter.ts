@@ -986,12 +986,16 @@ export function parseTallyXmlString(
   // 1. Extract Company Profile from <COMPANY>, <STATICVARIABLES>, <TAXUNIT.LIST>, <GSTREGISTRATIONDETAILS.LIST> & Voucher header tags
   let companyInfo: Partial<CompanyDetails> | undefined;
   const companyEls = getAllDescendantElements(root, 'COMPANY');
+  const remoteCmpEls = getAllDescendantElements(root, 'REMOTECMPINFO.LIST');
+  const cmpInfoEls = getAllDescendantElements(root, 'CMPINFO');
   const staticVarEls = getAllDescendantElements(root, 'STATICVARIABLES');
   const requestDescEls = getAllDescendantElements(root, 'REQUESTDESC');
   const voucherPreviewEls = getAllDescendantElements(root, 'VOUCHER');
 
   const cmpContainers: Element[] = [
     ...companyEls,
+    ...remoteCmpEls,
+    ...cmpInfoEls,
     ...staticVarEls,
     ...requestDescEls,
   ];
@@ -999,9 +1003,11 @@ export function parseTallyXmlString(
   const primaryCmpEl = companyEls[0];
   let cmpName =
     (primaryCmpEl ? getAttrOrChild(primaryCmpEl, 'NAME', ['MAILINGNAME', 'NAME', 'COMPANYNAME', 'BASICCOMPANYNAME']) : '') ||
+    getDeepTagText(remoteCmpEls, ['REMOTECMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']) ||
+    getDeepTagText(cmpInfoEls, ['CMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']) ||
     getDeepTagText(staticVarEls, ['SVCURRENTCOMPANY', 'SVCOMPANY', 'COMPANYNAME', 'BASICCOMPANYNAME', 'MAILINGNAME']) ||
     getDeepTagText(requestDescEls, ['SVCURRENTCOMPANY', 'COMPANYNAME']) ||
-    getDeepTagText([root], ['SVCURRENTCOMPANY', 'BASICCOMPANYNAME']);
+    getDeepTagText([root], ['SVCURRENTCOMPANY', 'BASICCOMPANYNAME', 'CMPNAME']);
   cmpName = cmpName.replace(/\s+/g, ' ').trim();
 
   // Check GSTIN in COMPANY descendants (e.g., GSTREGISTRATIONDETAILS.LIST -> GSTIN, TAXUNIT.LIST -> TAXREGISTRATIONNUMBER), STATICVARIABLES, or VOUCHER (<CMPGSTIN>)
@@ -1014,7 +1020,6 @@ export function parseTallyXmlString(
     'TAXREGISTRATIONNUMBER',
     'GSTINNO',
     'GSTNO',
-    'PARTYGSTIN',
   ];
   cmpContainers.forEach((c) => {
     gstTagNames.forEach((tag) => {

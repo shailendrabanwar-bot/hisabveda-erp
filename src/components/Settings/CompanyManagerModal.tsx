@@ -15,6 +15,7 @@ import {
   Upload,
   PenTool,
   Image as ImageIcon,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   BusinessType,
@@ -30,7 +31,9 @@ import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../ut
 import {
   COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
+  getCompanyRegistrationLabel,
   resolveCompanyTaxProfile,
+  validateMandatoryCompanyProfile,
 } from '../../utils/companyProfile';
 import { formatCurrency } from '../../utils/storage';
 
@@ -125,11 +128,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [signatureUrl, setSignatureUrl] = useState('');
   const [authorizedSignatory, setAuthorizedSignatory] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const isIndia = country.trim().toLowerCase() === 'india';
 
   const handleCountryChange = (nextCountry: string) => {
     setCountry(nextCountry);
+    setCreateError(null);
     const preset = COUNTRY_PRESETS.find((p) => p.country === nextCountry);
     if (preset) {
       setCurrency(preset.currency);
@@ -139,6 +144,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       const indiaSelected = nextCountry.toLowerCase() === 'india';
       setEwayBillEnabled(indiaSelected && preset.defaultGstEnabled);
       setTdsTcsEnabled(indiaSelected);
+      if (!preset.defaultGstEnabled) setGstin('');
       if (!indiaSelected) {
         setState('');
         setStateCode('');
@@ -149,8 +155,10 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
 
   const handleToggleGst = (enabled: boolean) => {
     setGstEnabled(enabled);
+    setCreateError(null);
     if (!enabled) {
       setGstRegistrationType('UNREGISTERED');
+      setGstin('');
       setCessEnabled(false);
       setEwayBillEnabled(false);
     } else {
@@ -161,8 +169,10 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
 
   const handleRegTypeChange = (nextType: CompanyGstRegistrationType) => {
     setGstRegistrationType(nextType);
+    setCreateError(null);
     if (nextType === 'UNREGISTERED') {
       setGstEnabled(false);
+      setGstin('');
       setCessEnabled(false);
       setEwayBillEnabled(false);
     } else {
@@ -236,22 +246,30 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setSignatureUrl('');
     setAuthorizedSignatory('');
     setUploadError(null);
+    setCreateError(null);
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!rbac.canManageCompanies) return;
-    if (!name.trim() || !financialYearStart || !booksBeginningFrom) return;
+    setCreateError(null);
 
-    const cleanGstin = gstin.trim().toUpperCase();
-    const effectivePan =
-      pan.trim().toUpperCase() ||
-      (cleanGstin.length >= 12 ? cleanGstin.slice(2, 12) : '');
+    if (!financialYearStart || !booksBeginningFrom) {
+      setCreateError(
+        isHindi
+          ? 'वित्तीय वर्ष और खाता प्रारंभ तिथि आवश्यक है।'
+          : 'Financial Year Start and Books Beginning dates are required.'
+      );
+      return;
+    }
+
     const effectiveRegType: CompanyGstRegistrationType = gstEnabled
       ? gstRegistrationType
       : 'UNREGISTERED';
+    const isUnregistered = !gstEnabled || effectiveRegType === 'UNREGISTERED';
+    const cleanGstin = isUnregistered ? '' : gstin.trim().toUpperCase();
 
-    const newCmp: CompanyDetails = {
+    const candidateCompany: CompanyDetails = {
       id: 'cmp_' + Date.now(),
       name: name.trim(),
       tagline: tagline.trim(),
@@ -260,15 +278,15 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       numberFormat,
       businessType,
       isConfigured: true,
-      gstEnabled,
+      gstEnabled: !isUnregistered,
       gstRegistrationType: effectiveRegType,
       compositionTaxRate: effectiveRegType === 'COMPOSITION' ? Number(compositionTaxRate) || 1 : 1,
-      cessEnabled: gstEnabled && (effectiveRegType === 'REGULAR' || effectiveRegType === 'SEZ_EXPORT') ? cessEnabled : false,
-      ewayBillEnabled: gstEnabled ? ewayBillEnabled : false,
+      cessEnabled: !isUnregistered && (effectiveRegType === 'REGULAR' || effectiveRegType === 'SEZ_EXPORT') ? cessEnabled : false,
+      ewayBillEnabled: !isUnregistered ? ewayBillEnabled : false,
       tdsTcsEnabled,
       batchGodownEnabled,
       gstin: cleanGstin,
-      pan: effectivePan,
+      pan: pan.trim().toUpperCase(),
       email: email.trim(),
       phone: phone.trim(),
       alternatePhone: alternatePhone.trim(),
@@ -277,7 +295,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       address: address.trim(),
       city: city.trim() || undefined,
       pincode: pincode.trim() || undefined,
-      state: state.trim(),
+      state: isIndia ? (INDIAN_STATE_CODES[stateCode] || state.trim()) : state.trim(),
       stateCode: isIndia ? stateCode : '',
       accountHolderName: accountHolderName.trim() || undefined,
       bankName: bankName.trim(),
@@ -293,7 +311,23 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       booksBeginningFrom,
     };
 
-    onCreateNewCompany(newCmp);
+    const validation = validateMandatoryCompanyProfile(candidateCompany, isHindi);
+    if (!validation.isValid) {
+      setCreateError(validation.error || 'Please fill in all mandatory company details.');
+      return;
+    }
+
+    const effectivePan =
+      pan.trim().toUpperCase() ||
+      (validation.cleanGstin.length >= 12 ? validation.cleanGstin.slice(2, 12) : '');
+
+    onCreateNewCompany({
+      ...candidateCompany,
+      gstin: validation.cleanGstin,
+      pan: effectivePan,
+      state: validation.normalizedStateName,
+      stateCode: validation.normalizedStateCode,
+    });
     resetForm();
     onClose();
   };
@@ -442,21 +476,29 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                               <span>Active</span>
                             </span>
                           )}
-                          <span className="text-[11px] font-mono text-amber-500 font-semibold">
-                            {cmpProfile.country} • {cmpProfile.currency} •{' '}
-                            {cmpProfile.isNonGst
-                              ? 'Non-GST'
-                              : cmpProfile.isComposition
-                              ? `Composition (${cmpProfile.compositionTaxRate}%)`
-                              : cmpProfile.gstRegistrationType === 'SEZ_EXPORT'
-                              ? 'SEZ / Export'
-                              : 'GST Regular'}
+                          <span
+                            className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md border ${
+                              cmpProfile.isNonGst ? 'hv-pill-amber' : 'hv-pill-indigo'
+                            }`}
+                          >
+                            {cmpProfile.country} • {cmpProfile.currency} • {getCompanyRegistrationLabel(cmp, isHindi)}
                           </span>
                         </div>
 
                         <div className="text-xs text-[var(--text-muted)] flex flex-wrap gap-x-4 gap-y-1 font-mono">
-                          <span>Tax ID / GSTIN: <span className="text-[var(--text-primary)]">{cmp.gstin || 'Unregistered / Optional'}</span></span>
-                          <span>State / Region: <span className="text-[var(--text-primary)]">{cmp.state || 'N/A'}</span></span>
+                          <span>
+                            Tax ID / GSTIN:{' '}
+                            <span className="text-[var(--text-primary)]">
+                              {cmpProfile.isNonGst ? 'Unregistered Dealer' : cmp.gstin || 'Pending'}
+                            </span>
+                          </span>
+                          <span>
+                            State / Region:{' '}
+                            <span className="text-[var(--text-primary)]">
+                              {cmp.state || 'N/A'}
+                              {cmp.stateCode ? ` (${cmp.stateCode})` : ''}
+                            </span>
+                          </span>
                         </div>
 
                         <div className="text-[11px] text-amber-500 font-mono flex items-center gap-3 pt-1">
@@ -582,7 +624,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
         )}
 
         {activeTab === 'CREATE' && rbac.canManageCompanies && (allowMultiCompany || currentCompanies.length < maxCompanies) && (
-          <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs animate-fadeIn">
+          <form onSubmit={handleCreateSubmit} noValidate className="space-y-4 text-xs animate-fadeIn">
+            {createError && (
+              <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-bold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{createError}</span>
+              </div>
+            )}
             {/* 1. Country, Currency & Number Formatting */}
             <div className="p-4 hv-pill-indigo border rounded-xl space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -730,10 +778,10 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                     onChange={(e) => handleRegTypeChange(e.target.value as CompanyGstRegistrationType)}
                     className="w-full hv-input border rounded-xl p-2.5 font-semibold focus:border-indigo-500 outline-none"
                   >
-                    <option value="UNREGISTERED">Unregistered / Non-GST</option>
-                    <option value="REGULAR">Regular (Tax Invoice)</option>
-                    <option value="COMPOSITION">Composition Dealer (Bill of Supply)</option>
-                    <option value="SEZ_EXPORT">SEZ / Export</option>
+                    <option value="REGULAR">Registered - Regular (Tax Invoice)</option>
+                    <option value="COMPOSITION">Registered - Composition Dealer (Bill of Supply)</option>
+                    <option value="SEZ_EXPORT">Registered - SEZ / Export</option>
+                    <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
                   </select>
                 </div>
 
@@ -756,16 +804,36 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                   <div>
                     <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                       {gstEnabled
-                        ? (isHindi ? 'GSTIN / Tax ID (वैकल्पिक)' : 'GSTIN / Tax ID (Optional)')
-                        : (isHindi ? 'Tax ID (आवश्यक नहीं)' : 'Tax ID (Not Required)')}
+                        ? isIndia
+                          ? (isHindi ? '15-अंक GSTIN *' : '15-Character GSTIN *')
+                          : (isHindi ? 'Tax Registration ID *' : 'Tax Registration ID *')
+                        : (isHindi ? 'पंजीकरण स्थिति (Unregistered Dealer)' : 'Registration Status (Unregistered Dealer)')}
                     </label>
-                    <input
-                      type="text"
-                      value={gstin}
-                      onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                      placeholder={gstEnabled ? 'e.g. 07AAAAA0000A1Z5' : 'Leave blank for Non-GST'}
-                      className="w-full hv-input border rounded-xl p-2.5 font-mono uppercase"
-                    />
+                    {gstEnabled ? (
+                      <input
+                        type="text"
+                        value={gstin}
+                        maxLength={isIndia ? 15 : 30}
+                        onChange={(e) => {
+                          const clean = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '');
+                          setGstin(clean);
+                          setCreateError(null);
+                          if (isIndia && clean.length >= 2) {
+                            const code = clean.slice(0, 2);
+                            if (INDIAN_STATE_CODES[code]) {
+                              setStateCode(code);
+                              setState(INDIAN_STATE_CODES[code]);
+                            }
+                          }
+                        }}
+                        placeholder={isIndia ? 'e.g. 07AAAAA0000A1Z5 *' : 'Tax Registration ID *'}
+                        className="w-full hv-input border rounded-xl p-2.5 font-mono uppercase"
+                      />
+                    ) : (
+                      <div className="w-full hv-pill-amber border rounded-xl p-2.5 text-xs font-bold">
+                        {isHindi ? 'अपंजीकृत डीलर (Unregistered Dealer)' : 'Unregistered Dealer — No GSTIN Required'}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -773,13 +841,25 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
               {gstEnabled && gstRegistrationType === 'COMPOSITION' && (
                 <div>
                   <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                    {isHindi ? 'कंपोज़िशन GSTIN (वैकल्पिक)' : 'Composition GSTIN (Optional)'}
+                    {isHindi ? 'कंपोज़िशन GSTIN (15-अंक) *' : 'Composition 15-Char GSTIN *'}
                   </label>
                   <input
                     type="text"
                     value={gstin}
-                    onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                    placeholder="e.g. 07AAAAA0000A1Z5"
+                    maxLength={isIndia ? 15 : 30}
+                    onChange={(e) => {
+                      const clean = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '');
+                      setGstin(clean);
+                      setCreateError(null);
+                      if (isIndia && clean.length >= 2) {
+                        const code = clean.slice(0, 2);
+                        if (INDIAN_STATE_CODES[code]) {
+                          setStateCode(code);
+                          setState(INDIAN_STATE_CODES[code]);
+                        }
+                      }
+                    }}
+                    placeholder="e.g. 07AAAAA0000A1Z5 *"
                     className="w-full sm:w-1/2 hv-input border rounded-xl p-2.5 font-mono uppercase"
                   />
                 </div>
@@ -859,13 +939,16 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'कंपनी / व्यापार का नाम (Company Name) *' : 'Company / Business Name *'}
+                  {isHindi ? 'कंपनी का कानूनी नाम (Company Legal Name) *' : 'Company Legal Name *'}
                 </label>
                 <input
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Acme Global Traders / Sharma General Store"
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setCreateError(null);
+                  }}
+                  placeholder="e.g. Acme Global Traders Pvt Ltd"
                   className="w-full hv-input border rounded-xl p-2.5 font-bold"
                   required
                 />
@@ -886,11 +969,11 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                   {isIndia
                     ? isHindi
-                      ? 'राज्य एवं राज्य कोड (वैकल्पिक यदि Non-GST)'
-                      : `State & State Code ${gstEnabled ? '(Recommended for GST)' : '(Optional)'}`
+                      ? 'राज्य एवं राज्य कोड (CGST/SGST बनाम IGST) *'
+                      : 'State & State Code (CGST/SGST vs IGST) *'
                     : isHindi
-                    ? 'राज्य / प्रांत / अमीरात (State / Emirate - Optional)'
-                    : 'State / Province / Emirate (Optional)'}
+                    ? 'राज्य / प्रांत / अमीरात (State / Emirate) *'
+                    : 'State / Province / Emirate *'}
                 </label>
                 {isIndia ? (
                   <select
@@ -900,10 +983,12 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                       const stName = code ? INDIAN_STATE_CODES[code] || '' : '';
                       setStateCode(code);
                       setState(stName);
+                      setCreateError(null);
                     }}
                     className="w-full hv-input border rounded-xl p-2.5 font-semibold outline-none focus:border-indigo-500"
+                    required
                   >
-                    <option value="">{isHindi ? '-- राज्य चुनें (वैकल्पिक) --' : '-- Select State (Optional) --'}</option>
+                    <option value="">{isHindi ? '-- राज्य एवं कोड चुनें * --' : '-- Select State & Code * --'}</option>
                     {Object.entries(INDIAN_STATE_CODES).map(([code, stName]) => (
                       <option key={code} value={code}>
                         {code} - {stName}
@@ -914,9 +999,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                   <input
                     type="text"
                     value={state}
-                    onChange={(e) => setState(e.target.value)}
+                    onChange={(e) => {
+                      setState(e.target.value);
+                      setCreateError(null);
+                    }}
                     placeholder="e.g. Dubai, California, London"
                     className="w-full hv-input border rounded-xl p-2.5"
+                    required
                   />
                 )}
               </div>
@@ -935,14 +1024,20 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Mobile Number &amp; Email</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'फोन / मोबाइल नंबर * एवं ईमेल' : 'Phone Number * & Email'}
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 9876543210"
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      setCreateError(null);
+                    }}
+                    placeholder="+91 9876543210 *"
                     className="hv-input border rounded-xl p-2.5 font-mono"
+                    required
                   />
                   <input
                     type="email"
@@ -983,13 +1078,19 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                 <div className="sm:col-span-6">
-                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">Registered Address</label>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'पूरा पता (Complete Address) *' : 'Complete Registered Address *'}
+                  </label>
                   <input
                     type="text"
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={(e) => {
+                      setAddress(e.target.value);
+                      setCreateError(null);
+                    }}
                     placeholder="Complete business street address..."
                     className="w-full hv-input border rounded-xl p-2.5"
+                    required
                   />
                 </div>
                 <div className="sm:col-span-3">
@@ -1153,6 +1254,13 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 />
               </div>
             </div>
+
+            {createError && (
+              <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-bold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{createError}</span>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-[var(--border-primary)]">
               <button

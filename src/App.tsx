@@ -5159,8 +5159,7 @@ export default function App() {
 
   const handleAddAuditLog = (action: string, description: string) => {
     if (!requirePermission(!rbac.isReadOnly, 'मैन्युअल ऑडिट टिप्पणी जोड़ना', 'add manual audit entries')) return;
-    const updated = logAuditAction(data, action, description);
-    setData(updated);
+    setData((prev) => logAuditAction(prev, action, description, activeUser?.name || effectiveRole));
   };
 
   // Handle App Data Reset
@@ -6336,6 +6335,7 @@ export default function App() {
               permissions={rbac}
               allowAiScanner={editionEntitlements.allowAiScanner}
               onUpgradePlan={() => setShowLicenseModal(true)}
+              onRecordAuditLog={handleAddAuditLog}
               onSaveBill={handleSavePurchaseBill}
               onDeleteBill={handleDeletePurchaseBill}
               onRecordPayment={handleRecordPurchasePayment}
@@ -6615,6 +6615,7 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              onRecordAuditLog={handleAddAuditLog}
               onRestoreData={handleRestoreData}
               onResetSampleData={handleResetSampleData}
               onBulkImportItems={handleBulkImportItems}
@@ -6646,6 +6647,7 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              onRecordAuditLog={handleAddAuditLog}
               onUpdateCompany={handleUpdateCompany}
               onBulkImportItems={handleBulkImportItems}
               onBulkImportParties={handleBulkImportParties}
@@ -6775,6 +6777,8 @@ export default function App() {
           onAddParty={handleAddParty}
           onAddItem={handleAddItem}
           allowAiScanner={editionEntitlements.allowAiScanner}
+          activeUserRole={effectiveRole}
+          onRecordAuditLog={handleAddAuditLog}
           onUpgradePlan={() => {
             setEditingPurchaseBill(null);
             setShowLicenseModal(true);

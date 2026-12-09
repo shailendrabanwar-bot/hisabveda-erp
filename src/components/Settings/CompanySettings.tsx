@@ -55,7 +55,9 @@ import { loadAppConfig } from '../../utils/appConfig';
 import {
   COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
+  getCompanyRegistrationLabel,
   resolveCompanyTaxProfile,
+  validateMandatoryCompanyProfile,
 } from '../../utils/companyProfile';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import {
@@ -112,6 +114,7 @@ interface CompanySettingsProps {
   onOpenSoftwareUpdateModal?: () => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const CompanySettings: React.FC<CompanySettingsProps> = ({
@@ -145,7 +148,8 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenAdminLicenseGenerator,
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
-  permissions
+  permissions,
+  onRecordAuditLog
 }) => {
   const rbac = permissions || getRolePermissions(normalizeUserRole(activeUserRole));
   const editionEntitlements = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
@@ -154,6 +158,8 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const [importSubMode, setImportSubMode] = useState<'TALLY_XML' | 'OTHER_SOFTWARE' | 'CSV'>('TALLY_XML');
   const [form, setForm] = useState<CompanyDetails>(data.company);
   const [saved, setSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [quickCreateError, setQuickCreateError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [isZipping, setIsZipping] = useState(false);
   const [zipSuccess, setZipSuccess] = useState(false);
@@ -173,7 +179,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const [newCmpGstEnabled, setNewCmpGstEnabled] = useState(true);
   const [newCmpRegType, setNewCmpRegType] = useState<CompanyGstRegistrationType>('REGULAR');
   const [newCmpGstin, setNewCmpGstin] = useState('');
-  const [newCmpStateCode, setNewCmpStateCode] = useState('');
+  const [newCmpStateCode, setNewCmpStateCode] = useState('23');
   const [newCmpStateText, setNewCmpStateText] = useState('');
   const [newCmpFyStart, setNewCmpFyStart] = useState('2026-04-01');
   const [newCmpPhone, setNewCmpPhone] = useState('');
@@ -211,6 +217,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
 
   useEffect(() => {
     setForm(normalizeCompanyForm(data.company));
+    setProfileError(null);
   }, [data.company]);
 
   // Security & Master PIN State
@@ -230,6 +237,22 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   )}`;
 
   const handleChange = (field: keyof CompanyDetails, val: any) => {
+    setProfileError(null);
+    if (field === 'gstin' && (form.country || 'India').toLowerCase() === 'india') {
+      const cleanGstin = String(val || '')
+        .toUpperCase()
+        .replace(/[^0-9A-Z]/g, '')
+        .slice(0, 15);
+      const code = cleanGstin.slice(0, 2);
+      const matchedState = cleanGstin.length >= 2 ? INDIAN_STATE_CODES[code] : undefined;
+      setForm((prev) => ({
+        ...prev,
+        gstin: cleanGstin,
+        ...(matchedState ? { stateCode: code, state: matchedState } : {}),
+        ...(cleanGstin.length >= 12 && !prev.pan ? { pan: cleanGstin.slice(2, 12) } : {}),
+      }));
+      return;
+    }
     setForm(prev => ({ ...prev, [field]: val }));
   };
 
@@ -274,7 +297,32 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!rbac.canEditCompanySettings) return;
-    onUpdateCompany(form);
+    setProfileError(null);
+
+    const validation = validateMandatoryCompanyProfile(form, isHindi);
+    if (!validation.isValid) {
+      setProfileError(validation.error || 'Please complete all mandatory company fields.');
+      return;
+    }
+
+    const sanitizedForm: CompanyDetails = {
+      ...form,
+      name: form.name.trim(),
+      gstEnabled: !validation.isUnregistered,
+      gstRegistrationType: validation.isUnregistered ? 'UNREGISTERED' : form.gstRegistrationType || 'REGULAR',
+      gstin: validation.cleanGstin,
+      pan:
+        form.pan?.trim().toUpperCase() ||
+        (validation.cleanGstin.length >= 12 ? validation.cleanGstin.slice(2, 12) : ''),
+      stateCode: validation.normalizedStateCode,
+      state: validation.normalizedStateName,
+      phone: form.phone.trim(),
+      address: form.address.trim(),
+      isConfigured: true,
+    };
+
+    setForm(sanitizedForm);
+    onUpdateCompany(sanitizedForm);
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
@@ -516,7 +564,7 @@ FOLDER CONTENTS:
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-6">
       {/* Tab 1: Company & Bank Profile */}
       {(activeTab === 'profile' || (!rbac.canManageUsersAndPin && (activeTab === 'security' || activeTab === 'downloads')) || (!rbac.canImportData && activeTab === 'import')) && (
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="space-y-6">
           {!rbac.canEditCompanySettings && (
             <div className="hv-pill-amber border rounded-xl px-4 py-3 text-xs flex items-center gap-2">
               <Lock className="w-4 h-4 shrink-0" />
@@ -583,17 +631,41 @@ FOLDER CONTENTS:
 
               {showQuickCreateCompany && onCreateNewCompany && (
                 <div className="hv-elevated border border-amber-500/30 rounded-xl p-4 space-y-3">
-                  <p className="text-xs font-bold text-amber-500">
-                    {isHindi
-                      ? 'नई खाली कंपनी जोड़ें (GST, Non-GST, Composition या International)'
-                      : 'Create New Clean Company (GST, Non-GST, Composition, or International)'}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-amber-500">
+                      {isHindi
+                        ? 'नई खाली कंपनी जोड़ें (सभी अनिवार्य विवरण भरें *)'
+                        : 'Create New Clean Company (All Mandatory Compliance Fields Required *)'}
+                    </p>
+                    <span
+                      className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                        !newCmpGstEnabled || newCmpRegType === 'UNREGISTERED' ? 'hv-pill-amber' : 'hv-pill-emerald'
+                      }`}
+                    >
+                      {!newCmpGstEnabled || newCmpRegType === 'UNREGISTERED'
+                        ? 'Unregistered Dealer'
+                        : newCmpRegType === 'COMPOSITION'
+                        ? 'Registered (Composition)'
+                        : newCmpRegType === 'SEZ_EXPORT'
+                        ? 'Registered (SEZ / Export)'
+                        : 'Registered (GST Regular)'}
+                    </span>
+                  </div>
+                  {quickCreateError && (
+                    <div className="hv-pill-rose border rounded-xl px-3 py-2 text-xs font-bold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{quickCreateError}</span>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <input
                       type="text"
                       value={newCmpName}
-                      onChange={(e) => setNewCmpName(e.target.value)}
-                      placeholder={isHindi ? 'नई कंपनी का नाम *' : 'New Company Name *'}
+                      onChange={(e) => {
+                        setNewCmpName(e.target.value);
+                        setQuickCreateError(null);
+                      }}
+                      placeholder={isHindi ? 'कंपनी का कानूनी नाम *' : 'Company Legal Name *'}
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
                     />
                     <select
@@ -601,12 +673,14 @@ FOLDER CONTENTS:
                       onChange={(e) => {
                         const c = e.target.value;
                         setNewCmpCountry(c);
+                        setQuickCreateError(null);
                         const preset = COUNTRY_PRESETS.find((p) => p.country === c);
                         if (preset) {
                           setNewCmpCurrency(preset.currency);
                           setNewCmpNumberFormat(preset.numberFormat);
                           setNewCmpGstEnabled(preset.defaultGstEnabled);
                           setNewCmpRegType(preset.defaultGstType);
+                          if (!preset.defaultGstEnabled) setNewCmpGstin('');
                         }
                       }}
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
@@ -629,29 +703,53 @@ FOLDER CONTENTS:
                       onChange={(e) => {
                         const reg = e.target.value as CompanyGstRegistrationType;
                         setNewCmpRegType(reg);
-                        setNewCmpGstEnabled(reg !== 'UNREGISTERED');
+                        const enabled = reg !== 'UNREGISTERED';
+                        setNewCmpGstEnabled(enabled);
+                        if (!enabled) setNewCmpGstin('');
+                        setQuickCreateError(null);
                       }}
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
                     >
-                      <option value="UNREGISTERED">Non-GST / Unregistered</option>
-                      <option value="REGULAR">GST Regular</option>
-                      <option value="COMPOSITION">GST Composition</option>
-                      <option value="SEZ_EXPORT">SEZ / Export</option>
+                      <option value="REGULAR">Registered - GST Regular</option>
+                      <option value="COMPOSITION">Registered - Composition</option>
+                      <option value="SEZ_EXPORT">Registered - SEZ / Export</option>
+                      <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
                     </select>
                     <input
                       type="text"
-                      value={newCmpGstin}
-                      onChange={(e) => setNewCmpGstin(e.target.value.toUpperCase())}
-                      placeholder={newCmpGstEnabled ? 'GSTIN (Optional)' : 'Tax ID (Optional)'}
-                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono text-indigo-500 uppercase"
+                      value={!newCmpGstEnabled || newCmpRegType === 'UNREGISTERED' ? '' : newCmpGstin}
+                      disabled={!newCmpGstEnabled || newCmpRegType === 'UNREGISTERED'}
+                      maxLength={newCmpCountry.toLowerCase() === 'india' ? 15 : 30}
+                      onChange={(e) => {
+                        const clean = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '');
+                        setNewCmpGstin(clean);
+                        setQuickCreateError(null);
+                        if (newCmpCountry.toLowerCase() === 'india' && clean.length >= 2) {
+                          const code = clean.slice(0, 2);
+                          if (INDIAN_STATE_CODES[code]) {
+                            setNewCmpStateCode(code);
+                          }
+                        }
+                      }}
+                      placeholder={
+                        !newCmpGstEnabled || newCmpRegType === 'UNREGISTERED'
+                          ? 'Unregistered Dealer (No GSTIN)'
+                          : newCmpCountry.toLowerCase() === 'india'
+                          ? '15-Char GSTIN *'
+                          : 'Tax Registration ID *'
+                      }
+                      className="hv-input border rounded-xl px-3 py-2 text-xs font-mono text-indigo-500 uppercase disabled:opacity-50"
                     />
                     {newCmpCountry.toLowerCase() === 'india' ? (
                       <select
                         value={newCmpStateCode}
-                        onChange={(e) => setNewCmpStateCode(e.target.value)}
-                        className="hv-input border rounded-xl px-3 py-2 text-xs"
+                        onChange={(e) => {
+                          setNewCmpStateCode(e.target.value);
+                          setQuickCreateError(null);
+                        }}
+                        className="hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
                       >
-                        <option value="">{isHindi ? '-- राज्य (वैकल्पिक) --' : '-- State (Optional) --'}</option>
+                        <option value="">{isHindi ? '-- राज्य एवं कोड चुनें * --' : '-- State & Code * --'}</option>
                         {Object.entries(INDIAN_STATE_CODES).map(([code, stName]) => (
                           <option key={code} value={code}>
                             {code} - {stName}
@@ -662,8 +760,11 @@ FOLDER CONTENTS:
                       <input
                         type="text"
                         value={newCmpStateText}
-                        onChange={(e) => setNewCmpStateText(e.target.value)}
-                        placeholder="State / Emirate / Region (Optional)"
+                        onChange={(e) => {
+                          setNewCmpStateText(e.target.value);
+                          setQuickCreateError(null);
+                        }}
+                        placeholder="State / Emirate / Region *"
                         className="hv-input border rounded-xl px-3 py-2 text-xs"
                       />
                     )}
@@ -684,8 +785,11 @@ FOLDER CONTENTS:
                     <input
                       type="tel"
                       value={newCmpPhone}
-                      onChange={(e) => setNewCmpPhone(e.target.value)}
-                      placeholder={isHindi ? 'मोबाइल नं. (Phone)' : 'Mobile / Primary Phone'}
+                      onChange={(e) => {
+                        setNewCmpPhone(e.target.value);
+                        setQuickCreateError(null);
+                      }}
+                      placeholder={isHindi ? 'मोबाइल नं. (Phone) *' : 'Phone / Mobile Number *'}
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-mono"
                     />
                     <input
@@ -719,8 +823,11 @@ FOLDER CONTENTS:
                     <input
                       type="text"
                       value={newCmpAddress}
-                      onChange={(e) => setNewCmpAddress(e.target.value)}
-                      placeholder={isHindi ? 'पूरा पता (Address)' : 'Full Address'}
+                      onChange={(e) => {
+                        setNewCmpAddress(e.target.value);
+                        setQuickCreateError(null);
+                      }}
+                      placeholder={isHindi ? 'पूरा पता (Complete Address) *' : 'Complete Registered Address *'}
                       className="hv-input border rounded-xl px-3 py-2 text-xs sm:col-span-2"
                     />
                     <input
@@ -741,23 +848,25 @@ FOLDER CONTENTS:
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowQuickCreateCompany(false)}
+                      onClick={() => {
+                        setShowQuickCreateCompany(false);
+                        setQuickCreateError(null);
+                      }}
                       className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] text-xs font-semibold cursor-pointer"
                     >
                       {isHindi ? 'रद्द करें' : 'Cancel'}
                     </button>
                     <button
                       type="button"
-                      disabled={!newCmpName.trim()}
                       onClick={() => {
-                        if (!newCmpName.trim()) return;
+                        setQuickCreateError(null);
                         const isInd = newCmpCountry.toLowerCase() === 'india';
                         const stName = isInd
                           ? newCmpStateCode
                             ? INDIAN_STATE_CODES[newCmpStateCode] || ''
                             : ''
                           : newCmpStateText.trim();
-                        const newCmp: CompanyDetails = {
+                        const candidate: CompanyDetails = {
                           id: 'cmp_' + Date.now(),
                           name: newCmpName.trim(),
                           tagline: '',
@@ -771,8 +880,11 @@ FOLDER CONTENTS:
                           ewayBillEnabled: isInd && newCmpGstEnabled,
                           tdsTcsEnabled: isInd,
                           batchGodownEnabled: false,
-                          gstin: newCmpGstin.trim(),
-                          pan: newCmpGstin.trim().length >= 12 ? newCmpGstin.trim().slice(2, 12) : '',
+                          gstin: newCmpGstEnabled ? newCmpGstin.trim().toUpperCase() : '',
+                          pan:
+                            newCmpGstEnabled && newCmpGstin.trim().length >= 12
+                              ? newCmpGstin.trim().toUpperCase().slice(2, 12)
+                              : '',
                           email: newCmpEmail.trim(),
                           phone: newCmpPhone.trim(),
                           alternatePhone: newCmpAltPhone.trim(),
@@ -793,10 +905,20 @@ FOLDER CONTENTS:
                           booksBeginningFrom: newCmpFyStart || '2026-04-01',
                           isConfigured: true,
                         };
-                        onCreateNewCompany(newCmp);
+                        const validation = validateMandatoryCompanyProfile(candidate, isHindi);
+                        if (!validation.isValid) {
+                          setQuickCreateError(validation.error || 'Please complete all mandatory company fields.');
+                          return;
+                        }
+                        onCreateNewCompany({
+                          ...candidate,
+                          gstin: validation.cleanGstin,
+                          state: validation.normalizedStateName,
+                          stateCode: validation.normalizedStateCode,
+                        });
                         setNewCmpName('');
                         setNewCmpGstin('');
-                        setNewCmpStateCode('');
+                        setNewCmpStateCode('23');
                         setNewCmpStateText('');
                         setNewCmpPhone('');
                         setNewCmpAltPhone('');
@@ -806,13 +928,10 @@ FOLDER CONTENTS:
                         setNewCmpAddress('');
                         setNewCmpCity('');
                         setNewCmpPincode('');
+                        setQuickCreateError(null);
                         setShowQuickCreateCompany(false);
                       }}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-extrabold ${
-                        newCmpName.trim()
-                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white cursor-pointer'
-                          : 'hv-elevated border border-[var(--border-primary)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
-                      }`}
+                      className="px-4 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white cursor-pointer"
                     >
                       {isHindi ? 'कंपनी बनाएं व सक्रिय करें' : 'Create & Activate'}
                     </button>
@@ -839,7 +958,7 @@ FOLDER CONTENTS:
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-[var(--text-primary)] text-xs">
                               {cmp.name || (isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
                             </span>
@@ -848,10 +967,27 @@ FOLDER CONTENTS:
                                 {isHindi ? 'सक्रिय (Active)' : 'Active'}
                               </span>
                             )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                                cmp.gstEnabled === false || cmp.gstRegistrationType === 'UNREGISTERED'
+                                  ? 'hv-pill-amber'
+                                  : 'hv-pill-indigo'
+                              }`}
+                            >
+                              {getCompanyRegistrationLabel(cmp, isHindi)}
+                            </span>
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap gap-3 mt-0.5">
-                            <span>GSTIN: {cmp.gstin || 'N/A'}</span>
-                            <span>State: {cmp.state || 'N/A'}</span>
+                            <span>
+                              GSTIN:{' '}
+                              {cmp.gstEnabled === false || cmp.gstRegistrationType === 'UNREGISTERED'
+                                ? 'Unregistered Dealer'
+                                : cmp.gstin || 'Pending'}
+                            </span>
+                            <span>
+                              State: {cmp.state || 'N/A'}
+                              {cmp.stateCode ? ` (${cmp.stateCode})` : ''}
+                            </span>
                             <span>FY: {cmp.financialYearStart || '2026-04-01'}</span>
                           </div>
                         </div>
@@ -1074,12 +1210,13 @@ FOLDER CONTENTS:
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'GST सक्षम करें (Enable GST)' : 'Enable GST'}
+                  {isHindi ? 'पंजीकरण प्रकार (Registration Type) *' : 'Registration Type *'}
                 </label>
                 <div className="grid grid-cols-2 gap-1 hv-elevated p-1 rounded-xl border border-[var(--border-primary)]">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setProfileError(null);
                       setForm((prev) => ({
                         ...prev,
                         gstEnabled: true,
@@ -1087,56 +1224,60 @@ FOLDER CONTENTS:
                           prev.gstRegistrationType === 'UNREGISTERED' || !prev.gstRegistrationType
                             ? 'REGULAR'
                             : prev.gstRegistrationType,
-                      }))
-                    }
+                      }));
+                    }}
                     className={`py-2 rounded-lg font-bold transition cursor-pointer ${
                       form.gstEnabled !== false ? 'bg-emerald-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {isHindi ? 'हाँ (Yes)' : 'Yes (On)'}
+                    {isHindi ? 'रजिस्टर्ड (GST)' : 'Registered (GST)'}
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setProfileError(null);
                       setForm((prev) => ({
                         ...prev,
                         gstEnabled: false,
                         gstRegistrationType: 'UNREGISTERED',
+                        gstin: '',
                         cessEnabled: false,
                         ewayBillEnabled: false,
-                      }))
-                    }
+                      }));
+                    }}
                     className={`py-2 rounded-lg font-bold transition cursor-pointer ${
                       form.gstEnabled === false ? 'bg-amber-500 text-slate-950' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {isHindi ? 'नहीं (Non-GST)' : 'No (Non-GST)'}
+                    {isHindi ? 'अपंजीकृत (Unregistered)' : 'Unregistered Dealer'}
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'पंजीकरण प्रकार (Registration Type)' : 'Registration Type'}
+                  {isHindi ? 'जीएसटी श्रेणी (GST Category) *' : 'GST Category *'}
                 </label>
                 <select
                   value={form.gstRegistrationType || 'REGULAR'}
                   onChange={(e) => {
                     const reg = e.target.value as CompanyGstRegistrationType;
+                    setProfileError(null);
                     setForm((prev) => ({
                       ...prev,
                       gstRegistrationType: reg,
                       gstEnabled: reg !== 'UNREGISTERED',
+                      ...(reg === 'UNREGISTERED' ? { gstin: '' } : {}),
                       ...(reg === 'UNREGISTERED' || reg === 'COMPOSITION' ? { cessEnabled: false } : {}),
                       ...(reg === 'UNREGISTERED' ? { ewayBillEnabled: false } : {}),
                     }));
                   }}
                   className="w-full hv-input border rounded-xl p-2.5 font-semibold outline-none"
                 >
-                  <option value="UNREGISTERED">Unregistered / Non-GST</option>
-                  <option value="REGULAR">Regular (Tax Invoice)</option>
-                  <option value="COMPOSITION">Composition Dealer (Bill of Supply)</option>
-                  <option value="SEZ_EXPORT">SEZ / Export</option>
+                  <option value="REGULAR">Registered - Regular (Tax Invoice)</option>
+                  <option value="COMPOSITION">Registered - Composition Dealer (Bill of Supply)</option>
+                  <option value="SEZ_EXPORT">Registered - SEZ / Export</option>
+                  <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
                 </select>
               </div>
 
@@ -1285,10 +1426,28 @@ FOLDER CONTENTS:
 
           {/* Company Info */}
           <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2 border-b border-[var(--border-primary)] pb-2">
-              <Building2 className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? 'कंपनी व्यावसायिक विवरण, लोगो एवं हस्ताक्षर' : 'Company Registration, Logo & Signature'}</span>
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-indigo-500" />
+                <span>{isHindi ? 'कंपनी व्यावसायिक विवरण, लोगो एवं हस्ताक्षर' : 'Company Registration, Logo & Signature'}</span>
+              </h3>
+              <span
+                className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                  form.gstEnabled === false || form.gstRegistrationType === 'UNREGISTERED'
+                    ? 'hv-pill-amber'
+                    : 'hv-pill-emerald'
+                }`}
+              >
+                {getCompanyRegistrationLabel(form, isHindi)}
+              </span>
+            </div>
+
+            {profileError && (
+              <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-bold flex items-start gap-2 shadow-sm">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{profileError}</span>
+              </div>
+            )}
 
             {/* Company Logo & Digital Signature Attach Options */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1398,7 +1557,9 @@ FOLDER CONTENTS:
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">Company / Firm Name *</label>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'कंपनी का कानूनी नाम (Company Legal Name) *' : 'Company Legal Name *'}
+                </label>
                 <input
                   type="text"
                   value={form.name}
@@ -1420,18 +1581,39 @@ FOLDER CONTENTS:
 
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {form.gstEnabled === false
-                    ? (isHindi ? 'Tax ID / रजिस्ट्रेशन नं. (वैकल्पिक)' : 'Tax ID / Business Reg. No. (Optional)')
-                    : (isHindi ? 'GSTIN नंबर (वैकल्पिक)' : 'GSTIN Number (Optional)')}
+                  {form.gstEnabled === false || form.gstRegistrationType === 'UNREGISTERED'
+                    ? (isHindi ? 'पंजीकरण स्थिति (Unregistered Dealer)' : 'Registration Status (Unregistered Dealer)')
+                    : (form.country || 'India').toLowerCase() === 'india'
+                    ? (isHindi ? '15-अंक GSTIN नंबर *' : '15-Character GSTIN *')
+                    : (isHindi ? 'Tax Registration ID *' : 'Tax Registration ID *')}
                 </label>
-                <input
-                  type="text"
-                  value={form.gstin}
-                  onChange={(e) => handleChange('gstin', e.target.value.toUpperCase())}
-                  placeholder={form.gstEnabled === false ? 'Optional for Non-GST business' : 'Enter 15-digit GSTIN (if applicable)'}
-                  className="w-full hv-input border rounded-xl p-2.5 font-mono font-bold text-indigo-500 uppercase"
-                  style={{ textTransform: 'uppercase' }}
-                />
+                {form.gstEnabled === false || form.gstRegistrationType === 'UNREGISTERED' ? (
+                  <div className="w-full hv-pill-amber border rounded-xl p-2.5 text-xs font-bold">
+                    {isHindi
+                      ? 'अपंजीकृत डीलर (Unregistered Dealer — GSTIN लागू नहीं)'
+                      : 'Unregistered Dealer — No GSTIN Required'}
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      value={form.gstin}
+                      maxLength={(form.country || 'India').toLowerCase() === 'india' ? 15 : 30}
+                      onChange={(e) => handleChange('gstin', e.target.value.toUpperCase())}
+                      placeholder={(form.country || 'India').toLowerCase() === 'india' ? 'Enter 15-digit GSTIN *' : 'Enter Tax Registration ID *'}
+                      className="w-full hv-input border rounded-xl p-2.5 font-mono font-bold text-indigo-500 uppercase"
+                      style={{ textTransform: 'uppercase' }}
+                      required
+                    />
+                    {(form.country || 'India').toLowerCase() === 'india' && (
+                      <p className="text-[10px] text-[var(--text-muted)] mt-1">
+                        {isHindi
+                          ? 'GSTIN के पहले 2 अंक चुने गए राज्य कोड से मेल खाने चाहिए।'
+                          : 'First 2 digits must match the selected State Code.'}
+                      </p>
+                    )}
+                  </>
+                )}
               </div>
 
               <div>
@@ -1448,8 +1630,8 @@ FOLDER CONTENTS:
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                   {(form.country || 'India').toLowerCase() === 'india'
-                    ? (isHindi ? 'राज्य एवं राज्य कोड (State & Code)' : 'State & State Code (Optional for Non-GST)')
-                    : (isHindi ? 'राज्य / प्रांत / क्षेत्र (State / Region)' : 'State / Province / Emirate')}
+                    ? (isHindi ? 'राज्य एवं राज्य कोड (CGST/SGST बनाम IGST) *' : 'State & State Code (CGST/SGST vs IGST) *')
+                    : (isHindi ? 'राज्य / प्रांत / क्षेत्र (State / Region) *' : 'State / Province / Emirate *')}
                 </label>
                 {(form.country || 'India').toLowerCase() === 'india' ? (
                   <select
@@ -1457,11 +1639,13 @@ FOLDER CONTENTS:
                     onChange={(e) => {
                       const code = e.target.value;
                       const stName = code ? INDIAN_STATE_CODES[code] || '' : '';
+                      setProfileError(null);
                       setForm((prev) => ({ ...prev, stateCode: code, state: stName }));
                     }}
                     className="w-full hv-input border rounded-xl p-2.5 font-semibold outline-none focus:border-indigo-500"
+                    required
                   >
-                    <option value="">{isHindi ? '-- राज्य चुनें (वैकल्पिक) --' : '-- Select State (Optional) --'}</option>
+                    <option value="">{isHindi ? '-- राज्य एवं कोड चुनें * --' : '-- Select State & Code * --'}</option>
                     {Object.entries(INDIAN_STATE_CODES).map(([code, name]) => (
                       <option key={code} value={code}>
                         {code} - {name}
@@ -1475,21 +1659,23 @@ FOLDER CONTENTS:
                     onChange={(e) => handleChange('state', e.target.value)}
                     placeholder="e.g. Dubai, London, California"
                     className="w-full hv-input border rounded-xl p-2.5"
+                    required
                   />
                 )}
               </div>
 
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'मोबाइल नंबर एवं ईमेल (Mobile & Email)' : 'Mobile Number & Email ID'}
+                  {isHindi ? 'मोबाइल नंबर * एवं ईमेल' : 'Phone Number * & Email ID'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="tel"
                     value={form.phone}
                     onChange={(e) => handleChange('phone', e.target.value)}
-                    placeholder={isHindi ? 'प्राथमिक मोबाइल नं.' : '+91 9876543210'}
+                    placeholder={isHindi ? 'प्राथमिक मोबाइल नं. *' : '+91 9876543210 *'}
                     className="hv-input border rounded-xl p-2.5 font-mono"
+                    required
                   />
                   <input
                     type="email"
@@ -1540,14 +1726,15 @@ FOLDER CONTENTS:
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
               <div className="sm:col-span-6">
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'पूरा कार्यालय / दुकान पता (Full Address)' : 'Registered Office / Shop Full Address'}
+                  {isHindi ? 'पूरा कार्यालय / दुकान पता (Complete Address) *' : 'Complete Registered Office / Shop Address *'}
                 </label>
                 <input
                   type="text"
                   value={form.address}
                   onChange={(e) => handleChange('address', e.target.value)}
-                  placeholder="Street, building, industrial area..."
+                  placeholder="Complete street, building, industrial area..."
                   className="w-full hv-input border rounded-xl p-2.5"
+                  required
                 />
               </div>
               <div className="sm:col-span-3">
@@ -1686,14 +1873,22 @@ FOLDER CONTENTS:
           </div>
 
           {rbac.canEditCompanySettings && (
-            <div className="flex justify-end pt-2">
-              <button
-                type="submit"
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-6 py-3 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>{isHindi ? 'कंपनी सेटिंग्स सेव करें' : 'Save Company Profile'}</span>
-              </button>
+            <div className="space-y-3 pt-2">
+              {profileError && (
+                <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-bold flex items-start gap-2 shadow-sm">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{profileError}</span>
+                </div>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-6 py-3 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{isHindi ? 'कंपनी सेटिंग्स सेव करें' : 'Save Company Profile'}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -1828,6 +2023,8 @@ FOLDER CONTENTS:
               preImportSnapshot={preImportSnapshot}
               onRestorePreImportSnapshot={onRestorePreImportSnapshot}
               onMergeDuplicateLedgers={onMergeDuplicateLedgers}
+              activeUserRole={normalizeUserRole(activeUserRole)}
+              onRecordAuditLog={onRecordAuditLog}
             />
           )}
 
@@ -1841,6 +2038,8 @@ FOLDER CONTENTS:
               onRemoveAllExternalData={onRemoveAllExternalData}
               preImportSnapshot={preImportSnapshot}
               onRestorePreImportSnapshot={onRestorePreImportSnapshot}
+              activeUserRole={normalizeUserRole(activeUserRole)}
+              onRecordAuditLog={onRecordAuditLog}
             />
           )}
 

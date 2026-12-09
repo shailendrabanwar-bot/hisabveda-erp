@@ -17,8 +17,13 @@ import {
   SlidersHorizontal,
   X,
   Calendar,
+  ShieldAlert,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react';
-import { AppData } from '../../types';
+import { AppData, UserRole } from '../../types';
+import { normalizeUserRole } from '../../utils/rbac';
+import { verifyExternalCompanyMatch } from '../../utils/purchaseBuyerVerification';
 import {
   autoSuggestColumnMapping,
   buildExternalImportPreview,
@@ -45,6 +50,8 @@ interface UniversalSoftwareImporterProps {
   onRemoveAllExternalData?: () => void;
   preImportSnapshot?: PreImportSnapshot | null;
   onRestorePreImportSnapshot?: () => void;
+  activeUserRole?: UserRole;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 const ENTITY_OPTIONS: Array<{
@@ -70,8 +77,11 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
   onRemoveAllExternalData,
   preImportSnapshot,
   onRestorePreImportSnapshot,
+  activeUserRole = 'ADMIN',
+  onRecordAuditLog,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isAdminUser = normalizeUserRole(activeUserRole) === 'ADMIN';
 
   const [software, setSoftware] = useState<ExternalSoftwarePreset>('AUTO');
   const [entityType, setEntityType] = useState<ExternalImportEntityType>('PARTIES');
@@ -81,6 +91,8 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
   const [skipDuplicates, setSkipDuplicates] = useState<boolean>(true);
   const [parseError, setParseError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [overrideConfirmed, setOverrideConfirmed] = useState<boolean>(false);
+  const [overrideReason, setOverrideReason] = useState<string>('');
   const [showColumnMapper, setShowColumnMapper] = useState<boolean>(true);
   const [confirmUndoLast, setConfirmUndoLast] = useState<boolean>(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = useState<boolean>(false);
@@ -93,6 +105,21 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     return workbook.sheets[selectedSheet] || null;
   }, [workbook, selectedSheet]);
 
+  const fileCompanyInfo = activeSheetData?.companyInfo || workbook?.companyInfo;
+  const companyVerification = useMemo(() => {
+    if (!workbook || !fileCompanyInfo) return null;
+    return verifyExternalCompanyMatch({
+      sourceCompanyName: fileCompanyInfo.name,
+      sourceCompanyGstin: fileCompanyInfo.gstin,
+      activeCompany: data.company,
+      sourceLabel: SOFTWARE_PRESETS.find((s) => s.id === software)?.name || 'External File',
+    });
+  }, [workbook, fileCompanyInfo, data.company, software]);
+
+  const isCompanyMismatchBlocked = Boolean(
+    companyVerification?.status === 'MISMATCH' && !(isAdminUser && overrideConfirmed)
+  );
+
   const handleEntityTypeChange = (nextType: ExternalImportEntityType) => {
     setEntityType(nextType);
     setSuccessMsg(null);
@@ -103,6 +130,8 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
 
   const handleSheetChange = (sheetName: string) => {
     setSelectedSheet(sheetName);
+    setOverrideConfirmed(false);
+    setOverrideReason('');
     if (workbook && workbook.sheets[sheetName]) {
       setMapping(autoSuggestColumnMapping(workbook.sheets[sheetName].headers, entityType));
     }
@@ -113,6 +142,8 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     if (!file) return;
     setParseError(null);
     setSuccessMsg(null);
+    setOverrideConfirmed(false);
+    setOverrideReason('');
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -142,6 +173,8 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     setMapping({});
     setParseError(null);
     setSuccessMsg(null);
+    setOverrideConfirmed(false);
+    setOverrideReason('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -172,7 +205,20 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
   const itemUpdatesCount = previewResult?.itemStockUpdates?.length || 0;
 
   const handleConfirmImport = () => {
-    if (!previewResult || !workbook || (totalPrepared === 0 && itemUpdatesCount === 0)) return;
+    if (!previewResult || !workbook || isCompanyMismatchBlocked || (totalPrepared === 0 && itemUpdatesCount === 0)) {
+      return;
+    }
+
+    if (companyVerification?.status === 'MISMATCH' && isAdminUser && overrideConfirmed) {
+      onRecordAuditLog?.(
+        'External Import Company Mismatch Override',
+        `Admin overrode External/Excel import company mismatch for "${workbook.fileName}" (${selectedSheet || 'Sheet'}). Active ERP Company: "${companyVerification.activeCompanyName}" (${
+          companyVerification.activeCompanyIsUnregistered ? 'Unregistered' : companyVerification.activeCompanyGstin
+        }) vs File Company: "${companyVerification.sourceCompanyName || 'Unknown'}" (${
+          companyVerification.sourceCompanyGstin || 'None'
+        }). Reason: ${overrideReason.trim() || 'Not specified'}`
+      );
+    }
 
     onImportExternalData({
       software,
@@ -672,6 +718,142 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
             </div>
           )}
 
+          {/* Company Name & GSTIN Verification Guard */}
+          {companyVerification && companyVerification.status === 'VERIFIED_MATCH' && (
+            <div className="hv-pill-emerald border rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-bold">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {isHindi
+                    ? `कंपनी एवं GSTIN सत्यापित: "${companyVerification.sourceCompanyName || companyVerification.activeCompanyName}" (${companyVerification.sourceCompanyGstin || (companyVerification.activeCompanyIsUnregistered ? 'Unregistered Dealer' : companyVerification.activeCompanyGstin)})`
+                    : `Company & GSTIN Verified Match: "${companyVerification.sourceCompanyName || companyVerification.activeCompanyName}" (${companyVerification.sourceCompanyGstin || (companyVerification.activeCompanyIsUnregistered ? 'Unregistered Dealer' : companyVerification.activeCompanyGstin)})`}
+                </span>
+              </div>
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full hv-surface border border-[var(--border-subtle)] shrink-0">
+                {isHindi ? 'सुरक्षित इम्पोर्ट' : 'SAFE TO IMPORT'}
+              </span>
+            </div>
+          )}
+
+          {companyVerification && companyVerification.status === 'MISMATCH' && (
+            <div className="hv-elevated border-2 border-rose-500/60 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xl">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <div className="p-2 rounded-xl hv-pill-rose border shrink-0">
+                    <ShieldAlert className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-extrabold text-rose-500">
+                      {isHindi
+                        ? 'कंपनी नाम / GSTIN असंगति — Excel / बाहरी डेटा इम्पोर्ट रोका गया'
+                        : 'Company Name & GSTIN Mismatch — External File Import Blocked'}
+                    </h4>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      {isHindi
+                        ? 'इस Excel/CSV/JSON फ़ाइल का हेडर किसी दूसरी कंपनी से मेल खाता है। गलत कंपनी का डेटा इम्पोर्ट करने से बहीखाते व GST रिपोर्ट खराब हो सकती हैं।'
+                        : 'The company banner/metadata inside this spreadsheet belongs to a different entity. Importing mismatched data risks mixing client books and GST records.'}
+                    </p>
+                  </div>
+                </div>
+                <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${
+                  isCompanyMismatchBlocked ? 'hv-pill-rose' : 'hv-pill-amber'
+                }`}>
+                  {isCompanyMismatchBlocked
+                    ? isHindi ? 'इम्पोर्ट अवरुद्ध' : 'IMPORT BLOCKED'
+                    : isHindi ? 'एडमिन ओवरराइड अनलॉक्ड' : 'ADMIN OVERRIDE UNLOCKED'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3 space-y-1">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
+                    {isHindi ? 'सक्रिय ERP कंपनी (Active ERP Company)' : 'Active ERP Company'}
+                  </div>
+                  <div className="font-bold text-[var(--text-primary)]">{companyVerification.activeCompanyName}</div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    GSTIN:{' '}
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {companyVerification.activeCompanyIsUnregistered
+                        ? 'Unregistered Dealer'
+                        : companyVerification.activeCompanyGstin}
+                    </span>
+                  </div>
+                </div>
+                <div className="hv-surface border border-rose-500/50 rounded-xl p-3 space-y-1">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
+                    {isHindi ? 'अपलोड फ़ाइल में पाई गई कंपनी (File Header)' : 'Company Detected in Uploaded File'}
+                  </div>
+                  <div className="font-bold text-[var(--text-primary)]">
+                    {companyVerification.sourceCompanyName || (isHindi ? 'फ़ाइल में नाम नहीं' : 'Not Specified in File')}
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    GSTIN:{' '}
+                    <span className="font-bold text-rose-500">
+                      {companyVerification.sourceCompanyGstin || (isHindi ? 'अनुपलब्ध / Unregistered' : 'Not Specified / Unregistered')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="hv-pill-rose border rounded-xl p-3 text-xs space-y-1">
+                {(isHindi ? companyVerification.reasonsHindi : companyVerification.reasons).map((r, i) => (
+                  <div key={i} className="flex items-start gap-2 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{r}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3 space-y-2.5">
+                {isAdminUser ? (
+                  <>
+                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-500" />
+                      <span>
+                        {isHindi
+                          ? 'एडमिन ओवरराइड पुष्टि (ऑडिट लॉग में स्थायी रूप से दर्ज होगा)'
+                          : 'Admin Override Confirmation (Permanently Recorded in Audit Trail)'}
+                      </span>
+                    </div>
+                    <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={overrideConfirmed}
+                        onChange={(e) => setOverrideConfirmed(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                      />
+                      <span>
+                        {isHindi
+                          ? 'मैं पुष्टि करता हूँ कि मैंने कंपनी नाम व GSTIN असंगति की जाँच कर ली है और इस फ़ाइल को सक्रिय कंपनी में इम्पोर्ट करने की जिम्मेदारी स्वीकार करता हूँ।'
+                          : 'I explicitly confirm importing this spreadsheet despite Company Name / GSTIN mismatch and accept full accounting & GST compliance responsibility.'}
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder={
+                        isHindi
+                          ? 'ओवरराइड कारण लिखें (वैकल्पिक — ऑडिट ट्रेल हेतु)...'
+                          : 'Optional override reason for Audit Trail (e.g. trade name vs legal name)...'
+                      }
+                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-amber-500"
+                    />
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs text-rose-500 font-semibold">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'केवल Administrator (ADMIN) भूमिका ही कंपनी असंगति को ओवरराइड कर सकती है। कृपया सही कंपनी चुनें या इस फ़ाइल को हटाएँ।'
+                        : 'Only an Administrator (ADMIN) role can override a Company Name / GSTIN mismatch. Please remove this file or switch to the matching company.'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5">
             <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -702,17 +884,27 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
               </button>
               <button
                 type="button"
-                disabled={totalPrepared === 0 && itemUpdatesCount === 0}
+                disabled={isCompanyMismatchBlocked || (totalPrepared === 0 && itemUpdatesCount === 0)}
                 onClick={handleConfirmImport}
                 className={`flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-extrabold transition shadow-lg ${
-                  totalPrepared > 0 || itemUpdatesCount > 0
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white cursor-pointer active:scale-95'
-                    : 'hv-elevated text-[var(--text-muted)] border border-[var(--border-primary)] cursor-not-allowed'
+                  !isCompanyMismatchBlocked && (totalPrepared > 0 || itemUpdatesCount > 0)
+                    ? companyVerification?.status === 'MISMATCH'
+                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer active:scale-95'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white cursor-pointer active:scale-95'
+                    : 'hv-elevated text-[var(--text-muted)] border border-[var(--border-primary)] cursor-not-allowed opacity-60'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
-                  {isHindi
+                  {isCompanyMismatchBlocked
+                    ? isHindi
+                      ? 'कंपनी असंगति — इम्पोर्ट लॉक्ड'
+                      : 'Company Mismatch — Import Blocked'
+                    : companyVerification?.status === 'MISMATCH'
+                    ? isHindi
+                      ? `एडमिन ओवरराइड से इम्पोर्ट करें (${totalPrepared})`
+                      : `Admin Override & Import (${totalPrepared})`
+                    : isHindi
                     ? `HisabVeda में इम्पोर्ट करें (${totalPrepared})`
                     : `Confirm & Import (${totalPrepared})`}
                 </span>

@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { AppData, PartyMaster, ItemMaster, InvoiceItem } from '../../types';
+import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole } from '../../types';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import {
   getFinancialYearRange,
@@ -11,6 +11,12 @@ import {
   normalizeDateISO
 } from '../../utils/fiscalYear';
 import { resolveApiUrl } from '../../utils/apiBase';
+import { normalizeUserRole } from '../../utils/rbac';
+import {
+  extractSupplierAndBuyerFromInvoiceText,
+  PurchaseBuyerVerificationResult,
+  verifyPurchaseInvoiceBuyer
+} from '../../utils/purchaseBuyerVerification';
 
 // Set worker for pdfjs reliably for Vite
 if (typeof window !== 'undefined') {
@@ -20,6 +26,8 @@ if (typeof window !== 'undefined') {
 interface PurchaseBillPDFImporterProps {
   data: AppData;
   isHindi: boolean;
+  activeUserRole?: UserRole;
+  onRecordAuditLog?: (action: string, details: string) => void;
   onAddParty: (party: PartyMaster) => void;
   onAddItem: (item: ItemMaster) => void;
   onImportComplete: (importedBill: {
@@ -60,6 +68,8 @@ export interface ReviewBillData {
   supplierName: string;
   supplierGstin: string;
   supplierAddress: string;
+  buyerName: string;
+  buyerGstin: string;
   supplierInvoiceNo: string;
   invoiceDate: string;
   dueDate: string;
@@ -71,23 +81,9 @@ export interface ReviewBillData {
 
 // Local smart regex fallback parser for PDF text
 function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillData {
-  const lines = pdfText.split('\n').map(l => l.trim()).filter(Boolean);
-  
-  // Vendor Name heuristics - find first strong header line that isn't invoice/date/gstin
-  let supplierName = '';
-  for (const line of lines) {
-    if (!/invoice|tax invoice|bill|gstin|date|total|phone|email|copy|original|tax|due|state|address|pincode|bank|ifsc/i.test(line) && line.length > 3 && line.length < 60) {
-      if (!/^\d+$/.test(line) && !/\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}/.test(line) && !/^INV/i.test(line)) {
-        supplierName = line;
-        break;
-      }
-    }
-  }
-  if (!supplierName) supplierName = 'Supplier Vendor';
-
-  // GSTIN extraction
-  const gstinMatch = pdfText.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})\b/i);
-  const supplierGstin = gstinMatch ? gstinMatch[1].toUpperCase() : '';
+  const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
+  const supplierName = entities.supplierName || 'Supplier Vendor';
+  const supplierGstin = entities.supplierGstin || '';
 
   // Invoice Number (Ensure we don't pick vendor name)
   let supplierInvoiceNo = '';
@@ -140,6 +136,8 @@ function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillD
     supplierName,
     supplierGstin,
     supplierAddress: '',
+    buyerName: entities.buyerName,
+    buyerGstin: entities.buyerGstin,
     supplierInvoiceNo,
     invoiceDate,
     dueDate: invoiceDate,
@@ -162,6 +160,8 @@ function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillD
 export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = ({
   data,
   isHindi,
+  activeUserRole = 'ADMIN',
+  onRecordAuditLog,
   onAddParty,
   onAddItem,
   onImportComplete,
@@ -177,8 +177,28 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  // Buyer-Company Mismatch Guard & Admin Override State
+  const isAdminUser = normalizeUserRole(activeUserRole) === 'ADMIN';
+  const [mismatchDialogVerification, setMismatchDialogVerification] =
+    useState<PurchaseBuyerVerificationResult | null>(null);
+  const [pendingMismatchReview, setPendingMismatchReview] = useState<ReviewBillData | null>(null);
+  const [overrideConfirmed, setOverrideConfirmed] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [adminOverrideRecord, setAdminOverrideRecord] = useState<{
+    overriddenByRole: string;
+    reason: string;
+    verifiedAtIso: string;
+  } | null>(null);
+
   const fyRange = getFinancialYearRange(data.company.financialYearStart);
   const isReviewDateInFY = reviewData ? isDateInFinancialYear(reviewData.invoiceDate, fyRange.fyStart) : true;
+  const liveBuyerVerification = reviewData
+    ? verifyPurchaseInvoiceBuyer({
+        buyerName: reviewData.buyerName,
+        buyerGstin: reviewData.buyerGstin,
+        activeCompany: data.company
+      })
+    : null;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -389,10 +409,19 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 }
               }
 
+              const textEntities = pdfText.trim()
+                ? extractSupplierAndBuyerFromInvoiceText(pdfText)
+                : { supplierName: '', supplierGstin: '', buyerName: '', buyerGstin: '' };
+              const extractedSupplierGstin = String(serverData.gstin || serverData.supplierGstin || textEntities.supplierGstin || '').toUpperCase().trim();
+              const rawBuyerGstin = String(serverData.buyerGstin || serverData.billedToGstin || serverData.customerGstin || textEntities.buyerGstin || '').toUpperCase().trim();
+              const extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || textEntities.buyerName || '').trim();
+
               parsed = {
                 supplierName,
-                supplierGstin: String(serverData.gstin || serverData.supplierGstin || '').toUpperCase().trim(),
+                supplierGstin: extractedSupplierGstin,
                 supplierAddress: String(serverData.supplierAddress || '').trim(),
+                buyerName: extractedBuyerName,
+                buyerGstin: rawBuyerGstin && rawBuyerGstin !== extractedSupplierGstin ? rawBuyerGstin : '',
                 supplierInvoiceNo,
                 invoiceDate: serverData.invoiceDate || new Date().toISOString().split('T')[0],
                 dueDate: serverData.dueDate || serverData.invoiceDate || new Date().toISOString().split('T')[0],
@@ -437,8 +466,27 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         if (normDue) parsed.dueDate = normDue;
       }
       setValidationError(null);
+      setAdminOverrideRecord(null);
+      setOverrideConfirmed(false);
+      setOverrideReason('');
+
+      // Check Buyer-Company Verification Guard before allowing import review
+      const buyerCheck = verifyPurchaseInvoiceBuyer({
+        buyerName: parsed.buyerName,
+        buyerGstin: parsed.buyerGstin,
+        activeCompany: data.company
+      });
+
+      if (buyerCheck.status === 'MISMATCH') {
+        setReviewData(null);
+        setPendingMismatchReview(parsed);
+        setMismatchDialogVerification(buyerCheck);
+        return;
+      }
 
       // Transition to Review Screen
+      setPendingMismatchReview(null);
+      setMismatchDialogVerification(null);
       setReviewData(parsed);
 
     } catch (err: any) {
@@ -447,6 +495,46 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCancelMismatchImport = () => {
+    setMismatchDialogVerification(null);
+    setPendingMismatchReview(null);
+    setOverrideConfirmed(false);
+    setOverrideReason('');
+    setAdminOverrideRecord(null);
+    setReviewData(null);
+    setFileName('');
+    setStatusMsg(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    setErrorMsg(
+      isHindi
+        ? 'सुरक्षा गार्ड: खरीदार-कंपनी असंगति के कारण यह परचेज PDF इम्पोर्ट रद्द कर दिया गया है।'
+        : 'Import Cancelled: Purchase PDF blocked due to Buyer-Company mismatch to protect GST ITC & books.'
+    );
+  };
+
+  const handleConfirmAdminOverride = () => {
+    if (!isAdminUser || !overrideConfirmed || !mismatchDialogVerification || !pendingMismatchReview) return;
+    const cleanReason = overrideReason.trim() || 'Confirmed by Admin after GST ITC risk review';
+    const overrideMeta = {
+      overriddenByRole: normalizeUserRole(activeUserRole),
+      reason: cleanReason,
+      verifiedAtIso: new Date().toISOString()
+    };
+
+    onRecordAuditLog?.(
+      'Purchase PDF Buyer Mismatch Override',
+      `Admin bypassed Buyer mismatch on ${fileName || pendingMismatchReview.supplierInvoiceNo}: Active Company "${mismatchDialogVerification.activeCompanyName}" (${mismatchDialogVerification.activeCompanyGstin || 'Unregistered Dealer'}) vs Invoice Buyer "${mismatchDialogVerification.buyerName || 'Not Printed'}" (${mismatchDialogVerification.buyerGstin || 'Unregistered'}). Reason: ${cleanReason}`
+    );
+
+    setAdminOverrideRecord(overrideMeta);
+    setReviewData(pendingMismatchReview);
+    setPendingMismatchReview(null);
+    setMismatchDialogVerification(null);
+    setOverrideConfirmed(false);
   };
 
   // Helper calculations for review screen
@@ -586,6 +674,22 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const handleConfirmAndSave = () => {
     if (!reviewData) return;
     setValidationError(null);
+
+    const buyerCheckOnSave = verifyPurchaseInvoiceBuyer({
+      buyerName: reviewData.buyerName,
+      buyerGstin: reviewData.buyerGstin,
+      activeCompany: data.company
+    });
+    if (buyerCheckOnSave.status === 'MISMATCH' && !adminOverrideRecord) {
+      setPendingMismatchReview(reviewData);
+      setMismatchDialogVerification(buyerCheckOnSave);
+      setValidationError(
+        isHindi
+          ? 'खरीदार-कंपनी असंगति पाई गई! बिना एडमिन ओवरराइड के परचेज बिल सेव नहीं किया जा सकता।'
+          : 'Buyer-Company mismatch detected! Resolve mismatch or confirm Admin Override before importing.'
+      );
+      return;
+    }
 
     if (!reviewData.supplierName.trim()) {
       setValidationError(isHindi ? 'कृपया सप्लायर / वेंडर का नाम दर्ज करें।' : 'Supplier / Vendor Name is required.');
@@ -815,6 +919,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
     });
 
+    const overrideSuffix = adminOverrideRecord
+      ? ` [ADMIN BUYER OVERRIDE (${adminOverrideRecord.overriddenByRole}): Buyer "${reviewData.buyerName || 'N/A'}" / ${reviewData.buyerGstin || 'URP'} — ${adminOverrideRecord.reason}]`
+      : '';
+
     onImportComplete({
       partyId: selectedPartyId,
       supplierInvoiceNo: reviewData.supplierInvoiceNo || `INV-${Date.now().toString().slice(-5)}`,
@@ -822,7 +930,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       dueDate: reviewData.dueDate || new Date().toISOString().split('T')[0],
       items: mappedItems,
       roundOff: reviewData.roundOff || 0,
-      notes: reviewData.notes || 'Imported from Purchase Bill Document via AI',
+      notes: `${reviewData.notes || 'Imported from Purchase Bill Document via AI'}${overrideSuffix}`,
       createdVendorName,
       createdItemsCount,
       newParty: matchedVendor,
@@ -874,9 +982,166 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
         {/* Modal Body */}
         <div className="p-5 md:p-6 overflow-y-auto flex-1 space-y-5">
+
+          {/* BUYER-COMPANY MISMATCH BLOCK DIALOG */}
+          {mismatchDialogVerification && (
+            <div className="border-2 border-rose-500/70 bg-rose-500/5 rounded-2xl p-5 space-y-4 shadow-xl animate-fadeIn">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-xl bg-rose-600 text-white hv-keep-white shrink-0 shadow">
+                    <ShieldAlert className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm sm:text-base font-extrabold text-rose-500">
+                      {isHindi
+                        ? 'खरीदार-कंपनी असंगति — इम्पोर्ट रोका गया (Buyer Mismatch Blocked)'
+                        : 'Buyer-Company Mismatch — Import Blocked'}
+                    </h4>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {isHindi
+                        ? 'यह परचेज इनवॉइस किसी दूसरी कंपनी या GSTIN के नाम पर प्रतीत होता है। गलत कंपनी में इसे पोस्ट करना स्वचालित रूप से रोक दिया गया है।'
+                        : 'This purchase invoice appears to belong to a different company or GSTIN. Automatic import has been blocked.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Company vs Invoice Buyer Side-by-Side Comparison */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3.5 space-y-1">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-500">
+                    {isHindi ? 'सक्रिय ERP कंपनी (Active Company)' : 'Active Company in ERP'}
+                  </div>
+                  <div className="font-bold text-sm text-[var(--text-primary)]">
+                    {mismatchDialogVerification.activeCompanyName}
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    GSTIN:{' '}
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {mismatchDialogVerification.activeCompanyIsUnregistered
+                        ? 'Unregistered Dealer'
+                        : mismatchDialogVerification.activeCompanyGstin}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="hv-surface border border-rose-500/50 rounded-xl p-3.5 space-y-1">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
+                    {isHindi ? 'बिल पर खरीदार (Invoice Billed To)' : 'Invoice Buyer (Billed To)'}
+                  </div>
+                  <div className="font-bold text-sm text-[var(--text-primary)]">
+                    {mismatchDialogVerification.buyerName || (isHindi ? 'नाम मुद्रित नहीं' : 'Not Printed on Bill')}
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    Buyer GSTIN:{' '}
+                    <span className="font-bold text-rose-500">
+                      {mismatchDialogVerification.buyerGstin || (isHindi ? 'अनुपलब्ध / Unregistered' : 'Not Printed / Unregistered')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Specific Mismatch Reasons */}
+              <div className="hv-pill-rose border rounded-xl p-3 text-xs space-y-1">
+                {(isHindi ? mismatchDialogVerification.reasonsHindi : mismatchDialogVerification.reasons).map((r, i) => (
+                  <div key={i} className="flex items-start gap-2 font-semibold">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{r}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* GST ITC & Accounting Compliance Risk */}
+              <div className="hv-pill-amber border rounded-xl p-3.5 text-xs space-y-1">
+                <div className="font-extrabold flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? 'GST इनपुट टैक्स क्रेडिट (ITC) एवं लेखांकन जोखिम चेतावनी'
+                      : 'GST Input Tax Credit (ITC) & Accounting Compliance Risk'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed opacity-95">
+                  {isHindi
+                    ? 'CGST अधिनियम की धारा 16(2) के तहत, किसी अन्य व्यक्ति/कंपनी या गलत GSTIN पर जारी बिल का GST ITC क्लेम करना अवैध है। इससे GSTR-2B मिसमैच, ITC अस्वीकृति, ब्याज/जुर्माना एवं P&L तथा बैलेंस शीट में गलत खर्च जुड़ने का जोखिम होता है।'
+                    : 'Under CGST Act Section 16(2), claiming Input Tax Credit (ITC) on an invoice billed to another GSTIN/entity triggers GSTR-2B mismatches, ITC disallowance with interest & penalty during GST audit, and distorts company expense & stock books.'}
+                </p>
+              </div>
+
+              {/* Admin Override Gate */}
+              <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3.5 space-y-3">
+                {isAdminUser ? (
+                  <>
+                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{isHindi ? 'एडमिन ओवरराइड (Admin Override Only)' : 'Admin Override Confirmation (Logged in Audit Trail)'}</span>
+                    </div>
+                    <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={overrideConfirmed}
+                        onChange={(e) => setOverrideConfirmed(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                      />
+                      <span>
+                        {isHindi
+                          ? 'मैं पुष्टि करता हूँ कि यह असंगति जानबूझकर जाँची गई है और मैं GST ITC व ऑडिट जोखिम की जिम्मेदारी स्वीकार करता हूँ।'
+                          : 'I explicitly confirm this override despite Buyer-Company mismatch and accept GST ITC & compliance audit responsibility.'}
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder={
+                        isHindi
+                          ? 'ओवरराइड कारण दर्ज करें (उदा. ब्रांच/हेड ऑफिस बिल या सप्लायर टाइपो)...'
+                          : 'Optional override reason for Audit Trail (e.g. Head office invoice / supplier typo)...'
+                      }
+                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-amber-500"
+                    />
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs text-rose-500 font-semibold">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'केवल Administrator (ADMIN) भूमिका ही खरीदार असंगति को ओवरराइड कर सकती है। कृपया सही कंपनी चुनें या इम्पोर्ट रद्द करें।'
+                        : 'Only an Administrator (ADMIN) role can override a Buyer-Company mismatch. Please cancel and switch to the matching company.'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCancelMismatchImport}
+                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-xs shadow cursor-pointer"
+                >
+                  {isHindi ? 'इम्पोर्ट रद्द करें (अनुशंसित)' : 'Cancel Import (Recommended)'}
+                </button>
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    disabled={!overrideConfirmed}
+                    onClick={handleConfirmAdminOverride}
+                    className={`px-4 py-2.5 rounded-xl font-extrabold text-xs transition ${
+                      overrideConfirmed
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow cursor-pointer'
+                        : 'hv-elevated border border-[var(--border-primary)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    {isHindi ? 'एडमिन ओवरराइड से आगे बढ़ें' : 'Confirm Admin Override & Proceed'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           
           {/* STEP 1: UPLOAD SCREEN */}
-          {!reviewData && (
+          {!reviewData && !mismatchDialogVerification && (
             <>
               <div
                 onClick={() => fileInputRef.current?.click()}
@@ -921,6 +1186,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span>{isHindi ? 'भाड़ा (Freight), हम्माली, पैकिंग एवं अन्य अतिरिक्त प्रभारों की अलग प्रविष्टि' : 'Extracts Freight, Carriage, Hamali, Packaging & Extra Charges separately'}</span>
                 </div>
+                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                  <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
+                  <span>{isHindi ? 'खरीदार कंपनी एवं GSTIN सत्यापन गार्ड (गलत कंपनी का बिल इम्पोर्ट रोकता है)' : 'Buyer-Company & GSTIN Verification Guard (blocks invoices billed to other companies)'}</span>
+                </div>
               </div>
 
               {errorMsg && (
@@ -933,7 +1202,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           )}
 
           {/* STEP 2: REVIEW & CONFIRMATION SCREEN */}
-          {reviewData && (
+          {reviewData && !mismatchDialogVerification && (
             <div className="space-y-5 animate-fadeIn">
               
               {/* Top Banner with File Info */}
@@ -949,6 +1218,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   onClick={() => {
                     setReviewData(null);
                     setValidationError(null);
+                    setAdminOverrideRecord(null);
                   }}
                   className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition underline underline-offset-2 cursor-pointer"
                 >
@@ -956,6 +1226,87 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   <span>{isHindi ? 'दूसरी फ़ाइल चुनें' : 'Upload another file'}</span>
                 </button>
               </div>
+
+              {/* Buyer (Billed To) Verification Strip */}
+              {liveBuyerVerification && (
+                <div
+                  className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
+                    liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord
+                      ? 'hv-pill-rose'
+                      : adminOverrideRecord
+                      ? 'hv-pill-amber'
+                      : liveBuyerVerification.status === 'VERIFIED_MATCH'
+                      ? 'hv-pill-emerald'
+                      : 'hv-elevated border-[var(--border-primary)]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-extrabold">
+                      {liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord ? (
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>
+                        {isHindi
+                          ? 'खरीदार कंपनी सत्यापन (Invoice Buyer Verification)'
+                          : 'Invoice Buyer (Billed To) Verification'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full hv-surface border border-[var(--border-subtle)]">
+                      {adminOverrideRecord
+                        ? isHindi
+                          ? 'एडमिन ओवरराइड सक्रिय (Audit Logged)'
+                          : 'ADMIN OVERRIDE ACTIVE (Audit Logged)'
+                        : liveBuyerVerification.status === 'VERIFIED_MATCH'
+                        ? isHindi
+                          ? 'सत्यापित मिलान (Verified Match)'
+                          : 'VERIFIED MATCH'
+                        : liveBuyerVerification.status === 'MISMATCH'
+                        ? isHindi
+                          ? 'असंगति — रोका गया'
+                          : 'MISMATCH — BLOCKED'
+                        : isHindi
+                        ? 'बिल पर खरीदार विवरण नहीं मिला'
+                        : 'BUYER DETAILS NOT PRINTED'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">
+                        {isHindi ? 'बिल पर खरीदार का नाम (Billed To Name)' : 'Extracted Buyer / Billed To Name'}
+                      </label>
+                      <input
+                        type="text"
+                        value={reviewData.buyerName}
+                        onChange={(e) => {
+                          setAdminOverrideRecord(null);
+                          setReviewData({ ...reviewData, buyerName: e.target.value });
+                        }}
+                        placeholder={isHindi ? 'इनवॉइस खरीदार का नाम' : 'Billed To company name'}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">
+                        {isHindi ? 'बिल पर खरीदार GSTIN (Buyer GSTIN)' : 'Extracted Buyer GSTIN'}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        value={reviewData.buyerGstin}
+                        onChange={(e) => {
+                          setAdminOverrideRecord(null);
+                          setReviewData({ ...reviewData, buyerGstin: e.target.value.toUpperCase() });
+                        }}
+                        placeholder="15-digit Buyer GSTIN (if printed)"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs font-mono uppercase focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Out-of-Financial-Year Guard Warning */}
               {!isReviewDateInFY && (

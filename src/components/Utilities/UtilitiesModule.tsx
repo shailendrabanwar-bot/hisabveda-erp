@@ -35,6 +35,7 @@ interface UtilitiesModuleProps {
   isCustomerView?: boolean;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
@@ -58,7 +59,8 @@ export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
   onRestorePreImportSnapshot,
   isCustomerView = false,
   activeUserRole = 'ADMIN',
-  permissions
+  permissions,
+  onRecordAuditLog
 }) => {
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
@@ -486,6 +488,8 @@ export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
           preImportSnapshot={preImportSnapshot}
           onRestorePreImportSnapshot={perms.canDeleteRecords ? onRestorePreImportSnapshot : undefined}
           onMergeDuplicateLedgers={perms.canBulkReclassify ? onMergeDuplicateLedgers : undefined}
+          activeUserRole={effectiveRole}
+          onRecordAuditLog={onRecordAuditLog}
         />
       )}
 
@@ -500,6 +504,8 @@ export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
           onRemoveAllExternalData={perms.canDeleteRecords ? onRemoveAllExternalData : undefined}
           preImportSnapshot={preImportSnapshot}
           onRestorePreImportSnapshot={perms.canDeleteRecords ? onRestorePreImportSnapshot : undefined}
+          activeUserRole={effectiveRole}
+          onRecordAuditLog={onRecordAuditLog}
         />
       )}
 

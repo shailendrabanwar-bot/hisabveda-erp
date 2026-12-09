@@ -40,10 +40,24 @@ export interface ExternalFieldDef {
   aliases: string[];
 }
 
+export interface ExternalCompanyMetadata {
+  name?: string;
+  gstin?: string;
+  sourceHint?: string;
+}
+
 export interface ExternalWorkbookData {
   fileName: string;
   sheetNames: string[];
-  sheets: Record<string, { headers: string[]; rows: Record<string, string>[] }>;
+  sheets: Record<
+    string,
+    {
+      headers: string[];
+      rows: Record<string, string>[];
+      companyInfo?: ExternalCompanyMetadata;
+    }
+  >;
+  companyInfo?: ExternalCompanyMetadata;
 }
 
 export interface ExternalItemStockUpdate {
@@ -340,6 +354,140 @@ function inferAccountMetaFromGroup(groupRaw: string, accName: string): {
   return { category: 'EXPENSE', subCategory: 'Indirect Expenses', mainGroup: 'Indirect Expenses', balanceType: 'DR' };
 }
 
+const SELF_COMPANY_GSTIN_REGEX = /\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[0-9A-Z]{3})\b/i;
+
+function isBannerReportTitleOrNoise(text: string): boolean {
+  const s = text.trim();
+  if (s.length < 3 || s.length > 100) return true;
+  if (/^\d+(?:[.,:/-]\d+)*$/.test(s)) return true;
+  if (SELF_COMPANY_GSTIN_REGEX.test(s) && /^(?:gstin|gst\s*no|gst\s*in)\b/i.test(s)) return true;
+  if (
+    /^(?:party\s*report|sale\s*report|sales\s*report|sales\s*register|purchase\s*report|purchase\s*register|item\s*report|stock\s*summary|day\s*book|trial\s*balance|ledger\s*report|profit\s*&?\s*loss|balance\s*sheet|gstr|period\s*:|from\s+\d|date\s*:|generated\s+on|printed\s+on|page\s*\d+|phone\s*:|mobile\s*:|email\s*:|address\s*:|state\s*:|total\b|grand\s*total\b)/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function cleanBannerCompanyName(raw: string): string {
+  return raw
+    .replace(/^(?:company\s*name|firm\s*name|business\s*name|organisation\s*name|organization\s*name|entity\s*name|company)\s*[:.\-–]?\s*/i, '')
+    .replace(/(?:gstin|gst\s*no|ph(?:one)?|mob(?:ile)?|email)\s*[:.\-]?\s*[A-Z0-9@.+\-\s]*$/i, '')
+    .replace(/^[\s:\-|,]+|[\s:\-|,]+$/g, '')
+    .trim();
+}
+
+function extractCompanyMetadataFromSheet(
+  rawMatrix: any[][],
+  headerRowIdx: number,
+  headers: string[],
+  rows: Record<string, string>[]
+): ExternalCompanyMetadata | undefined {
+  let detectedName = '';
+  let detectedGstin = '';
+  let sourceHint = '';
+
+  // 1. Scan pre-header banner rows (Vyapar / Busy / Marg / Zoho export titles)
+  for (let r = 0; r < headerRowIdx; r++) {
+    const line = rawMatrix[r] || [];
+    const cells = line.map((c) => String(c ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (cells.length === 0) continue;
+
+    for (let c = 0; c < cells.length; c++) {
+      const cell = cells[c];
+
+      // Check GSTIN anywhere in banner cells
+      if (!detectedGstin) {
+        const gMatch = cell.match(SELF_COMPANY_GSTIN_REGEX);
+        if (gMatch) {
+          detectedGstin = gMatch[1].toUpperCase();
+          sourceHint = 'Banner GSTIN';
+        }
+      }
+
+      // Check explicit label cell + adjacent value cell: e.g. ["Company Name", "Acme Traders"]
+      if (
+        !detectedName &&
+        /^(?:company\s*name|firm\s*name|business\s*name|company|organization\s*name|organisation\s*name)\s*[:\-]?$/i.test(cell) &&
+        c + 1 < cells.length
+      ) {
+        const nextVal = cleanBannerCompanyName(cells[c + 1]);
+        if (nextVal.length >= 2 && !isBannerReportTitleOrNoise(nextVal)) {
+          detectedName = nextVal;
+          sourceHint = 'Banner Header';
+          continue;
+        }
+      }
+
+      // Check inline label inside single cell: e.g. "Company Name: Acme Traders"
+      if (
+        !detectedName &&
+        /^(?:company\s*name|firm\s*name|business\s*name|company)\s*[:.\-–]\s*\S+/i.test(cell)
+      ) {
+        const cleaned = cleanBannerCompanyName(cell);
+        if (cleaned.length >= 2 && !isBannerReportTitleOrNoise(cleaned)) {
+          detectedName = cleaned;
+          sourceHint = 'Banner Header';
+          continue;
+        }
+      }
+    }
+
+    // Fallback: first clean title banner cell (typically Row 0 or Row 1 in Vyapar/Busy exports)
+    if (!detectedName && r <= 3) {
+      for (const cell of cells) {
+        if (!isBannerReportTitleOrNoise(cell)) {
+          const cleaned = cleanBannerCompanyName(cell);
+          if (cleaned.length >= 3 && !isBannerReportTitleOrNoise(cleaned)) {
+            detectedName = cleaned;
+            sourceHint = 'Report Banner';
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Also check explicit self-company columns (NEVER party/customer/vendor GSTIN columns!)
+  if (rows.length > 0 && (!detectedName || !detectedGstin)) {
+    const companyNameHeader = headers.find((h) => {
+      const n = normHeader(h);
+      return n === 'companyname' || n === 'firmname' || n === 'mycompany' || n === 'businessname' || n === 'organizationname';
+    });
+    const companyGstinHeader = headers.find((h) => {
+      const n = normHeader(h);
+      return n === 'companygstin' || n === 'owngstin' || n === 'mygstin' || n === 'firmgstin' || n === 'selfgstin';
+    });
+
+    if (companyNameHeader && !detectedName) {
+      const firstVal = rows.map((row) => String(row[companyNameHeader] || '').trim()).find(Boolean);
+      if (firstVal && firstVal.length >= 2) {
+        detectedName = firstVal;
+        sourceHint = sourceHint || 'Company Column';
+      }
+    }
+    if (companyGstinHeader && !detectedGstin) {
+      for (const row of rows) {
+        const gMatch = String(row[companyGstinHeader] || '').toUpperCase().match(SELF_COMPANY_GSTIN_REGEX);
+        if (gMatch) {
+          detectedGstin = gMatch[1].toUpperCase();
+          sourceHint = sourceHint || 'Company GSTIN Column';
+          break;
+        }
+      }
+    }
+  }
+
+  if (!detectedName && !detectedGstin) return undefined;
+  return {
+    ...(detectedName ? { name: detectedName } : {}),
+    ...(detectedGstin ? { gstin: detectedGstin } : {}),
+    ...(sourceHint ? { sourceHint } : {}),
+  };
+}
+
 /**
  * Reads an uploaded .xlsx / .xls / .csv / .json file into multi-sheet tabular records
  */
@@ -382,10 +530,37 @@ export function parseExternalSpreadsheetBuffer(buffer: ArrayBuffer, fileName: st
       return rec;
     });
 
+    const jsonCompName = String(
+      parsed?.companyInfo?.name ||
+        parsed?.company?.name ||
+        parsed?.companyName ||
+        parsed?.company_name ||
+        parsed?.firmName ||
+        ''
+    ).trim();
+    const jsonCompGstinRaw = String(
+      parsed?.companyInfo?.gstin ||
+        parsed?.company?.gstin ||
+        parsed?.companyGstin ||
+        parsed?.company_gstin ||
+        parsed?.firmGstin ||
+        ''
+    ).toUpperCase();
+    const jsonGstinMatch = jsonCompGstinRaw.match(SELF_COMPANY_GSTIN_REGEX);
+    const jsonCompanyInfo: ExternalCompanyMetadata | undefined =
+      jsonCompName || jsonGstinMatch
+        ? {
+            ...(jsonCompName ? { name: jsonCompName } : {}),
+            ...(jsonGstinMatch ? { gstin: jsonGstinMatch[1].toUpperCase() } : {}),
+            sourceHint: 'JSON Metadata',
+          }
+        : undefined;
+
     return {
       fileName,
       sheetNames: ['JSON Data'],
-      sheets: { 'JSON Data': { headers, rows } },
+      sheets: { 'JSON Data': { headers, rows, ...(jsonCompanyInfo ? { companyInfo: jsonCompanyInfo } : {}) } },
+      ...(jsonCompanyInfo ? { companyInfo: jsonCompanyInfo } : {}),
     };
   }
 
@@ -393,6 +568,7 @@ export function parseExternalSpreadsheetBuffer(buffer: ArrayBuffer, fileName: st
   const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
   const sheets: ExternalWorkbookData['sheets'] = {};
   const validSheetNames: string[] = [];
+  let workbookCompanyInfo: ExternalCompanyMetadata | undefined;
 
   wb.SheetNames.forEach((sheetName) => {
     const ws = wb.Sheets[sheetName];
@@ -411,8 +587,19 @@ export function parseExternalSpreadsheetBuffer(buffer: ArrayBuffer, fileName: st
         const s = String(cell ?? '').trim();
         return s.length > 0 && !/^\d+(\.\d+)?$/.test(s);
       }).length;
-      if (nonEmptyStrings > bestScore) {
-        bestScore = nonEmptyStrings;
+      const looksLikeBannerRow =
+        r <= 4 &&
+        nonEmptyStrings <= 2 &&
+        row.some((cell) => {
+          const s = String(cell ?? '').trim();
+          return (
+            SELF_COMPANY_GSTIN_REGEX.test(s) ||
+            /^(?:company\s*name|firm\s*name|business\s*name|gstin\s*[:.\-]|period\s*[:.\-])/i.test(s)
+          );
+        });
+      const score = looksLikeBannerRow ? nonEmptyStrings - 2 : nonEmptyStrings;
+      if (score > bestScore) {
+        bestScore = score;
         headerRowIdx = r;
       }
     }
@@ -452,8 +639,16 @@ export function parseExternalSpreadsheetBuffer(buffer: ArrayBuffer, fileName: st
     }
 
     if (rows.length > 0) {
+      const sheetCompanyInfo = extractCompanyMetadataFromSheet(rawMatrix, headerRowIdx, headers, rows);
+      if (sheetCompanyInfo && !workbookCompanyInfo) {
+        workbookCompanyInfo = sheetCompanyInfo;
+      }
       validSheetNames.push(sheetName);
-      sheets[sheetName] = { headers, rows };
+      sheets[sheetName] = {
+        headers,
+        rows,
+        ...(sheetCompanyInfo ? { companyInfo: sheetCompanyInfo } : {}),
+      };
     }
   });
 
@@ -465,6 +660,7 @@ export function parseExternalSpreadsheetBuffer(buffer: ArrayBuffer, fileName: st
     fileName,
     sheetNames: validSheetNames,
     sheets,
+    ...(workbookCompanyInfo ? { companyInfo: workbookCompanyInfo } : {}),
   };
 }
 

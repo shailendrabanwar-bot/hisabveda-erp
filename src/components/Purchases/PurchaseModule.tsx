@@ -44,6 +44,7 @@ interface PurchaseModuleProps {
   permissions?: RolePermissions;
   allowAiScanner?: boolean;
   onUpgradePlan?: () => void;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
@@ -63,7 +64,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   activeUserRole,
   permissions,
   allowAiScanner = true,
-  onUpgradePlan
+  onUpgradePlan,
+  onRecordAuditLog
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -733,6 +735,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
         <PurchaseBillPDFImporter
           data={data}
           isHindi={isHindi}
+          activeUserRole={activeUserRole}
+          onRecordAuditLog={onRecordAuditLog}
           onAddParty={onAddParty}
           onAddItem={onAddItem}
           onClose={() => setShowPdfImporter(false)}
@@ -757,6 +761,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           onAddParty={onAddParty}
           onAddItem={onAddItem}
           allowAiScanner={allowAiScanner}
+          activeUserRole={activeUserRole}
+          onRecordAuditLog={onRecordAuditLog}
           onUpgradePlan={onUpgradePlan}
           onSaveBill={(bill) => {
             onSaveBill(bill);
@@ -784,6 +790,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           onAddParty={onAddParty}
           onAddItem={onAddItem}
           allowAiScanner={allowAiScanner}
+          activeUserRole={activeUserRole}
+          onRecordAuditLog={onRecordAuditLog}
           onUpgradePlan={onUpgradePlan}
           onSavePO={(po) => {
             onSavePO(po);

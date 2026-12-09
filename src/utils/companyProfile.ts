@@ -5,6 +5,7 @@ import {
   NumberFormatMode,
   SalesInvoice,
 } from '../types';
+import { INDIAN_STATE_CODES, validateGSTIN } from './gstin';
 
 export interface CountryPreset {
   country: string;
@@ -288,3 +289,157 @@ export function computeCompositionTurnoverSummary(
     compositionTaxPayable,
   };
 }
+
+export interface MandatoryCompanyValidationResult {
+  isValid: boolean;
+  error?: string;
+  errorHindi?: string;
+  isUnregistered: boolean;
+  registrationLabel: string;
+  cleanGstin: string;
+  normalizedStateCode: string;
+  normalizedStateName: string;
+}
+
+export function getCompanyRegistrationLabel(
+  company?: Partial<CompanyDetails> | null,
+  isHindi = false
+): string {
+  const profile = resolveCompanyTaxProfile(company);
+  if (profile.isNonGst) {
+    return isHindi ? 'अपंजीकृत डीलर (Unregistered Dealer)' : 'Unregistered Dealer';
+  }
+  if (profile.isComposition) {
+    return isHindi ? 'रजिस्टर्ड - कंपोज़िशन डीलर' : 'Registered (Composition)';
+  }
+  if (profile.gstRegistrationType === 'SEZ_EXPORT') {
+    return isHindi ? 'रजिस्टर्ड - SEZ / एक्सपोर्ट' : 'Registered (SEZ / Export)';
+  }
+  return isHindi ? 'रजिस्टर्ड (GST Regular)' : 'Registered (GST Regular)';
+}
+
+export function validateMandatoryCompanyProfile(
+  company: Partial<CompanyDetails> | null | undefined,
+  isHindi = false
+): MandatoryCompanyValidationResult {
+  const country = String(company?.country || 'India').trim() || 'India';
+  const isIndia = country.toLowerCase() === 'india';
+  const isUnregistered =
+    company?.gstEnabled === false || company?.gstRegistrationType === 'UNREGISTERED';
+  const registrationLabel = isUnregistered
+    ? 'Unregistered Dealer'
+    : company?.gstRegistrationType === 'COMPOSITION'
+    ? 'Registered (Composition)'
+    : company?.gstRegistrationType === 'SEZ_EXPORT'
+    ? 'Registered (SEZ / Export)'
+    : 'Registered (GST Regular)';
+
+  const cleanName = String(company?.name || '').trim();
+  const cleanAddress = String(company?.address || '').trim();
+  const cleanPhone = String(company?.phone || '').trim();
+  const phoneDigits = cleanPhone.replace(/\D/g, '');
+  const cleanStateCode = String(company?.stateCode || '').trim().padStart(2, '0').slice(0, 2);
+  const rawStateCode = String(company?.stateCode || '').trim();
+  const rawState = String(company?.state || '').trim();
+  const cleanGstin = String(company?.gstin || '')
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '');
+
+  const fail = (en: string, hi: string): MandatoryCompanyValidationResult => ({
+    isValid: false,
+    error: isHindi ? hi : en,
+    errorHindi: hi,
+    isUnregistered,
+    registrationLabel,
+    cleanGstin,
+    normalizedStateCode: isIndia ? (INDIAN_STATE_CODES[rawStateCode] ? rawStateCode : cleanStateCode) : '',
+    normalizedStateName: isIndia ? INDIAN_STATE_CODES[rawStateCode] || rawState : rawState,
+  });
+
+  if (cleanName.length < 2) {
+    return fail(
+      'Company Legal Name is mandatory (minimum 2 characters).',
+      'कंपनी का कानूनी नाम (Company Legal Name) अनिवार्य है (कम से कम 2 अक्षर)।'
+    );
+  }
+
+  if (isIndia) {
+    if (!rawStateCode || !INDIAN_STATE_CODES[rawStateCode]) {
+      return fail(
+        'State & 2-digit State Code are mandatory for GST & Place of Supply calculation (CGST/SGST vs IGST).',
+        'CGST/SGST बनाम IGST की सही गणना के लिए राज्य एवं 2-अंक का राज्य कोड चुनना अनिवार्य है।'
+      );
+    }
+  } else if (rawState.length < 2) {
+    return fail(
+      'State / Province / Region is mandatory.',
+      'राज्य / प्रांत / क्षेत्र (State / Region) दर्ज करना अनिवार्य है।'
+    );
+  }
+
+  const normalizedStateCode = isIndia ? rawStateCode : '';
+  const normalizedStateName = isIndia ? INDIAN_STATE_CODES[rawStateCode] || rawState : rawState;
+
+  if (!isUnregistered) {
+    if (isIndia) {
+      if (!cleanGstin) {
+        return fail(
+          '15-character GSTIN is mandatory for a Registered company. Switch Registration Type to "Unregistered Dealer" if not GST-registered.',
+          'रजिस्टर्ड कंपनी के लिए 15-अंक का GSTIN अनिवार्य है। यदि GST लागू नहीं है तो "Unregistered Dealer" चुनें।'
+        );
+      }
+
+      const gstCheck = validateGSTIN(cleanGstin, normalizedStateCode);
+      if (!gstCheck.isValid) {
+        return fail(
+          gstCheck.error || 'Invalid 15-character GSTIN format.',
+          gstCheck.errorHindi || 'अमान्य 15-अंक GSTIN प्रारूप।'
+        );
+      }
+
+      if (gstCheck.checksumValid === false) {
+        return fail(
+          `Invalid GSTIN checksum digit '${gstCheck.actualChecksum}' (expected '${gstCheck.expectedChecksum}'). Please verify the 15-character GSTIN.`,
+          `GSTIN का चेकसम अंक '${gstCheck.actualChecksum}' अमान्य है (अपेक्षित '${gstCheck.expectedChecksum}')। कृपया सही 15-अंक GSTIN जाँचें।`
+        );
+      }
+
+      if (gstCheck.stateMismatch || cleanGstin.slice(0, 2) !== normalizedStateCode) {
+        return fail(
+          `GSTIN State Code mismatch: GSTIN starts with '${cleanGstin.slice(0, 2)}' (${INDIAN_STATE_CODES[cleanGstin.slice(0, 2)] || 'Unknown'}), which does not match selected State Code '${normalizedStateCode}' (${normalizedStateName}).`,
+          `GSTIN राज्य कोड असंगति: GSTIN '${cleanGstin.slice(0, 2)}' से शुरू होता है, जो चुने गए राज्य कोड '${normalizedStateCode}' (${normalizedStateName}) से मेल नहीं खाता।`
+        );
+      }
+    } else if (cleanGstin.length < 3) {
+      return fail(
+        'Tax Registration ID is mandatory for a Registered company.',
+        'रजिस्टर्ड कंपनी के लिए Tax Registration ID अनिवार्य है।'
+      );
+    }
+  }
+
+  const minPhoneDigits = isIndia ? 10 : 7;
+  if (!cleanPhone || phoneDigits.length < minPhoneDigits) {
+    return fail(
+      `Valid Phone / Mobile Number is mandatory (minimum ${minPhoneDigits} digits).`,
+      `मान्य मोबाइल / फोन नंबर अनिवार्य है (कम से कम ${minPhoneDigits} अंक)।`
+    );
+  }
+
+  if (cleanAddress.length < 5) {
+    return fail(
+      'Complete Registered Address is mandatory (minimum 5 characters).',
+      'कंपनी का पूरा पता (Complete Address) दर्ज करना अनिवार्य है।'
+    );
+  }
+
+  return {
+    isValid: true,
+    isUnregistered,
+    registrationLabel,
+    cleanGstin: isUnregistered ? '' : cleanGstin,
+    normalizedStateCode,
+    normalizedStateName,
+  };
+}
+

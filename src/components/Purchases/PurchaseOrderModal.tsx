@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FileText, Plus, Trash2, X, Calculator, CheckCircle2, Sparkles } from 'lucide-react';
-import { AppData, PurchaseOrder, InvoiceItem, PartyMaster, ItemMaster } from '../../types';
+import { AppData, PurchaseOrder, InvoiceItem, PartyMaster, ItemMaster, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { generateNextNumber } from '../../utils/accounting';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
@@ -26,6 +26,8 @@ interface PurchaseOrderModalProps {
   onAddItem?: (item: ItemMaster) => void;
   allowAiScanner?: boolean;
   onUpgradePlan?: () => void;
+  activeUserRole?: UserRole;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
@@ -38,7 +40,9 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   onAddParty,
   onAddItem,
   allowAiScanner = true,
-  onUpgradePlan
+  onUpgradePlan,
+  activeUserRole,
+  onRecordAuditLog
 }) => {
   const currency = data.company.currency;
   const vendors = data.parties.filter(p => p.type === 'VENDOR' || p.type === 'BOTH');
@@ -262,6 +266,8 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
           <PurchaseBillPDFImporter
             data={data}
             isHindi={isHindi}
+            activeUserRole={activeUserRole}
+            onRecordAuditLog={onRecordAuditLog}
             onAddParty={onAddParty}
             onAddItem={onAddItem}
             onClose={() => setShowPdfImporter(false)}

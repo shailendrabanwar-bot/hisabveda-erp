@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   CheckCircle2,
@@ -11,8 +12,9 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { AppData, BusinessType, CompanyDetails } from '../../types';
-import { INDIAN_STATE_CODES, validateGSTIN } from '../../utils/gstin';
+import { AppData, BusinessType, CompanyDetails, CompanyGstRegistrationType } from '../../types';
+import { INDIAN_STATE_CODES } from '../../utils/gstin';
+import { validateMandatoryCompanyProfile } from '../../utils/companyProfile';
 import { TallyXmlImporter } from './TallyXmlImporter';
 import { TallyImportCommitPayload } from '../../utils/tallyXmlImporter';
 
@@ -39,12 +41,20 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   onCompleteCreateCompany,
   onImportTallyData,
 }) => {
+  const initialIsUnregistered =
+    data.company?.gstEnabled === false || data.company?.gstRegistrationType === 'UNREGISTERED';
+
   const [name, setName] = useState(
     data.company?.name && data.company.name !== 'My Business'
       ? data.company.name
       : prefillBusinessName.trim()
   );
-  const [gstin, setGstin] = useState(data.company?.gstin || '');
+  const [gstRegistrationType, setGstRegistrationType] = useState<CompanyGstRegistrationType>(
+    initialIsUnregistered ? 'UNREGISTERED' : data.company?.gstRegistrationType || 'REGULAR'
+  );
+  const isUnregistered = gstRegistrationType === 'UNREGISTERED';
+
+  const [gstin, setGstin] = useState(initialIsUnregistered ? '' : data.company?.gstin || '');
   const [phone, setPhone] = useState(data.company?.phone || prefillPhone.trim());
   const [alternatePhone, setAlternatePhone] = useState(data.company?.alternatePhone || '');
   const [whatsappNumber, setWhatsappNumber] = useState(data.company?.whatsappNumber || '');
@@ -66,6 +76,16 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [showTallyModal, setShowTallyModal] = useState(false);
 
+  const handleRegistrationSwitch = (mode: 'REGISTERED' | 'UNREGISTERED') => {
+    setFormError(null);
+    if (mode === 'UNREGISTERED') {
+      setGstRegistrationType('UNREGISTERED');
+      setGstin('');
+    } else {
+      setGstRegistrationType((prev) => (prev === 'UNREGISTERED' ? 'REGULAR' : prev));
+    }
+  };
+
   const handleGstinChange = (rawVal: string) => {
     const clean = rawVal.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15);
     setGstin(clean);
@@ -82,39 +102,40 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const handleStateSelect = (code: string) => {
     setStateCode(code);
     setStateName(INDIAN_STATE_CODES[code] || '');
+    setFormError(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    const trimmedName = name.trim();
-    if (!trimmedName || trimmedName.length < 2) {
-      setFormError(
-        isHindi
-          ? 'कृपया अपनी कंपनी या व्यवसाय का नाम दर्ज करें।'
-          : 'Please enter your Company or Business Name.'
-      );
+    const candidateCompany: Partial<CompanyDetails> = {
+      ...data.company,
+      name: name.trim(),
+      country: data.company?.country || 'India',
+      gstEnabled: !isUnregistered,
+      gstRegistrationType,
+      gstin: isUnregistered ? '' : gstin.trim().toUpperCase(),
+      stateCode: stateCode.trim(),
+      state: stateName.trim() || INDIAN_STATE_CODES[stateCode] || '',
+      phone: phone.trim(),
+      address: address.trim(),
+    };
+
+    const validation = validateMandatoryCompanyProfile(candidateCompany, isHindi);
+    if (!validation.isValid) {
+      setFormError(validation.error || 'Please fill in all mandatory company details.');
       return;
     }
 
-    const cleanGstin = gstin.trim().toUpperCase();
-    if (cleanGstin) {
-      const check = validateGSTIN(cleanGstin, stateCode);
-      if (!check.isValid) {
-        setFormError((isHindi ? check.errorHindi : check.error) || 'Invalid GSTIN format.');
-        return;
-      }
-    }
-
     const effectivePan =
-      cleanGstin.length >= 12 ? cleanGstin.slice(2, 12) : data.company?.pan || '';
+      validation.cleanGstin.length >= 12 ? validation.cleanGstin.slice(2, 12) : data.company?.pan || '';
 
     const configuredCompany: CompanyDetails = {
       ...data.company,
       id: data.company?.id || `cmp_${Date.now()}`,
-      name: trimmedName,
-      gstin: cleanGstin,
+      name: name.trim(),
+      gstin: validation.cleanGstin,
       pan: effectivePan,
       phone: phone.trim(),
       alternatePhone: alternatePhone.trim(),
@@ -124,13 +145,14 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       address: address.trim(),
       city: city.trim(),
       pincode: pincode.trim(),
-      state: stateName.trim() || INDIAN_STATE_CODES[stateCode] || 'Madhya Pradesh',
-      stateCode: stateCode.trim() || '23',
+      state: validation.normalizedStateName,
+      stateCode: validation.normalizedStateCode,
       financialYearStart: financialYearStart || '2026-04-01',
       booksBeginningFrom: financialYearStart || '2026-04-01',
       businessType,
-      gstEnabled: true,
-      gstRegistrationType: cleanGstin ? 'REGULAR' : data.company?.gstRegistrationType || 'REGULAR',
+      gstEnabled: !isUnregistered,
+      gstRegistrationType: isUnregistered ? 'UNREGISTERED' : gstRegistrationType,
+      ewayBillEnabled: !isUnregistered,
       currency: data.company?.currency || 'INR',
       country: data.company?.country || 'India',
       numberFormat: data.company?.numberFormat || 'INDIAN',
@@ -178,8 +200,8 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
               </h1>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {isHindi
-                  ? 'HisabVeda ERP डैशबोर्ड शुरू करने के लिए अपना व्यवसाय विवरण सेट करें या Tally XML इम्पोर्ट करें।'
-                  : 'Set up your business profile in 30 seconds or import directly from Tally Prime XML.'}
+                  ? 'HisabVeda ERP डैशबोर्ड शुरू करने के लिए अनिवार्य व्यवसाय विवरण सेट करें या Tally XML इम्पोर्ट करें।'
+                  : 'Complete mandatory business registration details or import directly from Tally Prime XML.'}
               </p>
             </div>
           </div>
@@ -195,17 +217,18 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="p-5 sm:p-6 space-y-5">
           {formError && (
-            <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-semibold">
-              {formError}
+            <div className="hv-pill-rose border rounded-xl px-4 py-3 text-xs font-bold flex items-start gap-2.5 shadow-sm">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
             </div>
           )}
 
-          {/* Company Name */}
+          {/* Company Legal Name */}
           <div>
             <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-              {isHindi ? 'कंपनी / व्यवसाय का नाम *' : 'Company / Business Name *'}
+              {isHindi ? 'कंपनी का कानूनी नाम (Company Legal Name) *' : 'Company Legal Name *'}
             </label>
             <input
               type="text"
@@ -223,37 +246,152 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
             />
           </div>
 
+          {/* Registration Type: Registered vs Unregistered Dealer */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-xs font-bold text-[var(--text-secondary)]">
+                {isHindi ? 'GST पंजीकरण प्रकार (Registration Type) *' : 'GST Registration Type *'}
+              </label>
+              <span
+                className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                  isUnregistered ? 'hv-pill-amber' : 'hv-pill-emerald'
+                }`}
+              >
+                {isUnregistered
+                  ? isHindi
+                    ? 'अपंजीकृत डीलर (Unregistered Dealer)'
+                    : 'Unregistered Dealer'
+                  : gstRegistrationType === 'COMPOSITION'
+                  ? 'Registered • Composition'
+                  : gstRegistrationType === 'SEZ_EXPORT'
+                  ? 'Registered • SEZ / Export'
+                  : 'Registered • GST Regular'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleRegistrationSwitch('REGISTERED')}
+                className={`text-left p-3.5 rounded-2xl border-2 transition cursor-pointer flex items-start justify-between gap-2 ${
+                  !isUnregistered
+                    ? 'border-indigo-500 bg-indigo-500/10 shadow-sm'
+                    : 'border-[var(--border-primary)] bg-[var(--bg-elevated)] hover:border-[var(--border-subtle)]'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                    {isHindi ? 'रजिस्टर्ड (GST Registered)' : 'Registered (GST)'}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                    {isHindi
+                      ? '15-अंक का मान्य GSTIN और राज्य कोड मिलान अनिवार्य।'
+                      : 'Requires valid 15-character GSTIN matching State Code.'}
+                  </p>
+                </div>
+                {!isUnregistered && <CheckCircle2 className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRegistrationSwitch('UNREGISTERED')}
+                className={`text-left p-3.5 rounded-2xl border-2 transition cursor-pointer flex items-start justify-between gap-2 ${
+                  isUnregistered
+                    ? 'border-amber-500 bg-amber-500/10 shadow-sm'
+                    : 'border-[var(--border-primary)] bg-[var(--bg-elevated)] hover:border-[var(--border-subtle)]'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                    {isHindi ? 'अपंजीकृत डीलर (Unregistered Dealer)' : 'Unregistered Dealer'}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                    {isHindi
+                      ? 'बिना GSTIN; फिर भी पता, राज्य और फोन अनिवार्य है।'
+                      : 'Non-GST / Bill of Supply; address, state & phone still required.'}
+                  </p>
+                </div>
+                {isUnregistered && <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />}
+              </button>
+            </div>
+
+            {!isUnregistered && (
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                {(
+                  [
+                    { id: 'REGULAR', label: isHindi ? 'रेगुलर GST' : 'Regular GST' },
+                    { id: 'COMPOSITION', label: isHindi ? 'कंपोज़िशन' : 'Composition' },
+                    { id: 'SEZ_EXPORT', label: 'SEZ / Export' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      setGstRegistrationType(sub.id);
+                      setFormError(null);
+                    }}
+                    className={`py-1.5 px-2.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                      gstRegistrationType === sub.id
+                        ? 'hv-pill-indigo border-indigo-500'
+                        : 'hv-elevated border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* GSTIN + State */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                {isHindi ? 'GSTIN (वैकल्पिक)' : 'GSTIN (Optional)'}
+                {isUnregistered
+                  ? isHindi
+                    ? 'GSTIN स्थिति (Unregistered Dealer)'
+                    : 'GSTIN Status (Unregistered Dealer)'
+                  : isHindi
+                  ? '15-अंक GSTIN नंबर *'
+                  : '15-Character GSTIN *'}
               </label>
-              <input
-                type="text"
-                value={gstin}
-                onChange={(e) => handleGstinChange(e.target.value)}
-                placeholder="23AABCU9603R1ZM"
-                maxLength={15}
-                className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase outline-none"
-              />
-              <p className="text-[10px] text-[var(--text-muted)] mt-1">
-                {isHindi
-                  ? '15-अंक का GSTIN डालने पर राज्य स्वतः चुना जाएगा।'
-                  : 'State & PAN auto-fill when you enter a 15-char GSTIN.'}
-              </p>
+              {isUnregistered ? (
+                <div className="w-full hv-pill-amber border rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between">
+                  <span>{isHindi ? 'अपंजीकृत डीलर (GSTIN लागू नहीं)' : 'Unregistered Dealer — No GSTIN Required'}</span>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    required
+                    value={gstin}
+                    onChange={(e) => handleGstinChange(e.target.value)}
+                    placeholder="23AABCU9603R1ZM"
+                    maxLength={15}
+                    className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase outline-none"
+                  />
+                  <p className="text-[10px] text-[var(--text-muted)] mt-1">
+                    {isHindi
+                      ? 'प्रथम 2 अंक चुने गए राज्य कोड से मेल खाने आवश्यक हैं।'
+                      : 'First 2 digits must match selected State Code (auto-syncs on input).'}
+                  </p>
+                </>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-indigo-500" />
-                <span>{isHindi ? 'राज्य एवं कोड (State) *' : 'State & Code *'}</span>
+                <span>{isHindi ? 'राज्य एवं राज्य कोड (CGST/SGST बनाम IGST) *' : 'State & State Code (CGST/SGST vs IGST) *'}</span>
               </label>
               <select
                 value={stateCode}
+                required
                 onChange={(e) => handleStateSelect(e.target.value)}
                 className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold outline-none cursor-pointer"
               >
+                <option value="">{isHindi ? '-- राज्य एवं कोड चुनें * --' : '-- Select State & Code * --'}</option>
                 {Object.entries(INDIAN_STATE_CODES).map(([code, label]) => (
                   <option key={code} value={code}>
                     {code} - {label}
@@ -266,17 +404,23 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
           {/* Contact & Address Details */}
           <div className="space-y-3.5 p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-primary)]">
             <div className="text-xs font-bold text-[var(--text-primary)]">
-              {isHindi ? 'संपर्क एवं पता विवरण (इनवॉइस व रिपोर्ट हेडर के लिए)' : 'Contact & Registered Address (For Invoices & Print Headers)'}
+              {isHindi
+                ? 'संपर्क एवं पूरा पता (सभी बिल और GST रिपोर्ट के लिए अनिवार्य *)'
+                : 'Mandatory Contact & Complete Registered Address *'}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
-                  {isHindi ? 'मोबाइल नंबर (Primary Phone)' : 'Mobile Number (Primary Phone)'}
+                  {isHindi ? 'फोन / मोबाइल नंबर (Phone Number) *' : 'Phone / Mobile Number *'}
                 </label>
                 <input
                   type="tel"
+                  required
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    setFormError(null);
+                  }}
                   placeholder="+91 9876543210"
                   className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs font-mono outline-none"
                 />
@@ -330,13 +474,17 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-6">
                 <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
-                  {isHindi ? 'पूरा पता (Full Address)' : 'Full Address'}
+                  {isHindi ? 'पूरा पता (Complete Address) *' : 'Complete Registered Address *'}
                 </label>
                 <input
                   type="text"
+                  required
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder={isHindi ? 'दुकान / ऑफिस / बिल्डिंग का पता' : 'Shop, building, street, industrial area...'}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder={isHindi ? 'दुकान / ऑफिस / बिल्डिंग का पूरा पता *' : 'Shop, building, street, industrial area...'}
                   className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3 py-2 text-xs outline-none"
                 />
               </div>

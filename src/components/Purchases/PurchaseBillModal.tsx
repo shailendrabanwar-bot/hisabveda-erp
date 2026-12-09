@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ShoppingBag, Plus, Trash2, X, Calculator, ArrowRight, FileCheck, CheckCircle2, UserPlus, PackagePlus, Sparkles, FileText, AlertCircle, Warehouse } from 'lucide-react';
-import { AppData, PurchaseInvoice, InvoiceItem, PartyMaster, ItemMaster, PurchaseOrder } from '../../types';
+import { AppData, PurchaseInvoice, InvoiceItem, PartyMaster, ItemMaster, PurchaseOrder, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -44,6 +44,8 @@ interface PurchaseBillModalProps {
   onAddItem?: (item: ItemMaster) => void;
   allowAiScanner?: boolean;
   onUpgradePlan?: () => void;
+  activeUserRole?: UserRole;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
@@ -57,7 +59,9 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
   onAddParty,
   onAddItem,
   allowAiScanner = true,
-  onUpgradePlan
+  onUpgradePlan,
+  activeUserRole,
+  onRecordAuditLog
 }) => {
   const currency = data.company.currency;
   const currencySymbol = getCurrencySymbol(currency);
@@ -496,6 +500,8 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
           <PurchaseBillPDFImporter
             data={data}
             isHindi={isHindi}
+            activeUserRole={activeUserRole}
+            onRecordAuditLog={onRecordAuditLog}
             onAddParty={onAddParty}
             onAddItem={onAddItem}
             onClose={() => setShowPdfImporter(false)}
