@@ -64,6 +64,15 @@ import {
   loadCachedPaymentConfig,
   OFFICIAL_RECEIPT_ISSUER,
 } from '../../utils/customerPortal';
+import {
+  getVerifiedMobileState,
+  saveVerifiedMobileState,
+  normalizeIndianMobile,
+  isValidIndianMobile,
+  detectVerificationDeviceType,
+  getActiveVerificationMachineId,
+} from '../../utils/mobileVerification';
+import { sendEmailJsLeadAlert } from '../../utils/emailjsAlerts';
 
 interface SalesPageProps {
   isHindi: boolean;
@@ -271,6 +280,91 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'RAZORPAY' | 'BANK' | 'CONTACT'>('UPI');
   const [upiRef, setUpiRef] = useState('');
   const [formError, setFormError] = useState('');
+
+  // Quick Download Registration Modal States
+  const [showDownloadRegModal, setShowDownloadRegModal] = useState(false);
+  const [dlFullName, setDlFullName] = useState('');
+  const [dlBusinessName, setDlBusinessName] = useState('');
+  const [dlMobile, setDlMobile] = useState('');
+  const [dlError, setDlError] = useState('');
+
+  const executeExeDownload = () => {
+    setDownloadSuccessNotice(
+      isHindi
+        ? `HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) डाउनलोड प्रारंभ हो गया है।`
+        : `Your HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) download has started.`
+    );
+    const a = document.createElement('a');
+    a.href = directInstallerDownloadUrl;
+    if (hasDirectExe) {
+      a.download = githubAssetName;
+    } else {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const handleTriggerDownloadClick = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    const isAlreadyLoggedInOrVerified = isSignedInPortal || Boolean(getVerifiedMobileState());
+    if (isAlreadyLoggedInOrVerified) {
+      executeExeDownload();
+    } else {
+      setShowDownloadRegModal(true);
+      setDlError('');
+    }
+  };
+
+  const handleDownloadRegSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setDlError('');
+    const name = dlFullName.trim();
+    const business = dlBusinessName.trim();
+    const phone = normalizeIndianMobile(dlMobile);
+
+    if (name.length < 2) {
+      setDlError(isHindi ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your Full Name.');
+      return;
+    }
+    if (business.length < 2) {
+      setDlError(isHindi ? 'कृपया अपने व्यवसाय का नाम दर्ज करें।' : 'Please enter your Business Name.');
+      return;
+    }
+    if (!isValidIndianMobile(phone)) {
+      setDlError(isHindi ? 'कृपया सही 10 अंकों का मोबाइल नंबर (+91) दर्ज करें।' : 'Please enter a valid 10-digit Indian mobile number (+91).');
+      return;
+    }
+
+    const nowMs = Date.now();
+    const leadRecord = {
+      id: `lead_dl_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      fullName: name,
+      businessName: business,
+      phone,
+      countryCode: '+91',
+      deviceType: detectVerificationDeviceType(),
+      machineId: getActiveVerificationMachineId(),
+      provider: 'DEMO_OTP' as const,
+      verifiedAtMs: nowMs,
+      verifiedAtIso: new Date(nowMs).toISOString(),
+    };
+    saveVerifiedMobileState(leadRecord);
+
+    void sendEmailJsLeadAlert({
+      user_name: name,
+      business_name: business,
+      mobile: phone,
+      device_type: leadRecord.deviceType,
+      machine_id: leadRecord.machineId,
+      timestampMs: nowMs,
+    });
+
+    setShowDownloadRegModal(false);
+    executeExeDownload();
+  };
 
   // Interactive Walkthrough Player States
   const [activeVideoTab, setActiveVideoTab] = useState<VideoTab>('BILLING');
@@ -742,13 +836,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </button>
               )}
 
-              <a
-                href="#download"
-                className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words"
+              <button
+                type="button"
+                onClick={handleTriggerDownloadClick}
+                className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
               >
                 <Download className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{isHindi ? 'Windows (.exe)' : 'Windows (.exe)'}</span>
-              </a>
+              </button>
 
               {onToggleLanguage && (
                 <button
@@ -1707,23 +1802,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </div>
 
               <div className="flex flex-col items-stretch lg:items-end gap-2.5 w-full lg:w-auto">
-                <a
-                  href={directInstallerDownloadUrl}
-                  {...(hasDirectExe
-                    ? { download: githubAssetName }
-                    : { target: '_blank', rel: 'noopener noreferrer' })}
-                  onClick={() =>
-                    setDownloadSuccessNotice(
-                      isHindi
-                        ? `HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) डाउनलोड प्रारंभ हो गया है।`
-                        : `Your HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) download has started.`
-                    )
-                  }
+                <button
+                  type="button"
+                  onClick={handleTriggerDownloadClick}
                   className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
                 >
                   <Download className="w-5 h-5 shrink-0" />
                   <span>{`Download Windows Desktop (.exe) v${windowsExeVersion}`}</span>
-                </a>
+                </button>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center lg:justify-end gap-2 w-full sm:w-auto">
                   <a
@@ -2906,6 +2992,105 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             >
               {isHindi ? 'बंद करें / वेबसाइट पर वापस जाएँ' : 'Close & Return to Website'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Download Registration Modal */}
+      {showDownloadRegModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-md mx-auto max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl relative text-slate-800 box-border">
+            <button
+              type="button"
+              onClick={() => setShowDownloadRegModal(false)}
+              className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 p-2 rounded-xl bg-slate-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+                <Download className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {isHindi ? 'त्वरित डाउनलोड पंजीकरण' : 'Quick Download Registration'}
+                </h3>
+                <span className="text-xs text-slate-500">
+                  {isHindi ? 'Windows .exe डाउनलोड करने से पहले विवरण दर्ज करें' : 'Enter details to start Windows .exe installer download'}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleDownloadRegSubmit} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  {isHindi ? 'पूरा नाम (Full Name) *' : 'Full Name *'}
+                </label>
+                <input
+                  type="text"
+                  value={dlFullName}
+                  onChange={(e) => setDlFullName(e.target.value)}
+                  placeholder={isHindi ? 'अपना नाम दर्ज करें' : 'Enter your full name'}
+                  required
+                  className="w-full bg-white border border-slate-300 focus:border-emerald-600 rounded-xl px-3 py-2.5 text-slate-900 text-xs outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  {isHindi ? 'व्यवसाय / फर्म का नाम (Business Name) *' : 'Business / Firm Name *'}
+                </label>
+                <input
+                  type="text"
+                  value={dlBusinessName}
+                  onChange={(e) => setDlBusinessName(e.target.value)}
+                  placeholder={isHindi ? 'दुकान या कंपनी का नाम' : 'Enter business or shop name'}
+                  required
+                  className="w-full bg-white border border-slate-300 focus:border-emerald-600 rounded-xl px-3 py-2.5 text-slate-900 text-xs outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  {isHindi ? '10-डिजिट मोबाइल नंबर (+91) *' : '10-Digit Mobile Number (+91) *'}
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-slate-500 font-mono">+91</span>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    value={dlMobile}
+                    onChange={(e) => setDlMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="9876543210"
+                    required
+                    className="w-full bg-white border border-slate-300 focus:border-emerald-600 rounded-xl pl-12 pr-3 py-2.5 text-slate-900 font-mono text-xs outline-none"
+                  />
+                </div>
+              </div>
+
+              {dlError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {dlError}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl transition shadow cursor-pointer text-xs"
+                >
+                  {isHindi ? 'डाउनलोड शुरू करें (.exe)' : 'Submit & Download .exe'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadRegModal(false)}
+                  className="py-3 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer text-xs font-bold"
+                >
+                  {isHindi ? 'रद्द करें' : 'Cancel'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
