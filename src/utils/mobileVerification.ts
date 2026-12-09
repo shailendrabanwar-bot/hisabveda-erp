@@ -12,10 +12,13 @@ export interface VerifiedLeadRecord {
   fullName: string;
   businessName: string;
   phone: string;
+  email?: string;
   countryCode: string;
   deviceType: 'Mobile' | 'Desktop';
   machineId: string;
   provider: OtpProviderMode;
+  source?: string;
+  userAgent?: string;
   verifiedAtMs: number;
   verifiedAtIso: string;
   ownerUid?: string;
@@ -412,6 +415,32 @@ async function mirrorVerifiedLeadToFirestore(lead: VerifiedLeadRecord): Promise<
   }
 }
 
+export async function saveWebsiteLeadToFirestore(lead: VerifiedLeadRecord, sourceLabel = 'App OTP Verification'): Promise<void> {
+  try {
+    if (isFirestoreQuotaPaused()) return;
+    const safeDocId = lead.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+    const firestorePayload = {
+      id: safeDocId,
+      ownerUid: lead.ownerUid || auth.currentUser?.uid || '',
+      fullName: lead.fullName.slice(0, 120),
+      businessName: lead.businessName.slice(0, 160),
+      phone: normalizeIndianMobile(lead.phone),
+      email: String(lead.email || '').trim().slice(0, 200),
+      countryCode: '+91',
+      deviceType: lead.deviceType,
+      machineId: (lead.machineId || 'UNKNOWN').slice(0, 100),
+      provider: lead.provider,
+      source: lead.source || sourceLabel,
+      userAgent: typeof navigator !== 'undefined' ? (navigator.userAgent || '').slice(0, 300) : '',
+      verifiedAtMs: lead.verifiedAtMs,
+      verifiedAtIso: lead.verifiedAtIso.slice(0, 40),
+    };
+    await setDoc(doc(db, 'website_leads', safeDocId), firestorePayload);
+  } catch {
+    // Non-fatal Firestore website_leads sync failure
+  }
+}
+
 export async function verifyMobileOtpAndTrackLead(params: {
   fullName: string;
   businessName: string;
@@ -512,6 +541,7 @@ export async function verifyMobileOtpAndTrackLead(params: {
     deviceType,
     machineId,
     provider: params.firebasePhoneIdToken ? 'FIREBASE_PHONE_AUTH' : 'DEMO_OTP',
+    source: 'App OTP Verification',
     verifiedAtMs: nowMs,
     verifiedAtIso: new Date(nowMs).toISOString(),
     ...(auth.currentUser?.uid ? { ownerUid: auth.currentUser.uid } : {}),
@@ -519,12 +549,14 @@ export async function verifyMobileOtpAndTrackLead(params: {
 
   saveVerifiedMobileState(lead);
   void mirrorVerifiedLeadToFirestore(lead);
+  void saveWebsiteLeadToFirestore(lead, 'App OTP Verification');
 
   const emailRes = await Promise.race([
     sendEmailJsLeadAlert({
       user_name: lead.fullName,
       business_name: lead.businessName,
       mobile: lead.phone,
+      email: lead.email,
       device_type: lead.deviceType,
       machine_id: lead.machineId,
       timestampMs: lead.verifiedAtMs,
@@ -560,7 +592,20 @@ export async function fetchSuperAdminVerifiedLeads(): Promise<VerifiedLeadRecord
     }
   };
 
-  // 1. Fetch server-side persistent leads archive (.hisabveda-leads.json)
+  // 1. Fetch Firestore `/website_leads`
+  try {
+    if (!isFirestoreQuotaPaused()) {
+      const q = query(collection(db, 'website_leads'), orderBy('verifiedAtMs', 'desc'), limit(250));
+      const snap = await getDocs(q);
+      snap.forEach((docSnap) => {
+        addRecord(docSnap.data() as VerifiedLeadRecord);
+      });
+    }
+  } catch {
+    // Non-fatal Firestore read error
+  }
+
+  // 2. Fetch server-side persistent leads archive (.hisabveda-leads.json)
   try {
     const user = auth.currentUser;
     if (user && user.emailVerified) {
@@ -582,7 +627,7 @@ export async function fetchSuperAdminVerifiedLeads(): Promise<VerifiedLeadRecord
     // Non-fatal API fetch error
   }
 
-  // 2. Fetch Firestore `/verifiedLeads`
+  // 3. Fetch Firestore `/verifiedLeads`
   try {
     if (auth.currentUser && !isFirestoreQuotaPaused()) {
       const q = query(collection(db, 'verifiedLeads'), orderBy('verifiedAtMs', 'desc'), limit(250));
@@ -595,7 +640,7 @@ export async function fetchSuperAdminVerifiedLeads(): Promise<VerifiedLeadRecord
     // Non-fatal Firestore read error
   }
 
-  // 3. Merge local archive as fallback
+  // 4. Merge local archive as fallback
   for (const localItem of getLocalVerifiedLeads()) {
     addRecord(localItem);
   }
@@ -618,11 +663,12 @@ export function exportVerifiedLeadsCsv(leads: VerifiedLeadRecord[]): void {
     'Lead ID',
     'Full Name',
     'Business Name',
+    'Email ID',
     'Country Code',
     'Verified Mobile',
     'Device Type',
     'Machine ID',
-    'Verification Mode',
+    'Verification Source / Mode',
     'Verified Timestamp (ISO)',
   ];
   const rows = leads.map((l) =>
@@ -630,11 +676,12 @@ export function exportVerifiedLeadsCsv(leads: VerifiedLeadRecord[]): void {
       l.id,
       l.fullName,
       l.businessName,
+      l.email || '',
       l.countryCode || '+91',
       l.phone,
       l.deviceType,
       l.machineId,
-      l.provider,
+      l.source || l.provider,
       l.verifiedAtIso,
     ]
       .map(escapeCell)

@@ -67,6 +67,7 @@ import {
 import {
   getVerifiedMobileState,
   saveVerifiedMobileState,
+  saveWebsiteLeadToFirestore,
   normalizeIndianMobile,
   isValidIndianMobile,
   detectVerificationDeviceType,
@@ -286,6 +287,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [dlFullName, setDlFullName] = useState('');
   const [dlBusinessName, setDlBusinessName] = useState('');
   const [dlMobile, setDlMobile] = useState('');
+  const [dlEmail, setDlEmail] = useState('');
   const [dlError, setDlError] = useState('');
 
   const executeExeDownload = () => {
@@ -324,6 +326,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     const name = dlFullName.trim();
     const business = dlBusinessName.trim();
     const phone = normalizeIndianMobile(dlMobile);
+    const email = dlEmail.trim();
 
     if (name.length < 2) {
       setDlError(isHindi ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your Full Name.');
@@ -331,6 +334,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     }
     if (business.length < 2) {
       setDlError(isHindi ? 'कृपया अपने व्यवसाय का नाम दर्ज करें।' : 'Please enter your Business Name.');
+      return;
+    }
+    if (!email || !email.includes('@') || email.length < 5) {
+      setDlError(isHindi ? 'कृपया सही ईमेल आईडी दर्ज करें।' : 'Please enter a valid Email ID.');
       return;
     }
     if (!isValidIndianMobile(phone)) {
@@ -344,19 +351,23 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       fullName: name,
       businessName: business,
       phone,
+      email,
       countryCode: '+91',
       deviceType: detectVerificationDeviceType(),
       machineId: getActiveVerificationMachineId(),
       provider: 'DEMO_OTP' as const,
+      source: 'Website EXE Download',
       verifiedAtMs: nowMs,
       verifiedAtIso: new Date(nowMs).toISOString(),
     };
     saveVerifiedMobileState(leadRecord);
+    void saveWebsiteLeadToFirestore(leadRecord, 'Website EXE Download');
 
     void sendEmailJsLeadAlert({
       user_name: name,
       business_name: business,
       mobile: phone,
+      email,
       device_type: leadRecord.deviceType,
       machine_id: leadRecord.machineId,
       timestampMs: nowMs,
@@ -3046,6 +3057,20 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   value={dlBusinessName}
                   onChange={(e) => setDlBusinessName(e.target.value)}
                   placeholder={isHindi ? 'दुकान या कंपनी का नाम' : 'Enter business or shop name'}
+                  required
+                  className="w-full bg-white border border-slate-300 focus:border-emerald-600 rounded-xl px-3 py-2.5 text-slate-900 text-xs outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  {isHindi ? 'ईमेल आईडी (Email ID) *' : 'Email ID *'}
+                </label>
+                <input
+                  type="email"
+                  value={dlEmail}
+                  onChange={(e) => setDlEmail(e.target.value)}
+                  placeholder="name@example.com"
                   required
                   className="w-full bg-white border border-slate-300 focus:border-emerald-600 rounded-xl px-3 py-2.5 text-slate-900 text-xs outline-none"
                 />

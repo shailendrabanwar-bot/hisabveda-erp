@@ -200,10 +200,10 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
             <thead className="sticky top-0 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[11px] font-extrabold text-[var(--text-secondary)] uppercase">
               <tr>
                 <th className="py-2.5 px-3">Date &amp; Time</th>
-                <th className="py-2.5 px-3">User &amp; Business</th>
+                <th className="py-2.5 px-3">User, Business &amp; Email</th>
                 <th className="py-2.5 px-3">Verified Mobile</th>
                 <th className="py-2.5 px-3">Device / Machine ID</th>
-                <th className="py-2.5 px-3">OTP Mode</th>
+                <th className="py-2.5 px-3">Source / Mode</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -230,6 +230,12 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
                     <td className="py-2.5 px-3">
                       <div className="font-bold text-[var(--text-primary)]">{lead.fullName}</div>
                       <div className="text-[11px] text-[var(--text-secondary)]">{lead.businessName}</div>
+                      {lead.email && (
+                        <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 flex items-center gap-1 mt-0.5">
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span>{lead.email}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-600 dark:text-emerald-400">
@@ -252,7 +258,7 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
                     </td>
                     <td className="py-2.5 px-3">
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
-                        {lead.provider}
+                        {lead.source || lead.provider}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">

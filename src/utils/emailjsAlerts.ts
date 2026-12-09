@@ -47,6 +47,7 @@ export interface EmailJsLeadAlertInput {
   user_name: string;
   business_name: string;
   mobile: string;
+  email?: string;
   device_type?: 'Mobile' | 'Desktop' | string;
   machine_id?: string;
   timestampMs?: number;
@@ -75,6 +76,7 @@ export async function sendEmailJsLeadAlert(
     user_name: String(input.user_name || 'HisabVeda User').trim().slice(0, 120),
     business_name: String(input.business_name || 'HisabVeda ERP User').trim().slice(0, 160),
     mobile: formattedMobile,
+    email: String(input.email || 'Not provided').trim().slice(0, 200),
     device_type: String(input.device_type || getBrowserDeviceType()).trim().slice(0, 30),
     machine_id: String(input.machine_id || getOrGenerateMachineId()).trim().slice(0, 100),
     timestamp: istTimestamp,

@@ -248,6 +248,40 @@ service cloud.firestore {
         && data.verifiedAtIso.size() <= 40;
     }
 
+    // Validation Blueprint: Website Download & Mobile Lead
+    function isValidWebsiteLead(data, leadId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'businessName', 'phone', 'email', 'source',
+          'verifiedAtMs', 'verifiedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'fullName', 'businessName', 'phone', 'email',
+          'countryCode', 'deviceType', 'machineId', 'provider', 'source',
+          'userAgent', 'verifiedAtMs', 'verifiedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == leadId
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.businessName is string
+        && data.businessName.size() >= 2
+        && data.businessName.size() <= 160
+        && data.phone is string
+        && data.phone.size() == 10
+        && data.phone.matches('^[6-9][0-9]{9}$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
+        && data.source is string
+        && data.source.size() <= 64
+        && data.verifiedAtMs is number
+        && data.verifiedAtIso is string
+        && data.verifiedAtIso.size() <= 40;
+    }
+
     // Validation Blueprint: Support Ticket
     function isValidSupportTicket(data, ticketId) {
       return data.keys().hasAll([
@@ -576,6 +610,16 @@ service cloud.firestore {
         && (isVerifiedSignedIn() || (isSignedIn() && request.auth.token.firebase.sign_in_provider == 'phone'))
         && isValidVerifiedLead(incoming(), leadId)
         && incoming().ownerUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(leadId) && isSuperAdminEmail();
+    }
+
+    // Website Leads & EXE Downloads (Public create for downloads/OTP, Super Admin read/delete)
+    match /website_leads/{leadId} {
+      allow get: if isValidId(leadId) && isSuperAdminEmail();
+      allow list: if isSuperAdminEmail();
+      allow create: if isValidId(leadId)
+        && isValidWebsiteLead(incoming(), leadId);
       allow update: if false;
       allow delete: if isValidId(leadId) && isSuperAdminEmail();
     }
