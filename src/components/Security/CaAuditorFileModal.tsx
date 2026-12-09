@@ -4,6 +4,7 @@ import {
   Building2,
   CheckCircle2,
   Eye,
+  EyeOff,
   FileArchive,
   FolderOpen,
   Lock,
@@ -13,10 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BackupPasswordRequiredError,
   CaLoadedWorkspace,
   CaParsedClientFile,
   normalizeClientAppDataForReadOnly,
-  parseClientBackupOrDatabaseFile,
+  parseClientBackupOrDatabaseFileAsync,
 } from '../../utils/caAuditorLoader';
 import { initialSampleData } from '../../data/sampleData';
 
@@ -45,28 +47,54 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [parsedFile, setParsedFile] = useState<CaParsedClientFile | null>(null);
   const [selectedWsId, setSelectedWsId] = useState<string>('');
+  const [pendingEncryptedFile, setPendingEncryptedFile] = useState<{
+    rawText: string;
+    fileName: string;
+  } | null>(null);
+  const [backupPassword, setBackupPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isDecrypting, setIsDecrypting] = useState(false);
 
   if (!isOpen) return null;
 
-  const processFile = (file: File) => {
+  const decryptAndParse = async (rawText: string, fileName: string, password?: string) => {
     setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const text = String(ev.target?.result || '');
-        const parsed = parseClientBackupOrDatabaseFile(text, file.name);
-        setParsedFile(parsed);
-        setSelectedWsId(parsed.workspaces[0]?.id || '');
-      } catch (err: any) {
-        setParsedFile(null);
-        setSelectedWsId('');
+    setIsDecrypting(true);
+    try {
+      const parsed = await parseClientBackupOrDatabaseFileAsync(rawText, fileName, password);
+      setParsedFile(parsed);
+      setSelectedWsId(parsed.workspaces[0]?.id || '');
+      setPendingEncryptedFile(null);
+      setBackupPassword('');
+    } catch (err: any) {
+      setParsedFile(null);
+      setSelectedWsId('');
+      if (err instanceof BackupPasswordRequiredError || err?.code === 'BACKUP_PASSWORD_REQUIRED') {
+        setPendingEncryptedFile({ rawText, fileName });
+        setBackupPassword('');
+        setErrorMsg(null);
+      } else {
         setErrorMsg(
           err?.message ||
             (isHindi
-              ? 'अमान्य फ़ाइल स्वरूप! कृपया वैध .hvbackup या .json डेटाबेस फ़ाइल चुनें।'
-              : 'Invalid client file format. Please choose a valid .hvbackup or .json database file.')
+              ? 'अमान्य फ़ाइल स्वरूप या गलत पासवर्ड! कृपया वैध .hvbackup या .json डेटाबेस फ़ाइल चुनें।'
+              : 'Invalid client file format or incorrect password. Please choose a valid .hvbackup or .json database file.')
         );
       }
+    } finally {
+      setIsDecrypting(false);
+    }
+  };
+
+  const processFile = (file: File) => {
+    setErrorMsg(null);
+    setParsedFile(null);
+    setPendingEncryptedFile(null);
+    setBackupPassword('');
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = String(ev.target?.result || '');
+      void decryptAndParse(text, file.name);
     };
     reader.onerror = () => {
       setErrorMsg(isHindi ? 'फ़ाइल पढ़ने में त्रुटि हुई।' : 'Could not read the selected file from disk.');
@@ -280,6 +308,73 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
               <span>{isHindi ? 'फ़ाइल ब्राउज़ करें (.hvbackup / .json)' : 'Browse Client File (.hvbackup / .json)'}</span>
             </button>
           </div>
+
+          {pendingEncryptedFile && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void decryptAndParse(
+                  pendingEncryptedFile.rawText,
+                  pendingEncryptedFile.fileName,
+                  backupPassword
+                );
+              }}
+              className="hv-elevated border border-indigo-500/40 rounded-2xl p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-4 h-4 text-indigo-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                      {isHindi ? 'पासवर्ड-सुरक्षित AES-256 बैकअप' : 'Password-Protected AES-256 Archive'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate font-mono">
+                      {pendingEncryptedFile.fileName}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingEncryptedFile(null);
+                    setBackupPassword('');
+                    setErrorMsg(null);
+                  }}
+                  className="text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                >
+                  {isHindi ? 'रद्द करें' : 'Cancel'}
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1 flex items-center">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={backupPassword}
+                    onChange={(e) => setBackupPassword(e.target.value)}
+                    placeholder={isHindi ? 'क्लाइंट .hvbackup पासवर्ड दर्ज करें...' : 'Enter client .hvbackup password...'}
+                    autoFocus
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-3 pr-9 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isDecrypting || !backupPassword.trim()}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white text-xs font-extrabold shadow cursor-pointer shrink-0"
+                >
+                  {isDecrypting
+                    ? (isHindi ? 'डिक्रिप्ट हो रहा है...' : 'Decrypting...')
+                    : (isHindi ? 'डिक्रिप्ट करें और खोलें' : 'Decrypt & Open')}
+                </button>
+              </div>
+            </form>
+          )}
 
           {errorMsg && (
             <div className="p-3.5 rounded-xl border hv-pill-rose text-xs font-semibold flex items-start gap-2">

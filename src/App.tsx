@@ -535,6 +535,7 @@ export default function App() {
 
   const [showCustomerPortal, setShowCustomerPortal] = useState<boolean>(() => isPortalRouteRequested());
   const [portalAuthMode, setPortalAuthMode] = useState<boolean>(() => isPortalRouteRequested());
+  const [forceWebsiteView, setForceWebsiteView] = useState<boolean>(false);
 
   const [showWebAuthScreen, setShowWebAuthScreen] = useState<boolean>(() => {
     if (isDesktopRuntime) return true;
@@ -650,6 +651,7 @@ export default function App() {
   };
 
   const enterWebErpFromPortal = (targetTab: NavTab = 'dashboard') => {
+    setForceWebsiteView(false);
     setShowCustomerPortal(false);
     setPortalAuthMode(false);
     setShowWebAuthScreen(true);
@@ -661,6 +663,9 @@ export default function App() {
     setShowCustomerPortal(false);
     setPortalAuthMode(false);
     setShowWebAuthScreen(false);
+    if (sessionUser && firebaseUser) {
+      setForceWebsiteView(true);
+    }
     navigatePortalPath('/');
   };
 
@@ -1491,6 +1496,7 @@ export default function App() {
   // Super Admin Trigger (Admin Panel, Ctrl + Shift + L, Sidebar, or ?admin=license) — Web Browser Only
   const isOwner = isOwnerEmail(sessionUser?.email);
   const isWebBrowserAdminGeneratorEnabled =
+    isOwner &&
     !IS_DESKTOP_COMPILED_BUILD &&
     !isDesktopRuntime &&
     !(typeof window !== 'undefined' && Boolean((window as any).electronAPI));
@@ -1831,6 +1837,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setForceWebsiteView(false);
     if (isCaAuditorMode) {
       handleExitCaAuditorMode();
       return;
@@ -5134,6 +5141,37 @@ export default function App() {
     );
   }
 
+  // Logged-in User Viewing Official Product Website (without losing ERP session)
+  if (forceWebsiteView && Boolean(sessionUser && firebaseUser) && !isCaAuditorMode) {
+    return (
+      <>
+        <SalesPage
+          isHindi={isHindi}
+          showBackToErp={true}
+          onBackToErp={() => setForceWebsiteView(false)}
+          onLaunchDemo={() => setForceWebsiteView(false)}
+          onOpenCustomerPortal={
+            !isDesktopRuntime
+              ? () => {
+                  setForceWebsiteView(false);
+                  openCustomerPortalView();
+                }
+              : undefined
+          }
+          isSignedInPortal={true}
+          onToggleLanguage={() => setIsHindi((prev) => !prev)}
+          onOpenCaAuditorMode={() => {
+            setForceWebsiteView(false);
+            setShowCaAuditorFileModal(true);
+          }}
+        />
+        {renderCaAuditorFileModal()}
+        {renderAdminLicenseGeneratorModal()}
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
   // Customer Account & Licensing Portal (/portal or /account — Web Browser Only)
   if (!isDesktopRuntime && showCustomerPortal && !isCaAuditorMode) {
     return (
@@ -5524,6 +5562,7 @@ export default function App() {
           !isDesktopRuntime ? openCustomerPortalView : undefined
         }
         onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
+        onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
       />
 
       {/* GitHub Releases Auto-Update Notification Banner */}
@@ -5811,6 +5850,7 @@ export default function App() {
           onOpenAdminLicenseGenerator={
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
           }
+          onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
         />
 
         {/* Main Content Area */}

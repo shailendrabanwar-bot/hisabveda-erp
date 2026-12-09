@@ -28,7 +28,10 @@ import {
 } from 'lucide-react';
 import { AppData, UserRole } from '../../types';
 import { exportBackupJSON, exportClientHvBackup } from '../../utils/storage';
-import { parseClientBackupOrDatabaseFile } from '../../utils/caAuditorLoader';
+import {
+  BackupPasswordRequiredError,
+  parseClientBackupOrDatabaseFileAsync,
+} from '../../utils/caAuditorLoader';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { 
   exportInvoicesCSV, 
@@ -101,6 +104,20 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
   const [confirmResetPin, setConfirmResetPin] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [isDownloadingPkg, setIsDownloadingPkg] = useState(false);
+
+  // AES-256 Encrypted .hvbackup states
+  const [backupPassword, setBackupPassword] = useState('');
+  const [showBackupPassword, setShowBackupPassword] = useState(false);
+  const [isExportingHvBackup, setIsExportingHvBackup] = useState(false);
+  const [backupFeedbackMsg, setBackupFeedbackMsg] = useState<string | null>(null);
+  const [restoreErrorMsg, setRestoreErrorMsg] = useState<string | null>(null);
+  const [pendingEncryptedRestore, setPendingEncryptedRestore] = useState<{
+    rawText: string;
+    fileName: string;
+  } | null>(null);
+  const [restorePassword, setRestorePassword] = useState('');
+  const [showRestorePassword, setShowRestorePassword] = useState(false);
+  const [isDecryptingRestore, setIsDecryptingRestore] = useState(false);
 
   // Execute PIN update across all available handlers
   const savePinConfig = (targetPin: string, required: boolean, newAdminPass?: string) => {
@@ -233,30 +250,80 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
     setEmailStatus(isHindi ? 'ईमेल ऑटो-बैकअप शुरू हो गया है! बैकअप JSON फ़ाइल डाउनलोड हो गई है।' : 'Email Auto-Backup initiated! Backup file downloaded.');
   };
 
+  const handleExportHvBackup = async () => {
+    setBackupFeedbackMsg(null);
+    setRestoreErrorMsg(null);
+    setIsExportingHvBackup(true);
+    try {
+      const res = await exportClientHvBackup(data, backupPassword.trim() || undefined);
+      setBackupFeedbackMsg(
+        isHindi
+          ? `✅ AES-256 एन्क्रिप्टेड बैकअप फ़ाइल (${res.fileName}) डाउनलोड हो गई${res.passwordProtected ? ' (पासवर्ड सुरक्षित)' : ''}।`
+          : `✅ AES-256 encrypted backup (${res.fileName}) downloaded${res.passwordProtected ? ' with password lock' : ''}.`
+      );
+    } catch (err: any) {
+      setRestoreErrorMsg(
+        err?.message || (isHindi ? 'बैकअप एन्क्रिप्ट करने में त्रुटि हुई।' : 'Failed to encrypt backup file.')
+      );
+    } finally {
+      setIsExportingHvBackup(false);
+    }
+  };
+
+  const decryptAndApplyRestore = async (rawText: string, fileName: string, password?: string) => {
+    setRestoreErrorMsg(null);
+    setIsDecryptingRestore(true);
+    try {
+      const parsedFile = await parseClientBackupOrDatabaseFileAsync(rawText, fileName, password);
+      if (parsedFile.workspaces.length > 0) {
+        const restored = parsedFile.workspaces[0].data;
+        if (onRestoreData) {
+          onRestoreData(restored);
+        } else if (onUpdateData) {
+          onUpdateData(restored);
+        }
+        setPendingEncryptedRestore(null);
+        setRestorePassword('');
+        setPinSuccessMsg(isHindi ? 'डेटा सफलतापूर्वक पुनर्स्थापित (Restore) कर दिया गया है!' : 'Accounting data restored successfully!');
+        onClose();
+      } else {
+        setRestoreErrorMsg(isHindi ? 'अमान्य बैकअप फ़ाइल स्वरूप!' : 'Invalid backup file structure.');
+      }
+    } catch (err: any) {
+      if (err instanceof BackupPasswordRequiredError || err?.code === 'BACKUP_PASSWORD_REQUIRED') {
+        setPendingEncryptedRestore({ rawText, fileName });
+        setRestorePassword('');
+        setRestoreErrorMsg(
+          isHindi
+            ? 'यह .hvbackup फ़ाइल पासवर्ड से सुरक्षित है। कृपया इसे डिक्रिप्ट करने के लिए पासवर्ड दर्ज करें।'
+            : 'This .hvbackup file is password-protected. Enter the backup password to decrypt and restore.'
+        );
+      } else {
+        setRestoreErrorMsg(err?.message || (isHindi ? 'फ़ाइल पढ़ने में त्रुटि!' : 'Failed to parse or decrypt backup file.'));
+      }
+    } finally {
+      setIsDecryptingRestore(false);
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!rbac.canResetWorkspace) return;
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    setRestoreErrorMsg(null);
+    setBackupFeedbackMsg(null);
+    setPendingEncryptedRestore(null);
+    setRestorePassword('');
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      try {
-        const parsedFile = parseClientBackupOrDatabaseFile(event.target?.result as string, file.name);
-        if (parsedFile.workspaces.length > 0) {
-          const restored = parsedFile.workspaces[0].data;
-          if (onRestoreData) {
-            onRestoreData(restored);
-          } else if (onUpdateData) {
-            onUpdateData(restored);
-          }
-          setPinSuccessMsg(isHindi ? 'डेटा सफलतापूर्वक पुनर्स्थापित (Restore) कर दिया गया है!' : 'Accounting data restored successfully!');
-          onClose();
-        } else {
-          setPinErrorMsg(isHindi ? 'अमान्य बैकअप फ़ाइल स्वरूप!' : 'Invalid backup file structure.');
-        }
-      } catch (err: any) {
-        setPinErrorMsg(err?.message || (isHindi ? 'फ़ाइल पढ़ने में त्रुटि!' : 'Failed to parse backup file.'));
-      }
+      const rawText = String(event.target?.result || '');
+      void decryptAndApplyRestore(rawText, file.name);
+    };
+    reader.onerror = () => {
+      setRestoreErrorMsg(isHindi ? 'बैकअप फ़ाइल डिस्क से पढ़ने में त्रुटि हुई।' : 'Could not read selected backup file.');
     };
     reader.readAsText(file);
   };
@@ -564,25 +631,63 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {rbac.canUseAdminBackup && (
                   <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
-                    <h4 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-                      <Download className="w-4 h-4 text-emerald-500" />
-                      <span>{isHindi ? 'डेटा बैकअप डाउनलोड (.hvbackup / .json)' : 'Full Data Backup (.hvbackup / .json)'}</span>
-                    </h4>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                        <Download className="w-4 h-4 text-emerald-500" />
+                        <span>{isHindi ? 'डेटा बैकअप डाउनलोड (.hvbackup / .json)' : 'Full Data Backup (.hvbackup / .json)'}</span>
+                      </h4>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-indigo border">
+                        AES-256-GCM
+                      </span>
+                    </div>
                     <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
-                      {isHindi 
-                        ? 'अपनी कंपनी की सभी प्रविष्टियों, इनवॉइस, वाउचर और लेजर का CA ऑडिट बैकअप (.hvbackup) या JSON बैकअप सहेजें।' 
-                        : 'Download a CA-ready .hvbackup archive or full JSON snapshot of your companies, invoices, vouchers, and accounts.'}
+                      {isHindi
+                        ? '.hvbackup फ़ाइल AES-256 एन्क्रिप्शन से सुरक्षित होती है ताकि Notepad या बाहरी एडिटर में कोई इसे पढ़ या बदल न सके।'
+                        : '.hvbackup archives are encrypted with AES-256-GCM so they cannot be read or tampered with in external editors.'}
                     </p>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'वैकल्पिक बैकअप पासवर्ड (.hvbackup के लिए):' : 'Optional Password for .hvbackup (Leave blank for Vault key):'}
+                      </label>
+                      <div className="relative flex items-center">
+                        <Lock className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none" />
+                        <input
+                          type={showBackupPassword ? 'text' : 'password'}
+                          value={backupPassword}
+                          onChange={(e) => setBackupPassword(e.target.value)}
+                          placeholder={isHindi ? 'पासवर्ड डालें (वैकल्पिक)...' : 'Enter password (optional)...'}
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-8 pr-8 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowBackupPassword((prev) => !prev)}
+                          className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer"
+                          title={showBackupPassword ? 'Hide' : 'Show'}
+                        >
+                          {showBackupPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {backupFeedbackMsg && (
+                      <div className="p-2 rounded-xl hv-pill-emerald border text-[11px] font-semibold">
+                        {backupFeedbackMsg}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => exportClientHvBackup(data)}
-                        className="w-full bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold py-2 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+                        disabled={isExportingHvBackup}
+                        onClick={() => void handleExportHvBackup()}
+                        className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white hv-keep-white font-bold py-2 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <ShieldCheck className="w-4 h-4 shrink-0" />
-                        <span>{isHindi ? 'CA बैकअप (.hvbackup)' : 'CA File (.hvbackup)'}</span>
+                        <span>{isExportingHvBackup ? (isHindi ? 'एन्क्रिप्ट हो रहा है...' : 'Encrypting...') : (isHindi ? 'एन्क्रिप्टेड (.hvbackup)' : 'Encrypted (.hvbackup)')}</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => exportBackupJSON(data)}
                         className="w-full bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold py-2 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
                       >
@@ -600,15 +705,80 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
                       <span>{isHindi ? 'बैकअप से डेटा पुनर्स्थापित (Restore)' : 'Restore from Backup'}</span>
                     </h4>
                     <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
-                      {isHindi 
-                        ? 'पहले डाउनलोड की गई .hvbackup या JSON बैकअप फ़ाइल अपलोड करके अपना संपूर्ण डेटा तुरंत पुनर्स्थापित करें।' 
-                        : 'Upload a previously exported .hvbackup or JSON backup file to instantly restore all business records.'}
+                      {isHindi
+                        ? 'एन्क्रिप्टेड .hvbackup या JSON बैकअप फ़ाइल अपलोड करें — सिस्टम स्वतः डिक्रिप्ट करके संपूर्ण डेटा पुनर्स्थापित करेगा।'
+                        : 'Upload an AES-256 encrypted .hvbackup or legacy .json backup file to decrypt and restore all business records.'}
                     </p>
                     <label className="w-full hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] border-dashed font-bold py-2 px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer">
                       <Upload className="w-4 h-4 text-amber-500" />
                       <span>{isHindi ? 'बैकअप फ़ाइल चुनें (.hvbackup / .json)' : 'Select Backup File (.hvbackup / .json)'}</span>
                       <input type="file" accept=".hvbackup,.json" onChange={handleFileUpload} className="hidden" />
                     </label>
+
+                    {pendingEncryptedRestore && (
+                      <form
+                        onSubmit={(ev) => {
+                          ev.preventDefault();
+                          void decryptAndApplyRestore(
+                            pendingEncryptedRestore.rawText,
+                            pendingEncryptedRestore.fileName,
+                            restorePassword
+                          );
+                        }}
+                        className="p-3 rounded-xl hv-surface border border-indigo-500/40 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-indigo-400">
+                          <span className="flex items-center gap-1.5 truncate">
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{pendingEncryptedRestore.fileName}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingEncryptedRestore(null);
+                              setRestorePassword('');
+                              setRestoreErrorMsg(null);
+                            }}
+                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            {isHindi ? 'रद्द करें' : 'Cancel'}
+                          </button>
+                        </div>
+                        <div className="relative flex items-center">
+                          <input
+                            type={showRestorePassword ? 'text' : 'password'}
+                            value={restorePassword}
+                            onChange={(e) => setRestorePassword(e.target.value)}
+                            placeholder={isHindi ? 'बैकअप पासवर्ड दर्ज करें...' : 'Enter .hvbackup password...'}
+                            autoFocus
+                            className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-3 pr-8 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowRestorePassword((prev) => !prev)}
+                            className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer"
+                          >
+                            {showRestorePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={isDecryptingRestore || !restorePassword.trim()}
+                          className="w-full py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold text-xs cursor-pointer transition"
+                        >
+                          {isDecryptingRestore
+                            ? (isHindi ? 'डिक्रिप्ट हो रहा है...' : 'Decrypting...')
+                            : (isHindi ? 'डिक्रिप्ट करें और रीस्टोर करें' : 'Decrypt & Restore Backup')}
+                        </button>
+                      </form>
+                    )}
+
+                    {restoreErrorMsg && (
+                      <div className="p-2.5 rounded-xl hv-pill-rose border text-[11px] font-semibold flex items-start gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{restoreErrorMsg}</span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

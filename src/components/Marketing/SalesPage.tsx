@@ -70,6 +70,8 @@ interface SalesPageProps {
   onLaunchDemo: () => void;
   onOpenCustomerPortal?: () => void;
   isSignedInPortal?: boolean;
+  showBackToErp?: boolean;
+  onBackToErp?: () => void;
   onOpenInstallerSettings?: () => void;
   onToggleLanguage?: () => void;
   onOpenCaAuditorMode?: () => void;
@@ -126,6 +128,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   onLaunchDemo,
   onOpenCustomerPortal,
   isSignedInPortal = false,
+  showBackToErp = false,
+  onBackToErp,
   onOpenInstallerSettings,
   onToggleLanguage,
   onOpenCaAuditorMode,
@@ -614,13 +618,25 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </span>
             </button>
 
-            <button
-              onClick={onLaunchDemo}
-              className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
-            >
-              <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>{isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}</span>
-            </button>
+            {(showBackToErp || isSignedInPortal) && onBackToErp ? (
+              <button
+                type="button"
+                onClick={onBackToErp}
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
+              >
+                <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{isHindi ? 'ERP डैशबोर्ड पर वापस जाएँ' : 'Back to ERP Dashboard'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLaunchDemo}
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
+              >
+                <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -632,27 +648,27 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Mobile Quick Anchor Bar (Scrolls with Hero so sticky header stays compact) */}
-          <div className="flex lg:hidden items-center justify-center gap-4 overflow-x-auto pb-5 text-xs font-semibold text-slate-600">
-            <a href="#features" className="hover:text-indigo-600 whitespace-nowrap shrink-0">
+          <div className="flex flex-wrap lg:hidden items-center justify-center gap-x-3 gap-y-1.5 pb-5 text-xs font-semibold text-slate-600">
+            <a href="#features" className="hover:text-indigo-600 whitespace-nowrap">
               {isHindi ? 'विशेषताएँ' : 'Features'}
             </a>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#modules" className="hover:text-indigo-600 whitespace-nowrap shrink-0">
+            <a href="#modules" className="hover:text-indigo-600 whitespace-nowrap">
               {isHindi ? 'मॉड्यूल्स' : 'Modules'}
             </a>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#download" className="hover:text-indigo-600 whitespace-nowrap shrink-0">
+            <a href="#download" className="hover:text-indigo-600 whitespace-nowrap">
               {isHindi ? 'डाउनलोड' : 'Download'}
             </a>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#pricing" className="hover:text-indigo-600 whitespace-nowrap shrink-0">
+            <a href="#pricing" className="hover:text-indigo-600 whitespace-nowrap">
               {isHindi ? 'प्लान्स' : 'Pricing'}
             </a>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <button
               type="button"
               onClick={onOpenCustomerPortal || onLaunchDemo}
-              className="text-indigo-600 font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-indigo-600 font-bold whitespace-nowrap cursor-pointer"
             >
               {isHindi ? 'कस्टमर लॉगिन' : 'Customer Login'}
             </button>
@@ -706,13 +722,25 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
-              <button
-                onClick={onLaunchDemo}
-                className="w-full sm:w-auto px-5 sm:px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl font-bold text-sm sm:text-base shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
-              >
-                <Laptop className="w-4 h-4 text-indigo-600 shrink-0" />
-                <span>{isHindi ? 'लाइव डेमो चलाकर देखें' : 'Try Live Demo'}</span>
-              </button>
+              {(showBackToErp || isSignedInPortal) && onBackToErp ? (
+                <button
+                  type="button"
+                  onClick={onBackToErp}
+                  className="w-full sm:w-auto px-5 sm:px-6 py-3.5 bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-300 rounded-xl font-bold text-sm sm:text-base shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
+                >
+                  <Laptop className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'ERP डैशबोर्ड पर वापस जाएँ' : 'Back to ERP Dashboard'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onLaunchDemo}
+                  className="w-full sm:w-auto px-5 sm:px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl font-bold text-sm sm:text-base shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
+                >
+                  <Laptop className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'लाइव डेमो चलाकर देखें' : 'Try Live Demo'}</span>
+                </button>
+              )}
 
               <a
                 href="#download"

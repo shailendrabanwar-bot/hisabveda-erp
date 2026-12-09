@@ -7,6 +7,14 @@ import {
   mergeStandardChartOfAccounts,
   sanitizeLegacyBrandName,
 } from './storage';
+import {
+  BackupPasswordRequiredError,
+  decryptHvBackupEnvelope,
+  inspectHvBackupRawText,
+  isEncryptedHvBackupEnvelope,
+} from './backupCrypto';
+
+export { BackupPasswordRequiredError, inspectHvBackupRawText };
 
 export interface CaLoadedWorkspace {
   id: string;
@@ -200,6 +208,14 @@ export function parseClientBackupOrDatabaseFile(rawText: string, fileName: strin
     throw new Error(`Invalid HisabVeda file structure in "${fileName}".`);
   }
 
+  if (isEncryptedHvBackupEnvelope(parsed)) {
+    throw new BackupPasswordRequiredError(
+      parsed.passwordProtected
+        ? 'Encrypted .hvbackup file is password-protected. Please enter the password to decrypt.'
+        : 'Encrypted .hvbackup file requires async decryption loader.'
+    );
+  }
+
   // 1. Electron multi-workspace DB (`hisabveda-db.json` or `hisabveda-backup-*.json`)
   if (parsed.workspaces && typeof parsed.workspaces === 'object' && !Array.isArray(parsed.workspaces)) {
     const workspaces: CaLoadedWorkspace[] = [];
@@ -259,6 +275,30 @@ export function parseClientBackupOrDatabaseFile(rawText: string, fileName: strin
   throw new Error(
     `Unsupported file schema in "${fileName}". Expected a valid HisabVeda .hvbackup, JSON backup, or hisabveda-db.json file.`
   );
+}
+
+/**
+ * Async parser that seamlessly decrypts AES-256-GCM `.hvbackup` envelopes
+ * (`HISABVEDA_ENCRYPTED_BACKUP_V1`) while maintaining 100% backward compatibility
+ * with legacy unencrypted `.hvbackup` and `.json` backup/database files.
+ */
+export async function parseClientBackupOrDatabaseFileAsync(
+  rawText: string,
+  fileName: string,
+  password?: string
+): Promise<CaParsedClientFile> {
+  const inspection = inspectHvBackupRawText(rawText);
+  if (inspection.isEncryptedV1 && inspection.envelope) {
+    const decryptedText = await decryptHvBackupEnvelope(inspection.envelope, password);
+    const parsed = parseClientBackupOrDatabaseFile(decryptedText, fileName);
+    return {
+      ...parsed,
+      formatLabel: inspection.passwordProtected
+        ? 'HisabVeda AES-256 Encrypted Backup (Password Protected)'
+        : 'HisabVeda AES-256 Encrypted Backup (.hvbackup)',
+    };
+  }
+  return parseClientBackupOrDatabaseFile(rawText, fileName);
 }
 
 /**

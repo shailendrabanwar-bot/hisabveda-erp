@@ -23,7 +23,9 @@ import {
   ToggleRight,
   KeyRound,
   FolderArchive,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Globe2,
+  ArrowUpRight
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { BusinessType, UserRole } from '../types';
@@ -70,6 +72,7 @@ interface SidebarProps {
   isOwner?: boolean;
   allowPayroll?: boolean;
   businessType?: BusinessType;
+  onOpenWebsite?: () => void;
 }
 
 interface MenuItem {
@@ -101,7 +104,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAdminLicenseGenerator,
   isOwner = false,
   allowPayroll = true,
-  businessType = 'GENERAL'
+  businessType = 'GENERAL',
+  onOpenWebsite
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -394,7 +398,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Drawer Header */}
             <div className="hv-sidebar-card flex items-center justify-between gap-2 p-3.5 border-b shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+                {onOpenWebsite ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenWebsite();
+                    }}
+                    className="cursor-pointer hover:opacity-90 transition rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
+                  >
+                    <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+                  </button>
+                ) : (
+                  <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+                )}
               </div>
 
               <button
@@ -488,6 +506,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Drawer Footer */}
           <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2">
+            {onOpenWebsite && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenWebsite();
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Globe2 className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              </button>
+            )}
             {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
               <button
                 type="button"
@@ -592,6 +626,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Desktop Footer Badge + Quick Modules Switcher */}
           <div className="hv-sidebar-card p-2.5 border-t text-[11px] text-center shrink-0 space-y-1">
+            {onOpenWebsite && (
+              <button
+                type="button"
+                onClick={onOpenWebsite}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-[11px] transition cursor-pointer mb-1"
+                title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Globe2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span>{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+                </span>
+                <ArrowUpRight className="w-3 h-3 text-sky-300 shrink-0" />
+              </button>
+            )}
             {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
               <button
                 type="button"

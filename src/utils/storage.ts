@@ -1,6 +1,7 @@
 import { Account, AccountGroup, AppData, CompanyDetails, Currency, LicenseInfo } from '../types';
 import { initialSampleData } from '../data/sampleData';
 import { createDefaultMainGodown, ensureGodowns, ensureUniqueItemBarcodes } from './inventoryBatches';
+import { encryptHvBackupPayload } from './backupCrypto';
 import {
   CLOCK_WATERMARK_STORAGE_KEY,
   getLastVerifiedServerTimeMs,
@@ -1170,14 +1171,17 @@ export function exportBackupJSON(data: AppData) {
   downloadAnchor.remove();
 }
 
-export function exportClientHvBackup(data: AppData): { fileName: string } {
+export async function exportClientHvBackup(
+  data: AppData,
+  optionalPassword?: string
+): Promise<{ fileName: string; encrypted: boolean; passwordProtected: boolean }> {
   const safeName = (data.company?.name || 'HisabVeda_Client')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 48) || 'HisabVeda_Client';
   const dateStr = new Date().toISOString().split('T')[0];
   const fileName = `${safeName}_${dateStr}.hvbackup`;
-  const envelope = {
+  const innerEnvelope = {
     format: 'HISABVEDA_HVBACKUP',
     hvbackupVersion: 1,
     exportedAt: new Date().toISOString(),
@@ -1185,7 +1189,8 @@ export function exportClientHvBackup(data: AppData): { fileName: string } {
     gstin: data.company?.gstin || '',
     data,
   };
-  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
+  const encryptedJson = await encryptHvBackupPayload(innerEnvelope, optionalPassword);
+  const blob = new Blob([encryptedJson], { type: 'application/octet-stream;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -1194,7 +1199,11 @@ export function exportClientHvBackup(data: AppData): { fileName: string } {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return { fileName };
+  return {
+    fileName,
+    encrypted: true,
+    passwordProtected: Boolean(optionalPassword && optionalPassword.trim().length > 0),
+  };
 }
 
 export interface PreImportSnapshot {

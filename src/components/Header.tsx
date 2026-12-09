@@ -110,6 +110,7 @@ interface HeaderProps {
   onOpenCaClientLoader?: () => void;
   onExitCaAuditorMode?: () => void;
   onOpenMobileMenu?: () => void;
+  onOpenWebsite?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -161,7 +162,8 @@ export const Header: React.FC<HeaderProps> = ({
   isCaAuditorMode = false,
   onOpenCaClientLoader,
   onExitCaAuditorMode,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  onOpenWebsite
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -718,9 +720,21 @@ export const Header: React.FC<HeaderProps> = ({
               <Menu className="w-4 h-4 text-indigo-500" />
             </button>
           )}
-          <div className="shrink-0 scale-90 origin-left hidden min-[390px]:block">
-            <SnaLogo size="sm" showText={false} />
-          </div>
+          {onOpenWebsite && !isCaAuditorMode ? (
+            <button
+              type="button"
+              onClick={onOpenWebsite}
+              className="shrink-0 scale-90 origin-left hidden min-[390px]:block cursor-pointer hover:opacity-90 transition rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Open Official Website (hisabveda.com)'}
+              aria-label={isHindi ? 'आधिकारिक वेबसाइट खोलें' : 'Open Official Website'}
+            >
+              <SnaLogo size="sm" showText={false} />
+            </button>
+          ) : (
+            <div className="shrink-0 scale-90 origin-left hidden min-[390px]:block">
+              <SnaLogo size="sm" showText={false} />
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1033,7 +1047,19 @@ export const Header: React.FC<HeaderProps> = ({
         
         {/* SECTION 1: BRANDING & COMPANY BADGE */}
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+          {onOpenWebsite && !isCaAuditorMode ? (
+            <button
+              type="button"
+              onClick={onOpenWebsite}
+              className="cursor-pointer hover:opacity-90 transition rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0 text-left"
+              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
+              aria-label={isHindi ? 'आधिकारिक वेबसाइट खोलें' : 'Visit Official Website'}
+            >
+              <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+            </button>
+          ) : (
+            <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+          )}
 
           <div className="h-5 w-[1px] bg-[var(--border-primary)] my-auto hidden lg:block shrink-0"></div>
 
@@ -1537,6 +1563,19 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* 3.3b OFFICIAL WEBSITE LINK (Logged-in users) */}
+          {onOpenWebsite && !isCaAuditorMode && (
+            <button
+              type="button"
+              onClick={onOpenWebsite}
+              className="hidden lg:flex items-center gap-1 text-xs hv-pill-sky px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
+              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Open Official Website (hisabveda.com)'}
+            >
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHindi ? 'वेबसाइट' : 'Official Website'}</span>
+            </button>
+          )}
+
           {/* 3.4 LANGUAGE SWITCHER */}
           <button
             onClick={onToggleHindi}
@@ -2022,6 +2061,23 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="text-[11px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
                         Alt+K
                       </span>
+                    </button>
+                  )}
+
+                  {onOpenWebsite && !isCaAuditorMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenWebsite();
+                        setShowMoreMenu(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-sky border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Globe2 className="w-4 h-4" />
+                        <span>{isHindi ? 'आधिकारिक वेबसाइट (hisabveda.com)' : 'Official Website (hisabveda.com)'}</span>
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
 
