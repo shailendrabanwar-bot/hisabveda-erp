@@ -40,7 +40,8 @@ import {
   ScanBarcode,
   Keyboard,
   ToggleRight,
-  Menu
+  Menu,
+  Lock
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
 import { TrialStatus } from '../utils/license';
