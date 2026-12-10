@@ -29,6 +29,11 @@ import { AppData, UserRole } from '../../types';
 import { normalizeUserRole } from '../../utils/rbac';
 import { verifyExternalCompanyMatch } from '../../utils/purchaseBuyerVerification';
 import {
+  getSafeCompanyDisplayName,
+  hasConfiguredCompanyProfile,
+  sanitizeCompanyNameCandidate,
+} from '../../utils/companyProfile';
+import {
   countTallyImportedRecords,
   decodeTallyXmlBuffer,
   generateSampleTallyXml,
@@ -82,6 +87,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const [importSuccessMsg, setImportSuccessMsg] = useState<string | null>(null);
   const [overrideConfirmed, setOverrideConfirmed] = useState<boolean>(false);
   const [overrideReason, setOverrideReason] = useState<string>('');
+  const [confirmCompanyNameOverwrite, setConfirmCompanyNameOverwrite] = useState<boolean>(false);
   const [confirmUndoLast, setConfirmUndoLast] = useState<boolean>(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = useState<boolean>(false);
   const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<boolean>(false);
@@ -171,6 +177,11 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     });
   }, [parsedResult, data.company]);
 
+  const hasActiveConfiguredCompany = useMemo(
+    () => hasConfiguredCompanyProfile(data.company),
+    [data.company]
+  );
+
   const isCompanyMismatchBlocked = Boolean(
     companyVerification?.status === 'MISMATCH' && !(isAdminUser && overrideConfirmed)
   );
@@ -182,6 +193,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     setImportSuccessMsg(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
+    setConfirmCompanyNameOverwrite(false);
     setPreviewTab('SUMMARY');
 
     const reader = new FileReader();
@@ -214,6 +226,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     setImportSuccessMsg(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
+    setConfirmCompanyNameOverwrite(false);
     setPreviewTab('SUMMARY');
     setRawXmlText(generateSampleTallyXml());
   };
@@ -224,6 +237,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     setImportSuccessMsg(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
+    setConfirmCompanyNameOverwrite(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -292,11 +306,26 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
       );
     }
 
+    const sanitizedCompanyInfo =
+      options.updateCompanyInfo && parsedResult.companyInfo
+        ? (() => {
+            const copy = { ...parsedResult.companyInfo };
+            const cleanDetectedName = sanitizeCompanyNameCandidate(copy.name);
+            if (!cleanDetectedName) {
+              delete copy.name;
+            } else if (hasActiveConfiguredCompany && !confirmCompanyNameOverwrite) {
+              delete copy.name;
+            } else {
+              copy.name = cleanDetectedName;
+            }
+            return Object.keys(copy).length > 0 ? copy : undefined;
+          })()
+        : undefined;
+
     onImportTallyData({
       fileName: fileName || 'Accounting_XML_Import.xml',
-      ...(options.updateCompanyInfo && parsedResult.companyInfo
-        ? { companyInfo: parsedResult.companyInfo }
-        : {}),
+      ...(sanitizedCompanyInfo ? { companyInfo: sanitizedCompanyInfo } : {}),
+      confirmCompanyNameOverwrite: Boolean(confirmCompanyNameOverwrite),
       ...(parsedResult.accountGroups?.length ? { accountGroups: parsedResult.accountGroups } : {}),
       accounts: parsedResult.accounts,
       parties: parsedResult.parties,
@@ -333,6 +362,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     setFileName('');
     setOverrideConfirmed(false);
     setOverrideReason('');
+    setConfirmCompanyNameOverwrite(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -1304,21 +1334,51 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
                   )}
                 </p>
                 {parsedResult.companyInfo && Object.keys(parsedResult.companyInfo).length > 0 ? (
-                  <ul className="space-y-1 text-[11px]">
-                    <li>Name: <strong className="text-emerald-400">{parsedResult.companyInfo.name || data.company.name}</strong></li>
-                    <li>GSTIN: <strong className="font-mono text-indigo-400">{parsedResult.companyInfo.gstin || 'Not in XML'}</strong></li>
-                    <li>PAN: <strong className="font-mono text-amber-400">{parsedResult.companyInfo.pan || 'Not in XML'}</strong></li>
-                    <li>State: <strong>{parsedResult.companyInfo.state || 'N/A'}{parsedResult.companyInfo.stateCode ? ` (${parsedResult.companyInfo.stateCode})` : ''}</strong></li>
-                    {parsedResult.companyInfo.phone && (
-                      <li>Phone: <strong className="font-mono">{parsedResult.companyInfo.phone}</strong></li>
-                    )}
-                    {parsedResult.companyInfo.email && (
-                      <li>Email: <strong className="font-mono">{parsedResult.companyInfo.email}</strong></li>
-                    )}
-                    {parsedResult.companyInfo.address && (
-                      <li>Address: <strong className="text-[var(--text-primary)]">{parsedResult.companyInfo.address}</strong></li>
-                    )}
-                  </ul>
+                  <div className="space-y-2">
+                    <ul className="space-y-1 text-[11px]">
+                      <li>
+                        Name:{' '}
+                        <strong className="text-emerald-400">
+                          {parsedResult.companyInfo.name || getSafeCompanyDisplayName(data.company)}
+                        </strong>
+                        {!parsedResult.companyInfo.name && (
+                          <span className="ml-1.5 text-[10px] text-amber-400 font-semibold">
+                            ({isHindi ? 'सक्रिय कंपनी नाम सुरक्षित रखा जाएगा' : 'Active company name preserved'})
+                          </span>
+                        )}
+                      </li>
+                      <li>GSTIN: <strong className="font-mono text-indigo-400">{parsedResult.companyInfo.gstin || 'Not in XML'}</strong></li>
+                      <li>PAN: <strong className="font-mono text-amber-400">{parsedResult.companyInfo.pan || 'Not in XML'}</strong></li>
+                      <li>State: <strong>{parsedResult.companyInfo.state || 'N/A'}{parsedResult.companyInfo.stateCode ? ` (${parsedResult.companyInfo.stateCode})` : ''}</strong></li>
+                      {parsedResult.companyInfo.phone && (
+                        <li>Phone: <strong className="font-mono">{parsedResult.companyInfo.phone}</strong></li>
+                      )}
+                      {parsedResult.companyInfo.email && (
+                        <li>Email: <strong className="font-mono">{parsedResult.companyInfo.email}</strong></li>
+                      )}
+                      {parsedResult.companyInfo.address && (
+                        <li>Address: <strong className="text-[var(--text-primary)]">{parsedResult.companyInfo.address}</strong></li>
+                      )}
+                    </ul>
+                    {options.updateCompanyInfo &&
+                      hasActiveConfiguredCompany &&
+                      parsedResult.companyInfo.name &&
+                      parsedResult.companyInfo.name.trim().toLowerCase() !== (data.company.name || '').trim().toLowerCase() && (
+                        <label className="flex items-start gap-2 hv-pill-amber border rounded-lg p-2 text-[11px] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={confirmCompanyNameOverwrite}
+                            onChange={(e) => setConfirmCompanyNameOverwrite(e.target.checked)}
+                            className="mt-0.5 accent-amber-500 rounded cursor-pointer"
+                          />
+                          <span>
+                            {isHindi
+                              ? `मौजूदा कंपनी नाम ("${getSafeCompanyDisplayName(data.company)}") को XML नाम "${parsedResult.companyInfo.name}" से बदलें (अन्यथा पुराना नाम सुरक्षित रहेगा)`
+                              : `Confirm overwriting active company name ("${getSafeCompanyDisplayName(data.company)}") with "${parsedResult.companyInfo.name}" (unchecked = keep existing name)`}
+                          </span>
+                        </label>
+                      )}
+                  </div>
                 ) : (
                   <p className="text-[11px] text-[var(--text-muted)]">
                     {isHindi

@@ -75,7 +75,11 @@ import {
   mergeDuplicateLedgersAndParties,
   pruneEmptySystemLedgers
 } from './utils/ledgerDeduplicator';
-import { TallyImportCommitPayload, TallyLastImportBatch } from './utils/tallyXmlImporter';
+import {
+  mergeTallyCompanyInfoSafely,
+  TallyImportCommitPayload,
+  TallyLastImportBatch,
+} from './utils/tallyXmlImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from './utils/multiSoftwareImporter';
 import { CaLoadedWorkspace } from './utils/caAuditorLoader';
 import {
@@ -4609,13 +4613,12 @@ export default function App() {
 
     setData(prev => {
       const mergedCompany: CompanyDetails = hasCmpUpdates
-        ? {
-            ...prev.company,
-            ...cleanPayload.companyInfo,
-            id: prev.company.id || 'cmp_1',
-            isConfigured: true,
-          }
-        : { ...prev.company, isConfigured: true };
+        ? mergeTallyCompanyInfoSafely(
+            prev.company,
+            cleanPayload.companyInfo,
+            Boolean(cleanPayload.confirmCompanyNameOverwrite)
+          )
+        : mergeTallyCompanyInfoSafely(prev.company);
       try {
         localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
       } catch {

@@ -56,6 +56,7 @@ import {
   COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
   getCompanyRegistrationLabel,
+  getSafeCompanyDisplayName,
   resolveCompanyTaxProfile,
   validateMandatoryCompanyProfile,
 } from '../../utils/companyProfile';
@@ -960,7 +961,7 @@ FOLDER CONTENTS:
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-[var(--text-primary)] text-xs">
-                              {cmp.name || (isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
+                              {getSafeCompanyDisplayName(cmp, isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
                             </span>
                             {isActive && (
                               <span className="px-2 py-0.5 rounded-full hv-pill-emerald border text-[10px] font-bold">

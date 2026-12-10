@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { AppData, Account, BankStatementLine, Voucher, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import { calculateAccountBalances, getFinancialSummary, isBankAccount, isCashLedger, isCashOrBankLedger, isDateLockedByBooksLock } from '../../utils/accounting';
 import { getFinancialYearRange, isDateInFinancialYear, isStrictBankLedger } from '../../utils/fiscalYear';
 import { BankStatementImportUtility } from './BankStatementImportUtility';
@@ -1642,7 +1643,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   onClick={() => {
                     const printArea = document.getElementById('printable-brs-report');
                     if (!printArea) return;
-                    const blob = new Blob([`<!DOCTYPE html><html><head><title>BRS Report - ${data.company.name}</title><style>body{font-family:sans-serif;padding:25px;color:#0f172a;}table{width:100%;border-collapse:collapse;margin-top:15px;font-size:12px;}th,td{padding:8px;border:1px solid #cbd5e1;}.text-right{text-align:right;}.mono{font-family:monospace;}</style></head><body>${printArea.innerHTML}</body></html>`], { type: 'text/html;charset=utf-8' });
+                    const blob = new Blob([`<!DOCTYPE html><html><head><title>BRS Report - ${getSafeCompanyDisplayName(data.company)}</title><style>body{font-family:sans-serif;padding:25px;color:#0f172a;}table{width:100%;border-collapse:collapse;margin-top:15px;font-size:12px;}th,td{padding:8px;border:1px solid #cbd5e1;}.text-right{text-align:right;}.mono{font-family:monospace;}</style></head><body>${printArea.innerHTML}</body></html>`], { type: 'text/html;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
@@ -1670,7 +1671,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                           : 'A4',
                       orientation: brsPrintConfig.printOrientation,
                       marginMode: brsPrintConfig.printMargins,
-                      title: `BRS Report - ${data.company.name}`
+                      title: `BRS Report - ${getSafeCompanyDisplayName(data.company)}`
                     })
                   }
                   className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-md transition cursor-pointer"
@@ -1704,9 +1705,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
           {/* Report Header */}
           <div className="text-center border-b pb-4">
             {brsPrintConfig.showCompanyLogoOnPrint && data.company.logoUrl && (
-              <img src={data.company.logoUrl} alt={data.company.name} className="max-h-12 mx-auto mb-2 object-contain" />
+              <img src={data.company.logoUrl} alt={getSafeCompanyDisplayName(data.company)} className="max-h-12 mx-auto mb-2 object-contain" />
             )}
-            <h2 className="text-xl font-extrabold uppercase tracking-wide">{data.company.name || 'Company Name'}</h2>
+            <h2 className="text-xl font-extrabold uppercase tracking-wide">{getSafeCompanyDisplayName(data.company)}</h2>
             <p className="text-xs text-slate-600">
               {formatCompanyFullAddress(data.company) || data.company.address} {data.company.gstin ? `| GSTIN: ${data.company.gstin}` : ''}
             </p>
@@ -1819,7 +1820,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     paperSize: brsPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
                     orientation: brsPrintConfig.printOrientation,
                     marginMode: brsPrintConfig.printMargins,
-                    title: `BRS Report - ${data.company.name}`
+                    title: `BRS Report - ${getSafeCompanyDisplayName(data.company)}`
                   })
                 }
                 className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs flex items-center gap-2 mx-auto transition cursor-pointer"

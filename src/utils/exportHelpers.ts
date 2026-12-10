@@ -11,6 +11,7 @@ import {
   resolveSalesInvoiceWithParty,
   resolveTransactionGstDetails,
 } from './gstAuditEngine';
+import { getSafeCompanyDisplayName } from './companyProfile';
 
 // Helper to sanitize CSV field
 function escapeCsvCell(cell: string | number | undefined | null): string {
@@ -244,7 +245,7 @@ export function exportInventoryValuationCSV(data: AppData, method: ValuationMeth
 export function exportAllDataCSV(data: AppData) {
   let combined = `--- COMPANY DETAILS ---\n`;
   combined += `Name,GSTIN,Email,Phone,State,Bank\n`;
-  combined += `${escapeCsvCell(data.company.name)},${escapeCsvCell(data.company.gstin)},${escapeCsvCell(data.company.email)},${escapeCsvCell(data.company.phone)},${escapeCsvCell(data.company.state)},${escapeCsvCell(data.company.bankName)}\n\n`;
+  combined += `${escapeCsvCell(getSafeCompanyDisplayName(data.company))},${escapeCsvCell(data.company.gstin)},${escapeCsvCell(data.company.email)},${escapeCsvCell(data.company.phone)},${escapeCsvCell(data.company.state)},${escapeCsvCell(data.company.bankName)}\n\n`;
 
   combined += `--- SALES INVOICES ---\n`;
   combined += `Invoice No,Date,Party,GSTIN,Grand Total,Status\n`;
@@ -269,11 +270,12 @@ export function exportFinancialReportPDF(data: AppData) {
   const totalReceived = data.invoices.reduce((sum, inv) => sum + inv.amountPaid, 0);
   const totalOutstanding = totalSales - totalReceived;
 
+  const safeCompanyName = getSafeCompanyDisplayName(data.company);
   const html = `
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Financial Report - ${data.company.name}</title>
+        <title>Financial Report - ${escapePrintHtml(safeCompanyName)}</title>
         <style>
           body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; margin: 20px; color: #1e293b; background: #fff; }
           .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -307,7 +309,7 @@ export function exportFinancialReportPDF(data: AppData) {
 
         <div class="header">
           <div>
-            <h1 class="company-title">${escapePrintHtml(data.company.name)}</h1>
+            <h1 class="company-title">${escapePrintHtml(safeCompanyName)}</h1>
             <div class="subtitle">${escapePrintHtml(formatCompanyFullAddress(data.company) || data.company.address || 'Financial Record Statement')}</div>
             ${formatCompanyContactLine(data.company, ' | ') ? `<div class="subtitle">${escapePrintHtml(formatCompanyContactLine(data.company, ' | '))}</div>` : ''}
             <div class="subtitle">GSTIN: ${escapePrintHtml(data.company.gstin || 'N/A')} | PAN: ${escapePrintHtml(data.company.pan || 'N/A')}</div>
@@ -393,7 +395,7 @@ export function exportFinancialReportPDF(data: AppData) {
         </section>
 
         <div class="footer">
-          Generated automatically by ${data.company.name} ERP System on ${new Date().toLocaleString()}
+          Generated automatically by ${escapePrintHtml(safeCompanyName)} ERP System on ${new Date().toLocaleString()}
         </div>
 
         <script>
@@ -408,8 +410,8 @@ export function exportFinancialReportPDF(data: AppData) {
   `;
 
   printHtmlDocument(html, {
-    title: `Financial Report - ${data.company.name}`,
-    filename: `${data.company.name.replace(/[^a-zA-Z0-9]/g, '_')}_Financial_Report`
+    title: `Financial Report - ${safeCompanyName}`,
+    filename: `${safeCompanyName.replace(/[^a-zA-Z0-9]/g, '_')}_Financial_Report`
   });
 }
 

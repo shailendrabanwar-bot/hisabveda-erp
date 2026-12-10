@@ -9,7 +9,7 @@ import {
   getPaperWidthClass,
   getPrintCopyBadgeText,
 } from '../Common/PrintConfigPanel';
-import { getInvoicePrintHeaderInfo, resolveCompanyTaxProfile } from '../../utils/companyProfile';
+import { getInvoicePrintHeaderInfo, getSafeCompanyDisplayName, resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { buildUpiPaymentUri } from '../../utils/erpSmartHelpers';
 import { numberToIndianWords } from '../../utils/numberToWords';
 import {
@@ -54,7 +54,7 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
   const balancePayable = Math.max(0, r2(grandTotal - amountPaid));
   const qrPayableAmount = showAdvanceDetails && amountPaid > 0 ? balancePayable : grandTotal;
   const invoiceNumber = invoice?.invoiceNumber || 'INV-000';
-  const companyDisplayName = (company.name || '').trim() || 'Company';
+  const companyDisplayName = getSafeCompanyDisplayName(company, 'Company');
 
   const upiPaymentUrl = bankInfo.hasUpiId
     ? buildUpiPaymentUri({

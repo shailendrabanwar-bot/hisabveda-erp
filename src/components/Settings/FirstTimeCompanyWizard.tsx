@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { AppData, BusinessType, CompanyDetails, CompanyGstRegistrationType } from '../../types';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
-import { validateMandatoryCompanyProfile } from '../../utils/companyProfile';
+import { sanitizeCompanyNameCandidate, validateMandatoryCompanyProfile } from '../../utils/companyProfile';
 import { TallyXmlImporter } from './TallyXmlImporter';
 import { TallyImportCommitPayload } from '../../utils/tallyXmlImporter';
 
@@ -163,11 +163,13 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   };
 
   const handleTallyCommitted = (payload: TallyImportCommitPayload) => {
+    const safeXmlCompanyName = sanitizeCompanyNameCandidate(payload.companyInfo?.name);
+    const safeTypedName = sanitizeCompanyNameCandidate(name);
     onImportTallyData({
       ...payload,
       companyInfo: {
         ...(payload.companyInfo || {}),
-        name: payload.companyInfo?.name || name.trim() || 'Imported Company',
+        name: safeXmlCompanyName || safeTypedName || 'Imported Company',
         phone: payload.companyInfo?.phone || phone.trim(),
         alternatePhone: payload.companyInfo?.alternatePhone || alternatePhone.trim(),
         whatsappNumber: payload.companyInfo?.whatsappNumber || whatsappNumber.trim(),

@@ -48,6 +48,7 @@ import { printFinancialStatementReport } from '../../utils/printReport';
 import { FinancialPrintModal } from './FinancialPrintModal';
 import { FinancialDetailModal, FinancialDetailPayload, FinancialGroupLedgerRow } from './FinancialDetailModal';
 import { LedgerDrilldownModal } from './LedgerDrilldownModal';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
   buildPrimaryGroupHierarchy,
   buildSubGroupHierarchy,
@@ -933,7 +934,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${(data.company.name || 'Company').replace(/\s+/g, '_')}_${activeReport}_${granularity}_Breakdown.csv`;
+    link.download = `${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}_${activeReport}_${granularity}_Breakdown.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1653,7 +1654,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       {activeReport === 'TRADING_PL' && (
         <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-6 shadow-xl space-y-6">
           <div className="text-center border-b border-[var(--border-primary)] pb-4">
-            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{data.company.name}</h2>
+            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
             <h3 className="text-xs md:text-sm font-bold text-indigo-500 uppercase tracking-wider mt-1">
               Trading and Profit & Loss Account (व्यापारिक तथा लाभ व हानि खाता)
             </h3>
@@ -2066,7 +2067,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       {activeReport === 'BS' && (
         <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-6 shadow-xl space-y-6">
           <div className="text-center border-b border-[var(--border-primary)] pb-4">
-            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{data.company.name}</h2>
+            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
             <h3 className="text-xs md:text-sm font-bold text-indigo-500 uppercase tracking-wider mt-1">
               Balance Sheet Statement (तुलन पत्र / संपत्ति एवं दायित्व)
             </h3>
@@ -2364,7 +2365,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         return (
         <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 shadow-xl gap-3.5 md:overflow-hidden">
           <div className="shrink-0 text-center border-b border-[var(--border-primary)] pb-3">
-            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{data.company.name}</h2>
+            <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
             <h3 className="text-xs md:text-sm font-bold text-indigo-500 uppercase tracking-wider mt-0.5">
               Standard Trial Balance Statement (तलपट / ट्रायल बैलेंस)
             </h3>
@@ -2932,7 +2933,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-6 shadow-xl space-y-6">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-[var(--border-primary)] pb-4">
             <div>
-              <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{data.company.name}</h2>
+              <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
               <h3 className="text-xs md:text-sm font-bold text-amber-500 uppercase tracking-wider mt-0.5 flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-amber-500" />
                 <span>Schedule III / Schedule IV Disclosures (Income Tax Return & Companies Act)</span>
@@ -2964,7 +2965,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   const encodedUri = encodeURI(csvContent);
                   const link = document.createElement("a");
                   link.setAttribute("href", encodedUri);
-                  link.setAttribute("download", `Schedule_III_IV_Trial_Balance_${data.company.name.replace(/\s+/g, '_')}.csv`);
+                  link.setAttribute("download", `Schedule_III_IV_Trial_Balance_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`);
                   document.body.appendChild(link);
                   link.click();
                   link.remove();
@@ -3129,7 +3130,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                               {activeReportTitle}
                             </h2>
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 truncate max-w-[260px]">
-                              {data.company.name}
+                              {getSafeCompanyDisplayName(data.company)}
                             </span>
                             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 whitespace-nowrap">
                               {statementPeriodLabel}

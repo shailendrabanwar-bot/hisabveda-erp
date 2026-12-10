@@ -42,6 +42,7 @@ import { exportElementToPdf } from '../../utils/pdfExport';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import { getFinancialYearRange } from '../../utils/fiscalYear';
 import { PrintConfigPanel, getPaperWidthClass } from '../Common/PrintConfigPanel';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface FinancialPrintModalProps {
   data: AppData;
@@ -501,7 +502,8 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
       return;
     }
 
-    const cleanCompName = (company.name || 'Company').replace(/[^a-zA-Z0-9]/g, '_');
+    const safeCompanyName = getSafeCompanyDisplayName(company, 'Company');
+    const cleanCompName = safeCompanyName.replace(/[^a-zA-Z0-9]/g, '_');
     const paperTag =
       printConfig.defaultPaperSize === 'A5'
         ? 'A5'
@@ -543,11 +545,12 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
         : printConfig.defaultPaperSize === 'Letter'
         ? 'Letter'
         : 'A4';
+    const safeCompanyName = getSafeCompanyDisplayName(company);
     printDomElement('printable-financial-statement', {
       paperSize: paperTag,
       orientation,
       marginMode: printConfig.printMargins,
-      title: `${getReportTitle()} - ${company.name}`
+      title: `${getReportTitle()} - ${safeCompanyName}`
     });
   };
 
@@ -555,12 +558,13 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
   const handleDownloadHtml = () => {
     const printArea = document.getElementById('printable-financial-statement');
     if (!printArea) return;
+    const safeCompanyName = getSafeCompanyDisplayName(company);
 
     const fullHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${getReportTitle()} - ${company.name}</title>
+  <title>${getReportTitle()} - ${safeCompanyName}</title>
   <style>
     @page { size: A4 ${orientation}; margin: 12mm 10mm; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; padding: 25px; color: #0f172a; background: #ffffff; line-height: 1.4; }
@@ -584,7 +588,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${currentReport}_${new Date().toISOString().split('T')[0]}.html`;
+    link.download = `${getSafeCompanyDisplayName(company, 'Company').replace(/[^a-zA-Z0-9]/g, '_')}_${currentReport}_${new Date().toISOString().split('T')[0]}.html`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -653,7 +657,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${filename}_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `${getSafeCompanyDisplayName(company, 'Company').replace(/[^a-zA-Z0-9]/g, '_')}_${filename}_${new Date().toISOString().split('T')[0]}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -995,18 +999,18 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                     company.logoUrl ? (
                       <img 
                         src={company.logoUrl} 
-                        alt={company.name} 
+                        alt={getSafeCompanyDisplayName(company)} 
                         className="max-h-12 max-w-[130px] object-contain rounded"
                       />
                     ) : (
                       <div className="w-11 h-11 rounded-lg bg-indigo-900 text-white flex items-center justify-center font-black text-sm tracking-wider shadow">
-                        {company.name.slice(0, 2).toUpperCase()}
+                        {getSafeCompanyDisplayName(company, 'HV').slice(0, 2).toUpperCase()}
                       </div>
                     )
                   )}
                   <div>
                     <h1 className="text-lg font-black text-indigo-950 uppercase tracking-tight leading-tight">
-                      {company.name}
+                      {getSafeCompanyDisplayName(company)}
                     </h1>
                     <p className="text-[10px] text-slate-600 font-medium">
                       {formatCompanyFullAddress(company) || company.address}
@@ -1389,7 +1393,7 @@ export const FinancialPrintModal: React.FC<FinancialPrintModalProps> = ({
                   </div>
                   <div className="text-center w-52">
                     <div className="w-full border-b border-slate-400 mb-1.5 h-8"></div>
-                    <span className="font-bold text-slate-900 block">For {company.name}</span>
+                    <span className="font-bold text-slate-900 block">For {getSafeCompanyDisplayName(company)}</span>
                     <span className="text-[9.5px] text-slate-500">Authorized Signatory & Seal</span>
                   </div>
                 </div>

@@ -20,6 +20,7 @@ import { loadAppConfig } from './appConfig';
 import { getFinancialYearRange } from './fiscalYear';
 import { exportElementToPdf, PdfPaperSize, PdfMarginMode } from './pdfExport';
 import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from './invoicePrintHelpers';
+import { getSafeCompanyDisplayName } from './companyProfile';
 
 export interface PrintDomOptions {
   paperSize?: PdfPaperSize;
@@ -479,7 +480,7 @@ export function printPartyLedger(party: PartyMaster, data: AppData, isHindi: boo
           <div style="display: flex; align-items: center; gap: 15px;">
             ${company.logoUrl ? `<img src="${company.logoUrl}" alt="Logo" style="max-height: 60px; max-width: 140px; object-fit: contain; border-radius: 4px;" />` : ''}
             <div>
-              <h1 class="company-title">${escapePrintHtml(company.name)}</h1>
+              <h1 class="company-title">${escapePrintHtml(getSafeCompanyDisplayName(company))}</h1>
               <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')}${formatCompanyContactLine(company, ' | ') ? ` | ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
               <div class="company-sub"><b>GSTIN:</b> ${escapePrintHtml(company.gstin || 'N/A')} ${company.pan ? `| <b>PAN:</b> ${escapePrintHtml(company.pan)}` : ''}</div>
             </div>
@@ -548,7 +549,7 @@ export function printPartyLedger(party: PartyMaster, data: AppData, isHindi: boo
 
         <div class="footer">
           <span>Printed from Hisabveda ERP Platform</span>
-          <span><b>For ${company.name}</b><br/><br/><br/><b>Authorized Signatory & Stamp</b></span>
+          <span><b>For ${escapePrintHtml(getSafeCompanyDisplayName(company))}</b><br/><br/><br/><b>Authorized Signatory & Stamp</b></span>
         </div>
 
         <script>
@@ -664,7 +665,7 @@ export function printStockLedger(item: ItemMaster, data: AppData, isHindi: boole
       <body>
         <div class="header">
           <div>
-            <h1 class="company-title">${escapePrintHtml(company.name)}</h1>
+            <h1 class="company-title">${escapePrintHtml(getSafeCompanyDisplayName(company))}</h1>
             <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} | GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}${formatCompanyContactLine(company, ' | ') ? ` | ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
             <div class="report-title">${isHindi ? 'स्टॉक रजिस्टर रिपोर्ट (Stock Movement Ledger)' : 'Stock Item Movement Register'}</div>
           </div>
@@ -814,7 +815,7 @@ export function printAccountLedgerCustom(
       <body>
         <div class="header">
           <div>
-            <h1 class="company-title">${escapePrintHtml(company.name)}</h1>
+            <h1 class="company-title">${escapePrintHtml(getSafeCompanyDisplayName(company))}</h1>
             <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} | GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}${formatCompanyContactLine(company, ' | ') ? ` | ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
             <div class="report-title">${isHindi ? 'खाता लेज़र विवरण (Account General Ledger)' : 'General Ledger Account Statement'}</div>
             ${fromDate || toDate ? `<div style="font-size: 11px; color: #0284c7; margin-top: 4px; font-weight: bold;">Period: ${fromDate || 'Beginning'} to ${toDate || 'Present'}</div>` : ''}
@@ -1376,7 +1377,7 @@ export function printFinancialStatementReport(
     <html>
       <head>
         <meta charset="UTF-8" />
-        <title>${reportTitle} - ${company.name}</title>
+        <title>${reportTitle} - ${escapePrintHtml(getSafeCompanyDisplayName(company))}</title>
         <style>
           @page {
             size: A4 portrait;
@@ -1518,7 +1519,7 @@ export function printFinancialStatementReport(
           <div style="display: flex; align-items: center; gap: 14px;">
             ${company.logoUrl ? `<img src="${company.logoUrl}" alt="Logo" style="max-height: 55px; max-width: 130px; object-fit: contain; border-radius: 4px;" />` : ''}
             <div>
-              <h1 class="company-title">${escapePrintHtml(company.name)}</h1>
+              <h1 class="company-title">${escapePrintHtml(getSafeCompanyDisplayName(company))}</h1>
               <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')}${formatCompanyContactLine(company, ' | ') ? ` | ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
               <div class="company-sub"><b>GSTIN:</b> ${escapePrintHtml(company.gstin || 'URP')} ${company.pan ? `| <b>PAN:</b> ${escapePrintHtml(company.pan)}` : ''}</div>
             </div>
@@ -1544,7 +1545,7 @@ export function printFinancialStatementReport(
           </div>
           <div class="sig-box">
             <div class="sig-line"></div>
-            <span><b>For ${company.name}</b><br/>Authorized Signatory</span>
+            <span><b>For ${escapePrintHtml(getSafeCompanyDisplayName(company))}</b><br/>Authorized Signatory</span>
           </div>
         </div>
       </body>
@@ -1594,7 +1595,7 @@ export function printBrsReport(
       </head>
       <body>
         <div class="header">
-          <h1 class="company-title">${escapePrintHtml(company.name)}</h1>
+          <h1 class="company-title">${escapePrintHtml(getSafeCompanyDisplayName(company))}</h1>
           <div class="company-sub">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} | GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}${formatCompanyContactLine(company, ' | ') ? ` | ${escapePrintHtml(formatCompanyContactLine(company, ' | '))}` : ''}</div>
           <div class="report-title">${isHindi ? 'बैंक समाधान विवरण (Bank Reconciliation Statement)' : 'BANK RECONCILIATION STATEMENT (BRS)'}</div>
           <div class="meta">Bank Account: <b>${selectedBank?.name || 'Bank A/c'}</b> (${selectedBank?.accountNumber ? `A/c: ${selectedBank.accountNumber}` : `Code: ${selectedBank?.code}`}) | As on: <b>${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</b></div>
@@ -1652,7 +1653,7 @@ export function printBrsReport(
           </div>
           <div class="sig-box">
             <div class="sig-line"></div>
-            <span><b>For ${company.name}</b><br/>Official Seal & Stamp</span>
+            <span><b>For ${escapePrintHtml(getSafeCompanyDisplayName(company))}</b><br/>Official Seal & Stamp</span>
           </div>
         </div>
       </body>
@@ -1717,7 +1718,7 @@ export function printInventoryValuationReport(
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Inventory Valuation Statement - ${company.name}</title>
+        <title>Inventory Valuation Statement - ${escapePrintHtml(getSafeCompanyDisplayName(company))}</title>
         <style>
           @page { size: A4 landscape; margin: 12mm 10mm; }
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 11px; color: #0f172a; line-height: 1.4; }
@@ -1741,7 +1742,7 @@ export function printInventoryValuationReport(
       </head>
       <body>
         <div class="header">
-          <div class="company-name">${escapePrintHtml(company.name)}</div>
+          <div class="company-name">${escapePrintHtml(getSafeCompanyDisplayName(company))}</div>
           <div class="company-details">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} • GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}${formatCompanyContactLine(company, ' • ') ? ` • ${escapePrintHtml(formatCompanyContactLine(company, ' • '))}` : ''}</div>
           <div class="report-title">${isHindi ? 'इन्वेंटरी स्टॉक मूल्यांकन विवरण' : 'INVENTORY VALUATION & STOCK SUMMARY STATEMENT'}</div>
           <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
@@ -1818,7 +1819,7 @@ export function printInventoryValuationReport(
           </div>
           <div class="sig-box">
             <div class="sig-line"></div>
-            <span><b>For ${company.name}</b><br/>Authorized Signatory</span>
+            <span><b>For ${escapePrintHtml(getSafeCompanyDisplayName(company))}</b><br/>Authorized Signatory</span>
           </div>
         </div>
       </body>

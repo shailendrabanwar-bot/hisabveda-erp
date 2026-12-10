@@ -32,6 +32,7 @@ import {
   COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
   getCompanyRegistrationLabel,
+  getSafeCompanyDisplayName,
   resolveCompanyTaxProfile,
   validateMandatoryCompanyProfile,
 } from '../../utils/companyProfile';
@@ -468,7 +469,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="font-bold text-[var(--text-primary)] text-sm">
-                            {cmp.name || (isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
+                            {getSafeCompanyDisplayName(cmp, isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
                           </h4>
                           {isActive && (
                             <span className="hv-pill-emerald border text-[11px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">

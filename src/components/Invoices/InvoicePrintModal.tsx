@@ -11,6 +11,7 @@ import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatS
 import { resolveBankRemittanceInfo } from '../../utils/invoicePrintHelpers';
 import { buildWhatsAppInvoiceShareUrl } from '../../utils/enterpriseErpHelpers';
 import { InvoicePrintTemplate } from './InvoicePrintTemplate';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface InvoicePrintModalProps {
   invoice: SalesInvoice;
@@ -116,14 +117,15 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   };
 
   const handleShareEmail = () => {
-    const subject = encodeURIComponent(`Tax Invoice ${invoice.invoiceNumber} - ${company.name}`);
+    const safeCompanyName = getSafeCompanyDisplayName(company);
+    const subject = encodeURIComponent(`Tax Invoice ${invoice.invoiceNumber} - ${safeCompanyName}`);
     const itemsSummary = invoice.items
       .map((item, i) => `${i + 1}. ${item.itemName} (Qty: ${item.quantity} ${item.unit}) - ${formatCurrency(item.totalAmount, currency)}`)
       .join('\n');
 
     const bodyText =
       `Dear ${invoice.partyName},\n\n` +
-      `Greetings from ${company.name}.\n\n` +
+      `Greetings from ${safeCompanyName}.\n\n` +
       `Please find the invoice summary for Tax Invoice ${invoice.invoiceNumber}:\n\n` +
       `--------------------------------------------------\n` +
       `Invoice Number : ${invoice.invoiceNumber}\n` +
@@ -141,14 +143,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
       `Payment Status : ${invoice.status}\n` +
       `--------------------------------------------------\n\n` +
       `Bank Remittance Details:\n` +
-      `A/c Holder: ${company.accountHolderName || company.name}\n` +
+      `A/c Holder: ${company.accountHolderName || safeCompanyName}\n` +
       `Bank Name : ${company.bankName}\n` +
       `Account No: ${company.accountNumber}\n` +
       `IFSC Code : ${company.ifscCode}${company.branch ? ` (${company.branch})` : ''}\n` +
       (hasUpiId ? `UPI ID    : ${upiId}\n` : '') +
       `\nThank you for your business.\n\n` +
       `Best regards,\n` +
-      `${company.name}\n` +
+      `${safeCompanyName}\n` +
       (formatCompanyFullAddress(company) ? `${formatCompanyFullAddress(company)}\n` : '') +
       (formatCompanyContactLine(company, ' | ') || `Phone: ${company.phone || ''} | Email: ${company.email || ''}`);
 

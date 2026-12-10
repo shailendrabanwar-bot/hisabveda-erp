@@ -563,6 +563,7 @@ export type BusinessType = 'GENERAL' | 'RESTAURANT';
 export interface CompanyDetails {
   id?: string;
   name: string;
+  tradeName?: string;
   tagline: string;
   gstin: string;
   pan: string;

@@ -7,6 +7,72 @@ import {
 } from '../types';
 import { INDIAN_STATE_CODES, validateGSTIN } from './gstin';
 
+export const COMPANY_UUID_GUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const DEFAULT_GUID_FALLBACK_COMPANY_NAME = 'My Business (Update Name in Settings)';
+
+export function isUuidOrGuidCompanyName(value?: string | null): boolean {
+  if (!value) return false;
+  const trimmed = String(value).trim();
+  if (!trimmed) return false;
+  const unwrapped =
+    trimmed.startsWith('{') && trimmed.endsWith('}')
+      ? trimmed.slice(1, -1).trim()
+      : trimmed;
+  return COMPANY_UUID_GUID_REGEX.test(unwrapped);
+}
+
+export function sanitizeCompanyNameCandidate(value?: string | null): string {
+  const cleaned = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || isUuidOrGuidCompanyName(cleaned)) return '';
+  return cleaned;
+}
+
+export function hasConfiguredCompanyProfile(company?: Partial<CompanyDetails> | null): boolean {
+  if (!company) return false;
+  const cleanName = sanitizeCompanyNameCandidate(company.name);
+  if (!cleanName) return false;
+  const lowName = cleanName.toLowerCase();
+  if (
+    lowName === 'my business' ||
+    lowName === 'my business (update name in settings)' ||
+    lowName === 'company' ||
+    lowName === 'setup company'
+  ) {
+    return false;
+  }
+  if (company.isConfigured === true) return true;
+  if (
+    Boolean((company.gstin || '').trim()) ||
+    Boolean((company.address || '').trim()) ||
+    Boolean((company.phone || '').trim()) ||
+    Boolean((company.pan || '').trim()) ||
+    Boolean((company.tradeName || '').trim())
+  ) {
+    return true;
+  }
+  return cleanName.length >= 2;
+}
+
+export function getSafeCompanyDisplayName(
+  company?: Partial<CompanyDetails> | null,
+  emptyFallback = DEFAULT_GUID_FALLBACK_COMPANY_NAME
+): string {
+  const rawName = String(company?.name || '').trim();
+  const rawTradeName = String(company?.tradeName || '').trim();
+  const safeTradeName = rawTradeName && !isUuidOrGuidCompanyName(rawTradeName) ? rawTradeName : '';
+
+  if (rawName) {
+    if (!isUuidOrGuidCompanyName(rawName)) {
+      return rawName;
+    }
+    return safeTradeName || DEFAULT_GUID_FALLBACK_COMPANY_NAME;
+  }
+
+  return safeTradeName || emptyFallback;
+}
+
 export interface CountryPreset {
   country: string;
   currency: Currency;
@@ -360,6 +426,13 @@ export function validateMandatoryCompanyProfile(
     return fail(
       'Company Legal Name is mandatory (minimum 2 characters).',
       'कंपनी का कानूनी नाम (Company Legal Name) अनिवार्य है (कम से कम 2 अक्षर)।'
+    );
+  }
+
+  if (isUuidOrGuidCompanyName(cleanName)) {
+    return fail(
+      'Company Legal Name cannot be a Tally GUID / UUID code. Please enter your actual business name.',
+      'कंपनी का कानूनी नाम कोई GUID / UUID कोड नहीं हो सकता। कृपया अपना वास्तविक व्यापार नाम दर्ज करें।'
     );
   }
 

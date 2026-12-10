@@ -9,6 +9,7 @@ import {
   isNonCurrentLiabilityLedger,
   resolveBalanceSheetSide,
 } from './accounting';
+import { getSafeCompanyDisplayName } from './companyProfile';
 
 export interface AccountingAmounts {
   openingDr: number;
@@ -563,7 +564,8 @@ export function exportFinancialStatementExcel(params: {
 
   const partyMap = computePartyTreeSummaries(data);
   const wb = XLSX.utils.book_new();
-  const safeName = (data.company.name || 'Company').replace(/[^a-zA-Z0-9]/g, '_');
+  const safeCompanyDisplayName = getSafeCompanyDisplayName(data.company);
+  const safeName = (getSafeCompanyDisplayName(data.company, 'Company')).replace(/[^a-zA-Z0-9]/g, '_');
 
   const flattenTreeToSheetRows = (
     primaryGroups: HierarchyPrimaryGroupNode[],
@@ -673,7 +675,7 @@ export function exportFinancialStatementExcel(params: {
     const liabEqGroups = buildPrimaryGroupHierarchy(liabEqAccs, data, balancesMap, partyMap, { balanceSheetMode: true });
 
     const bsRows: any[][] = [
-      [`${data.company.name} — Balance Sheet Statement (Tally Hierarchy)`],
+      [`${safeCompanyDisplayName} — Balance Sheet Statement (Tally Hierarchy)`],
       [`Period: ${periodLabel} | Currency: ${data.company.currency || 'INR'}`],
       [],
       treeHeaders,
@@ -771,7 +773,7 @@ export function exportFinancialStatementExcel(params: {
     const plGroups = buildPrimaryGroupHierarchy(revAndExpAccs, data, balancesMap, partyMap);
 
     const rows: any[][] = [
-      [`${data.company.name} — Trading & Profit & Loss Statement`],
+      [`${safeCompanyDisplayName} — Trading & Profit & Loss Statement`],
       [`Period: ${periodLabel} | Currency: ${data.company.currency || 'INR'}`],
       [],
       treeHeaders,
@@ -885,7 +887,7 @@ export function exportFinancialStatementExcel(params: {
   };
 
   const tbRows: any[][] = [
-    [`${data.company.name} — ${reportType === 'SCH34' ? 'Schedule III / IV' : 'Trial Balance Statement'}`],
+    [`${safeCompanyDisplayName} — ${reportType === 'SCH34' ? 'Schedule III / IV' : 'Trial Balance Statement'}`],
     [`Period: ${periodLabel} | Currency: ${data.company.currency || 'INR'}`],
     [],
     tbHeaders,

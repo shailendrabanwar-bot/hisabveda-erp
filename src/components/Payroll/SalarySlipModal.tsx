@@ -11,6 +11,7 @@ import {
   getPaperPaddingClass,
   getPaperWidthClass
 } from '../Common/PrintConfigPanel';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 const formatSalaryMonth = (rawMonth: string) => {
   if (!rawMonth) return { display: 'N/A', eng: 'N/A', hindi: 'N/A' };
@@ -227,7 +228,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                   company.logoUrl ? (
                     <img
                       src={company.logoUrl}
-                      alt={company.name}
+                      alt={getSafeCompanyDisplayName(company)}
                       className="max-h-16 max-w-[160px] object-contain rounded"
                     />
                   ) : (
@@ -235,7 +236,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                   )
                 )}
                 <div>
-                  <h1 className="text-xl font-extrabold text-indigo-950 tracking-tight">{company.name}</h1>
+                  <h1 className="text-xl font-extrabold text-indigo-950 tracking-tight">{getSafeCompanyDisplayName(company)}</h1>
                   <p className="text-slate-600 text-[11px] font-medium max-w-md mt-1">
                     {formatCompanyFullAddress(company) || company.address}
                   </p>

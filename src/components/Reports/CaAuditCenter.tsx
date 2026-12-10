@@ -23,6 +23,7 @@ import {
 } from '../../utils/fiscalYear';
 import { auditBooksZeroDifference } from '../../utils/accounting';
 import { formatCurrency } from '../../utils/storage';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
   AuditWorkbookEntry,
   buildCaAuditPackZip,
@@ -263,7 +264,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
               </span>
             </h1>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              {periodData.company.name} · GSTIN: {periodData.company.gstin || 'Unregistered'} ·{' '}
+              {getSafeCompanyDisplayName(periodData.company)} · GSTIN: {periodData.company.gstin || 'Unregistered'} ·{' '}
               <span className="font-mono">{resolved.periodLabel}</span>
             </p>
           </div>

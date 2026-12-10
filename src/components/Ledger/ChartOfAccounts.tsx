@@ -33,6 +33,7 @@ import {
 } from '../../utils/ledgerDeduplicator';
 import { printHtmlDocument } from '../../utils/printReport';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface ChartOfAccountsProps {
   data: AppData;
@@ -370,7 +371,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Chart of Accounts (${isCondensedPrint ? 'Condensed' : 'Detailed'}) - ${data.company.name}</title>
+          <title>Chart of Accounts (${isCondensedPrint ? 'Condensed' : 'Detailed'}) - ${getSafeCompanyDisplayName(data.company)}</title>
           <style>
             body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 25px; color: #0f172a; font-size: 11px; }
             .header { border-bottom: 2px solid #334155; padding-bottom: 10px; margin-bottom: 15px; }
@@ -389,7 +390,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
         </head>
         <body>
           <div class="header">
-            <h1>${data.company.name}</h1>
+            <h1>${getSafeCompanyDisplayName(data.company)}</h1>
             <div class="sub">Chart of Accounts (${isCondensedPrint ? 'Condensed Group-Wise Summary' : 'Detailed Sub-Ledger Directory'}) | Date: ${new Date().toLocaleDateString()}</div>
           </div>
           <table>
@@ -524,7 +525,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
     wsLedgers['!cols'] = [{ wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 14 }, { wch: 24 }, { wch: 24 }, { wch: 20 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, wsLedgers, 'Ledgers_&_Parties');
 
-    const safeCompany = (data.company.name || 'Company').replace(/\s+/g, '_');
+    const safeCompany = getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_');
     XLSX.writeFile(wb, `Chart_Of_Accounts_${safeCompany}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 

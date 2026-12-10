@@ -38,6 +38,7 @@ import {
   MapPin
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
@@ -357,7 +358,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const handleExportValuationExcel = () => {
     const wb = XLSX.utils.book_new();
     const wsData: any[][] = [
-      [`Inventory Valuation Register (${valuationMethod}) - ${data.company.name}`],
+      [`Inventory Valuation Register (${valuationMethod}) - ${getSafeCompanyDisplayName(data.company)}`],
       [`Category: ${valCategoryFilter} | Currency: ${currency} | Items: ${filteredValuationRows.length}`],
       [],
       [
@@ -3874,7 +3875,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       {barcodePrintTarget && (
         <BarcodePrintModal
           target={barcodePrintTarget}
-          companyName={data.company.name}
+          companyName={getSafeCompanyDisplayName(data.company)}
           currencySymbol={currencySymbol}
           isHindi={isHindi}
           onClose={() => setBarcodePrintTarget(null)}
@@ -4245,7 +4246,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             <div className="p-4 sm:p-5 bg-white text-slate-900 text-xs overflow-y-auto" id="hv-transfer-slip-print">
               <div className="border-b-2 border-slate-800 pb-3 mb-3 flex flex-wrap justify-between gap-2">
                 <div>
-                  <div className="text-base font-black">{data.company.name}</div>
+                  <div className="text-base font-black">{getSafeCompanyDisplayName(data.company)}</div>
                   <div className="text-[11px] text-slate-600">INTER-GODOWN STOCK TRANSFER SLIP</div>
                 </div>
                 <div className="text-right font-mono">

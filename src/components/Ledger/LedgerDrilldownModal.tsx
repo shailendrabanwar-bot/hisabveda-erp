@@ -31,6 +31,7 @@ import {
   LedgerStatementRow,
 } from '../../utils/accounting';
 import { FinancialDetailModal } from './FinancialDetailModal';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface LedgerDrilldownModalProps {
   data: AppData;
@@ -485,7 +486,7 @@ export const LedgerDrilldownModal: React.FC<LedgerDrilldownModalProps> = ({
         <body>
           <div class="header">
             <div>
-              <div class="company">${escapePrintHtml(company.name)}</div>
+              <div class="company">${escapePrintHtml(getSafeCompanyDisplayName(company))}</div>
               <div>${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} | GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}</div>
               ${formatCompanyContactLine(company, ' | ') ? `<div>${escapePrintHtml(formatCompanyContactLine(company, ' | '))}</div>` : ''}
               <div class="title">ACCOUNT LEDGER STATEMENT: ${escapePrintHtml(ledgerTitle)} ${

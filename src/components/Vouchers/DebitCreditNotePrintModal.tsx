@@ -13,6 +13,7 @@ import {
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
 import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface DebitCreditNotePrintModalProps {
   note: DebitCreditNote;
@@ -258,7 +259,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
             {/* Header */}
             {isThermal ? (
               <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
-                <h1 className="text-sm font-black uppercase text-slate-900">{data.company.name}</h1>
+                <h1 className="text-sm font-black uppercase text-slate-900">{getSafeCompanyDisplayName(data.company)}</h1>
                 {formatCompanyFullAddress(data.company) && (
                   <p className="text-[10px] text-slate-700">{formatCompanyFullAddress(data.company)}</p>
                 )}
@@ -282,7 +283,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
                     data.company.logoUrl ? (
                       <img
                         src={data.company.logoUrl}
-                        alt={data.company.name}
+                        alt={getSafeCompanyDisplayName(data.company)}
                         className="max-h-14 max-w-[140px] object-contain rounded"
                       />
                     ) : (
@@ -290,7 +291,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
                     )
                   )}
                   <div>
-                    <h1 className="text-xl font-extrabold text-slate-900">{data.company.name}</h1>
+                    <h1 className="text-xl font-extrabold text-slate-900">{getSafeCompanyDisplayName(data.company)}</h1>
                     {formatCompanyFullAddress(data.company) && (
                       <p className="text-xs text-slate-600 mt-1 max-w-md">{formatCompanyFullAddress(data.company)}</p>
                     )}
@@ -452,7 +453,7 @@ export const DebitCreditNotePrintModal: React.FC<DebitCreditNotePrintModalProps>
                   <p className="border-t border-dashed border-slate-400 pt-1 font-semibold">Accepted By Party</p>
                 </div>
                 <div className="text-right">
-                  <p className="font-bold text-slate-900 mb-6">For {data.company.name}</p>
+                  <p className="font-bold text-slate-900 mb-6">For {getSafeCompanyDisplayName(data.company)}</p>
                   {data.company.signatureUrl && (
                     <img
                       src={data.company.signatureUrl}

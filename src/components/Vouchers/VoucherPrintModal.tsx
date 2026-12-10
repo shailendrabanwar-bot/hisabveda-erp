@@ -13,6 +13,7 @@ import {
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
 import { PrintFormatSelectorModal, PrintPaperSize } from '../Common/PrintFormatSelectorModal';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface VoucherPrintModalProps {
   voucher: Voucher;
@@ -240,7 +241,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                   data.company.logoUrl ? (
                     <img
                       src={data.company.logoUrl}
-                      alt={data.company.name}
+                      alt={getSafeCompanyDisplayName(data.company)}
                       className="max-h-14 max-w-[150px] object-contain rounded"
                     />
                   ) : !isThermal ? (
@@ -248,7 +249,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                   ) : null
                 )}
                 <div>
-                  <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900`}>{data.company.name}</h1>
+                  <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900`}>{getSafeCompanyDisplayName(data.company)}</h1>
                   {formatCompanyFullAddress(data.company) && (
                     <p className="text-xs text-slate-600 mt-1">{formatCompanyFullAddress(data.company)}</p>
                   )}

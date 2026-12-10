@@ -58,6 +58,7 @@ import {
   parseFYRangeToken
 } from '../utils/fiscalYear';
 import { getRolePermissions, normalizeUserRole, ROLE_METADATA, RolePermissions } from '../utils/rbac';
+import { getSafeCompanyDisplayName } from '../utils/companyProfile';
 
 export type AppTheme = 'slate' | 'navy' | 'emerald' | 'purple' | 'light';
 
@@ -752,7 +753,7 @@ export const Header: React.FC<HeaderProps> = ({
             }
           >
             <Building2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate">{data.company.name?.trim() || (isHindi ? 'कंपनी' : 'Company')}</span>
+            <span className="truncate">{getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी' : 'Company')}</span>
           </button>
 
           <div className="relative shrink-0" ref={mobileFyMenuRef}>
@@ -1081,7 +1082,7 @@ export const Header: React.FC<HeaderProps> = ({
             }
           >
             <Building2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate max-w-[115px] lg:max-w-[155px] xl:max-w-[195px]">{data.company.name?.trim() || (isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}</span>
+            <span className="truncate max-w-[115px] lg:max-w-[155px] xl:max-w-[195px]">{getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}</span>
             {rbac.canManageCompanies && <Plus className="w-3.5 h-3.5 text-emerald-500 shrink-0 group-hover:scale-110 transition" />}
           </button>
 

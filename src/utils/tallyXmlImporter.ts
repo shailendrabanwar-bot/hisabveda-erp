@@ -19,6 +19,11 @@ import {
 import { INDIAN_STATE_CODES } from './gstin';
 import { canonicalLedgerKey, findEmptyDefaultSystemLedgers } from './ledgerDeduplicator';
 import { normalizeDateISO } from './fiscalYear';
+import {
+  hasConfiguredCompanyProfile,
+  isUuidOrGuidCompanyName,
+  sanitizeCompanyNameCandidate,
+} from './companyProfile';
 
 export interface TallyImportOptions {
   skipDuplicates: boolean;
@@ -109,6 +114,7 @@ export interface TallyParsedResult {
 export interface TallyImportCommitPayload {
   fileName?: string;
   companyInfo?: Partial<CompanyDetails>;
+  confirmCompanyNameOverwrite?: boolean;
   accountGroups?: AccountGroup[];
   accounts: Account[];
   parties: PartyMaster[];
@@ -124,6 +130,47 @@ export interface TallyImportCommitPayload {
   pruneEmptyAccountIds?: string[];
   minDate?: string;
   maxDate?: string;
+}
+
+export function mergeTallyCompanyInfoSafely(
+  activeCompany: CompanyDetails,
+  incomingCompanyInfo?: Partial<CompanyDetails>,
+  confirmCompanyNameOverwrite = false
+): CompanyDetails {
+  if (!incomingCompanyInfo || Object.keys(incomingCompanyInfo).length === 0) {
+    const cleanExistingName = sanitizeCompanyNameCandidate(activeCompany.name);
+    return {
+      ...activeCompany,
+      ...(cleanExistingName ? { name: cleanExistingName } : {}),
+      isConfigured: true,
+    };
+  }
+
+  const cleanIncoming: Partial<CompanyDetails> = { ...incomingCompanyInfo };
+  const sanitizedIncomingName = sanitizeCompanyNameCandidate(cleanIncoming.name);
+  if (!sanitizedIncomingName) {
+    delete cleanIncoming.name;
+  } else {
+    cleanIncoming.name = sanitizedIncomingName;
+  }
+
+  const alreadyConfigured = hasConfiguredCompanyProfile(activeCompany);
+  if (alreadyConfigured && !confirmCompanyNameOverwrite) {
+    delete cleanIncoming.name;
+  }
+
+  const merged: CompanyDetails = {
+    ...activeCompany,
+    ...cleanIncoming,
+    id: activeCompany.id || 'cmp_1',
+    isConfigured: true,
+  };
+
+  if (isUuidOrGuidCompanyName(merged.name) && sanitizeCompanyNameCandidate(activeCompany.name)) {
+    merged.name = activeCompany.name;
+  }
+
+  return merged;
 }
 
 export interface TallyLastImportBatch {
@@ -1000,15 +1047,60 @@ export function parseTallyXmlString(
     ...requestDescEls,
   ];
 
-  const primaryCmpEl = companyEls[0];
-  let cmpName =
-    (primaryCmpEl ? getAttrOrChild(primaryCmpEl, 'NAME', ['MAILINGNAME', 'NAME', 'COMPANYNAME', 'BASICCOMPANYNAME']) : '') ||
-    getDeepTagText(remoteCmpEls, ['REMOTECMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']) ||
-    getDeepTagText(cmpInfoEls, ['CMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']) ||
-    getDeepTagText(staticVarEls, ['SVCURRENTCOMPANY', 'SVCOMPANY', 'COMPANYNAME', 'BASICCOMPANYNAME', 'MAILINGNAME']) ||
-    getDeepTagText(requestDescEls, ['SVCURRENTCOMPANY', 'COMPANYNAME']) ||
-    getDeepTagText([root], ['SVCURRENTCOMPANY', 'BASICCOMPANYNAME', 'CMPNAME']);
-  cmpName = cmpName.replace(/\s+/g, ' ').trim();
+  const rawCompanyNameCandidates: string[] = [];
+  const pushCompanyCandidates = (values: string[]) => {
+    for (const v of values) {
+      const normalized = (v || '').replace(/\s+/g, ' ').trim();
+      if (normalized) rawCompanyNameCandidates.push(normalized);
+    }
+  };
+
+  // Prioritize <COMPANY><NAME> first, then <SVCURRENTCOMPANY>, then other company tags/attributes,
+  // explicitly rejecting any UUID/GUID strings (e.g., Tally Vault / Company GUID).
+  for (const cmpEl of companyEls) {
+    pushCompanyCandidates([getFirstChildText(cmpEl, ['NAME'])]);
+    const nameListEl = getDirectChildrenByTag(cmpEl, 'NAME.LIST')[0] || getDirectChildrenByTag(cmpEl, 'LANGUAGENAME.LIST')[0];
+    if (nameListEl) {
+      pushCompanyCandidates([getFirstChildText(nameListEl, ['NAME'])]);
+    }
+  }
+  pushCompanyCandidates([
+    getDeepTagText(staticVarEls, ['SVCURRENTCOMPANY']),
+    getDeepTagText(requestDescEls, ['SVCURRENTCOMPANY']),
+    getDeepTagText([root], ['SVCURRENTCOMPANY']),
+  ]);
+  for (const cmpEl of companyEls) {
+    pushCompanyCandidates([
+      getFirstChildText(cmpEl, ['MAILINGNAME', 'COMPANYNAME', 'BASICCOMPANYNAME']),
+      cmpEl.getAttribute('NAME') || cmpEl.getAttribute('name') || '',
+    ]);
+  }
+  pushCompanyCandidates([
+    getDeepTagText(remoteCmpEls, ['REMOTECMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']),
+    getDeepTagText(cmpInfoEls, ['CMPNAME', 'COMPANYNAME', 'MAILINGNAME', 'NAME']),
+    getDeepTagText(staticVarEls, ['SVCOMPANY', 'COMPANYNAME', 'BASICCOMPANYNAME', 'MAILINGNAME']),
+    getDeepTagText(requestDescEls, ['COMPANYNAME']),
+    getDeepTagText([root], ['BASICCOMPANYNAME', 'CMPNAME']),
+  ]);
+
+  let rejectedGuidCandidate = '';
+  let cmpName = '';
+  for (const candidate of rawCompanyNameCandidates) {
+    if (isUuidOrGuidCompanyName(candidate)) {
+      if (!rejectedGuidCandidate) rejectedGuidCandidate = candidate;
+      continue;
+    }
+    const clean = sanitizeCompanyNameCandidate(candidate);
+    if (clean) {
+      cmpName = clean;
+      break;
+    }
+  }
+  if (!cmpName && rejectedGuidCandidate) {
+    warnings.push(
+      `Tally XML contained a Company GUID ("${rejectedGuidCandidate}") instead of a Company Name — GUID was rejected so your existing company name in HisabVeda is preserved.`
+    );
+  }
 
   // Check GSTIN in COMPANY descendants (e.g., GSTREGISTRATIONDETAILS.LIST -> GSTIN, TAXUNIT.LIST -> TAXREGISTRATIONNUMBER), STATICVARIABLES, or VOUCHER (<CMPGSTIN>)
   const gstCandidatesRaw: string[] = [];

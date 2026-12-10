@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTallyXmlString, TallyImportOptions } from './tallyXmlImporter';
+import { mergeTallyCompanyInfoSafely, parseTallyXmlString, TallyImportOptions } from './tallyXmlImporter';
+import {
+  DEFAULT_GUID_FALLBACK_COMPANY_NAME,
+  getSafeCompanyDisplayName,
+  isUuidOrGuidCompanyName,
+} from './companyProfile';
 import {
   auditBooksZeroDifference,
   calculateAccountBalances,
@@ -1827,6 +1832,134 @@ test('Tally XML negative stock item without CLOSINGVALUE computes signed negativ
   assert.equal(calculateClosingStock(importedData), -1200);
   assert.equal(calculateInventoryValuationReport(importedData, 'WAC').totalCostValuation, -1200);
 });
+
+test('Tally XML importer extracts real <COMPANY><NAME> instead of GUID attribute or <SVCURRENTCOMPANY> GUID', () => {
+  const xml = `
+    <ENVELOPE>
+      <HEADER>
+        <TALLYREQUEST>Import Data</TALLYREQUEST>
+      </HEADER>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDESC>
+            <STATICVARIABLES>
+              <SVCURRENTCOMPANY>e29c7052-b1a9-431f-acb3-14548b62880f</SVCURRENTCOMPANY>
+            </STATICVARIABLES>
+          </REQUESTDESC>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <COMPANY NAME="e29c7052-b1a9-431f-acb3-14548b62880f" RESERVEDNAME="">
+                <NAME>Bharat Steel Traders</NAME>
+                <GUID>e29c7052-b1a9-431f-acb3-14548b62880f</GUID>
+                <GSTREGISTRATIONNUMBER>07AABCB1234D1Z5</GSTREGISTRATIONNUMBER>
+              </COMPANY>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const baseData = makeEmptyBaseData();
+  const res = parseTallyXmlString(xml, baseData, FULL_IMPORT_OPTS);
+  assert.equal(res.success, true);
+  assert.equal(res.companyInfo.name, 'Bharat Steel Traders');
+  assert.equal(res.companyInfo.gstin, '07AABCB1234D1Z5');
+});
+
+test('Tally XML importer rejects GUID-only company identifiers, emits warning, and preserves active company name', () => {
+  const xml = `
+    <ENVELOPE>
+      <BODY>
+        <IMPORTDATA>
+          <REQUESTDESC>
+            <STATICVARIABLES>
+              <SVCURRENTCOMPANY>{e29c7052-b1a9-431f-acb3-14548b62880f}</SVCURRENTCOMPANY>
+            </STATICVARIABLES>
+          </REQUESTDESC>
+          <REQUESTDATA>
+            <TALLYMESSAGE>
+              <COMPANY NAME="e29c7052-b1a9-431f-acb3-14548b62880f">
+                <NAME>e29c7052-b1a9-431f-acb3-14548b62880f</NAME>
+                <GUID>e29c7052-b1a9-431f-acb3-14548b62880f</GUID>
+              </COMPANY>
+            </TALLYMESSAGE>
+          </REQUESTDATA>
+        </IMPORTDATA>
+      </BODY>
+    </ENVELOPE>
+  `;
+
+  const baseData = makeEmptyBaseData();
+  baseData.company.name = 'Shree Ganesh Enterprises';
+  baseData.company.isConfigured = true;
+
+  const res = parseTallyXmlString(xml, baseData, FULL_IMPORT_OPTS);
+  assert.equal(res.success, true);
+  assert.equal(res.companyInfo?.name, undefined);
+  assert.ok(res.warnings.some((w) => w.toLowerCase().includes('guid')));
+
+  const merged = mergeTallyCompanyInfoSafely(baseData.company, {
+    ...res.companyInfo,
+    name: 'e29c7052-b1a9-431f-acb3-14548b62880f',
+  });
+  assert.equal(merged.name, 'Shree Ganesh Enterprises');
+});
+
+test('mergeTallyCompanyInfoSafely preserves already-configured active company name unless explicitly confirmed', () => {
+  const baseData = makeEmptyBaseData();
+  baseData.company.name = 'Apex Traders';
+  baseData.company.isConfigured = true;
+
+  const withoutConfirm = mergeTallyCompanyInfoSafely(
+    baseData.company,
+    { name: 'Other Enterprise', city: 'Indore' },
+    false
+  );
+  assert.equal(withoutConfirm.name, 'Apex Traders');
+  assert.equal(withoutConfirm.city, 'Indore');
+
+  const withConfirm = mergeTallyCompanyInfoSafely(
+    baseData.company,
+    { name: 'Other Enterprise', city: 'Indore' },
+    true
+  );
+  assert.equal(withConfirm.name, 'Other Enterprise');
+});
+
+test('getSafeCompanyDisplayName hides UUID/GUID strings in UI and print headers', () => {
+  assert.equal(isUuidOrGuidCompanyName('e29c7052-b1a9-431f-acb3-14548b62880f'), true);
+  assert.equal(isUuidOrGuidCompanyName('{e29c7052-b1a9-431f-acb3-14548b62880f}'), true);
+  assert.equal(isUuidOrGuidCompanyName('Bharat Steel Traders'), false);
+
+  assert.equal(
+    getSafeCompanyDisplayName({
+      name: 'e29c7052-b1a9-431f-acb3-14548b62880f',
+      tradeName: 'Bharat Steel',
+    }),
+    'Bharat Steel'
+  );
+
+  assert.equal(
+    getSafeCompanyDisplayName({
+      name: 'e29c7052-b1a9-431f-acb3-14548b62880f',
+      tradeName: '',
+    }),
+    DEFAULT_GUID_FALLBACK_COMPANY_NAME
+  );
+
+  assert.equal(
+    getSafeCompanyDisplayName(
+      {
+        name: 'e29c7052-b1a9-431f-acb3-14548b62880f',
+        tradeName: '9f8e7d6c-5b4a-3210-fedc-ba9876543210',
+      },
+      'Setup Company'
+    ),
+    DEFAULT_GUID_FALLBACK_COMPANY_NAME
+  );
+});
+
 
 
 

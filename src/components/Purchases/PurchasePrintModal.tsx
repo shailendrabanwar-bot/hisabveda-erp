@@ -12,6 +12,7 @@ import {
   getPaperWidthClass,
   getPrintCopyBadgeText
 } from '../Common/PrintConfigPanel';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 
 interface PurchasePrintModalProps {
   purchase: PurchaseInvoice;
@@ -225,7 +226,7 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
                   data.company.logoUrl ? (
                     <img
                       src={data.company.logoUrl}
-                      alt={data.company.name}
+                      alt={getSafeCompanyDisplayName(data.company)}
                       className="max-h-16 max-w-[180px] object-contain rounded"
                     />
                   ) : !isThermal ? (
@@ -233,7 +234,7 @@ export const PurchasePrintModal: React.FC<PurchasePrintModalProps> = ({
                   ) : null
                 )}
                 <div>
-                  <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900 tracking-tight`}>{data.company.name}</h1>
+                  <h1 className={`${isThermal ? 'text-base' : 'text-xl'} font-extrabold text-slate-900 tracking-tight`}>{getSafeCompanyDisplayName(data.company)}</h1>
                   {formatCompanyFullAddress(data.company) && (
                     <p className="text-xs text-slate-600 mt-0.5">{formatCompanyFullAddress(data.company)}</p>
                   )}

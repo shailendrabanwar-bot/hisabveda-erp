@@ -27,6 +27,7 @@ import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../..
 import { formatCurrency } from '../../utils/storage';
 import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
   buildStockMovementSummaryMap,
   calculateAccountBalances,
@@ -308,7 +309,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
   // Helper: Print / Export PDF
   const handlePrintReport = (title: string, tableHtml: string, summaryHtml: string = '') => {
-    const compName = company.name?.trim() || 'Hisabveda ERP Workspace';
+    const compName = getSafeCompanyDisplayName(company, 'Hisabveda ERP Workspace');
     const html = `
       <!DOCTYPE html>
       <html>
@@ -2569,7 +2570,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                               {activeMisReportLabel}
                             </h2>
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 truncate max-w-[260px]">
-                              {company.name}
+                              {getSafeCompanyDisplayName(company)}
                             </span>
                             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 whitespace-nowrap">
                               {periodLabel} ({startDate || '...'} → {endDate || '...'})
