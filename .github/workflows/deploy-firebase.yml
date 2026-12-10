@@ -34,6 +34,13 @@ jobs:
           VITE_LICENSE_PUBLIC_KEY: ${{ vars.VITE_LICENSE_PUBLIC_KEY || 'k9ux0kyzL0C1lOC7QkRHxkY2ILtxX8j0FDb9NL4/VWs=' }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
           VITE_WINDOWS_INSTALLER_URL: ${{ vars.VITE_WINDOWS_INSTALLER_URL || '' }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
         run: |
           VERSION=$(node -p "require('./package.json').version" | tr -d '\r\n')
           node -e "const fs=require('fs'),v=process.argv[1]; fs.mkdirSync('public',{recursive:true}); fs.writeFileSync('public/version.json', JSON.stringify({version:v,tag:'v'+v},null,2)+'\n'); if(fs.existsSync('src/utils/version.ts')){let s=fs.readFileSync('src/utils/version.ts','utf8'); s=s.replace(/(: ')[0-9]+\.[0-9]+\.[0-9]+(')/, '\$1'+v+'\$2'); fs.writeFileSync('src/utils/version.ts',s);}" "$VERSION"
