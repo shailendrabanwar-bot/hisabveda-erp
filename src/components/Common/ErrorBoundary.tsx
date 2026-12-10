@@ -9,6 +9,7 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+  componentStack: string;
   confirmReset: boolean;
 }
 
@@ -25,6 +26,7 @@ export class ErrorBoundary extends (React.Component as any) {
     (this as any).state = {
       hasError: false,
       error: null,
+      componentStack: '',
       confirmReset: false
     };
   }
@@ -35,6 +37,13 @@ export class ErrorBoundary extends (React.Component as any) {
 
   public componentDidCatch(error: Error, errorInfo: any) {
     console.error('Uncaught error in React Component Tree:', error, errorInfo);
+    try {
+      (this as any).setState({
+        componentStack: errorInfo?.componentStack || ''
+      });
+    } catch {
+      // ignore
+    }
     if (isDynamicImportError(error) && typeof window !== 'undefined') {
       try {
         const lastReload = Number(sessionStorage.getItem('hv_eb_chunk_reload_at') || '0');
@@ -107,11 +116,18 @@ export class ErrorBoundary extends (React.Component as any) {
             </div>
 
             {state.error && (
-              <div className="text-left hv-canvas p-3 rounded-lg border text-[11px] font-mono text-rose-500 max-h-36 overflow-y-auto break-all space-y-1">
+              <div className="text-left hv-canvas p-3 rounded-lg border text-[11px] font-mono text-rose-500 max-h-48 overflow-y-auto break-all space-y-1.5">
                 <div className="font-bold">{state.error.toString()}</div>
                 {state.error.stack && (
                   <div className="text-[10px] text-[var(--text-muted)] whitespace-pre-wrap border-t border-[var(--border-subtle)] pt-1">
-                    {state.error.stack.split('\n').slice(0, 5).join('\n')}
+                    <span className="font-bold text-[10px] text-rose-600">Error Stack:</span>
+                    {'\n' + state.error.stack.split('\n').slice(0, 5).join('\n')}
+                  </div>
+                )}
+                {state.componentStack && (
+                  <div className="text-[10px] text-amber-600 dark:text-amber-400 whitespace-pre-wrap border-t border-[var(--border-subtle)] pt-1">
+                    <span className="font-bold text-[10px] text-amber-700 dark:text-amber-300">React Component Stack:</span>
+                    {'\n' + state.componentStack.split('\n').slice(0, 8).join('\n')}
                   </div>
                 )}
               </div>
