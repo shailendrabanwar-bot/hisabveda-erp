@@ -43,6 +43,7 @@ import {
 import { formatCurrency } from '../../utils/storage';
 import { generateNextNumber, getCashLedgers, getBankLedgers } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
+import { safeCreateBarcodeDetector } from '../../utils/safeBrowserApis';
 import {
   ensureGodowns,
   findItemOrBatchByScan,
@@ -909,14 +910,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       const objectUrl = URL.createObjectURL(file);
       try {
         let decodedText = '';
-        const BarcodeDetectorCtor = (window as any).BarcodeDetector;
-        if (typeof BarcodeDetectorCtor === 'function' && typeof createImageBitmap === 'function') {
+        const detector = safeCreateBarcodeDetector({
+          formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'itf'],
+        });
+        if (detector && typeof createImageBitmap === 'function') {
           try {
             const bitmap = await createImageBitmap(file);
             try {
-              const detector = new BarcodeDetectorCtor({
-                formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'itf'],
-              });
               const detected = await detector.detect(bitmap);
               if (detected && detected.length > 0 && detected[0].rawValue) {
                 decodedText = String(detected[0].rawValue).trim();
@@ -1024,11 +1024,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           handleDecodedBarcodeRef.current(clean);
         };
 
-        const BarcodeDetectorCtor = (window as any).BarcodeDetector;
-        if (typeof BarcodeDetectorCtor === 'function') {
-          const detector = new BarcodeDetectorCtor({
-            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'itf'],
-          });
+        const detector = safeCreateBarcodeDetector({
+          formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'itf'],
+        });
+        if (detector) {
 
           const scanLoop = async () => {
             if (cancelled || handledDetection || !videoRef.current) return;

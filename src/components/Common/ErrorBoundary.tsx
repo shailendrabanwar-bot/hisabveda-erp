@@ -107,8 +107,13 @@ export class ErrorBoundary extends (React.Component as any) {
             </div>
 
             {state.error && (
-              <div className="text-left hv-canvas p-3 rounded-lg border text-[11px] font-mono text-rose-500 max-h-28 overflow-y-auto break-all">
-                {state.error.toString()}
+              <div className="text-left hv-canvas p-3 rounded-lg border text-[11px] font-mono text-rose-500 max-h-36 overflow-y-auto break-all space-y-1">
+                <div className="font-bold">{state.error.toString()}</div>
+                {state.error.stack && (
+                  <div className="text-[10px] text-[var(--text-muted)] whitespace-pre-wrap border-t border-[var(--border-subtle)] pt-1">
+                    {state.error.stack.split('\n').slice(0, 5).join('\n')}
+                  </div>
+                )}
               </div>
             )}
 

@@ -329,12 +329,12 @@ export function applyErpFeaturePreset(
   };
 }
 
+import { safeCreateAudioContext } from './safeBrowserApis';
+
 export function playAudioBeep(type: 'success' | 'warning' | 'click' = 'success'): void {
   try {
     if (typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (typeof AudioCtx !== 'function') return;
-    const ctx = new AudioCtx();
+    const ctx = safeCreateAudioContext();
     if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
       try {
         void ctx?.close?.();
