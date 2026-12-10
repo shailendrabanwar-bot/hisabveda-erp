@@ -142,17 +142,17 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl font-black text-[var(--text-primary)] tracking-wide">
-                  {isHindi ? 'ऑडिट लॉग एवं इतिहास (Audit Trail)' : 'Chronological Audit Trail & Log'}
+                  {isHindi ? 'एमसीए नियम 11(g) ऑडिट ट्रेल (MCA Rule 11(g) Audit Trail)' : 'MCA Rule 11(g) Immutable Audit Trail'}
                 </h2>
                 <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  {isHindi ? 'सक्रिय एनक्रिप्टेड ट्रैकिंग' : 'Active Immutable Logging'}
+                  {isHindi ? 'सख्त रूप से केवल-जोड़ने योग्य (Append-Only)' : 'Strictly Append-Only (No Delete/Clear)'}
                 </span>
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1">
                 {isHindi 
-                  ? 'इनवॉइस निर्माण, वाउचर संशोधन एवं सिस्टम बदलावों की पूरी समयबद्ध जवाबदेही' 
-                  : 'Real-time chronological activity ledger for transaction creation, edits, deletions, and administrative actions.'}
+                  ? 'कंपनी अधिनियम नियम 11(g) अनुपालन: Old Value -> New Value diffs, IST टाइमस्टैम्प एवं Machine ID के साथ अपरिवर्तनीय लॉग।' 
+                  : 'Companies Act Rule 11(g) Compliance: Capturing Old -> New value diffs, IST timestamps, and Machine ID hash without edit or delete capability.'}
               </p>
             </div>
           </div>
