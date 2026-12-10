@@ -1468,7 +1468,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           {/* Items Table */}
           <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
             <div className="flex-1 min-h-0 overflow-auto">
-              <table className="w-full text-left border-collapse text-sm text-[var(--text-secondary)]">
+              <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-secondary)]">
                 <thead className="sticky top-0 z-10 hv-elevated">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                     <th className="py-3.5 px-4 w-12 text-center">#</th>
@@ -1662,6 +1662,110 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   )}
                 </tbody>
               </table>
+
+              {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
+              <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">
+                {filteredItems.length === 0 ? (
+                  <div className="py-12 text-center text-[var(--text-muted)] text-xs">
+                    <Package className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                    <p>{isHindi ? 'कोई आइटम नहीं मिला।' : 'No inventory items match your search or filter.'}</p>
+                  </div>
+                ) : (
+                  filteredItems.map((item) => {
+                    const stock = Number(item.currentStock || 0);
+                    const reorderPoint = Number(item.minStockLevel || item.minStockAlert || 5);
+                    const isLow = stock > 0 && stock <= reorderPoint;
+                    const isOut = stock <= 0;
+                    return (
+                      <div
+                        key={`mob-item-${item.id}`}
+                        className="p-3.5 space-y-3 rounded-2xl mb-2.5 bg-[var(--bg-elevated)] border border-[var(--border-primary)] shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)]">{item.name}</div>
+                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5">
+                              {item.code && <span className="font-mono text-indigo-500 font-bold">{item.code}</span>}
+                              <span className="hv-pill-slate border px-1.5 py-0.2 rounded text-[10px]">
+                                {item.category || 'General'}
+                              </span>
+                            </div>
+                          </div>
+                          {isOut ? (
+                            <span className="hv-pill-rose border text-[10px] font-bold px-2 py-0.5 rounded shrink-0">
+                              OUT OF STOCK
+                            </span>
+                          ) : isLow ? (
+                            <span className="hv-pill-amber border text-[10px] font-bold px-2 py-0.5 rounded shrink-0 animate-pulse">
+                              LOW STOCK
+                            </span>
+                          ) : (
+                            <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded shrink-0">
+                              IN STOCK
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
+                          <div>
+                            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Selling Price</span>
+                            <span className="font-black text-emerald-500 text-sm">
+                              {formatCurrency(item.salesPrice || item.sellingPrice || 0, currency)}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] text-[var(--text-muted)] uppercase block">Available Qty</span>
+                            <span className={`font-black text-sm ${isOut ? 'text-rose-500' : (isLow ? 'text-amber-500' : 'text-indigo-500')}`}>
+                              {stock} {item.unit || 'PCS'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Tap-Friendly Actions (min-height: 44px) */}
+                        <div className="flex items-center gap-2 pt-1">
+                          {perms.canCreateEditMasters && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickAdjustItem(item);
+                                setAdjustNewQty(item.currentStock || 0);
+                                setAdjustGodownId(item.defaultGodownId || resolveDefaultGodownId(godowns));
+                                setAdjustReason('Physical Count Discrepancy');
+                                setAdjustNotes('');
+                              }}
+                              className="flex-1 min-h-[44px] px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-md shadow-amber-600/20"
+                            >
+                              <SlidersHorizontal className="w-4 h-4" />
+                              <span>{isHindi ? 'स्टॉक बदलें' : 'Adjust Stock'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLedgerItemId(item.id);
+                              setShowItemLedgerModal(item);
+                            }}
+                            className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl text-indigo-500 flex items-center justify-center transition cursor-pointer active:scale-95 shadow-sm"
+                            title="Stock History"
+                          >
+                            <History className="w-4 h-4" />
+                          </button>
+                          {perms.canCreateEditMasters && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] flex items-center justify-center transition cursor-pointer active:scale-95 shadow-sm"
+                              title="Edit"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         </div>

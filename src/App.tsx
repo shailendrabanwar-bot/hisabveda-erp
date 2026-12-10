@@ -92,7 +92,7 @@ import {
   VerifiedMobileLocalState,
 } from './utils/mobileVerification';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
-import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen } from 'lucide-react';
+import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3 } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
 import type { NavTab } from './components/Sidebar';
@@ -6770,6 +6770,8 @@ export default function App() {
                 isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
               }
               onOpenSoftwareUpdateModal={() => setShowSoftwareUpdateModal(true)}
+              onOpenMobileModal={() => setShowMobileModal(true)}
+              onOpenMasterPinModal={() => setShowMasterPinModal(true)}
               onUpdateSecurityPinAndPass={handleUpdateSecurityPinAndPass}
               onOpenSecurityModal={() => {
                 if (!requirePermission(rbac.canUseAdminBackup, 'सुरक्षा और बैकअप केंद्र खोलना', 'open Security & Backup center')) return;
@@ -7246,78 +7248,82 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Quick Action Bottom Navigation Bar (Native App Dock, RBAC Filtered) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)] backdrop-blur-xl border-t border-[var(--border-primary)] px-2 py-1.5 flex items-center justify-between shadow-2xl safe-area-pb">
+      {/* Mobile Quick Action Bottom Navigation Bar (Native App Dock: Dashboard, Parties, + Bill, Reports, Menu) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)]/95 backdrop-blur-xl border-t border-[var(--border-primary)] px-2 py-1 flex items-center justify-between shadow-2xl safe-area-pb">
         {/* 1. Dashboard */}
         <button
           type="button"
           onClick={() => navigateToTab('dashboard')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
             activeTab === 'dashboard' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
+          aria-label={isHindi ? 'डैशबोर्ड' : 'Dashboard'}
         >
           <LayoutDashboard className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">{isHindi ? 'डैशबोर्ड' : 'Dashboard'}</span>
+          <span className="text-[10px] font-medium">{isHindi ? 'डैशबोर्ड' : 'Dashboard'}</span>
         </button>
 
-        {/* 2. Sales / Invoices */}
+        {/* 2. Parties */}
+        {canAccessTab(effectiveRole, 'parties', isCustomerView) && (
+          <button
+            type="button"
+            onClick={() => navigateToTab('parties')}
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+              activeTab === 'parties' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+            aria-label={isHindi ? 'पार्टी' : 'Parties'}
+          >
+            <Users className="w-5 h-5 mb-0.5" />
+            <span className="text-[10px] font-medium">{isHindi ? 'पार्टी' : 'Parties'}</span>
+          </button>
+        )}
+
+        {/* 3. + Bill (Prominent Center Raised Button) */}
         {canAccessTab(effectiveRole, 'invoices', isCustomerView) && (
+          <div className="flex-1 flex justify-center -mt-4">
+            <button
+              type="button"
+              onClick={() => {
+                if (!requirePermission(rbac.canCreateEditTransactions, 'नया इनवॉइस बनाना', 'create sales invoices')) return;
+                setEditingInvoice(null);
+                setShowInvoiceModal(true);
+              }}
+              className="min-h-[48px] min-w-[56px] px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white rounded-2xl shadow-lg shadow-indigo-500/30 flex flex-col items-center justify-center active:scale-95 transition transform cursor-pointer border-2 border-[var(--bg-header)]"
+              title={isHindi ? 'नया बिल बनाएँ (F8)' : 'Create New Bill (F8)'}
+              aria-label={isHindi ? 'नया बिल बनाएँ (F8)' : 'Create New Bill (F8)'}
+            >
+              <Plus className="w-5 h-5 stroke-[2.5]" />
+              <span className="text-[10px] font-bold tracking-tight">{isHindi ? '+ बिल' : '+ Bill'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* 4. Reports & GST */}
+        {canAccessTab(effectiveRole, 'statements', isCustomerView) && (
           <button
             type="button"
-            onClick={() => navigateToTab('invoices')}
-            className={`flex-1 flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer relative ${
-              activeTab === 'invoices' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            onClick={() => navigateToTab('statements')}
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+              activeTab === 'statements' || activeTab === 'reports' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
+            aria-label={isHindi ? 'रिपोर्ट्स' : 'Reports'}
           >
-            <Receipt className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px]">{isHindi ? 'बिक्री' : 'Sales'}</span>
-            {pendingInvoicesCount > 0 && (
-              <span className="absolute top-0 right-3 w-2 h-2 rounded-full bg-amber-400" />
-            )}
+            <BarChart3 className="w-5 h-5 mb-0.5" />
+            <span className="text-[10px] font-medium">{isHindi ? 'रिपोर्ट्स' : 'Reports'}</span>
           </button>
         )}
 
-        {/* 3. Purchases */}
-        {canAccessTab(effectiveRole, 'purchases', isCustomerView) && isNavTabEnabled('purchases', appConfig) && (
-          <button
-            type="button"
-            onClick={() => navigateToTab('purchases')}
-            className={`flex-1 flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
-              activeTab === 'purchases' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <ShoppingBag className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px]">{isHindi ? 'खरीद' : 'Purchases'}</span>
-          </button>
-        )}
-
-        {/* 4. Stock / Inventory */}
-        {canAccessTab(effectiveRole, 'items', isCustomerView) && isNavTabEnabled('items', appConfig) && (
-          <button
-            type="button"
-            onClick={() => navigateToTab('items')}
-            className={`flex-1 flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer relative ${
-              activeTab === 'items' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Package className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px]">{isHindi ? 'स्टॉक' : 'Stock'}</span>
-            {lowStockCount > 0 && (
-              <span className="absolute top-0 right-3 w-2 h-2 rounded-full bg-amber-400" />
-            )}
-          </button>
-        )}
-
-        {/* 5. All Menus Drawer Trigger */}
+        {/* 5. Menu Drawer Trigger */}
         <button
           type="button"
           onClick={() => setIsMobileDrawerOpen(true)}
-          className="flex-1 flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] relative"
+          className="flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] relative"
+          aria-label={isHindi ? 'मेनू' : 'Menu'}
         >
           <Menu className="w-5 h-5 mb-0.5 text-indigo-500" />
           <span className="text-[10px] font-semibold text-[var(--text-primary)]">{isHindi ? 'मेनू' : 'Menu'}</span>
           {(unreconciledCount > 0 || lowStockCount > 0) && (
-            <span className="absolute top-0 right-3 w-2 h-2 rounded-full bg-rose-500" />
+            <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-rose-500" />
           )}
         </button>
       </nav>

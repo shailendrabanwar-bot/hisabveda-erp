@@ -472,7 +472,7 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
 
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
-          <table className="w-full text-left text-sm text-[var(--text-primary)]">
+          <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
             <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3">Code</th>
@@ -578,6 +578,93 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
               ))}
             </tbody>
           </table>
+
+          {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
+          <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">
+            {filtered.length === 0 ? (
+              <div className="p-8 text-center text-[var(--text-muted)] text-xs">
+                {isHindi ? 'कोई पार्टी नहीं मिली।' : 'No parties found matching criteria.'}
+              </div>
+            ) : (
+              filtered.map((pty) => (
+                <div
+                  key={`mob-party-${pty.id}`}
+                  className="p-3.5 space-y-3 rounded-2xl mb-2.5 bg-[var(--bg-elevated)] border border-[var(--border-primary)] shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)]">{pty.name}</div>
+                      {(pty.tradeName || pty.legalName) && (pty.tradeName !== pty.name || pty.legalName !== pty.name) && (
+                        <div className="text-xs text-amber-500 font-medium mt-0.5">
+                          🏢 {pty.tradeName || pty.legalName}
+                        </div>
+                      )}
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+                      pty.type === 'CUSTOMER' ? 'hv-pill-indigo' :
+                      pty.type === 'VENDOR' ? 'hv-pill-rose' :
+                      'hv-pill-emerald'
+                    }`}>
+                      {pty.type}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
+                    <div>
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase block">GSTIN / URP</span>
+                      <span className="font-bold text-[var(--text-primary)]">{pty.gstin || 'URP'}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase block">Balance</span>
+                      <span className="font-black text-indigo-500">{formatCurrency(pty.openingBalance, currency)} ({pty.balanceType})</span>
+                    </div>
+                  </div>
+
+                  {pty.phone && (
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-indigo-500" />
+                      <span>{pty.phone}</span>
+                      {pty.state && <span className="ml-2">• {pty.state}</span>}
+                    </div>
+                  )}
+
+                  {/* Tap-Friendly Actions (min-height: 44px) */}
+                  <div className="flex items-center gap-2 pt-1">
+                    {onViewPartyLedger && (
+                      <button
+                        type="button"
+                        onClick={() => onViewPartyLedger(pty.id)}
+                        className="flex-1 min-h-[44px] px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-md shadow-indigo-600/20"
+                      >
+                        <BookOpen className="w-4 h-4" />
+                        <span>{isHindi ? 'खाता लेज़र देखें' : 'View Ledger'}</span>
+                      </button>
+                    )}
+                    {perms.canExportData && (
+                      <button
+                        type="button"
+                        onClick={() => printPartyLedger(pty, data, isHindi)}
+                        className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl text-emerald-500 flex items-center justify-center transition cursor-pointer active:scale-95 shadow-sm"
+                        title="Print Ledger"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                    )}
+                    {perms.canCreateEditMasters && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(pty)}
+                        className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl text-amber-500 flex items-center justify-center transition cursor-pointer active:scale-95 shadow-sm"
+                        title="Edit"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 

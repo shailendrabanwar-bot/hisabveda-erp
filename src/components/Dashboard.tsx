@@ -243,88 +243,214 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* Top Banner & Quick Voucher Shortcuts */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-[var(--text-primary)]">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
-            <span>{isHindi ? 'वित्तीय डैशबोर्ड एवं सेल्स रिपोर्ट' : 'Real-time Financial & Sales Dashboard'}</span>
-            <span className="hv-pill-emerald border text-xs px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live
+      {/* 30-Second First Invoice Guide Banner (When 0 Invoices exist) */}
+      {data.invoices.length === 0 && (
+        <div className="bg-gradient-to-r from-emerald-600/15 via-indigo-600/15 to-violet-600/15 border-2 border-emerald-500/50 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fadeIn">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white hv-keep-white flex items-center justify-center shadow-lg shadow-emerald-600/30 shrink-0">
+              <Receipt className="w-6 h-6 animate-bounce" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base sm:text-lg font-black text-[var(--text-primary)]">
+                  {isHindi ? '👋 अपना पहला बिक्री इनवॉइस बनाएं!' : '👋 Create Your First Sales Invoice!'}
+                </h3>
+                <span className="hv-pill-emerald border text-[11px] font-extrabold px-2 py-0.5 rounded-full font-mono">
+                  30s Quick Bill (F8)
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                {isHindi
+                  ? 'अपनी कंपनी का पहला जीएसटी बिल तैयार करें, प्रिंट निकालें या WhatsApp/PDF शेयर करें।'
+                  : 'Start billing your customers immediately with auto GST calculations, thermal/A4 print, and WhatsApp sharing.'}
+              </p>
+            </div>
+          </div>
+          {perms.canCreateEditTransactions && (
+            <button
+              type="button"
+              onClick={() => onOpenQuickModal('invoice')}
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white hv-keep-white font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-emerald-600/30 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>{isHindi ? 'पहला इनवॉइस बनाएं (F8)' : 'Create Your First Invoice (F8)'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 4 Large, Clean Quick-Action Cards (Vyapar Simplicity + Tally Speed) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Card 1: + New Sales Invoice (F8) */}
+        <div
+          onClick={() => {
+            if (perms.canCreateEditTransactions) onOpenQuickModal('invoice');
+          }}
+          className={`p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 shadow-md group ${
+            perms.canCreateEditTransactions
+              ? 'bg-gradient-to-br from-emerald-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-emerald-500/40 hover:border-emerald-500 hover:shadow-emerald-500/15 cursor-pointer hover:-translate-y-0.5'
+              : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white hv-keep-white flex items-center justify-center shadow-md shadow-emerald-600/25 group-hover:scale-105 transition shrink-0">
+              <Receipt className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg hv-pill-emerald border shadow-sm">
+              F8
             </span>
-            <span className="hv-pill-indigo border text-xs px-2.5 py-0.5 rounded-full font-bold font-mono">
-              {fyRange.label} ({fyRange.displayRange})
-            </span>
-            {effectiveConfig.accountingWithoutInventory && (
-              <span className="hv-pill-amber border text-xs px-2.5 py-0.5 rounded-full font-bold">
-                {isHindi ? 'केवल अकाउंटिंग (No Inventory)' : 'Accounts-Only Mode'}
-              </span>
-            )}
-          </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'बिक्री, खाता बही, बैंक रिकॉन्सिलेशन और टैक्स देनदारियों का वास्तविक समय अवलोकन'
-              : 'Real-time overview of Sales, Ledger, Bank Reconciliation, and Tax Liabilities'}
-          </p>
+          </div>
+          <div>
+            <div className="text-base font-black text-[var(--text-primary)] group-hover:text-emerald-500 transition flex items-center gap-1.5">
+              <span>{isHindi ? '+ नया बिक्री बिल' : '+ New Sales Invoice'}</span>
+              <ArrowUpRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition" />
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              {isHindi ? 'जीएसटी टैक्स इनवॉइस / नकद बिल (POS)' : 'GST Tax Invoice / Cash Bill (A4 & POS)'}
+            </p>
+          </div>
         </div>
 
-        {/* Quick Voucher Action Buttons */}
+        {/* Card 2: + Purchase Bill (F9) */}
+        <div
+          onClick={() => {
+            if (perms.canCreateEditVouchers && isNavTabEnabled('purchases', effectiveConfig)) {
+              onNavigateTab('purchases');
+            }
+          }}
+          className={`p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 shadow-md group ${
+            perms.canCreateEditVouchers && isNavTabEnabled('purchases', effectiveConfig)
+              ? 'bg-gradient-to-br from-amber-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-amber-500/40 hover:border-amber-500 hover:shadow-amber-500/15 cursor-pointer hover:-translate-y-0.5'
+              : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-11 h-11 rounded-xl bg-amber-600 text-white hv-keep-white flex items-center justify-center shadow-md shadow-amber-600/25 group-hover:scale-105 transition shrink-0">
+              <ShoppingBag className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg hv-pill-amber border shadow-sm">
+              F9
+            </span>
+          </div>
+          <div>
+            <div className="text-base font-black text-[var(--text-primary)] group-hover:text-amber-500 transition flex items-center gap-1.5">
+              <span>{isHindi ? '+ खरीद बिल दर्ज करें' : '+ Purchase Bill'}</span>
+              <ArrowUpRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition" />
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              {isHindi ? 'सप्लायर बिल, खर्च व स्टॉक आवक' : 'Vendor Bill, Expenses & Stock Inward'}
+            </p>
+          </div>
+        </div>
+
+        {/* Card 3: + Receipt / Payment (F5/F6) */}
+        <div
+          className={`p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 shadow-md ${
+            perms.canCreateEditVouchers
+              ? 'bg-gradient-to-br from-indigo-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-indigo-500/40'
+              : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-11 h-11 rounded-xl bg-indigo-600 text-white hv-keep-white flex items-center justify-center shadow-md shadow-indigo-600/25 shrink-0">
+              <CreditCard className="w-5 h-5" />
+            </div>
+            <div className="flex items-center gap-1 font-mono text-xs font-black">
+              <span className="px-1.5 py-0.5 rounded hv-pill-indigo border">F6 In</span>
+              <span className="px-1.5 py-0.5 rounded hv-pill-rose border">F5 Out</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-base font-black text-[var(--text-primary)] flex items-center justify-between">
+              <span>{isHindi ? 'रसीद / भुगतान वाउचर' : '+ Receipt / Payment'}</span>
+            </div>
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('receipt')}
+                className="flex-1 min-h-[32px] px-2 py-1 bg-emerald-600/15 hover:bg-emerald-600 text-emerald-600 hover:text-white rounded-lg border border-emerald-500/30 text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                title="Customer Receipt Inflow (F6)"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>{isHindi ? '+ रसीद (F6)' : '+ Receipt'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('payment')}
+                className="flex-1 min-h-[32px] px-2 py-1 bg-rose-600/15 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg border border-rose-500/30 text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                title="Vendor / Expense Payment (F5)"
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5" />
+                <span>{isHindi ? '+ पेमेंट (F5)' : '+ Payment'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: View Reports & GST (Alt+G) */}
+        <div
+          onClick={() => onNavigateTab('statements')}
+          className="p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 shadow-md group bg-gradient-to-br from-purple-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-purple-500/40 hover:border-purple-500 hover:shadow-purple-500/15 cursor-pointer hover:-translate-y-0.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-11 h-11 rounded-xl bg-purple-600 text-white hv-keep-white flex items-center justify-center shadow-md shadow-purple-600/25 group-hover:scale-105 transition shrink-0">
+              <BarChart2 className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg hv-pill-purple border shadow-sm">
+              Alt+G
+            </span>
+          </div>
+          <div>
+            <div className="text-base font-black text-[var(--text-primary)] group-hover:text-purple-500 transition flex items-center gap-1.5">
+              <span>{isHindi ? 'रिपोर्ट्स एवं जीएसटी' : 'View Reports & GST'}</span>
+              <ArrowUpRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition" />
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              {isHindi ? 'P&L, बैलेंस शीट, ट्रायल बैलेंस व GSTR-1' : 'P&L, Balance Sheet, Trial Balance & GST'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Overview Status Bar & Period Info */}
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[var(--text-primary)]">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-sm font-bold text-[var(--text-primary)]">
+            {isHindi ? 'वित्तीय स्थिति' : 'Financial Overview'}
+          </span>
+          <span className="hv-pill-emerald border text-[11px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            Live
+          </span>
+          <span className="hv-pill-indigo border text-[11px] px-2.5 py-0.5 rounded-full font-bold font-mono">
+            {fyRange.label} ({fyRange.displayRange})
+          </span>
+          {effectiveConfig.accountingWithoutInventory && (
+            <span className="hv-pill-amber border text-[11px] px-2.5 py-0.5 rounded-full font-bold">
+              {isHindi ? 'केवल अकाउंटिंग (No Inventory)' : 'Accounts-Only Mode'}
+            </span>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 flex-wrap">
           {data.company.businessType === 'RESTAURANT' && canAccessTab(effectiveRole, 'restaurant-pos') && (
             <button
               onClick={() => onNavigateTab('restaurant-pos')}
-              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition cursor-pointer"
             >
-              <UtensilsCrossed className="w-4 h-4" />
-              <span>{isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS & KOT'}</span>
+              <UtensilsCrossed className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS'}</span>
             </button>
           )}
-          {perms.canCreateEditTransactions && (
-            <button
-              onClick={() => onOpenQuickModal('invoice')}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-lg shadow-indigo-600/25 transition transform active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isHindi ? 'नया इनवॉइस' : '+ New Invoice'}</span>
-            </button>
-          )}
-
           {perms.canCreateEditVouchers && (
-            <>
-              {isNavTabEnabled('purchases', effectiveConfig) && (
-                <button
-                  onClick={() => onNavigateTab('purchases')}
-                  className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-lg shadow-amber-600/20 transition transform active:scale-95 cursor-pointer"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'परचेज बिल' : '+ Purchase Bill'}</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => onOpenQuickModal('journal')}
-                className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
-              >
-                <ArrowUpRight className="w-3.5 h-3.5 text-indigo-500" />
-                <span>{isHindi ? 'जर्नल वाउचर' : 'Journal'}</span>
-              </button>
-
-              <button
-                onClick={() => onOpenQuickModal('payment')}
-                className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
-              >
-                <ArrowDownLeft className="w-3.5 h-3.5 text-rose-500" />
-                <span>{isHindi ? 'पेमेंट वाउचर' : 'Payment'}</span>
-              </button>
-
-              <button
-                onClick={() => onOpenQuickModal('receipt')}
-                className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
-              >
-                <ArrowUpRight className="w-3.5 h-3.5 text-emerald-500" />
-                <span>{isHindi ? 'रसीद वाउचर' : 'Receipt'}</span>
-              </button>
-            </>
+            <button
+              onClick={() => onOpenQuickModal('journal')}
+              className="flex items-center gap-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold px-2.5 py-1.5 rounded-xl transition cursor-pointer"
+              title="Journal Entry (F7)"
+            >
+              <ArrowUpRight className="w-3 h-3 text-indigo-500" />
+              <span>{isHindi ? 'जर्नल वाउचर (F7)' : 'Journal (F7)'}</span>
+            </button>
           )}
         </div>
       </div>

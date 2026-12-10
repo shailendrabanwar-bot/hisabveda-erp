@@ -36,7 +36,8 @@ import {
   Cpu,
   Copy,
   MessageCircle,
-  RefreshCw
+  RefreshCw,
+  Smartphone
 } from 'lucide-react';
 import JSZip from 'jszip';
 import {
@@ -113,6 +114,8 @@ interface CompanySettingsProps {
   onOpenLicenseModal?: () => void;
   onOpenAdminLicenseGenerator?: () => void;
   onOpenSoftwareUpdateModal?: () => void;
+  onOpenMobileModal?: () => void;
+  onOpenMasterPinModal?: () => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   onRecordAuditLog?: (action: string, details: string) => void;
@@ -126,6 +129,8 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onBulkImportParties,
   onUpdateSecurityPinAndPass,
   onOpenSecurityModal,
+  onOpenMasterPinModal,
+  onOpenMobileModal,
   onLoadSampleDemoData,
   onResetToCleanWorkspace,
   onImportTallyData,
@@ -2720,6 +2725,86 @@ FOLDER CONTENTS:
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* Advanced Security & Technical Utilities Hub */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="border-b border-[var(--border-primary)] pb-3">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-indigo-500" />
+                <span>{isHindi ? 'उन्नत सुरक्षा एवं तकनीकी उपकरण (Advanced Security & Tech Utilities)' : 'Advanced Security, Vault & Technical Utilities'}</span>
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {isHindi
+                  ? 'AES-256 वॉल्ट बैकअप, LAN लाइव व्यू, सॉफ्टवेयर अपडेट एवं मास्टर सुरक्षा'
+                  : 'Consolidated AES-256 Vault, local LAN device sync, and automatic software updates.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {/* AES Vault & Backup */}
+              {onOpenSecurityModal && (
+                <div
+                  onClick={onOpenSecurityModal}
+                  className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] transition cursor-pointer flex flex-col justify-between gap-2 group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-emerald-500" />
+                      <span>{isHindi ? 'AES-256 सुरक्षा वॉल्ट' : 'AES-256 Vault & Backup'}</span>
+                    </span>
+                    <span className="hv-pill-emerald border text-[10px] font-mono px-1.5 py-0.5 rounded">
+                      AES-GCM
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi ? 'सैन्य-स्तर का 256-बिट पासवर्ड एनक्रिप्टेड डेटा बैकअप व रिस्टोर।' : 'Military-grade password encrypted snapshot backup & zero-knowledge restore.'}
+                  </p>
+                </div>
+              )}
+
+              {/* LAN Live View & Mobile Pairing */}
+              {onOpenMobileModal && (
+                <div
+                  onClick={onOpenMobileModal}
+                  className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] transition cursor-pointer flex flex-col justify-between gap-2 group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-sky-500" />
+                      <span>{isHindi ? 'LAN लाइव व्यू / मोबाइल सिंक' : 'LAN Live View & Mobile Sync'}</span>
+                    </span>
+                    <span className="hv-pill-sky border text-[10px] font-mono px-1.5 py-0.5 rounded">
+                      WiFi / LAN
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi ? 'लोकल वाईफाई नेटवर्क पर मोबाइल/टैबलेट से लाइव बिलिंग व रिपोर्ट देखें।' : 'Connect mobile or tablet over local WiFi to view live billing & ledgers.'}
+                  </p>
+                </div>
+              )}
+
+              {/* Software Updates Check */}
+              {onOpenSoftwareUpdateModal && (
+                <div
+                  onClick={onOpenSoftwareUpdateModal}
+                  className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] transition cursor-pointer flex flex-col justify-between gap-2 group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
+                      <RotateCcw className="w-4 h-4 text-indigo-500" />
+                      <span>{isHindi ? 'सॉफ्टवेयर अपडेट जांच' : 'Software Update Check'}</span>
+                    </span>
+                    <span className="hv-pill-indigo border text-[10px] font-mono px-1.5 py-0.5 rounded">
+                      Latest
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi ? 'नवीनतम फीचर्स, जीएसटी अनुपालन सुधार और सुरक्षा पैच चेक करें।' : 'Check for new releases, GST compliance updates, and security patches.'}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

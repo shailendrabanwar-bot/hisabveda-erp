@@ -2122,6 +2122,25 @@ export const Header: React.FC<HeaderProps> = ({
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
+
+                  {onOpenUpdateModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenUpdateModal();
+                        setShowMoreMenu(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                    >
+                      <span className="flex items-center gap-2">
+                        <RotateCcw className="w-4 h-4 text-indigo-400" />
+                        <span>{isHindi ? 'सॉफ्टवेयर अपडेट चेक करें (Check Updates)' : 'Check for Software Updates'}</span>
+                      </span>
+                      <span className="text-[10px] font-mono bg-black/10 px-1.5 py-0.5 rounded border border-current/25">
+                        v{softwareVersion || '3.0'}
+                      </span>
+                    </button>
+                  )}
                   {isCaAuditorMode && onOpenCaClientLoader && (
                     <button
                       type="button"

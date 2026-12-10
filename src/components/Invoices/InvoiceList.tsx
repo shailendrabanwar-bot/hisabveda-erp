@@ -300,7 +300,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       {activeSubTab === 'INVOICES' && (
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
-          <table className="w-full text-left text-sm text-[var(--text-primary)]">
+          <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
             <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 w-10 text-center">
@@ -521,6 +521,112 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
               )}
             </tbody>
           </table>
+
+          {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
+          <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">
+            {filtered.length === 0 ? (
+              <div className="p-8 text-center text-[var(--text-muted)] text-xs">
+                {isHindi ? 'कोई इनवॉइस नहीं मिला।' : 'No invoices found matching criteria.'}
+              </div>
+            ) : (
+              filtered.map((inv) => {
+                const due = inv.grandTotal - inv.amountPaid;
+                const isSelected = selectedIds.includes(inv.id);
+                const isMandatoryEwb = inv.grandTotal >= 50000;
+                return (
+                  <div
+                    key={`mob-${inv.id}`}
+                    className={`p-3.5 space-y-3 rounded-2xl mb-2.5 border transition ${
+                      isSelected ? 'hv-pill-indigo border-indigo-500' : 'bg-[var(--bg-elevated)] border-[var(--border-primary)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectInvoice(inv.id)}
+                          className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
+                        />
+                        <div>
+                          <span className="font-bold text-sm text-indigo-500">{inv.invoiceNumber}</span>
+                          <span className="text-[11px] text-[var(--text-muted)] ml-2">{inv.date}</span>
+                        </div>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        inv.status === 'PAID' ? 'hv-pill-emerald' :
+                        inv.status === 'UNPAID' ? 'hv-pill-rose' :
+                        'hv-pill-amber'
+                      }`}>
+                        {inv.status}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-sm text-[var(--text-primary)] leading-snug">
+                        {inv.partyName}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                        GSTIN: {inv.partyGstin || (taxProfile.gstEnabled ? 'URP' : '-')}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono">
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase block">Grand Total</span>
+                        <span className="text-sm font-black text-emerald-500">{formatCurrency(inv.grandTotal, currency)}</span>
+                      </div>
+                      {due > 0 && (
+                        <div className="text-right">
+                          <span className="text-[10px] text-amber-500 uppercase block font-bold">Balance Due</span>
+                          <span className="text-sm font-black text-rose-500">{formatCurrency(due, currency)}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tap-Friendly Action Bar (min-height: 44px) */}
+                    <div className="flex items-center gap-2 pt-1 flex-wrap">
+                      {perms.canExportData && (
+                        <button
+                          type="button"
+                          onClick={() => onPrintInvoice(inv)}
+                          className="flex-1 min-h-[44px] px-3 py-2 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs text-indigo-500 flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-sm"
+                        >
+                          <FileText className="w-4 h-4" />
+                          <span>{isHindi ? 'प्रिंट / शेयर' : 'Print / PDF'}</span>
+                        </button>
+                      )}
+                      {due > 0 && perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecordPayModal(inv);
+                            setPayAmount(due);
+                            setPayMode('CASH');
+                            setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                          }}
+                          className="flex-1 min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-md shadow-emerald-600/20"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>{isHindi ? '+ भुगतान लें' : '+ Pay'}</span>
+                        </button>
+                      )}
+                      {onEditInvoice && perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => onEditInvoice(inv)}
+                          className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl text-amber-500 flex items-center justify-center transition cursor-pointer active:scale-95 shadow-sm"
+                          title="Edit"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </div>
       )}
