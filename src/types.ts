@@ -646,7 +646,7 @@ export interface IssuedLicenseRecord {
   clientName: string;
   licenseKey: string;
   licenseMode: 'SINGLE_USER' | 'MULTI_USER';
-  licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+  licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE' | 'REVOKED';
   licenseEdition?: LicenseEdition;
   licenseValidity?: LicenseValidity;
   validityDays?: number;
@@ -675,12 +675,18 @@ export interface LicenseInfo {
   expiryDate?: string; // License Expiry Date (or 2099-12-31 for Lifetime)
   expiresAtIso?: string; // Exact ISO expiration timestamp for countdown
   validityDays?: number; // Duration days (7 for trial, 365 for annual, 9999 for lifetime)
-  licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE';
+  licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE' | 'REVOKED';
   licenseEdition?: LicenseEdition; // Starter / Business Pro / CA & Enterprise Suite (derived from signed payload)
   licenseValidity?: LicenseValidity; // TRIAL / ANNUAL / LIFETIME (derived from signed payload)
   licenseMode?: 'SINGLE_USER' | 'MULTI_USER'; // Single User (1 seat) or Multi User
   maxSeats?: number;
   maxDevices?: number; // Multi-device license limit (1, 3, or 5 devices)
+  boundMobile?: string; // Primary bound 10-digit Indian mobile number (1-Mobile permanent lock)
+  licenseVersion?: number; // Monotonic license version (incremented on Super Admin reset)
+  revokedMachineIds?: string[]; // Permanently revoked Machine IDs killed by Super Admin reset
+  lastResetAtIso?: string;
+  lastResetReason?: string;
+  resetByAdmin?: string;
   registeredDevices?: RegisteredDeviceEntry[]; // Active device slots consuming this license
   issuedLicenses?: IssuedLicenseRecord[];
   lastKnownTimestamp?: string; // High-water monotonic timestamp for clock-rollback detection
@@ -688,6 +694,7 @@ export interface LicenseInfo {
   vaultTampered?: boolean;
 }
 
+export type PlatformRole = 'super_admin' | 'customer';
 export type UserRole = 'ADMIN' | 'MANAGER' | 'ACCOUNTANT' | 'BILLING' | 'AUDITOR' | 'VIEWER';
 
 export interface UserProfile {
@@ -807,6 +814,11 @@ export interface PortalLicenseItem {
   isLicensed: boolean;
   daysRemaining: number;
   maxSeats: number;
+  maxDevices?: number;
+  boundMobile?: string;
+  boundDevices?: string[];
+  licenseVersion?: number;
+  revokedMachineIds?: string[];
   source: 'CLOUD' | 'LOCAL' | 'TRIAL';
 }
 

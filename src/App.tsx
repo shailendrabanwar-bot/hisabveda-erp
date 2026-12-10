@@ -43,6 +43,9 @@ import {
   isElectronDesktopRuntime,
   setStorageReadOnlyMode
 } from './utils/storage';
+import { isSuperAdminIdentity } from './utils/rbac';
+import { subscribeToLicenseKillSwitch } from './utils/cloudSync';
+import { clearLocalLicenseCachesForKillSwitch, getOrGenerateMachineId } from './utils/license';
 import {
   performFinancialYearShift,
   isBankAccount,
@@ -1608,10 +1611,70 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  // Super Admin Trigger (Admin Panel, Ctrl + Shift + L, Sidebar, or ?admin=license) — Web Browser Only
-  const isOwner = isOwnerEmail(sessionUser?.email);
+  // Super Admin & RBAC Verification (Strict Whitelist + Verified Email/Phone Auth)
+  const isSuperAdmin = isSuperAdminIdentity({
+    email: firebaseUser?.email || sessionUser?.email,
+    phone: firebaseUser?.phoneNumber || sessionUser?.phone,
+  });
+  const isOwner = isSuperAdmin;
+
+  // Silently redirect unauthorized admin route requests
+  useEffect(() => {
+    if (typeof window === 'undefined' || isDesktopRuntime) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const hashRoute = window.location.hash.startsWith('#/')
+        ? window.location.hash.slice(1).split('?')[0].replace(/\/+$/, '').toLowerCase()
+        : '';
+      const normalizedPath = hashRoute || window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      const isAdminRequested = params.get('admin') === 'license' || normalizedPath.startsWith('/admin');
+      if (isAdminRequested && !isSuperAdmin) {
+        if (window.history?.replaceState) {
+          window.history.replaceState({ route: '/app' }, '', '/app');
+        }
+        setShowAdminLicenseGenModal(false);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isSuperAdmin, isDesktopRuntime]);
+
+  // Real-time Kill Switch listener
+  useEffect(() => {
+    if (isSuperAdmin || !isAuthenticated || !data.license?.isLicensed || !data.license?.licenseSerial) {
+      return;
+    }
+    const currentHwid = getOrGenerateMachineId().trim().toUpperCase();
+    const unsubKill = subscribeToLicenseKillSwitch(
+      data.license.licenseSerial,
+      currentHwid,
+      (reason, minVer) => {
+        clearLocalLicenseCachesForKillSwitch(data.license, {
+          machineId: currentHwid,
+          minVersion: minVer,
+          reason,
+        });
+        setData((prev) => ({
+          ...prev,
+          license: {
+            ...(prev.license || createFreshAppData().license),
+            isLicensed: false,
+            licenseType: 'REVOKED',
+            licenseVersion: minVer,
+            lastResetReason: reason,
+          },
+        }));
+        showErrorToast(`🚨 ${reason}`);
+        setShowLicenseModal(true);
+      }
+    );
+    return () => {
+      unsubKill();
+    };
+  }, [isSuperAdmin, isAuthenticated, data.license?.licenseSerial]);
+
   const isWebBrowserAdminGeneratorEnabled =
-    isOwner &&
+    isSuperAdmin &&
     !IS_DESKTOP_COMPILED_BUILD &&
     !isDesktopRuntime &&
     !(typeof window !== 'undefined' && Boolean((window as any).electronAPI));
@@ -5454,11 +5517,11 @@ export default function App() {
             companyDetails={data.company}
             activeLicense={data.license}
             trialStatus={trialStatus}
-            isSuperAdmin={isOwner}
+            isSuperAdmin={isSuperAdmin}
             canOpenAdminLicenseGenerator={isWebBrowserAdminGeneratorEnabled}
             onOpenWebErp={() => enterWebErpFromPortal('dashboard')}
             onOpenErpAdminPanel={
-              isOwner ? () => enterWebErpFromPortal('settings') : undefined
+              isSuperAdmin ? () => enterWebErpFromPortal('settings') : undefined
             }
             onOpenAdminLicenseGenerator={
               isWebBrowserAdminGeneratorEnabled

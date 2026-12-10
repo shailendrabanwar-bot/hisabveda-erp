@@ -1,4 +1,51 @@
-import { UserProfile, UserRole } from '../types';
+import { PlatformRole, UserProfile, UserRole } from '../types';
+
+export const SUPER_ADMIN_EMAILS = ['shailendrabanwar@gmail.com'] as const;
+export const SUPER_ADMIN_MOBILES = ['7489655303', '8109955303'] as const;
+
+export function normalizeAdminMobile10(raw?: string | null): string {
+  let digits = String(raw || '').replace(/\D+/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  } else if (digits.length > 10) {
+    digits = digits.slice(-10);
+  }
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+}
+
+export function normalizeAdminMobileE164(raw?: string | null): string {
+  const m10 = normalizeAdminMobile10(raw);
+  return m10 ? `+91${m10}` : '';
+}
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  const clean = String(email || '').trim().toLowerCase();
+  return Boolean(clean && (SUPER_ADMIN_EMAILS as readonly string[]).includes(clean));
+}
+
+export function isSuperAdminMobile(phone?: string | null): boolean {
+  const m10 = normalizeAdminMobile10(phone);
+  return Boolean(m10 && (SUPER_ADMIN_MOBILES as readonly string[]).includes(m10));
+}
+
+export function isSuperAdminIdentity(identity?: {
+  email?: string | null;
+  phone?: string | null;
+}): boolean {
+  if (!identity) return false;
+  return isSuperAdminEmail(identity.email) || isSuperAdminMobile(identity.phone);
+}
+
+export function resolvePlatformRole(identity?: {
+  email?: string | null;
+  phone?: string | null;
+  isVerified?: boolean;
+}): PlatformRole {
+  if (!identity || identity.isVerified === false) return 'customer';
+  return isSuperAdminIdentity(identity) ? 'super_admin' : 'customer';
+}
 
 export interface RolePermissions {
   canCreateEditTransactions: boolean; // Sales Invoices, Receipts on Invoices

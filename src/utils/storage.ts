@@ -7,6 +7,7 @@ import {
   getBrowserDeviceType,
   getLastVerifiedServerTimeMs,
   getOrGenerateMachineId,
+  isLicenseKilledForMachine,
   isMobileMachineId,
   mergeRegisteredDevices,
   parseAndVerifySignedLicense,
@@ -20,6 +21,7 @@ import {
   sealLicenseCacheEnvelope,
   writeConsumedActivationsRegistry,
 } from './license';
+import { isSuperAdminIdentity } from './rbac';
 
 export const OWNER_ADMIN_EMAIL = 'shailendrabanwar@gmail.com';
 export const LEGACY_BRAND_PLACEHOLDER = 'HisabVeda Technologies & Trading Pvt Ltd';
@@ -443,6 +445,9 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
   for (const item of candidates) {
     const lic = item.lic;
     if (!lic || !lic.isLicensed || !lic.licenseKey) continue;
+    if (isLicenseKilledForMachine(lic, liveMachineId)) {
+      continue;
+    }
     const sigCheck = parseAndVerifySignedLicense(lic.licenseKey, liveMachineId, Date.now(), {
       skipMachineCheck: true,
       skipExpiryCheck: true,
@@ -574,9 +579,11 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
   };
 }
 
-export function isOwnerEmail(email?: string | null): boolean {
-  return Boolean(email && email.trim().toLowerCase() === OWNER_ADMIN_EMAIL);
+export function isOwnerEmail(email?: string | null, phone?: string | null): boolean {
+  return isSuperAdminIdentity({ email, phone });
 }
+
+export const isSuperAdminAccount = isOwnerEmail;
 
 export function setActiveStorageUserId(userId: string | null): void {
   activeStorageUserId = userId ? userId.trim() : null;

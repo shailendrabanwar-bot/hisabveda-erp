@@ -1111,3 +1111,165 @@ export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Pr
   }
 }
 
+export interface AdminCloudLicenseItem {
+  id: string;
+  licenseSerial: string;
+  certificate: string;
+  registeredOwner: string;
+  ownerEmail?: string;
+  ownerPhone?: string;
+  ownerUid?: string;
+  edition: string;
+  validity: string;
+  status: string;
+  maxDevices: number;
+  boundMobile?: string;
+  boundDevices: string[];
+  registeredDevices: RegisteredDeviceEntry[];
+  licenseVersion: number;
+  revokedMachineIds: string[];
+  lastResetAtIso?: string;
+  lastResetReason?: string;
+  updatedAtIso: string;
+}
+
+export async function listAllLicensesForAdmin(): Promise<AdminCloudLicenseItem[]> {
+  if (isFirestoreQuotaPaused()) return [];
+  const path = 'licenses';
+  try {
+    const snap = await getDocs(collection(db, path));
+    return snap.docs
+      .map((d) => {
+        const data = d.data() || {};
+        const boundList = Array.isArray(data.boundDevices)
+          ? data.boundDevices.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
+          : [];
+        const regList = Array.isArray(data.registeredDevices) ? data.registeredDevices : [];
+        const revokedList = Array.isArray(data.revokedMachineIds)
+          ? data.revokedMachineIds.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
+          : [];
+        return {
+          id: d.id,
+          licenseSerial: String(data.licenseSerial || d.id),
+          certificate: String(data.licenseKey || data.certificate || data.ed25519Certificate || ''),
+          registeredOwner: String(data.registeredOwner || data.clientName || 'CLIENT'),
+          ownerEmail: String(data.ownerEmail || ''),
+          ownerPhone: String(data.ownerPhone || ''),
+          ownerUid: String(data.ownerUid || ''),
+          edition: String(data.licenseEdition || data.planTier || 'BUSINESS'),
+          validity: String(data.licenseValidity || 'LIFETIME'),
+          status: String(data.status || 'ACTIVE'),
+          maxDevices: Number(data.maxDevices || 1),
+          boundMobile: String(data.boundMobile || ''),
+          boundDevices: boundList,
+          registeredDevices: regList,
+          licenseVersion: Number(data.licenseVersion || 1),
+          revokedMachineIds: revokedList,
+          lastResetAtIso: data.lastResetAtIso ? String(data.lastResetAtIso) : undefined,
+          lastResetReason: data.lastResetReason ? String(data.lastResetReason) : undefined,
+          updatedAtIso: String(data.updatedAtIso || new Date().toISOString()),
+        };
+      })
+      .sort((a, b) => Date.parse(b.updatedAtIso) - Date.parse(a.updatedAtIso));
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, path);
+    return [];
+  }
+}
+
+export async function approveLicenseDeviceResetAsAdmin(params: {
+  licenseId: string;
+  resetReason: string;
+  clearBoundMobile?: boolean;
+  adminIdentity?: string;
+}): Promise<boolean> {
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('Cloud database daily quota paused. Please try again later.');
+  }
+  const cleanId = (params.licenseId || '').trim();
+  if (!cleanId) throw new Error('Invalid license ID.');
+  const cleanReason = (params.resetReason || 'Official Device & Mobile Reset by Super Admin').trim().slice(0, 300);
+
+  const docRef = doc(db, 'licenses', cleanId);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      throw new Error(`License record "${cleanId}" not found in Firestore.`);
+    }
+    const data = snap.data() || {};
+    const existingBound = Array.isArray(data.boundDevices)
+      ? data.boundDevices.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
+      : [];
+    const existingReg = Array.isArray(data.registeredDevices)
+      ? data.registeredDevices.map((d: any) => String(d?.machineId || '').trim().toUpperCase()).filter(Boolean)
+      : [];
+    const existingRevoked = Array.isArray(data.revokedMachineIds)
+      ? data.revokedMachineIds.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
+      : [];
+
+    const nextRevoked = Array.from(
+      new Set([...existingRevoked, ...existingBound, ...existingReg].filter((m) => m && m !== 'ANY_HARDWARE_ID'))
+    );
+    const nextVersion = Number(data.licenseVersion || 1) + 1;
+
+    const updatePayload: Record<string, any> = {
+      boundDevices: [],
+      registeredDevices: [],
+      licenseVersion: nextVersion,
+      revokedMachineIds: nextRevoked,
+      lastResetAtIso: nowIso,
+      lastResetReason: cleanReason,
+      resetByAdmin: (params.adminIdentity || 'shailendrabanwar@gmail.com').trim(),
+      updatedAtMs: nowMs,
+      updatedAtIso: nowIso,
+    };
+    if (params.clearBoundMobile) {
+      updatePayload.boundMobile = '';
+    }
+
+    await setDoc(docRef, updatePayload, { merge: true });
+    return true;
+  } catch (err: any) {
+    logFirestoreError(err, OperationType.UPDATE, `licenses/${cleanId}`);
+    throw new Error(err?.message || 'Failed to execute Super Admin license device reset.');
+  }
+}
+
+export function subscribeToLicenseKillSwitch(
+  licenseSerial: string,
+  currentMachineId: string,
+  onKilled: (reason: string, minVersion: number) => void
+): () => void {
+  const serial = (licenseSerial || '').trim();
+  const normId = (currentMachineId || '').trim().toUpperCase();
+  if (!serial || !normId || isFirestoreQuotaPaused()) {
+    return () => {};
+  }
+
+  const docRef = doc(db, 'licenses', serial);
+  const unsubscribe = onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() || {};
+      const revokedList = Array.isArray(data.revokedMachineIds)
+        ? data.revokedMachineIds.map((m: any) => String(m || '').trim().toUpperCase())
+        : [];
+      const cloudVer = Number(data.licenseVersion || 1);
+      const isKilled = revokedList.includes(normId) || String(data.status || '').toUpperCase() === 'REVOKED';
+      if (isKilled) {
+        const reason = String(data.lastResetReason || 'Your license was revoked or reset by Super Admin.');
+        onKilled(reason, cloudVer);
+      }
+    },
+    (err) => {
+      logFirestoreError(err, OperationType.GET, `licenses/${serial}`);
+    }
+  );
+
+  return unsubscribe;
+}
+

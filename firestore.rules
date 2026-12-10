@@ -36,10 +36,14 @@ service cloud.firestore {
     }
 
     function isSuperAdminEmail() {
-      return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string
-        && request.auth.token.email in ['shailendrabanwar@gmail.com', 'ShailendraBanwar@gmail.com'];
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         request.auth.token.email.lower() in ['shailendrabanwar@gmail.com', 'shailendrabanwar@gmail.com']) ||
+        (request.auth.token.firebase.sign_in_provider == 'phone' &&
+         request.auth.token.phone_number is string &&
+         request.auth.token.phone_number in ['+917489655303', '+918109955303', '7489655303', '8109955303'])
+      );
     }
 
     function isOwner(userId) {
@@ -507,6 +511,7 @@ service cloud.firestore {
           'licenseEdition', 'licenseValidity', 'licenseMode', 'status',
           'maxDevices', 'maxSeats', 'boundDevices', 'registeredDevices',
           'ownerEmail', 'ownerPhone', 'companyId', 'trialStartDate', 'activatedAtIso',
+          'boundMobile', 'licenseVersion', 'revokedMachineIds', 'lastResetAtIso', 'lastResetReason', 'resetByAdmin',
           'issuedAtMs', 'expiresAtMs', 'expiresAtIso', 'updatedAtMs', 'updatedAtIso'
         ])
         && data.id is string
@@ -529,7 +534,7 @@ service cloud.firestore {
         && data.planTier is string
         && data.planTier in ['STARTER', 'BUSINESS', 'ENTERPRISE', 'TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL']
         && data.licenseType is string
-        && data.licenseType in ['TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL', 'ENTERPRISE']
+        && data.licenseType in ['TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL', 'ENTERPRISE', 'REVOKED']
         && (!('licenseEdition' in data) || (data.licenseEdition is string && data.licenseEdition in ['STARTER', 'BUSINESS', 'ENTERPRISE']))
         && (!('licenseValidity' in data) || (data.licenseValidity is string && data.licenseValidity in ['TRIAL', 'ANNUAL', 'LIFETIME']))
         && (!('licenseMode' in data) || (data.licenseMode is string && data.licenseMode in ['SINGLE_USER', 'MULTI_USER']))
@@ -542,7 +547,7 @@ service cloud.firestore {
         && data.maxSeats >= 1
         && data.maxSeats <= 500
         && data.boundDevices is list
-        && data.boundDevices.size() >= 1
+        && data.boundDevices.size() >= 0
         && data.boundDevices.size() <= data.maxDevices
         && data.boundDevices.size() <= 50
         && (!('registeredDevices' in data) || (data.registeredDevices is list && data.registeredDevices.size() <= data.maxDevices && data.registeredDevices.size() <= 50))
@@ -551,6 +556,12 @@ service cloud.firestore {
         && (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 140))
         && (!('trialStartDate' in data) || (data.trialStartDate is string && data.trialStartDate.size() <= 40))
         && (!('activatedAtIso' in data) || (data.activatedAtIso is string && data.activatedAtIso.size() <= 40))
+        && (!('boundMobile' in data) || (data.boundMobile is string && data.boundMobile.size() <= 30))
+        && (!('licenseVersion' in data) || (data.licenseVersion is number && data.licenseVersion >= 1))
+        && (!('revokedMachineIds' in data) || (data.revokedMachineIds is list && data.revokedMachineIds.size() <= 100))
+        && (!('lastResetAtIso' in data) || (data.lastResetAtIso is string && data.lastResetAtIso.size() <= 40))
+        && (!('lastResetReason' in data) || (data.lastResetReason is string && data.lastResetReason.size() <= 400))
+        && (!('resetByAdmin' in data) || (data.resetByAdmin is string && data.resetByAdmin.size() <= 200))
         && data.issuedAtMs is number
         && data.expiresAtMs is number
         && data.expiresAtIso is string
@@ -588,18 +599,21 @@ service cloud.firestore {
         && (incoming().ownerUid == request.auth.uid || isSuperAdminEmail())
         && incoming().status == 'ACTIVE';
       allow update: if isValidId(licenseId)
-        && isLicenseOwnerOrMatched(existing())
-        && isValidLicenseRecord(incoming(), licenseId)
-        && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().licenseSerial == existing().licenseSerial
-        && incoming().licenseKey == existing().licenseKey
-        && incoming().maxDevices == existing().maxDevices
-        && incoming().expiresAtMs == existing().expiresAtMs
-        && incoming().status == existing().status
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'boundDevices', 'registeredDevices', 'ownerEmail', 'ownerPhone', 'companyId', 'updatedAtMs', 'updatedAtIso'
-        ]);
+        && (
+          isSuperAdminEmail() ||
+          (isLicenseOwnerOrMatched(existing()) &&
+           isValidLicenseRecord(incoming(), licenseId) &&
+           incoming().id == existing().id &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().licenseSerial == existing().licenseSerial &&
+           incoming().licenseKey == existing().licenseKey &&
+           incoming().maxDevices == existing().maxDevices &&
+           incoming().expiresAtMs == existing().expiresAtMs &&
+           incoming().boundDevices.hasAll(existing().boundDevices) &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'boundDevices', 'registeredDevices', 'ownerEmail', 'ownerPhone', 'companyId', 'boundMobile', 'updatedAtMs', 'updatedAtIso'
+           ]))
+        );
       allow delete: if false;
 
       match /devices/{deviceHash} {
@@ -614,7 +628,7 @@ service cloud.firestore {
       }
     }
 
-    // Customer Hardware Transfer & Reset Requests (up to 2 self-service resets/year, escalated admin approval beyond)
+    // Customer Hardware Transfer & Reset Requests (strict admin approval workflow)
     match /deviceTransferRequests/{requestId} {
       allow get: if isValidId(requestId)
         && isSignedIn()
@@ -628,10 +642,8 @@ service cloud.firestore {
         && !('adminNote' in incoming())
         && !('replacementCertificate' in incoming())
         && !('replacementActivationCode' in incoming())
-        && (
-          (incoming().requestType == 'SELF_SERVICE' && incoming().status == 'COMPLETED_SELF_SERVICE') ||
-          (incoming().requestType == 'ADMIN_APPROVAL' && incoming().status == 'PENDING_ADMIN')
-        );
+        && incoming().requestType == 'ADMIN_APPROVAL'
+        && incoming().status == 'PENDING_ADMIN';
       allow update: if isValidId(requestId)
         && isSuperAdminEmail()
         && isValidDeviceTransferRequest(incoming(), requestId)

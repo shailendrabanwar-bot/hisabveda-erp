@@ -9,10 +9,22 @@ export const CLOCK_WATERMARK_STORAGE_KEY = 'hv_clock_watermark_v1';
 export const LICENSE_ENVELOPE_STORAGE_KEY = 'hv_secure_license_envelope_v1';
 export const LICENSE_BACKUP_STORAGE_KEY = 'hv_activated_license_backup_v1';
 export const CONSUMED_ACTIVATIONS_STORAGE_KEY = 'hv_consumed_activations_v1';
+export const LICENSE_KILLSWITCH_STORAGE_KEY = 'hv_license_killswitch_v1';
 export const MAX_TRIAL_DAYS = 7;
 export const MAX_TRIAL_VOUCHERS = 50;
 export const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes tolerance for minor NTP drift
 const ACTIVATION_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export const DEVICE_MOBILE_LIMIT_EXCEEDED_MESSAGE =
+  'Device/Mobile Limit Reached. Your license is permanently bound to your registered device(s). If your phone or PC is damaged/replaced, please contact HisabVeda Customer Support for an official device reset.';
+
+export function normalizeLicenseMobile(raw?: string | null): string {
+  let digits = String(raw || '').replace(/\D+/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  else if (digits.length > 10) digits = digits.slice(-10);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+}
 
 export interface DeviceLimitTierOption {
   id: 1 | 3 | 5;
@@ -1109,6 +1121,7 @@ export type TrialLockReason =
   | 'LICENSE_REVOKED'
   | 'CLOCK_TAMPERED'
   | 'MACHINE_MISMATCH'
+  | 'MOBILE_MISMATCH'
   | 'DEVICE_LIMIT_EXCEEDED'
   | 'VAULT_TAMPERED';
 
@@ -1125,9 +1138,11 @@ export interface TrialStatus {
   isTrialExpired: boolean;
   clockTampered: boolean;
   machineMismatch: boolean;
+  mobileMismatch?: boolean;
   deviceLimitExceeded?: boolean;
   activeDeviceCount?: number;
   maxDevices?: number;
+  boundMobile?: string;
   registeredDevices?: RegisteredDeviceEntry[];
   vaultTampered?: boolean;
   lockReason: TrialLockReason;
@@ -1139,6 +1154,170 @@ export interface TrialStatus {
   licenseEdition?: LicenseEdition;
   licenseValidity?: LicenseValidity;
   editionBadge?: string;
+  revokedReason?: string;
+}
+
+export interface KillSwitchLedgerEntry {
+  minVersion: number;
+  revokedMachineIds: string[];
+  revokedAtIso: string;
+  reason?: string;
+}
+
+export function readLicenseKillSwitchLedger(): Record<string, KillSwitchLedgerEntry> {
+  try {
+    const raw = safeReadLocalStorage(LICENSE_KILLSWITCH_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, KillSwitchLedgerEntry>;
+  } catch {
+    return {};
+  }
+}
+
+export function recordLicenseKillSwitch(params: {
+  licenseSerial?: string | null;
+  minVersion?: number;
+  revokedMachineIds?: string[];
+  reason?: string;
+}): void {
+  const serial = (params.licenseSerial || '*').trim() || '*';
+  const ledger = readLicenseKillSwitchLedger();
+  const prev = ledger[serial];
+  const mergedRevoked = Array.from(
+    new Set([
+      ...(prev?.revokedMachineIds || []).map((m) => m.trim().toUpperCase()),
+      ...(params.revokedMachineIds || []).map((m) => m.trim().toUpperCase()),
+    ].filter(Boolean))
+  );
+  const nextMinVer = Math.max(prev?.minVersion || 1, Number(params.minVersion || 1));
+  ledger[serial] = {
+    minVersion: nextMinVer,
+    revokedMachineIds: mergedRevoked,
+    revokedAtIso: new Date().toISOString(),
+    ...(params.reason ? { reason: params.reason } : prev?.reason ? { reason: prev.reason } : {}),
+  };
+  try {
+    safeWriteLocalStorage(LICENSE_KILLSWITCH_STORAGE_KEY, JSON.stringify(ledger));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isLicenseKilledForMachine(
+  license: LicenseInfo | null | undefined,
+  machineId: string
+): boolean {
+  const normId = (machineId || '').trim().toUpperCase();
+  if (!normId) return false;
+  const serial = (license?.licenseSerial || '').trim();
+  const licVer = Number(license?.licenseVersion || 1);
+  const revokedList = Array.isArray(license?.revokedMachineIds)
+    ? license!.revokedMachineIds!.map((m) => String(m || '').trim().toUpperCase())
+    : [];
+  if (revokedList.includes(normId)) return true;
+
+  const ledger = readLicenseKillSwitchLedger();
+  if (serial && ledger[serial]) {
+    const entry = ledger[serial];
+    if (entry.revokedMachineIds.includes(normId)) return true;
+    if (licVer < entry.minVersion) return true;
+  }
+  if (!license?.isLicensed) {
+    // Check whether this specific hardware machine was permanently killed across any serial when no fresh valid license is active
+    for (const [entrySerial, entry] of Object.entries(ledger)) {
+      if (entry.revokedMachineIds.includes(normId) && (!serial || serial === entrySerial)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function clearLocalLicenseCachesForKillSwitch(
+  license?: LicenseInfo | null,
+  options?: {
+    machineId?: string;
+    minVersion?: number;
+    revokedMachineIds?: string[];
+    reason?: string;
+  }
+): void {
+  const normId = (options?.machineId || getOrGenerateMachineId()).trim().toUpperCase();
+  const serial = (license?.licenseSerial || '').trim() || '*';
+  const revokedIds = Array.from(
+    new Set([
+      ...(license?.revokedMachineIds || []),
+      ...(options?.revokedMachineIds || []),
+      normId,
+    ].map((m) => String(m || '').trim().toUpperCase()).filter(Boolean))
+  );
+  recordLicenseKillSwitch({
+    licenseSerial: serial,
+    minVersion: Math.max(Number(license?.licenseVersion || 1), Number(options?.minVersion || 2)),
+    revokedMachineIds: revokedIds,
+    reason: options?.reason || 'License device binding was reset by Super Admin.',
+  });
+
+  try {
+    const ls = typeof window !== 'undefined' && window.localStorage
+      ? window.localStorage
+      : (globalThis as any)?.localStorage;
+    if (ls) {
+      ls.removeItem(LICENSE_BACKUP_STORAGE_KEY);
+      if (serial && serial !== '*') {
+        ls.removeItem(`${DEVICE_REGISTRY_STORAGE_KEY_PREFIX}${serial}`);
+      }
+      if (typeof ls.length === 'number' && typeof ls.key === 'function') {
+        const keysToClear: string[] = [];
+        for (let i = 0; i < ls.length; i++) {
+          const k = ls.key(i);
+          if (k && k.startsWith(DEVICE_REGISTRY_STORAGE_KEY_PREFIX)) {
+            keysToClear.push(k);
+          }
+        }
+        keysToClear.forEach((k) => ls.removeItem(k));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const existingEnv = readSealedLicenseCacheEnvelope(normId);
+  if (!existingEnv.tampered) {
+    sealLicenseCacheEnvelope(
+      {
+        maxObservedTimeMs: Math.max(Date.now(), existingEnv.envelope?.maxObservedTimeMs || 0),
+        lastVerifiedServerTimeMs: Math.max(
+          getLastVerifiedServerTimeMs(),
+          existingEnv.envelope?.lastVerifiedServerTimeMs || 0
+        ),
+        trialStartDate: existingEnv.envelope?.trialStartDate || license?.trialStartDate || new Date().toISOString(),
+        trialActivated: true,
+        license: null,
+        consumedSerials: existingEnv.envelope?.consumedSerials || [],
+      },
+      normId
+    );
+  }
+
+  if (typeof window !== 'undefined' && window.hisabvedaDesktop) {
+    const wipedDesktopState: LicenseInfo = {
+      trialStartDate: license?.trialStartDate || new Date().toISOString(),
+      trialActivated: true,
+      isLicensed: false,
+      licenseKey: '',
+      ...(serial !== '*' ? { licenseSerial: serial } : {}),
+      machineId: normId,
+      licenseType: 'REVOKED',
+      licenseVersion: Math.max(Number(license?.licenseVersion || 1), Number(options?.minVersion || 2)),
+      revokedMachineIds: revokedIds,
+      lastResetReason: options?.reason || 'Revoked by Super Admin Device Reset',
+      lastKnownTimestamp: new Date().toISOString(),
+    };
+    saveLicenseToDesktopPersistence(wipedDesktopState).catch(() => false);
+  }
 }
 
 function readLocalDeviceRegistry(licenseSerial: string): RegisteredDeviceEntry[] {
@@ -1225,8 +1404,16 @@ export function registerDeviceOnLicense(
   license: LicenseInfo,
   machineId?: string,
   deviceLabel?: string,
-  nowMs: number = Date.now()
-): { exceeded: boolean; activeDeviceCount: number; maxDevices: number; license: LicenseInfo } {
+  nowMs: number = Date.now(),
+  options?: { activeMobile?: string }
+): {
+  exceeded: boolean;
+  revoked?: boolean;
+  mobileMismatch?: boolean;
+  activeDeviceCount: number;
+  maxDevices: number;
+  license: LicenseInfo;
+} {
   const normId = (machineId || getOrGenerateMachineId()).trim().toUpperCase();
   const serial = license.licenseSerial || '';
   const check = parseAndVerifySignedLicense(license.licenseKey || '', normId, nowMs, {
@@ -1236,6 +1423,40 @@ export function registerDeviceOnLicense(
   const maxDevices = resolveLicenseMaxDevices(license, check.payload);
   const existing = mergeRegisteredDevices(license, check.payload);
   const nowIso = new Date(nowMs).toISOString();
+
+  // Enforce permanent revocation list & local kill switch
+  if (isLicenseKilledForMachine(license, normId)) {
+    return {
+      exceeded: true,
+      revoked: true,
+      activeDeviceCount: existing.length,
+      maxDevices,
+      license: {
+        ...license,
+        maxDevices,
+        registeredDevices: existing,
+      },
+    };
+  }
+
+  // Enforce 1-Primary-Mobile permanent lock when activeMobile is verified
+  const incomingMobile = normalizeLicenseMobile(options?.activeMobile);
+  const existingBoundMobile = normalizeLicenseMobile(license.boundMobile);
+  if (incomingMobile && existingBoundMobile && incomingMobile !== existingBoundMobile) {
+    return {
+      exceeded: true,
+      mobileMismatch: true,
+      activeDeviceCount: existing.length,
+      maxDevices,
+      license: {
+        ...license,
+        maxDevices,
+        boundMobile: existingBoundMobile,
+        registeredDevices: existing,
+      },
+    };
+  }
+  const effectiveBoundMobile = existingBoundMobile || incomingMobile || undefined;
 
   const existingIdx = existing.findIndex((d) => d.machineId === normId);
   if (existingIdx >= 0) {
@@ -1252,6 +1473,8 @@ export function registerDeviceOnLicense(
       license: {
         ...license,
         maxDevices,
+        licenseVersion: license.licenseVersion || 1,
+        ...(effectiveBoundMobile ? { boundMobile: effectiveBoundMobile } : {}),
         registeredDevices: updatedDevices,
       },
     };
@@ -1265,6 +1488,7 @@ export function registerDeviceOnLicense(
       license: {
         ...license,
         maxDevices,
+        ...(effectiveBoundMobile ? { boundMobile: effectiveBoundMobile } : {}),
         registeredDevices: existing,
       },
     };
@@ -1289,6 +1513,8 @@ export function registerDeviceOnLicense(
     license: {
       ...license,
       maxDevices,
+      licenseVersion: license.licenseVersion || 1,
+      ...(effectiveBoundMobile ? { boundMobile: effectiveBoundMobile } : {}),
       registeredDevices: nextDevices,
     },
   };
@@ -1309,15 +1535,83 @@ export function getTrialStatus(
   license?: LicenseInfo,
   usageData?: Partial<Pick<AppData, 'vouchers' | 'invoices' | 'purchaseInvoices'>>,
   nowMs: number = Date.now(),
-  options?: { publicKeyB64?: string }
+  options?: { publicKeyB64?: string; isSuperAdmin?: boolean; activeMobile?: string }
 ): TrialStatus {
   const currentMachineId = getOrGenerateMachineId().trim().toUpperCase();
   const isMobileContext = isMobileMachineId(currentMachineId) || getBrowserDeviceType() === 'Mobile';
+  const vouchersUsed = countTrialTransactions(usageData);
+  const vouchersRemaining = Math.max(0, MAX_TRIAL_VOUCHERS - vouchersUsed);
+
+  // Whitelisted Super Admin / Owner accounts permanently unlock CA & Enterprise Suite (Unlimited Devices)
+  if (options?.isSuperAdmin) {
+    const parsedStart = new Date(license?.trialStartDate || nowMs);
+    const trialStartDate = isNaN(parsedStart.getTime()) ? new Date(nowMs) : parsedStart;
+    return {
+      isLicensed: true,
+      trialActivated: true,
+      daysElapsed: 0,
+      daysRemaining: 9999,
+      hoursRemaining: 9999 * 24,
+      vouchersUsed,
+      vouchersRemaining: Infinity,
+      maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+      maxTrialDays: MAX_TRIAL_DAYS,
+      isTrialExpired: false,
+      clockTampered: false,
+      machineMismatch: false,
+      mobileMismatch: false,
+      deviceLimitExceeded: false,
+      activeDeviceCount: 1,
+      maxDevices: 999,
+      registeredDevices: license?.registeredDevices || [],
+      vaultTampered: false,
+      lockReason: 'NONE',
+      trialStartDate,
+      expiresAt: new Date(Date.UTC(2099, 11, 31, 23, 59, 59, 999)),
+      boundMachineId: currentMachineId,
+      currentMachineId,
+      licenseType: 'ENTERPRISE',
+      licenseEdition: 'ENTERPRISE',
+      licenseValidity: 'LIFETIME',
+      editionBadge: 'CA & Enterprise Suite — Lifetime (Super Admin)',
+    };
+  }
+
   let envelopeCheck = readSealedLicenseCacheEnvelope(currentMachineId);
   let consumedCheck = readConsumedActivationsRegistry(currentMachineId);
   const clockIntegrity = checkAndAdvanceClockWatermark(license, nowMs);
-  const vouchersUsed = countTrialTransactions(usageData);
-  const vouchersRemaining = Math.max(0, MAX_TRIAL_VOUCHERS - vouchersUsed);
+
+  // Enforce local Kill-Switch lock even after cached license removal so a revoked device cannot fall back to trial
+  if (isLicenseKilledForMachine(license, currentMachineId)) {
+    const ledger = readLicenseKillSwitchLedger();
+    const serial = (license?.licenseSerial || '').trim();
+    const killedReason =
+      license?.lastResetReason ||
+      (serial && ledger[serial]?.reason) ||
+      Object.values(ledger).find((e) => e.revokedMachineIds.includes(currentMachineId))?.reason ||
+      'This device was deactivated via an official Admin Device Reset.';
+    return {
+      isLicensed: false,
+      trialActivated: true,
+      daysElapsed: MAX_TRIAL_DAYS,
+      daysRemaining: 0,
+      hoursRemaining: 0,
+      vouchersUsed,
+      vouchersRemaining,
+      maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+      maxTrialDays: MAX_TRIAL_DAYS,
+      isTrialExpired: true,
+      clockTampered: false,
+      machineMismatch: false,
+      vaultTampered: false,
+      lockReason: 'LICENSE_REVOKED',
+      trialStartDate: new Date(license?.trialStartDate || nowMs),
+      boundMachineId: license?.machineId || currentMachineId,
+      currentMachineId,
+      licenseType: 'REVOKED',
+      revokedReason: killedReason,
+    };
+  }
 
   const preSigCheck =
     license?.isLicensed && license?.licenseKey
@@ -1536,6 +1830,72 @@ export function getTrialStatus(
     const currentDeviceIndex = mergedDevices.findIndex((d) => d.machineId === currentMachineId);
     const currentInRegistered = currentDeviceIndex >= 0;
 
+    // Revocation check against tracked issuedLicenses registry OR Super Admin device reset list/kill switch
+    const revokedMatch = (license.issuedLicenses || []).find(
+      (rec) =>
+        rec.status === 'REVOKED' &&
+        (rec.id === signedPayload.licenseId || rec.licenseKey.trim() === (license.licenseKey || '').trim())
+    );
+    const killSwitchMatch = isLicenseKilledForMachine(
+      { ...license, licenseSerial: license.licenseSerial || signedPayload.licenseId },
+      currentMachineId
+    );
+    if (revokedMatch || killSwitchMatch) {
+      return {
+        isLicensed: false,
+        trialActivated: true,
+        daysElapsed: MAX_TRIAL_DAYS,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        vouchersUsed,
+        vouchersRemaining,
+        maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+        maxTrialDays: MAX_TRIAL_DAYS,
+        isTrialExpired: true,
+        clockTampered: false,
+        machineMismatch: false,
+        vaultTampered: false,
+        lockReason: 'LICENSE_REVOKED',
+        trialStartDate,
+        boundMachineId: signedHwid,
+        currentMachineId,
+        licenseType: 'REVOKED',
+        revokedReason: license.lastResetReason || 'License revoked or reset by Super Admin.',
+      };
+    }
+
+    // 1-Primary-Mobile permanent binding check
+    const boundMobileNorm = normalizeLicenseMobile(license.boundMobile);
+    const activeMobileNorm = normalizeLicenseMobile(options?.activeMobile);
+    if (boundMobileNorm && activeMobileNorm && boundMobileNorm !== activeMobileNorm) {
+      return {
+        isLicensed: false,
+        trialActivated: true,
+        daysElapsed: MAX_TRIAL_DAYS,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        vouchersUsed,
+        vouchersRemaining,
+        maxTrialVouchers: MAX_TRIAL_VOUCHERS,
+        maxTrialDays: MAX_TRIAL_DAYS,
+        isTrialExpired: true,
+        clockTampered: false,
+        machineMismatch: false,
+        mobileMismatch: true,
+        deviceLimitExceeded: true,
+        boundMobile: boundMobileNorm,
+        activeDeviceCount: mergedDevices.length,
+        maxDevices,
+        registeredDevices: mergedDevices,
+        vaultTampered: false,
+        lockReason: 'MOBILE_MISMATCH',
+        trialStartDate,
+        boundMachineId: signedHwid !== 'ANY_HARDWARE_ID' ? signedHwid : recordHwid,
+        currentMachineId,
+        licenseType: signedPayload.plan || license.licenseType || 'MOBILE_LOCKED',
+      };
+    }
+
     // Multi-device check (supports 1, 3, and 5 device tiers)
     const activeDeviceCount = mergedDevices.length || (signedHwid !== 'ANY_HARDWARE_ID' ? 1 : 0);
     const isMultiDeviceKey = maxDevices > 1 || signedHwid === 'ANY_HARDWARE_ID';
@@ -1557,6 +1917,7 @@ export function getTrialStatus(
         deviceLimitExceeded: true,
         activeDeviceCount,
         maxDevices,
+        boundMobile: boundMobileNorm || undefined,
         registeredDevices: mergedDevices,
         vaultTampered: false,
         lockReason: 'DEVICE_LIMIT_EXCEEDED',
@@ -1584,6 +1945,7 @@ export function getTrialStatus(
         deviceLimitExceeded: true,
         activeDeviceCount,
         maxDevices,
+        boundMobile: boundMobileNorm || undefined,
         registeredDevices: mergedDevices,
         vaultTampered: false,
         lockReason: 'DEVICE_LIMIT_EXCEEDED',
@@ -1620,6 +1982,7 @@ export function getTrialStatus(
         deviceLimitExceeded: false,
         activeDeviceCount,
         maxDevices,
+        boundMobile: boundMobileNorm || undefined,
         registeredDevices: mergedDevices,
         vaultTampered: false,
         lockReason: 'MACHINE_MISMATCH',
@@ -1627,35 +1990,6 @@ export function getTrialStatus(
         boundMachineId: signedHwid !== 'ANY_HARDWARE_ID' ? signedHwid : recordHwid,
         currentMachineId,
         licenseType: signedPayload.plan || license.licenseType || 'MACHINE_LOCKED',
-      };
-    }
-
-    // Revocation check against tracked issuedLicenses registry
-    const revokedMatch = (license.issuedLicenses || []).find(
-      (rec) =>
-        rec.status === 'REVOKED' &&
-        (rec.id === signedPayload.licenseId || rec.licenseKey.trim() === (license.licenseKey || '').trim())
-    );
-    if (revokedMatch) {
-      return {
-        isLicensed: false,
-        trialActivated: true,
-        daysElapsed: MAX_TRIAL_DAYS,
-        daysRemaining: 0,
-        hoursRemaining: 0,
-        vouchersUsed,
-        vouchersRemaining,
-        maxTrialVouchers: MAX_TRIAL_VOUCHERS,
-        maxTrialDays: MAX_TRIAL_DAYS,
-        isTrialExpired: true,
-        clockTampered: false,
-        machineMismatch: false,
-        vaultTampered: false,
-        lockReason: 'LICENSE_REVOKED',
-        trialStartDate,
-        boundMachineId: signedHwid,
-        currentMachineId,
-        licenseType: 'REVOKED',
       };
     }
 
@@ -1907,9 +2241,13 @@ export function getEditionEntitlements(
   license?: LicenseInfo,
   usageData?: Partial<Pick<AppData, 'vouchers' | 'invoices' | 'purchaseInvoices'>>,
   nowMs: number = Date.now(),
-  options?: { publicKeyB64?: string; isHindi?: boolean }
+  options?: { publicKeyB64?: string; isHindi?: boolean; isSuperAdmin?: boolean; activeMobile?: string }
 ): EditionEntitlements {
-  const status = getTrialStatus(license, usageData, nowMs, { publicKeyB64: options?.publicKeyB64 });
+  const status = getTrialStatus(license, usageData, nowMs, {
+    publicKeyB64: options?.publicKeyB64,
+    isSuperAdmin: options?.isSuperAdmin,
+    activeMobile: options?.activeMobile,
+  });
   const isHindi = Boolean(options?.isHindi);
 
   if (!status.isLicensed) {
@@ -2037,6 +2375,7 @@ export interface ActivateLicenseParams {
   registeredOwner: string;
   currentMachineId: string;
   ownerPin?: string;
+  boundMobile?: string;
   licenseMode?: 'SINGLE_USER' | 'MULTI_USER';
   maxSeats?: number;
   existingLicense?: LicenseInfo;
@@ -2077,6 +2416,36 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
   }
 
   const payload = validation.signedPayload;
+
+  // Reject activation if this Machine ID or license serial was permanently revoked via Kill Switch
+  if (
+    isLicenseKilledForMachine(
+      { ...(params.existingLicense || getDefaultLicenseInfo()), licenseSerial: payload.licenseId, licenseVersion: 1 },
+      normalizedMachineId
+    )
+  ) {
+    return {
+      success: false,
+      message:
+        'This device was deactivated via an official Admin Device Reset. Please request a fresh certificate or use an authorized replacement device.',
+    };
+  }
+
+  // Enforce 1-Primary-Mobile binding if license already has a boundMobile
+  const reqMobileNorm = normalizeLicenseMobile(params.boundMobile || params.existingLicense?.trialMobile);
+  const existingBoundMobile = normalizeLicenseMobile(params.existingLicense?.boundMobile);
+  if (
+    params.existingLicense?.licenseSerial === payload.licenseId &&
+    existingBoundMobile &&
+    reqMobileNorm &&
+    existingBoundMobile !== reqMobileNorm
+  ) {
+    return {
+      success: false,
+      message: DEVICE_MOBILE_LIMIT_EXCEEDED_MESSAGE,
+    };
+  }
+  const resolvedBoundMobile = existingBoundMobile || reqMobileNorm || undefined;
 
   // Enforce single-use activation code / license serial check in encrypted storage.
   // If the stored registry or envelope failed integrity verification (e.g. corrupted blob or
@@ -2153,6 +2522,13 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     registeredOwner: payload.clientName || params.registeredOwner.trim() || 'CLIENT',
     machineId: payload.hwid === 'ANY_HARDWARE_ID' ? normalizedMachineId : payload.hwid,
     ...(params.ownerPin?.trim() ? { ownerPin: params.ownerPin.trim() } : {}),
+    ...(resolvedBoundMobile ? { boundMobile: resolvedBoundMobile } : {}),
+    licenseVersion: params.existingLicense?.licenseSerial === payload.licenseId
+      ? (params.existingLicense.licenseVersion || 1)
+      : 1,
+    revokedMachineIds: params.existingLicense?.licenseSerial === payload.licenseId
+      ? (params.existingLicense.revokedMachineIds || [])
+      : [],
     activatedDate: activatedAtIso.split('T')[0],
     activatedAtIso,
     expiryDate,
@@ -2409,6 +2785,7 @@ export function readVerifiedLicenseBackupFromLocalStorage(
   }
 
   for (const cand of candidates) {
+    if (isLicenseKilledForMachine(cand, normId)) continue;
     const check = parseAndVerifySignedLicense(cand.licenseKey, normId, Date.now(), {
       skipMachineCheck: true,
       skipExpiryCheck: true,
@@ -2512,6 +2889,7 @@ export function readPersistedLicenseMultiLayer(
   for (const entry of sources) {
     const lic = entry.lic;
     if (!lic || !lic.isLicensed || !lic.licenseKey) continue;
+    if (isLicenseKilledForMachine(lic, liveHwid)) continue;
     const check = parseAndVerifySignedLicense(lic.licenseKey, liveHwid, Date.now(), {
       skipMachineCheck: true,
       skipExpiryCheck: true,
@@ -2569,6 +2947,7 @@ function isLicenseAuthorizedForMachine(
   publicKeyB64?: string
 ): boolean {
   if (!license?.isLicensed || !license.licenseKey) return false;
+  if (isLicenseKilledForMachine(license, liveHwid)) return false;
   const check = parseAndVerifySignedLicense(license.licenseKey, liveHwid, Date.now(), {
     skipMachineCheck: true,
     publicKeyB64,
@@ -2587,11 +2966,12 @@ export async function syncLicenseAcrossAllLayers(
   candidateLicense?: LicenseInfo | null,
   options?: {
     publicKeyB64?: string;
+    activeMobile?: string;
     fetchCloudLicense?: () => Promise<LicenseInfo | null>;
     onSyncDeviceToCloud?: (license: LicenseInfo) => Promise<void>;
     forceCloudCheck?: boolean;
   }
-): Promise<{ license: LicenseInfo | null; restoredFrom: string | null }> {
+): Promise<{ license: LicenseInfo | null; restoredFrom: string | null; revoked?: boolean; reason?: string }> {
   const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
   const desktopFileLicense =
     typeof window !== 'undefined' && typeof window.hisabvedaDesktop?.loadLicense === 'function'
@@ -2609,6 +2989,7 @@ export async function syncLicenseAcrossAllLayers(
   const hasValidDesktopLicense = Boolean(
     desktopFileLicense?.isLicensed &&
     desktopFileLicense?.licenseKey &&
+    !isLicenseKilledForMachine(desktopFileLicense, liveHwid) &&
     parseAndVerifySignedLicense(desktopFileLicense.licenseKey, liveHwid, Date.now(), {
       publicKeyB64: options?.publicKeyB64,
     }).isValid
@@ -2617,9 +2998,51 @@ export async function syncLicenseAcrossAllLayers(
   const chosenAuthorized = isLicenseAuthorizedForMachine(chosen, liveHwid, options?.publicKeyB64);
 
   // Query Firebase cloud license whenever local license is missing, unauthorized on this machine,
-  // or a cloud check is requested (e.g. mobile login syncing multi-device Laptop license).
+  // or a cloud check is requested (e.g. mobile login syncing multi-device license or Kill Switch verification).
   if ((!chosen || !chosenAuthorized || options?.forceCloudCheck) && options?.fetchCloudLicense) {
     const cloudLic = await options.fetchCloudLicense().catch(() => null);
+
+    // KILL SWITCH ENFORCEMENT: Check whether cloud record invalidated or superseded the current device/version
+    if (cloudLic) {
+      const cloudRevokedList = Array.isArray(cloudLic.revokedMachineIds)
+        ? cloudLic.revokedMachineIds.map((m) => String(m || '').trim().toUpperCase())
+        : [];
+      const cloudVer = Number(cloudLic.licenseVersion || 1);
+      const localVer = Number(chosen?.licenseVersion || candidateLicense?.licenseVersion || 1);
+      const isSameSerial = Boolean(
+        chosen?.licenseSerial && cloudLic.licenseSerial && chosen.licenseSerial === cloudLic.licenseSerial
+      );
+      const killedByCloud =
+        cloudLic.licenseType === 'REVOKED' ||
+        cloudRevokedList.includes(liveHwid) ||
+        (isSameSerial && cloudVer > localVer);
+
+      if (killedByCloud) {
+        const killReason =
+          cloudLic.lastResetReason || 'Your device was deactivated via an official Admin Device Reset.';
+        clearLocalLicenseCachesForKillSwitch(chosen || cloudLic, {
+          machineId: liveHwid,
+          minVersion: cloudVer,
+          revokedMachineIds: [...cloudRevokedList, liveHwid],
+          reason: killReason,
+        });
+        const lockedState: LicenseInfo = {
+          trialStartDate: chosen?.trialStartDate || cloudLic.trialStartDate || new Date().toISOString(),
+          trialActivated: true,
+          isLicensed: false,
+          licenseKey: '',
+          licenseSerial: cloudLic.licenseSerial || chosen?.licenseSerial,
+          machineId: liveHwid,
+          licenseType: 'REVOKED',
+          licenseVersion: cloudVer,
+          revokedMachineIds: Array.from(new Set([...cloudRevokedList, liveHwid])),
+          lastResetReason: killReason,
+          lastKnownTimestamp: new Date().toISOString(),
+        };
+        return { license: lockedState, restoredFrom: 'kill-switch', revoked: true, reason: killReason };
+      }
+    }
+
     if (cloudLic?.isLicensed && cloudLic.licenseKey) {
       const cloudCheck = parseAndVerifySignedLicense(cloudLic.licenseKey, liveHwid, Date.now(), {
         skipMachineCheck: true,
@@ -2645,6 +3068,9 @@ export async function syncLicenseAcrossAllLayers(
             licenseMode: cloudCheck.payload.mode,
             maxSeats: cloudCheck.payload.maxSeats,
             maxDevices: resolvedMaxDevices,
+            licenseVersion: cloudLic.licenseVersion || 1,
+            revokedMachineIds: cloudLic.revokedMachineIds || [],
+            ...(cloudLic.boundMobile ? { boundMobile: cloudLic.boundMobile } : {}),
             expiresAtIso: new Date(cloudCheck.payload.expiresAtMs).toISOString(),
             expiryDate: new Date(cloudCheck.payload.expiresAtMs).toISOString().split('T')[0],
             trialActivated: true,
@@ -2654,10 +3080,17 @@ export async function syncLicenseAcrossAllLayers(
           const prevHadCurrent = mergeRegisteredDevices(baseChosen, cloudCheck.payload).some(
             (d) => d.machineId === liveHwid
           );
-          const regResult = registerDeviceOnLicense(baseChosen, liveHwid);
+          const regResult = registerDeviceOnLicense(baseChosen, liveHwid, undefined, Date.now(), {
+            activeMobile: options?.activeMobile,
+          });
           chosen = regResult.license;
           restoredFrom = 'firebase-cloud';
-          if (!regResult.exceeded && (!prevHadCurrent || regResult.activeDeviceCount > prevDevicesCount)) {
+          if (
+            !regResult.exceeded &&
+            (!prevHadCurrent ||
+              regResult.activeDeviceCount > prevDevicesCount ||
+              (!cloudLic.boundMobile && Boolean(regResult.license.boundMobile)))
+          ) {
             needsCloudWriteBack = true;
           }
         }
@@ -2675,7 +3108,9 @@ export async function syncLicenseAcrossAllLayers(
       const maxDev = resolveLicenseMaxDevices(chosen, localCheck.payload);
       const signedHwid = localCheck.payload.hwid.trim().toUpperCase();
       if (maxDev > 1 || signedHwid === 'ANY_HARDWARE_ID') {
-        const regRes = registerDeviceOnLicense(chosen, liveHwid);
+        const regRes = registerDeviceOnLicense(chosen, liveHwid, undefined, Date.now(), {
+          activeMobile: options?.activeMobile,
+        });
         if (!regRes.exceeded) {
           chosen = regRes.license;
           needsCloudWriteBack = true;

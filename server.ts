@@ -1916,17 +1916,48 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     }
   });
 
+  const SUPER_ADMIN_MOBILES_SET = new Set(['7489655303', '8109955303']);
+  const normalizeServerMobile10 = (raw: unknown): string => {
+    let digits = String(raw ?? '').replace(/\D+/g, '');
+    if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+    else if (digits.length > 10) digits = digits.slice(-10);
+    return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+  };
+
+  const verifySuperAdminBearerToken = async (authHeader: string): Promise<{ uid: string; email?: string; phone?: string } | null> => {
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!bearerMatch) return null;
+    const token = bearerMatch[1].trim();
+    let decoded: any = null;
+    try {
+      decoded = await getAdminAuth(fbAdminApp).verifyIdToken(token);
+    } catch {
+      decoded = await getAdminAuth(fbPhoneAdminApp).verifyIdToken(token);
+    }
+    const ownerAdminEmail = (process.env.OWNER_ADMIN_EMAIL || 'shailendrabanwar@gmail.com').trim().toLowerCase();
+    const emailMatch = Boolean(decoded.email_verified && (decoded.email || '').trim().toLowerCase() === ownerAdminEmail);
+    const decodedMobile10 = normalizeServerMobile10(decoded.phone_number);
+    const phoneMatch = Boolean(decodedMobile10 && SUPER_ADMIN_MOBILES_SET.has(decodedMobile10));
+    if (!emailMatch && !phoneMatch) {
+      return null;
+    }
+    return {
+      uid: decoded.uid,
+      ...(decoded.email ? { email: String(decoded.email).trim().toLowerCase() } : {}),
+      ...(decodedMobile10 ? { phone: decodedMobile10 } : {}),
+    };
+  };
+
   app.post("/api/license/issue", licenseIssueRateLimiter, async (req, res) => {
     try {
       const authHeader = String(req.headers.authorization || '');
-      const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-      if (!bearerMatch) {
+      if (!/^Bearer\s+(.+)$/i.test(authHeader)) {
         return res.status(401).json({ success: false, error: 'Missing Authorization Bearer Firebase ID token.' });
       }
 
-      const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(bearerMatch[1].trim());
-      const ownerAdminEmail = (process.env.OWNER_ADMIN_EMAIL || 'shailendrabanwar@gmail.com').trim().toLowerCase();
-      if (!decoded.email_verified || (decoded.email || '').trim().toLowerCase() !== ownerAdminEmail) {
+      const verifiedAdmin = await verifySuperAdminBearerToken(authHeader);
+      if (!verifiedAdmin) {
         return res.status(403).json({
           success: false,
           error: 'Forbidden: Verified Software Owner account required to issue signed certificates.',
@@ -2692,14 +2723,12 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
   app.get("/api/admin/leads", async (req, res) => {
     try {
       const authHeader = String(req.headers.authorization || '');
-      const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-      if (!bearerMatch) {
+      if (!/^Bearer\s+(.+)$/i.test(authHeader)) {
         return res.status(401).json({ success: false, error: 'Missing Authorization Bearer Firebase ID token.' });
       }
 
-      const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(bearerMatch[1].trim());
-      const ownerAdminEmail = (process.env.OWNER_ADMIN_EMAIL || 'shailendrabanwar@gmail.com').trim().toLowerCase();
-      if (!decoded.email_verified || (decoded.email || '').trim().toLowerCase() !== ownerAdminEmail) {
+      const verifiedAdmin = await verifySuperAdminBearerToken(authHeader);
+      if (!verifiedAdmin) {
         return res.status(403).json({
           success: false,
           error: 'Forbidden: Super Admin authentication required to view verified leads.',

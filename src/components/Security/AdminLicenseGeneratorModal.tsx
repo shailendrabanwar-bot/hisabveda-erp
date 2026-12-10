@@ -22,6 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import { VerifiedLeadsLogPanel } from './VerifiedLeadsLogPanel';
+import { CustomerLicenseManagerPanel } from './CustomerLicenseManagerPanel';
 import { LicenseEdition, LicenseValidity } from '../../types';
 import {
   base64ToBytes,
@@ -150,7 +151,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   // Generated result + copy feedback
   const [generated, setGenerated] = useState<GeneratedLicenseBundle | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'cert' | 'code' | 'msg' | null>(null);
-  const [modalTab, setModalTab] = useState<'generator' | 'leads'>('generator');
+  const [modalTab, setModalTab] = useState<'generator' | 'leads' | 'manager'>('generator');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -464,10 +465,32 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
             <Users className="w-3.5 h-3.5" />
             <span>Verified Leads Log</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('manager')}
+            className={`px-3.5 py-2 text-xs font-extrabold border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+              modalTab === 'manager'
+                ? 'border-sky-500 text-sky-500'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Customer &amp; Device Manager</span>
+          </button>
         </div>
 
         <div className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-          {modalTab === 'leads' ? (
+          {modalTab === 'manager' ? (
+            <CustomerLicenseManagerPanel
+              onIssueLicenseForLead={(lead) => {
+                setHwidInput((lead.hwid || '').toUpperCase());
+                setOwnerName(lead.ownerName || 'HisabVeda Infotech');
+                if (lead.whatsapp) setWhatsappNumber(lead.whatsapp);
+                setFormError('');
+                setModalTab('generator');
+              }}
+            />
+          ) : modalTab === 'leads' ? (
             <VerifiedLeadsLogPanel
               onIssueLicenseForLead={(lead) => {
                 setHwidInput((lead.machineId || '').toUpperCase());

@@ -99,6 +99,7 @@ import { SnaLogo } from '../SnaLogo';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { UpgradePlanModal } from './UpgradePlanModal';
 import { VerifiedLeadsLogPanel } from '../Security/VerifiedLeadsLogPanel';
+import { CustomerLicenseManagerPanel } from '../Security/CustomerLicenseManagerPanel';
 
 interface CustomerDashboardProps {
   firebaseUser: FirebaseUser;
@@ -392,6 +393,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   useEffect(() => {
     if (isSuperAdmin && activeTab === 'admin') {
       void loadAdminQueues();
+    }
+    if (!isSuperAdmin && activeTab === 'admin') {
+      setActiveTab('overview');
     }
   }, [isSuperAdmin, activeTab]);
 
@@ -2399,7 +2403,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         Super Admin Portal Queue
                       </h1>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Review customer HWID transfer requests, mark upgrade orders Paid, and reply to support tickets.
+                        Manage customer licenses, approve device resets, review HWID transfer requests, and verify payment orders.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -2433,6 +2437,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Customer License & Device Manager Panel */}
+                  <CustomerLicenseManagerPanel
+                    onIssueLicenseForLead={
+                      canOpenAdminLicenseGenerator && onOpenAdminLicenseGenerator
+                        ? (prefill) => onOpenAdminLicenseGenerator(prefill)
+                        : undefined
+                    }
+                  />
 
                   {/* Admin Checkout Payment & UPI QR Settings */}
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
