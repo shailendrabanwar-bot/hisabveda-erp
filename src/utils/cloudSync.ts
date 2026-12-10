@@ -20,9 +20,18 @@ import {
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
 } from '../lib/firebase';
-import { AppData, LicenseInfo, UserProfile } from '../types';
+import { AppData, LicenseInfo, RegisteredDeviceEntry, UserProfile } from '../types';
 import { getStorageMode, saveAppData } from './storage';
-import { getOrGenerateMachineId, parseAndVerifySignedLicense } from './license';
+import {
+  getBrowserDeviceType,
+  getOrGenerateMachineId,
+  isMobileMachineId,
+  mergeRegisteredDevices,
+  parseAndVerifySignedLicense,
+  resolveEditionFromPayload,
+  resolveLicenseMaxDevices,
+  resolveValidityFromPayload,
+} from './license';
 
 export type CloudSyncStatus = 'connected' | 'syncing' | 'offline' | 'local' | 'error';
 
@@ -755,65 +764,343 @@ export async function pullLatestFromCloud(companyId?: string): Promise<AppData |
   }
 }
 
+function normalizeCloudLicensePhone(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('+') && /^\+[1-9]\d{7,14}$/.test(trimmed)) return trimmed;
+  const digits = trimmed.replace(/\D+/g, '');
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  return digits.length >= 10 ? `+${digits}` : '';
+}
+
+function isCloudAuthVerifiedUser(user: typeof auth.currentUser): boolean {
+  if (!user) return false;
+  return Boolean(
+    user.emailVerified ||
+    Boolean(user.phoneNumber) ||
+    user.providerData?.some((p) => p.providerId === 'phone')
+  );
+}
+
+/**
+ * Persists an activated Ed25519 HV-LIC-V3 license and its bound devices (Laptop + Mobile)
+ * into Firestore `/licenses/{licenseId}` so other devices signed into the same account
+ * automatically recover and authorize without false tamper lockouts.
+ */
+export async function syncActivatedLicenseToCloud(
+  license: LicenseInfo,
+  userCtx?: { email?: string; phone?: string; companyId?: string }
+): Promise<boolean> {
+  if (isFirestoreQuotaPaused()) return false;
+  const currentUser = auth.currentUser;
+  if (!currentUser || !isCloudAuthVerifiedUser(currentUser)) return false;
+  if (!license?.isLicensed || !license?.licenseKey) return false;
+
+  const certKey = license.licenseKey.trim();
+  const check = parseAndVerifySignedLicense(certKey, license.machineId, Date.now(), {
+    skipMachineCheck: true,
+    skipExpiryCheck: true,
+  });
+  if (!check.isValid || !check.payload) return false;
+
+  const p = check.payload;
+  const rawSerial = (license.licenseSerial || p.licenseId || '').trim();
+  const docId = (rawSerial || `lic_${p.issuedAtMs || Date.now()}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  const licensePath = `licenses/${docId}`;
+
+  const resolvedEdition = resolveEditionFromPayload(p);
+  const resolvedValidity = resolveValidityFromPayload(p);
+  const resolvedMaxDevices = resolveLicenseMaxDevices(license, p);
+  const currentMachine = getOrGenerateMachineId().trim().toUpperCase();
+  const localDevices = mergeRegisteredDevices(license, p);
+  const initialDevices: RegisteredDeviceEntry[] =
+    localDevices.length > 0
+      ? localDevices.slice(0, resolvedMaxDevices)
+      : [
+          {
+            machineId: currentMachine,
+            deviceType: isMobileMachineId(currentMachine) ? 'Mobile' : getBrowserDeviceType(),
+            deviceLabel: isMobileMachineId(currentMachine) ? 'Mobile / Web Browser' : 'Desktop PC',
+            registeredAtIso: new Date().toISOString(),
+            lastSeenAtIso: new Date().toISOString(),
+          },
+        ];
+
+  const ownerEmail = (
+    (currentUser.emailVerified ? currentUser.email : '') ||
+    userCtx?.email ||
+    currentUser.email ||
+    ''
+  )
+    .trim()
+    .toLowerCase()
+    .slice(0, 200);
+  const ownerPhone = normalizeCloudLicensePhone(
+    currentUser.phoneNumber || userCtx?.phone || license.trialMobile || ''
+  );
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  try {
+    const docRef = doc(db, 'licenses', docId);
+    const existingSnap = await getDoc(docRef);
+
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() || {};
+      const cap = Math.max(1, Math.min(50, Number(existingData.maxDevices || resolvedMaxDevices || 1)));
+
+      const byMachine = new Map<string, RegisteredDeviceEntry>();
+      const existingReg = Array.isArray(existingData.registeredDevices) ? existingData.registeredDevices : [];
+      for (const entry of existingReg) {
+        const mid = String(entry?.machineId || '').trim().toUpperCase();
+        if (mid && mid !== 'ANY_HARDWARE_ID' && !byMachine.has(mid)) {
+          byMachine.set(mid, {
+            machineId: mid,
+            deviceType: entry?.deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
+            deviceLabel: String(entry?.deviceLabel || (isMobileMachineId(mid) ? 'Mobile / Browser' : 'Desktop PC')).slice(0, 120),
+            registeredAtIso: String(entry?.registeredAtIso || nowIso).slice(0, 40),
+            lastSeenAtIso: String(entry?.lastSeenAtIso || nowIso).slice(0, 40),
+          });
+        }
+      }
+      const existingBound = Array.isArray(existingData.boundDevices) ? existingData.boundDevices : [];
+      for (const midRaw of existingBound) {
+        const mid = String(midRaw || '').trim().toUpperCase();
+        if (mid && mid !== 'ANY_HARDWARE_ID' && !byMachine.has(mid)) {
+          byMachine.set(mid, {
+            machineId: mid,
+            deviceType: isMobileMachineId(mid) ? 'Mobile' : 'Desktop',
+            deviceLabel: isMobileMachineId(mid) ? 'Mobile / Browser' : 'Desktop PC',
+            registeredAtIso: nowIso,
+            lastSeenAtIso: nowIso,
+          });
+        }
+      }
+      for (const d of initialDevices) {
+        const mid = d.machineId.trim().toUpperCase();
+        if (!mid || mid === 'ANY_HARDWARE_ID') continue;
+        if (byMachine.has(mid)) {
+          const prev = byMachine.get(mid)!;
+          byMachine.set(mid, {
+            ...prev,
+            lastSeenAtIso: nowIso,
+          });
+        } else if (byMachine.size < cap) {
+          byMachine.set(mid, {
+            machineId: mid,
+            deviceType: d.deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
+            deviceLabel: String(d.deviceLabel || (isMobileMachineId(mid) ? 'Mobile / Browser' : 'Desktop PC')).slice(0, 120),
+            registeredAtIso: String(d.registeredAtIso || nowIso).slice(0, 40),
+            lastSeenAtIso: nowIso,
+          });
+        }
+      }
+
+      const nextRegistered = Array.from(byMachine.values()).slice(0, cap);
+      const nextBound = nextRegistered.map((d) => d.machineId);
+
+      await setDoc(
+        docRef,
+        {
+          boundDevices: nextBound,
+          registeredDevices: nextRegistered,
+          ...(ownerEmail ? { ownerEmail } : {}),
+          ...(ownerPhone ? { ownerPhone } : {}),
+          ...(userCtx?.companyId ? { companyId: userCtx.companyId } : {}),
+          updatedAtMs: nowMs,
+          updatedAtIso: nowIso,
+        },
+        { merge: true }
+      );
+      return true;
+    }
+
+    const boundDevices = initialDevices.map((d) => d.machineId).slice(0, resolvedMaxDevices);
+    const expiresAtMs = Number(p.expiresAtMs || Date.now());
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
+    const issuedAtMs = Number(p.issuedAtMs || nowMs);
+
+    await setDoc(docRef, {
+      id: docId,
+      ownerUid: currentUser.uid,
+      licenseSerial: rawSerial || docId,
+      licenseKey: certKey,
+      ed25519Certificate: certKey,
+      registeredOwner: (p.clientName || license.registeredOwner || 'CLIENT').slice(0, 160),
+      machineFingerprintHash: (p.hwid || currentMachine).trim().toUpperCase().slice(0, 128),
+      planTier: resolvedEdition,
+      licenseType: p.plan,
+      licenseEdition: resolvedEdition,
+      licenseValidity: resolvedValidity,
+      licenseMode: p.mode || (resolvedMaxDevices > 1 ? 'MULTI_USER' : 'SINGLE_USER'),
+      status: expiresAtMs < nowMs ? 'EXPIRED' : 'ACTIVE',
+      maxDevices: resolvedMaxDevices,
+      maxSeats: Math.max(1, Number(p.maxSeats || license.maxSeats || 1)),
+      boundDevices,
+      registeredDevices: initialDevices,
+      ...(ownerEmail ? { ownerEmail } : {}),
+      ...(ownerPhone ? { ownerPhone } : {}),
+      ...(userCtx?.companyId ? { companyId: userCtx.companyId } : {}),
+      trialStartDate: (license.trialStartDate || nowIso).slice(0, 40),
+      activatedAtIso: (license.activatedAtIso || new Date(issuedAtMs).toISOString()).slice(0, 40),
+      issuedAtMs,
+      expiresAtMs,
+      expiresAtIso,
+      updatedAtMs: nowMs,
+      updatedAtIso: nowIso,
+    });
+    return true;
+  } catch (err) {
+    logFirestoreError(err, OperationType.WRITE, licensePath);
+    return false;
+  }
+}
+
 /**
  * Queries Firestore `/licenses` for the verified signed-in user's machine-compatible HV-LIC-V3 certificate.
- * Acts as a cloud recovery backup layer across reinstalls or Chromium origin switches.
+ * Supports Email, Google, and Phone Auth accounts as well as multi-device Laptop + Mobile bindings.
  */
 export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Promise<LicenseInfo | null> {
   if (isFirestoreQuotaPaused()) return null;
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) return null;
+  if (!currentUser || !isCloudAuthVerifiedUser(currentUser)) return null;
 
   const targetHwid = (liveMachineId || getOrGenerateMachineId()).trim().toUpperCase();
   const licensesPath = 'licenses';
   try {
-    const q = query(collection(db, 'licenses'), where('ownerUid', '==', currentUser.uid));
-    const snap = await getDocs(q);
-    if (snap.empty) return null;
+    const docMap = new Map<string, Record<string, any>>();
 
-    let bestCandidate: { license: LicenseInfo; expiresAtMs: number } | null = null;
-    for (const d of snap.docs) {
-      const rec = d.data() || {};
+    const uidSnap = await getDocs(
+      query(collection(db, 'licenses'), where('ownerUid', '==', currentUser.uid))
+    );
+    uidSnap.docs.forEach((d) => docMap.set(d.id, d.data() || {}));
+
+    if (docMap.size === 0 && currentUser.emailVerified && currentUser.email) {
+      try {
+        const emailSnap = await getDocs(
+          query(collection(db, 'licenses'), where('ownerEmail', '==', currentUser.email.trim().toLowerCase()))
+        );
+        emailSnap.docs.forEach((d) => docMap.set(d.id, d.data() || {}));
+      } catch {
+        // secondary lookup failure should not block primary flow
+      }
+    }
+
+    if (docMap.size === 0 && currentUser.phoneNumber) {
+      try {
+        const phoneSnap = await getDocs(
+          query(collection(db, 'licenses'), where('ownerPhone', '==', currentUser.phoneNumber.trim()))
+        );
+        phoneSnap.docs.forEach((d) => docMap.set(d.id, d.data() || {}));
+      } catch {
+        // secondary lookup failure should not block primary flow
+      }
+    }
+
+    if (docMap.size === 0) return null;
+
+    let bestCandidate: { license: LicenseInfo; expiresAtMs: number; maxDevices: number } | null = null;
+    for (const [docId, rec] of docMap.entries()) {
       if (String(rec.status || '').toUpperCase() === 'REVOKED') continue;
       const certKey = String(
         rec.licenseKey ||
           rec.certificate ||
           rec.key ||
           rec.signedCertificate ||
+          rec.ed25519Certificate ||
           rec.license?.licenseKey ||
           ''
       ).trim();
       if (!certKey.startsWith('HV-LIC-V3.')) continue;
 
-      const check = parseAndVerifySignedLicense(certKey, targetHwid, Date.now());
+      const check = parseAndVerifySignedLicense(certKey, targetHwid, Date.now(), {
+        skipMachineCheck: true,
+      });
       if (!check.isValid || !check.payload) continue;
 
       const p = check.payload;
+      const resolvedEdition = resolveEditionFromPayload(p);
+      const resolvedValidity = resolveValidityFromPayload(p);
+      const resolvedMaxDevices = resolveLicenseMaxDevices(
+        {
+          maxDevices: Number(rec.maxDevices || 0) || undefined,
+          licenseEdition: resolvedEdition,
+          licenseType: p.plan,
+        } as LicenseInfo,
+        p
+      );
+
+      // Only accept if machine matches directly, ANY_HARDWARE_ID, or multi-device license
+      const signedHwid = p.hwid.trim().toUpperCase();
+      if (signedHwid !== 'ANY_HARDWARE_ID' && signedHwid !== targetHwid && resolvedMaxDevices <= 1) {
+        continue;
+      }
+
+      const rawDevices: RegisteredDeviceEntry[] = Array.isArray(rec.registeredDevices)
+        ? rec.registeredDevices.filter((d: any) => d && typeof d.machineId === 'string')
+        : [];
+      const boundList: string[] = Array.isArray(rec.boundDevices)
+        ? rec.boundDevices.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const devMap = new Map<string, RegisteredDeviceEntry>();
+      rawDevices.forEach((d) => {
+        const mid = d.machineId.trim().toUpperCase();
+        if (mid && mid !== 'ANY_HARDWARE_ID' && !devMap.has(mid)) {
+          devMap.set(mid, { ...d, machineId: mid });
+        }
+      });
+      boundList.forEach((mid) => {
+        if (mid !== 'ANY_HARDWARE_ID' && !devMap.has(mid)) {
+          devMap.set(mid, {
+            machineId: mid,
+            deviceType: isMobileMachineId(mid) ? 'Mobile' : 'Desktop',
+            deviceLabel: isMobileMachineId(mid) ? 'Mobile / Browser Device' : 'Desktop PC',
+            registeredAtIso: new Date(p.issuedAtMs || Date.now()).toISOString(),
+            lastSeenAtIso: String(rec.updatedAtIso || new Date().toISOString()),
+          });
+        }
+      });
+
       const candidate: LicenseInfo = {
         trialStartDate: String(rec.trialStartDate || new Date(p.issuedAtMs || Date.now()).toISOString()),
         trialActivated: true,
         isLicensed: true,
         licenseKey: certKey,
-        licenseSerial: p.licenseId,
+        licenseSerial: p.licenseId || docId,
         registeredOwner: p.clientName || String(rec.registeredOwner || rec.clientName || ''),
-        machineId: p.hwid === 'ANY_HARDWARE_ID' ? targetHwid : p.hwid.trim().toUpperCase(),
+        machineId: signedHwid === 'ANY_HARDWARE_ID' ? targetHwid : signedHwid,
         activatedDate: new Date(p.issuedAtMs || Date.now()).toISOString().split('T')[0],
-        activatedAtIso: new Date(p.issuedAtMs || Date.now()).toISOString(),
+        activatedAtIso: String(rec.activatedAtIso || new Date(p.issuedAtMs || Date.now()).toISOString()),
         expiryDate: new Date(p.expiresAtMs).toISOString().split('T')[0],
         expiresAtIso: new Date(p.expiresAtMs).toISOString(),
         validityDays:
-          p.plan === 'PRO_PERPETUAL'
+          resolvedValidity === 'LIFETIME' || p.plan === 'PRO_PERPETUAL'
             ? 9999
             : Math.max(1, Math.round((p.expiresAtMs - (p.issuedAtMs || Date.now())) / 86400000)),
         licenseType: p.plan,
+        licenseEdition: resolvedEdition,
+        licenseValidity: resolvedValidity,
         licenseMode: p.mode,
         maxSeats: p.maxSeats,
+        maxDevices: resolvedMaxDevices,
+        registeredDevices: Array.from(devMap.values()),
         lastKnownTimestamp: new Date().toISOString(),
         clockTamperDetected: false,
         vaultTampered: false,
       };
-      if (!bestCandidate || p.expiresAtMs > bestCandidate.expiresAtMs) {
-        bestCandidate = { license: candidate, expiresAtMs: p.expiresAtMs };
+      if (
+        !bestCandidate ||
+        resolvedMaxDevices > bestCandidate.maxDevices ||
+        (resolvedMaxDevices === bestCandidate.maxDevices && p.expiresAtMs > bestCandidate.expiresAtMs)
+      ) {
+        bestCandidate = {
+          license: candidate,
+          expiresAtMs: p.expiresAtMs,
+          maxDevices: resolvedMaxDevices,
+        };
       }
     }
 

@@ -392,12 +392,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <div
-            className="hv-sidebar w-[85vw] max-w-[320px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden"
+            className="hv-sidebar w-[88vw] max-w-[330px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden overflow-x-hidden box-border"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
-            <div className="hv-sidebar-card flex items-center justify-between gap-2 p-3.5 border-b shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="hv-sidebar-card flex items-center justify-between gap-2 p-3.5 border-b shrink-0 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {onOpenWebsite ? (
                   <button
                     type="button"
@@ -405,13 +405,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       setMenuOpen(false);
                       onOpenWebsite();
                     }}
-                    className="cursor-pointer hover:opacity-90 transition rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    className="cursor-pointer hover:opacity-90 transition rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 min-w-0 max-w-full overflow-hidden"
                     title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
                   >
                     <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
                   </button>
                 ) : (
-                  <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+                  <div className="min-w-0 max-w-full overflow-hidden">
+                    <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+                  </div>
                 )}
               </div>
 
@@ -453,12 +455,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Scrollable List with Smooth Native Touch Scrolling & Mirror Buttons */}
           <div 
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-2 pb-28 touch-pan-y"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 space-y-2 pb-28 touch-pan-y box-border"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-2 py-1 flex items-center justify-between">
-              <span>{isHindi ? 'सभी सॉफ्टवेयर मॉड्यूल' : 'All ERP Modules'}</span>
-              <span className="text-indigo-300 font-mono">({filteredItems.length})</span>
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-2 py-1 flex items-center justify-between gap-2 min-w-0">
+              <span className="truncate">{isHindi ? 'सभी सॉफ्टवेयर मॉड्यूल' : 'All ERP Modules'}</span>
+              <span className="text-indigo-300 font-mono shrink-0">({filteredItems.length})</span>
             </div>
 
             {filteredItems.map((item) => {
@@ -468,30 +470,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-sm font-semibold transition-all cursor-pointer ${
+                  className={`w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-sm font-semibold transition-all cursor-pointer overflow-hidden box-border ${
                     isActive
                       ? 'mirror-btn-active'
                       : 'mirror-btn text-white'
                   }`}
                 >
-                  <div className="flex items-center gap-3 truncate">
-                    <div className={`p-2.5 rounded-xl shrink-0 ${
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className={`p-2 rounded-xl shrink-0 ${
                       isActive 
                         ? 'bg-white/25 text-white shadow-inner' 
                         : 'bg-white/10 border border-white/15 ' + item.iconColor
                     }`}>
-                      <Icon className="w-4.5 h-4.5" />
+                      <Icon className="w-4 h-4" />
                     </div>
-                    <span className="truncate text-sm font-bold text-white">{item.label}</span>
+                    <span className="truncate text-[13px] font-bold text-white text-left">{item.label}</span>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {item.badge && (
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'}`}>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'}`}>
                         {item.badge}
                       </span>
                     )}
-                    {isActive && <Check className="w-4.5 h-4.5 text-emerald-300" />}
+                    {isActive && <Check className="w-4 h-4 text-emerald-300 shrink-0" />}
                   </div>
                 </button>
               );
@@ -505,7 +507,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Drawer Footer */}
-          <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2">
+          <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2 overflow-hidden">
             {onOpenWebsite && (
               <button
                 type="button"
@@ -513,11 +515,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setMenuOpen(false);
                   onOpenWebsite();
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs transition cursor-pointer"
+                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs transition cursor-pointer"
               >
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-2 min-w-0">
                   <Globe2 className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span>{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+                  <span className="truncate">{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
                 </span>
                 <ArrowUpRight className="w-3.5 h-3.5 text-sky-300 shrink-0" />
               </button>
@@ -529,23 +531,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setMenuOpen(false);
                   onOpenAdminLicenseGenerator();
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs transition cursor-pointer shadow-sm"
+                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs transition cursor-pointer shadow-sm"
                 title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
               >
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-2 min-w-0">
                   <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
+                  <span className="truncate">{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[10px] font-mono font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[10px] font-mono font-bold shrink-0">
                   WEB ADMIN
                 </span>
               </button>
             )}
             <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>Hisabveda Enterprise ERP</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">Hisabveda Enterprise ERP</span>
             </p>
-            <p className="text-emerald-300 text-xs mt-0.5 font-medium">
+            <p className="text-emerald-300 text-xs mt-0.5 font-medium truncate">
               {isHindi ? '● मल्टी-सिस्टम क्लाउड लाइव सिंक सक्रिय' : '● Multi-System Cloud Live Sync Active'}
             </p>
           </div>

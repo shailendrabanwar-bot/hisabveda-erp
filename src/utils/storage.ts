@@ -4,13 +4,17 @@ import { createDefaultMainGodown, ensureGodowns, ensureUniqueItemBarcodes } from
 import { encryptHvBackupPayload } from './backupCrypto';
 import {
   CLOCK_WATERMARK_STORAGE_KEY,
+  getBrowserDeviceType,
   getLastVerifiedServerTimeMs,
   getOrGenerateMachineId,
+  isMobileMachineId,
+  mergeRegisteredDevices,
   parseAndVerifySignedLicense,
   readConsumedActivationsRegistry,
   readPersistedLicenseMultiLayer,
   readSealedLicenseCacheEnvelope,
   readVerifiedLicenseBackupFromLocalStorage,
+  resolveLicenseMaxDevices,
   saveLicenseToDesktopPersistence,
   saveVerifiedLicenseBackupToLocalStorage,
   sealLicenseCacheEnvelope,
@@ -451,7 +455,14 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     }
 
     const signedHwid = sigCheck.payload.hwid.trim().toUpperCase();
-    const machineMatches = signedHwid === 'ANY_HARDWARE_ID' || signedHwid === liveMachineId;
+    const resolvedMaxDevices = resolveLicenseMaxDevices(lic, sigCheck.payload);
+    const mergedDevices = mergeRegisteredDevices(lic, sigCheck.payload);
+    const deviceIndex = mergedDevices.findIndex((d) => d.machineId === liveMachineId.trim().toUpperCase());
+    const machineMatches =
+      signedHwid === 'ANY_HARDWARE_ID' ||
+      signedHwid === liveMachineId.trim().toUpperCase() ||
+      (deviceIndex >= 0 && deviceIndex < resolvedMaxDevices) ||
+      (resolvedMaxDevices > 1 && mergedDevices.length < resolvedMaxDevices);
     const notExpired = sigCheck.payload.expiresAtMs > Date.now();
     if (machineMatches && notExpired) {
       bestVerified = lic;
@@ -463,6 +474,7 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
   }
 
   const chosenLicensed = bestVerified || fallbackLicensedMismatchOrExpired;
+  const isMobileContext = isMobileMachineId(liveMachineId) || getBrowserDeviceType() === 'Mobile';
 
   const resolvedTrialActivated = Boolean(
     chosenLicensed ||
@@ -470,7 +482,8 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     boot?.vault?.trialActivated ||
     (!sealedCheck.tampered && sealedCheck.envelope?.trialActivated) ||
     candidateLicense?.trialActivated ||
-    !sealedCheck.exists
+    !sealedCheck.exists ||
+    isMobileContext
   );
 
   const candidateStarts = [
@@ -504,12 +517,13 @@ export function resolveAuthoritativeLicense(candidateLicense?: LicenseInfo | nul
     '';
 
   const vaultTampered = Boolean(
-    !bestVerified && (boot?.vault?.vaultTampered || sealedCheck.tampered || candidateTampered)
+    !bestVerified &&
+    (isMobileContext ? candidateTampered : (boot?.vault?.vaultTampered || sealedCheck.tampered || candidateTampered))
   );
 
   if (
-    (!sealedCheck.exists || (chosenLicensed?.isLicensed && !sealedCheck.envelope?.license?.isLicensed)) &&
-    !sealedCheck.tampered &&
+    (!sealedCheck.exists || (chosenLicensed?.isLicensed && !sealedCheck.envelope?.license?.isLicensed) || (isMobileContext && sealedCheck.tampered && !candidateTampered)) &&
+    (!sealedCheck.tampered || isMobileContext) &&
     typeof window !== 'undefined' &&
     typeof localStorage !== 'undefined'
   ) {

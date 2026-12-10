@@ -355,8 +355,8 @@
       "required": ["id", "email", "companyId"]
     },
     "LicenseRecord": {
-      "title": "Hardware-Bound Commercial License Record",
-      "description": "Immutable-to-client Ed25519-signed commercial license binding record. Readable only by ownerUid; all client writes strictly denied.",
+      "title": "Ed25519 Signed Multi-Device Commercial License Record",
+      "description": "Cloud-synced Ed25519-signed HV-LIC-V3 commercial license and multi-device (Laptop + Mobile) binding record. Verified owner may register active devices up to maxDevices.",
       "type": "object",
       "properties": {
         "id": {
@@ -371,6 +371,21 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Firebase Auth UID of license holder"
         },
+        "licenseSerial": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Signed license serial ID"
+        },
+        "licenseKey": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Signed HV-LIC-V3 asymmetric license certificate"
+        },
+        "ed25519Certificate": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Signed HV-LIC-V3 asymmetric license certificate"
+        },
         "registeredOwner": {
           "type": "string",
           "maxLength": 160,
@@ -379,21 +394,85 @@
         "machineFingerprintHash": {
           "type": "string",
           "maxLength": 128,
-          "description": "SHA-256 hardware fingerprint locked to this license"
+          "description": "Primary hardware fingerprint or mobile ID"
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["STARTER", "BUSINESS", "ENTERPRISE", "TRIAL", "STANDARD_ANNUAL", "PRO_PERPETUAL"],
+          "description": "Commercial plan or edition tier"
         },
         "licenseType": {
           "type": "string",
           "enum": ["TRIAL", "STANDARD_ANNUAL", "PRO_PERPETUAL", "ENTERPRISE"],
           "description": "Plan tier"
         },
+        "licenseEdition": {
+          "type": "string",
+          "enum": ["STARTER", "BUSINESS", "ENTERPRISE"],
+          "description": "License edition"
+        },
+        "licenseValidity": {
+          "type": "string",
+          "enum": ["TRIAL", "ANNUAL", "LIFETIME"],
+          "description": "License validity tier"
+        },
+        "licenseMode": {
+          "type": "string",
+          "enum": ["SINGLE_USER", "MULTI_USER"],
+          "description": "Single or multi-user mode"
+        },
         "status": {
           "type": "string",
           "enum": ["ACTIVE", "EXPIRED", "REVOKED"],
           "description": "Current license status"
         },
+        "maxDevices": {
+          "type": "number",
+          "description": "Maximum allowed hardware/mobile devices (1, 3, or 5)"
+        },
         "maxSeats": {
           "type": "number",
-          "description": "Maximum allowed hardware seats"
+          "description": "Maximum allowed user seats"
+        },
+        "boundDevices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "description": "Authorized machine IDs (Laptop HV-HWID-* & Mobile HV-MOB-*)"
+        },
+        "registeredDevices": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "Detailed device seat records"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Normalized owner email"
+        },
+        "ownerPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Normalized owner phone"
+        },
+        "companyId": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Tenant company ID"
+        },
+        "trialStartDate": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Trial start ISO timestamp"
+        },
+        "activatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Activation ISO timestamp"
         },
         "issuedAtMs": {
           "type": "number",
@@ -403,13 +482,22 @@
           "type": "number",
           "description": "Expiration epoch milliseconds"
         },
-        "ed25519Certificate": {
+        "expiresAtIso": {
           "type": "string",
-          "maxLength": 4096,
-          "description": "Signed HV-LIC-V3 asymmetric license certificate"
+          "maxLength": 40,
+          "description": "Expiration ISO timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch milliseconds"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Last update ISO timestamp"
         }
       },
-      "required": ["id", "ownerUid", "machineFingerprintHash", "licenseType", "status", "maxSeats", "issuedAtMs", "expiresAtMs", "ed25519Certificate"]
+      "required": ["id", "ownerUid", "licenseSerial", "licenseKey", "registeredOwner", "planTier", "licenseType", "status", "maxDevices", "maxSeats", "boundDevices", "issuedAtMs", "expiresAtMs", "expiresAtIso", "updatedAtMs", "updatedAtIso"]
     },
     "LicenseDeviceBinding": {
       "title": "Hardware Device Seat Binding",
@@ -874,7 +962,7 @@
     },
     "/licenses/{licenseId}": {
       "schema": "LicenseRecord",
-      "description": "Read-only-to-owner commercial license records; all client writes strictly blocked."
+      "description": "Cloud-synced Ed25519 commercial license records supporting multi-device Laptop + Mobile bindings up to maxDevices."
     },
     "/licenses/{licenseId}/devices/{deviceHash}": {
       "schema": "LicenseDeviceBinding",

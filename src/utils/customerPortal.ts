@@ -481,7 +481,14 @@ export async function fetchUserPortalLicenses(
   const seenKeys = new Set<string>();
   const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
 
-  if (uid && !isFirestoreQuotaPaused() && auth.currentUser?.emailVerified) {
+  const canQueryCloudLicenses = Boolean(
+    auth.currentUser &&
+      (auth.currentUser.emailVerified ||
+        Boolean(auth.currentUser.phoneNumber) ||
+        auth.currentUser.providerData?.some((p) => p.providerId === 'phone'))
+  );
+
+  if (uid && !isFirestoreQuotaPaused() && canQueryCloudLicenses) {
     try {
       const q = query(collection(db, 'licenses'), where('ownerUid', '==', uid));
       const snap = await getDocs(q);

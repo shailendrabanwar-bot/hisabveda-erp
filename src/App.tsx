@@ -280,7 +280,7 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, CloudSyncStatus } from './utils/cloudSync';
+import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers } from './utils/license';
 import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
 import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'firebase/auth';
@@ -349,6 +349,7 @@ export default function App() {
   );
   const [dismissedEmailVerifyBanner, setDismissedEmailVerifyBanner] = useState<boolean>(false);
   const [isCheckingVerification, setIsCheckingVerification] = useState<boolean>(false);
+  const [isCloudLicenseSyncing, setIsCloudLicenseSyncing] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [sessionUser, setSessionUser] = useState<UserProfile | null>(() => {
     const saved = safeGetLocalStorage('sna_auth_session');
@@ -896,21 +897,40 @@ export default function App() {
   useEffect(() => {
     if (isCaAuditorMode || (!isDesktopRuntime && !isAuthenticated && !showWebAuthScreen)) return;
     let cancelled = false;
+    const canCloudSync = Boolean(firebaseUser && isEmailVerified);
+    if (canCloudSync) {
+      setIsCloudLicenseSyncing(true);
+    }
+    const userCloudCtx = {
+      email: firebaseUser?.email || sessionUser?.email || '',
+      phone: firebaseUser?.phoneNumber || sessionUser?.phone || data.company?.phone || '',
+      companyId: sessionUser?.companyId || (firebaseUser?.uid ? `cmp_${firebaseUser.uid}` : undefined),
+    };
     syncLicenseAcrossAllLayers(data.license, {
-      fetchCloudLicense:
-        firebaseUser && isEmailVerified
-          ? () => fetchActiveCloudLicenseForUser()
-          : undefined,
+      forceCloudCheck: canCloudSync,
+      fetchCloudLicense: canCloudSync
+        ? () => fetchActiveCloudLicenseForUser()
+        : undefined,
+      onSyncDeviceToCloud: canCloudSync
+        ? (syncedLic) => syncActivatedLicenseToCloud(syncedLic, userCloudCtx).then(() => {})
+        : undefined,
     })
       .then((res) => {
         if (cancelled || !res.license) return;
         const recovered = res.license;
         setData((prev) => {
+          const prevDeviceCount = Array.isArray(prev.license?.registeredDevices)
+            ? prev.license!.registeredDevices!.length
+            : 0;
+          const nextDeviceCount = Array.isArray(recovered.registeredDevices)
+            ? recovered.registeredDevices.length
+            : 0;
           const alreadySameValid =
             prev.license?.isLicensed &&
             recovered.isLicensed &&
             prev.license.licenseKey === recovered.licenseKey &&
-            !prev.license.vaultTampered;
+            !prev.license.vaultTampered &&
+            prevDeviceCount === nextDeviceCount;
           if (alreadySameValid) return prev;
           if (prev.license?.isLicensed && !recovered.isLicensed) return prev;
           const nextData: AppData = {
@@ -924,7 +944,12 @@ export default function App() {
           return nextData;
         });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setIsCloudLicenseSyncing(false);
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -1721,15 +1746,8 @@ export default function App() {
     !isOwner &&
     !isSoftwareOwner;
 
-  const needsFirstTimeTrialOnboarding = isCaAuditorMode || needsMobileOtpVerification
-    ? false
-    : Boolean(
-        !trialStatus.isLicensed &&
-        !trialStatus.trialActivated &&
-        !isLicenseHardLocked &&
-        !isDemoShareMode &&
-        !isSoftwareOwner
-      );
+  // First-launch 7-day trial automatically begins unlocked so mobile/web/desktop users never hit a blocking license screen on startup.
+  const needsFirstTimeTrialOnboarding = false;
 
   const requireActiveLicenseForEntry = (isExistingRecord = false): boolean => {
     if (trialStatus.vaultTampered) {
@@ -2145,6 +2163,13 @@ export default function App() {
       setTimeout(() => setToastMessage(null), 5000);
     }
     if (storageMode !== 'local' && firebaseUser && isEmailVerified) {
+      if (license.isLicensed) {
+        syncActivatedLicenseToCloud(license, {
+          email: firebaseUser.email || sessionUser?.email,
+          phone: firebaseUser.phoneNumber || sessionUser?.phone || nextCompany.phone,
+          companyId: `cmp_${firebaseUser.uid}`,
+        }).catch(() => {});
+      }
       pushAppDataToCloud({
         ...updated,
         company: { ...updated.company, id: `cmp_${firebaseUser.uid}` },
@@ -6887,7 +6912,7 @@ export default function App() {
         />
       )}
 
-      {(showLicenseModal || isLicenseHardLocked || needsFirstTimeTrialOnboarding) && !isCaAuditorMode && (
+      {(showLicenseModal || (isLicenseHardLocked && !isCloudLicenseSyncing) || needsFirstTimeTrialOnboarding) && !isCaAuditorMode && (
         <LicenseActivationModal
           data={data}
           isHindi={isHindi}
@@ -6899,6 +6924,58 @@ export default function App() {
           isSoftwareOwner={isSoftwareOwner}
           initialKey={urlActivationKey}
           initialOwnerName={urlClientName || mobileVerifiedRecord?.businessName || ''}
+          isSignedIn={Boolean(firebaseUser && isEmailVerified)}
+          userIdentityLabel={firebaseUser?.email || firebaseUser?.phoneNumber || sessionUser?.email || ''}
+          onSyncCloudLicense={async () => {
+            if (!firebaseUser || !isEmailVerified) {
+              return {
+                success: false,
+                message: isHindi
+                  ? 'क्लाउड लाइसेंस सिंक करने के लिए कृपया अपने रजिस्टर्ड ईमेल या मोबाइल नंबर से लॉगिन करें।'
+                  : 'Please sign in with your verified email or phone number to sync your cloud license.',
+              };
+            }
+            const userCloudCtx = {
+              email: firebaseUser.email || sessionUser?.email || '',
+              phone: firebaseUser.phoneNumber || sessionUser?.phone || data.company?.phone || '',
+              companyId: sessionUser?.companyId || `cmp_${firebaseUser.uid}`,
+            };
+            const res = await syncLicenseAcrossAllLayers(data.license, {
+              forceCloudCheck: true,
+              fetchCloudLicense: () => fetchActiveCloudLicenseForUser(),
+              onSyncDeviceToCloud: (syncedLic) =>
+                syncActivatedLicenseToCloud(syncedLic, userCloudCtx).then(() => {}),
+            });
+            if (res.license?.isLicensed) {
+              const recovered = res.license;
+              const updatedData: AppData = {
+                ...data,
+                license: recovered,
+              };
+              setData(updatedData);
+              if (sessionUser?.id) {
+                saveAppData(updatedData, sessionUser.id, { immediate: true, suppressCloudEvent: true });
+              }
+              setShowLicenseModal(false);
+              return {
+                success: true,
+                message: isHindi
+                  ? `✅ क्लाउड लाइसेंस (${recovered.registeredOwner || 'Active'}) सफलतापूर्वक सिंक हो गया!`
+                  : `✅ Cloud license (${recovered.registeredOwner || 'Active'}) synced & authorized for this device!`,
+              };
+            }
+            return {
+              success: false,
+              message: isHindi
+                ? 'इस अकाउंट से जुड़ा कोई सक्रिय मल्टी-डिवाइस लाइसेंस क्लाउड पर नहीं मिला। कृपया उसी ईमेल/फोन से लॉगिन करें जिससे लैपटॉप पर लाइसेंस सक्रिय किया गया था।'
+                : 'No active multi-device cloud license was found for this account. Ensure you are logged in with the same email/phone used on your primary device.',
+            };
+          }}
+          onLoginToRestore={() => {
+            setShowLicenseModal(false);
+            handleLogout();
+            setShowWebAuthScreen(true);
+          }}
           onOpenCaAuditorMode={() => {
             setShowLicenseModal(false);
             setShowCaAuditorFileModal(true);

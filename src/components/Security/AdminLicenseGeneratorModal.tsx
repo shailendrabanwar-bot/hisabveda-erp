@@ -143,7 +143,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [ownerName, setOwnerName] = useState(prefillOwnerName?.trim() || 'HisabVeda Infotech');
   const [whatsappNumber, setWhatsappNumber] = useState(prefillWhatsapp?.trim() || '918109955303');
   const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
-  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 3 | 5>(1);
+  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 3 | 5>(3);
   const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
   const [formError, setFormError] = useState('');
 
@@ -626,7 +626,17 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   </label>
                   <select
                     value={edition}
-                    onChange={(e) => setEdition(e.target.value as LicenseEdition)}
+                    onChange={(e) => {
+                      const nextEd = e.target.value as LicenseEdition;
+                      setEdition(nextEd);
+                      if (nextEd === 'ENTERPRISE') {
+                        setMaxDevicesTier(5);
+                      } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
+                        setMaxDevicesTier(3);
+                      } else if (nextEd === 'STARTER') {
+                        setMaxDevicesTier(1);
+                      }
+                    }}
                     className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none cursor-pointer"
                   >
                     <option value="STARTER">

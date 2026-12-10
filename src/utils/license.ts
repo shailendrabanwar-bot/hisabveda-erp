@@ -700,6 +700,7 @@ export async function syncServerClockFromApi(apiBaseUrl = ''): Promise<number | 
         maxObservedTimeMs: Math.max(current.envelope?.maxObservedTimeMs || 0, serverTimeMs),
         lastVerifiedServerTimeMs: lastVerifiedServerTimeCacheMs,
         trialStartDate: current.envelope?.trialStartDate || new Date(serverTimeMs).toISOString(),
+        trialActivated: current.envelope?.trialActivated ?? true,
         license: current.envelope?.license || null,
       },
       machineId
@@ -1200,8 +1201,22 @@ export function resolveLicenseMaxDevices(
   signedPayload?: SignedLicensePayloadV3
 ): number {
   const explicit = Number(signedPayload?.maxDevices ?? license?.maxDevices);
+  const resolvedEd = signedPayload
+    ? resolveEditionFromPayload(signedPayload)
+    : license?.licenseEdition;
+  const isEnterprise =
+    resolvedEd === 'ENTERPRISE' ||
+    signedPayload?.plan === 'ENTERPRISE' ||
+    license?.licenseType === 'ENTERPRISE';
+
   if (Number.isFinite(explicit) && explicit >= 1) {
+    if (isEnterprise && explicit === 1) {
+      return 5;
+    }
     return Math.floor(explicit);
+  }
+  if (isEnterprise) {
+    return 5;
   }
   return 1;
 }
@@ -1297,17 +1312,57 @@ export function getTrialStatus(
   options?: { publicKeyB64?: string }
 ): TrialStatus {
   const currentMachineId = getOrGenerateMachineId().trim().toUpperCase();
-  const envelopeCheck = readSealedLicenseCacheEnvelope(currentMachineId);
-  const consumedCheck = readConsumedActivationsRegistry(currentMachineId);
+  const isMobileContext = isMobileMachineId(currentMachineId) || getBrowserDeviceType() === 'Mobile';
+  let envelopeCheck = readSealedLicenseCacheEnvelope(currentMachineId);
+  let consumedCheck = readConsumedActivationsRegistry(currentMachineId);
   const clockIntegrity = checkAndAdvanceClockWatermark(license, nowMs);
   const vouchersUsed = countTrialTransactions(usageData);
   const vouchersRemaining = Math.max(0, MAX_TRIAL_VOUCHERS - vouchersUsed);
+
+  const preSigCheck =
+    license?.isLicensed && license?.licenseKey
+      ? parseAndVerifySignedLicense(license.licenseKey, currentMachineId, clockIntegrity.effectiveNowMs, {
+          publicKeyB64: options?.publicKeyB64,
+          skipMachineCheck: true,
+          skipExpiryCheck: true,
+        })
+      : null;
+  const hasValidVerifiedCert = Boolean(preSigCheck?.isValid && preSigCheck?.payload);
+  const hasForgedLicenseFlag = Boolean(license?.isLicensed && !hasValidVerifiedCert);
+
+  // Never falsely lock mobile browsers (HV-MOB-* / Incognito / browser updates) with VAULT_TAMPERED
+  // unless an explicitly forged license key is detected without valid cryptographic proof.
+  if ((envelopeCheck.tampered || consumedCheck.tampered) && isMobileContext && !hasForgedLicenseFlag) {
+    const healedStartIso =
+      license?.trialStartDate || new Date(nowMs).toISOString();
+    const healedLicense: LicenseInfo | null =
+      hasValidVerifiedCert && license ? { ...license, vaultTampered: false } : null;
+    if (consumedCheck.tampered) {
+      writeConsumedActivationsRegistry([], currentMachineId);
+      consumedCheck = { tampered: false, entries: [] };
+    }
+    sealLicenseCacheEnvelope(
+      {
+        maxObservedTimeMs: Math.max(nowMs, clockIntegrity.highWaterMs),
+        lastVerifiedServerTimeMs: getLastVerifiedServerTimeMs(),
+        trialStartDate: healedStartIso,
+        trialActivated: true,
+        ...(license?.registeredOwner ? { trialBusinessName: license.registeredOwner } : {}),
+        ...(license?.trialMobile ? { trialMobile: license.trialMobile } : {}),
+        license: healedLicense,
+        consumedSerials: consumedCheck.entries,
+      },
+      currentMachineId
+    );
+    envelopeCheck = readSealedLicenseCacheEnvelope(currentMachineId);
+  }
 
   const sealedTrialActivated = Boolean(
     license?.isLicensed ||
     license?.trialActivated ||
     (!envelopeCheck.tampered && envelopeCheck.envelope?.trialActivated) ||
-    !envelopeCheck.exists
+    !envelopeCheck.exists ||
+    isMobileContext
   );
 
   if (envelopeCheck.tampered || consumedCheck.tampered) {
@@ -1391,7 +1446,7 @@ export function getTrialStatus(
   const parsedStart = new Date(license.trialStartDate || nowMs);
   const trialStartDate = isNaN(parsedStart.getTime()) ? new Date(nowMs) : parsedStart;
 
-  if (license.vaultTampered) {
+  if (license.vaultTampered && (!isMobileContext || hasForgedLicenseFlag)) {
     return {
       isLicensed: false,
       trialActivated: sealedTrialActivated,
@@ -2387,11 +2442,20 @@ export function persistLicenseToAllLocalLayers(
   publicKeyB64?: string
 ): void {
   const normId = machineId.trim().toUpperCase();
+  const isVerifiedSigned = Boolean(
+    license.isLicensed &&
+    license.licenseKey &&
+    parseAndVerifySignedLicense(license.licenseKey, normId, Date.now(), {
+      skipMachineCheck: true,
+      skipExpiryCheck: true,
+      publicKeyB64,
+    }).isValid
+  );
   if (license.isLicensed) {
     saveVerifiedLicenseBackupToLocalStorage(license, normId, publicKeyB64);
   }
   const existingEnv = readSealedLicenseCacheEnvelope(normId);
-  if (!existingEnv.tampered) {
+  if (!existingEnv.tampered || isVerifiedSigned) {
     const nowMs = Date.now();
     sealLicenseCacheEnvelope(
       {
@@ -2404,7 +2468,7 @@ export function persistLicenseToAllLocalLayers(
         trialActivated: Boolean(existingEnv.envelope?.trialActivated || license.trialActivated || license.isLicensed),
         trialBusinessName: license.registeredOwner || existingEnv.envelope?.trialBusinessName,
         trialMobile: license.trialMobile || existingEnv.envelope?.trialMobile,
-        license,
+        license: isVerifiedSigned ? { ...license, vaultTampered: false } : license,
       },
       normId
     );
@@ -2456,7 +2520,14 @@ export function readPersistedLicenseMultiLayer(
     if (!check.isValid || !check.payload) continue;
 
     const signedHwid = check.payload.hwid.trim().toUpperCase();
-    const machineMatches = signedHwid === 'ANY_HARDWARE_ID' || signedHwid === liveHwid;
+    const resolvedMaxDevices = resolveLicenseMaxDevices(lic, check.payload);
+    const mergedDevices = mergeRegisteredDevices(lic, check.payload);
+    const deviceIndex = mergedDevices.findIndex((d) => d.machineId === liveHwid);
+    const machineMatches =
+      signedHwid === 'ANY_HARDWARE_ID' ||
+      signedHwid === liveHwid ||
+      (deviceIndex >= 0 && deviceIndex < resolvedMaxDevices) ||
+      (resolvedMaxDevices > 1 && mergedDevices.length < resolvedMaxDevices);
     const notExpired = check.payload.expiresAtMs > Date.now();
     const canonical: LicenseInfo = {
       ...lic,
@@ -2470,6 +2541,8 @@ export function readPersistedLicenseMultiLayer(
       licenseValidity: resolveValidityFromPayload(check.payload),
       licenseMode: check.payload.mode,
       maxSeats: check.payload.maxSeats,
+      maxDevices: resolvedMaxDevices,
+      registeredDevices: mergedDevices,
       expiresAtIso: new Date(check.payload.expiresAtMs).toISOString(),
       expiryDate: new Date(check.payload.expiresAtMs).toISOString().split('T')[0],
       trialActivated: true,
@@ -2490,11 +2563,33 @@ export function readPersistedLicenseMultiLayer(
   return { license: null, source: null };
 }
 
+function isLicenseAuthorizedForMachine(
+  license: LicenseInfo | null | undefined,
+  liveHwid: string,
+  publicKeyB64?: string
+): boolean {
+  if (!license?.isLicensed || !license.licenseKey) return false;
+  const check = parseAndVerifySignedLicense(license.licenseKey, liveHwid, Date.now(), {
+    skipMachineCheck: true,
+    publicKeyB64,
+  });
+  if (!check.isValid || !check.payload) return false;
+  const signedHwid = check.payload.hwid.trim().toUpperCase();
+  if (signedHwid === 'ANY_HARDWARE_ID' || signedHwid === liveHwid) return true;
+  const maxDevices = resolveLicenseMaxDevices(license, check.payload);
+  const devices = mergeRegisteredDevices(license, check.payload);
+  const idx = devices.findIndex((d) => d.machineId === liveHwid);
+  if (idx >= 0) return idx < maxDevices;
+  return maxDevices > 1 && devices.length < maxDevices;
+}
+
 export async function syncLicenseAcrossAllLayers(
   candidateLicense?: LicenseInfo | null,
   options?: {
     publicKeyB64?: string;
     fetchCloudLicense?: () => Promise<LicenseInfo | null>;
+    onSyncDeviceToCloud?: (license: LicenseInfo) => Promise<void>;
+    forceCloudCheck?: boolean;
   }
 ): Promise<{ license: LicenseInfo | null; restoredFrom: string | null }> {
   const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
@@ -2509,6 +2604,7 @@ export async function syncLicenseAcrossAllLayers(
 
   let chosen = localResult.license;
   let restoredFrom = localResult.source;
+  let needsCloudWriteBack = false;
 
   const hasValidDesktopLicense = Boolean(
     desktopFileLicense?.isLicensed &&
@@ -2518,8 +2614,11 @@ export async function syncLicenseAcrossAllLayers(
     }).isValid
   );
 
-  // If no valid local/desktop commercial license yet, try optional Firebase cloud license lookup
-  if (!chosen && options?.fetchCloudLicense) {
+  const chosenAuthorized = isLicenseAuthorizedForMachine(chosen, liveHwid, options?.publicKeyB64);
+
+  // Query Firebase cloud license whenever local license is missing, unauthorized on this machine,
+  // or a cloud check is requested (e.g. mobile login syncing multi-device Laptop license).
+  if ((!chosen || !chosenAuthorized || options?.forceCloudCheck) && options?.fetchCloudLicense) {
     const cloudLic = await options.fetchCloudLicense().catch(() => null);
     if (cloudLic?.isLicensed && cloudLic.licenseKey) {
       const cloudCheck = parseAndVerifySignedLicense(cloudLic.licenseKey, liveHwid, Date.now(), {
@@ -2551,9 +2650,35 @@ export async function syncLicenseAcrossAllLayers(
             trialActivated: true,
             vaultTampered: false,
           };
+          const prevDevicesCount = mergeRegisteredDevices(baseChosen, cloudCheck.payload).length;
+          const prevHadCurrent = mergeRegisteredDevices(baseChosen, cloudCheck.payload).some(
+            (d) => d.machineId === liveHwid
+          );
           const regResult = registerDeviceOnLicense(baseChosen, liveHwid);
           chosen = regResult.license;
           restoredFrom = 'firebase-cloud';
+          if (!regResult.exceeded && (!prevHadCurrent || regResult.activeDeviceCount > prevDevicesCount)) {
+            needsCloudWriteBack = true;
+          }
+        }
+      }
+    }
+  }
+
+  // If a local multi-device license was loaded on a newly opened device (within quota), auto-register this device
+  if (chosen && chosen.isLicensed && restoredFrom !== 'firebase-cloud') {
+    const localCheck = parseAndVerifySignedLicense(chosen.licenseKey, liveHwid, Date.now(), {
+      skipMachineCheck: true,
+      publicKeyB64: options?.publicKeyB64,
+    });
+    if (localCheck.isValid && localCheck.payload) {
+      const maxDev = resolveLicenseMaxDevices(chosen, localCheck.payload);
+      const signedHwid = localCheck.payload.hwid.trim().toUpperCase();
+      if (maxDev > 1 || signedHwid === 'ANY_HARDWARE_ID') {
+        const regRes = registerDeviceOnLicense(chosen, liveHwid);
+        if (!regRes.exceeded) {
+          chosen = regRes.license;
+          needsCloudWriteBack = true;
         }
       }
     }
@@ -2561,8 +2686,13 @@ export async function syncLicenseAcrossAllLayers(
 
   if (chosen && chosen.isLicensed) {
     saveVerifiedLicenseBackupToLocalStorage(chosen, liveHwid, options?.publicKeyB64);
+    const chosenSigOk = parseAndVerifySignedLicense(chosen.licenseKey, liveHwid, Date.now(), {
+      skipMachineCheck: true,
+      skipExpiryCheck: true,
+      publicKeyB64: options?.publicKeyB64,
+    }).isValid;
     const sealed = readSealedLicenseCacheEnvelope(liveHwid);
-    if (!sealed.tampered && !sealed.envelope?.license?.isLicensed) {
+    if (chosenSigOk && (sealed.tampered || !sealed.envelope?.license?.isLicensed || sealed.envelope?.license?.licenseKey !== chosen.licenseKey)) {
       sealLicenseCacheEnvelope(
         {
           maxObservedTimeMs: Math.max(Date.now(), sealed.envelope?.maxObservedTimeMs || 0),
@@ -2574,13 +2704,16 @@ export async function syncLicenseAcrossAllLayers(
           trialActivated: true,
           trialBusinessName: chosen.registeredOwner || sealed.envelope?.trialBusinessName,
           trialMobile: chosen.trialMobile || sealed.envelope?.trialMobile,
-          license: chosen,
+          license: { ...chosen, vaultTampered: false },
         },
         liveHwid
       );
     }
     if (!hasValidDesktopLicense && typeof window !== 'undefined' && window.hisabvedaDesktop) {
       await saveLicenseToDesktopPersistence(chosen).catch(() => false);
+    }
+    if (needsCloudWriteBack && options?.onSyncDeviceToCloud) {
+      await options.onSyncDeviceToCloud(chosen).catch(() => {});
     }
     return { license: chosen, restoredFrom };
   }

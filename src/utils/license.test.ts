@@ -18,9 +18,11 @@ import {
   getEditionEntitlements,
   formatLicenseEditionBadge,
   getOrGenerateMachineId,
+  MOBILE_MACHINE_ID_STORAGE_KEY,
   isValidMachineIdFormat,
   isMobileMachineId,
   registerDeviceOnLicense,
+  resolveLicenseMaxDevices,
   sealLicenseCacheEnvelope,
   readSealedLicenseCacheEnvelope,
   LICENSE_BACKUP_STORAGE_KEY,
@@ -1081,5 +1083,137 @@ test('Validates Mobile Machine ID (HV-MOB-XXXXXX) and enforces 1/3/5 multi-devic
     assert.equal(statusOnCurrent.activeDeviceCount, 3);
   });
 });
+
+test('CA & Enterprise Suite defaults to 5 devices and auto-syncs Laptop license to Mobile without false VAULT_TAMPERED', async () => {
+  const { kp, publicKeyB64 } = createTestKeyPair();
+  const nowMs = Date.now();
+  const laptopHwid = 'HV-HWID-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const mobileHwid = 'HV-MOB-8X7K2M';
+
+  // Legacy-style Enterprise cert issued without explicit maxDevices should still resolve to 5 devices
+  const enterpriseIssued = issueSignedLicenseV3(kp, {
+    clientName: 'Sharma CA & Associates',
+    hwid: laptopHwid,
+    edition: 'ENTERPRISE',
+    validity: 'ANNUAL',
+    nowMs,
+  });
+
+  const maxDevs = resolveLicenseMaxDevices(undefined, enterpriseIssued.payload);
+  assert.equal(maxDevs, 5);
+
+  // Activate on Laptop first
+  let laptopLicense: ReturnType<typeof activateLicenseOnMachine>['license'];
+  withMockLocalStorage(() => {
+    const act = activateLicenseOnMachine({
+      inputKey: enterpriseIssued.certificate,
+      activationCode: enterpriseIssued.activationCode,
+      registeredOwner: 'Sharma CA & Associates',
+      currentMachineId: laptopHwid,
+      nowMs,
+      publicKeyB64,
+    });
+    assert.equal(act.success, true);
+    laptopLicense = act.license;
+  });
+  assert.ok(laptopLicense);
+  assert.equal(laptopLicense!.maxDevices, 5);
+
+  // Simulate opening on a Mobile browser (window/localStorage with HV-MOB-* ID and stale/corrupted vault envelope)
+  const prevWin = (globalThis as any).window;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const mobileStore = new Map<string, string>();
+  mobileStore.set(MOBILE_MACHINE_ID_STORAGE_KEY, mobileHwid);
+  mobileStore.set(LICENSE_ENVELOPE_STORAGE_KEY, '{"payload":{"v":1},"hmac":"STALE_MOBILE_SIG"}');
+
+  const prevLs = (globalThis as any).localStorage;
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (mobileStore.has(k) ? mobileStore.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      mobileStore.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      mobileStore.delete(k);
+    },
+    clear: () => mobileStore.clear(),
+  };
+  (globalThis as any).window = {
+    localStorage: (globalThis as any).localStorage,
+    innerWidth: 390,
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36',
+      maxTouchPoints: 5,
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    // 1. Mobile stale envelope during trial must auto-heal instead of showing VAULT_TAMPERED
+    const mobileTrialCheck = getTrialStatus(undefined, { vouchers: [], invoices: [], purchaseInvoices: [] }, nowMs + 1000, {
+      publicKeyB64,
+    });
+    assert.equal(mobileTrialCheck.vaultTampered, false);
+    assert.equal(mobileTrialCheck.lockReason, 'NONE');
+    assert.equal(mobileTrialCheck.trialActivated, true);
+
+    // 2. Cloud sync pulls Laptop's Enterprise license and binds Mobile HV-MOB-* slot automatically
+    let cloudSyncedBack: any = null;
+    const syncRes = await syncLicenseAcrossAllLayers(null, {
+      publicKeyB64,
+      forceCloudCheck: true,
+      fetchCloudLicense: async () => laptopLicense!,
+      onSyncDeviceToCloud: async (updated) => {
+        cloudSyncedBack = updated;
+      },
+    });
+    assert.ok(syncRes.license?.isLicensed);
+    assert.equal(syncRes.restoredFrom, 'firebase-cloud');
+    assert.ok(cloudSyncedBack, 'Should write newly authorized mobile device back to Firestore');
+    assert.ok(
+      syncRes.license!.registeredDevices?.some((d) => d.machineId === mobileHwid),
+      'Mobile Machine ID should be bound in registeredDevices'
+    );
+    assert.equal(syncRes.license!.registeredDevices?.length, 2);
+
+    // 3. Mobile status with synced Enterprise license unlocks immediately without VAULT_TAMPERED
+    const mobileLicStatus = getTrialStatus(
+      syncRes.license,
+      { vouchers: [], invoices: [], purchaseInvoices: [] },
+      nowMs + 2000,
+      { publicKeyB64 }
+    );
+    assert.equal(mobileLicStatus.isLicensed, true);
+    assert.equal(mobileLicStatus.vaultTampered, false);
+    assert.equal(mobileLicStatus.lockReason, 'NONE');
+    assert.equal(mobileLicStatus.maxDevices, 5);
+    assert.equal(mobileLicStatus.activeDeviceCount, 2);
+
+    // 4. Forged license keys must STILL fail on mobile
+    const forgedMobile = getTrialStatus(
+      {
+        trialStartDate: new Date(nowMs).toISOString(),
+        isLicensed: true,
+        licenseKey: 'HV-FAKE-KEY-BYPASS',
+        machineId: mobileHwid,
+      },
+      { vouchers: [], invoices: [], purchaseInvoices: [] },
+      nowMs + 3000,
+      { publicKeyB64 }
+    );
+    assert.equal(forgedMobile.isLicensed, false);
+    assert.equal(forgedMobile.vaultTampered, true);
+    assert.equal(forgedMobile.lockReason, 'VAULT_TAMPERED');
+  } finally {
+    (globalThis as any).localStorage = prevLs;
+    (globalThis as any).window = prevWin;
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    }
+  }
+});
+
 
 

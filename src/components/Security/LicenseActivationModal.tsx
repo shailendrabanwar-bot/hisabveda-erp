@@ -20,7 +20,10 @@ import {
   PlayCircle,
   KeyRound,
   Layers,
-  Eye
+  Eye,
+  RefreshCw,
+  LogIn,
+  Cloud
 } from 'lucide-react';
 import { AppData, LicenseEdition, LicenseInfo } from '../../types';
 import { 
@@ -57,6 +60,10 @@ interface LicenseActivationModalProps {
   isSoftwareOwner?: boolean;
   initialKey?: string;
   initialOwnerName?: string;
+  isSignedIn?: boolean;
+  userIdentityLabel?: string;
+  onSyncCloudLicense?: () => Promise<{ success: boolean; message: string }>;
+  onLoginToRestore?: () => void;
   onOpenCaAuditorMode?: () => void;
 }
 
@@ -71,6 +78,10 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   isSoftwareOwner = false,
   initialKey = '',
   initialOwnerName = '',
+  isSignedIn = false,
+  userIdentityLabel = '',
+  onSyncCloudLicense,
+  onLoginToRestore,
   onOpenCaAuditorMode
 }) => {
   const trialStatus = getTrialStatus(data.license, data);
@@ -110,6 +121,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isActivating, setIsActivating] = useState(false);
   const [copiedHwid, setCopiedHwid] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const activeEntitlements = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
   const activeEditionBadge = trialStatus.isLicensed
@@ -391,6 +404,88 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
         {/* Scrollable Modal Content */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-5 box-border">
+        {/* Cloud Multi-Device License Sync / Login to Restore (CA & Enterprise Suite + Paid Multi-Device Plans) */}
+        {(onSyncCloudLicense || onLoginToRestore) && (
+          <div className="hv-elevated border border-indigo-500/45 rounded-2xl p-4 sm:p-5 space-y-3 w-full max-w-full box-border">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-extrabold text-[var(--text-primary)] flex items-start sm:items-center gap-1.5 leading-snug break-words">
+                  <Cloud className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
+                  <span>
+                    {isHindi
+                      ? 'पहले से खरीदा हुआ CA / मल्टी-डिवाइस लाइसेंस सिंक करें'
+                      : 'Already Purchased CA & Enterprise Suite or Multi-Device Plan?'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug break-words">
+                  {isHindi
+                    ? 'यदि आपका लाइसेंस लैपटॉप/पीसी पर सक्रिय है, तो मोबाइल या ब्राउज़र पर ऑटो-अनलॉक करने के लिए क्लाउड से सिंक करें या उसी अकाउंट से लॉगिन करें।'
+                    : isSignedIn && userIdentityLabel
+                      ? `Signed in as ${userIdentityLabel}. Sync your active cloud license directly to authorize this device.`
+                      : 'Sign in with your licensed email or mobile number to restore your Laptop + Mobile license automatically.'}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                {onSyncCloudLicense && isSignedIn && (
+                  <button
+                    type="button"
+                    disabled={isSyncingCloud}
+                    onClick={async () => {
+                      setCloudSyncStatus(null);
+                      setIsSyncingCloud(true);
+                      try {
+                        const res = await onSyncCloudLicense();
+                        setCloudSyncStatus({
+                          type: res.success ? 'success' : 'error',
+                          text: res.message,
+                        });
+                      } finally {
+                        setIsSyncingCloud(false);
+                      }
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs flex items-center justify-center gap-2 shadow cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isSyncingCloud
+                        ? (isHindi ? 'सिंक हो रहा है...' : 'Syncing...')
+                        : (isHindi ? 'मौजूदा लाइसेंस सिंक करें' : 'Sync Existing License')}
+                    </span>
+                  </button>
+                )}
+                {onLoginToRestore && (
+                  <button
+                    type="button"
+                    onClick={onLoginToRestore}
+                    className="px-4 py-2.5 rounded-xl hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>
+                      {isSignedIn
+                        ? (isHindi ? 'दूसरा अकाउंट लॉगिन करें' : 'Login to Restore')
+                        : (isHindi ? 'लॉगिन करके रिस्टोर करें' : 'Login to Restore')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {cloudSyncStatus && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-semibold flex items-start gap-2 ${
+                  cloudSyncStatus.type === 'success' ? 'hv-pill-emerald' : 'hv-pill-amber'
+                }`}
+              >
+                {cloudSyncStatus.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                )}
+                <span className="leading-snug break-words">{cloudSyncStatus.text}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Free CA / Auditor Read-Only Viewer Entry (Always Accessible Without License Key) */}
         {onOpenCaAuditorMode && (
           <div className="hv-elevated border border-emerald-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full max-w-full box-border">
