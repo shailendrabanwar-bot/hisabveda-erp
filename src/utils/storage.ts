@@ -22,6 +22,7 @@ import {
   writeConsumedActivationsRegistry,
 } from './license';
 import { isSuperAdminIdentity } from './rbac';
+import { filterBusinessAuditLogs, isLicensingAuditLog } from './auditFilter';
 
 export const OWNER_ADMIN_EMAIL = 'shailendrabanwar@gmail.com';
 export const LEGACY_BRAND_PLACEHOLDER = 'HisabVeda Technologies & Trading Pvt Ltd';
@@ -958,11 +959,12 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
     }
 
     const parsed = JSON.parse(raw);
-    const logs = Array.isArray(parsed.auditTrail)
+    const rawLogs = Array.isArray(parsed.auditTrail)
       ? parsed.auditTrail
       : Array.isArray(parsed.auditLogs)
         ? parsed.auditLogs
         : baseline.auditLogs;
+    const logs = filterBusinessAuditLogs(rawLogs);
 
     const rawVouchers = Array.isArray(parsed.vouchers) ? parsed.vouchers : baseline.vouchers;
     const sanitizedVouchers = rawVouchers.map((vch: any) => {
@@ -1156,6 +1158,9 @@ export function logAuditAction(data: AppData, action: string, details: string, u
   if (storageReadOnlyMode) {
     return data;
   }
+  if (isLicensingAuditLog({ action, details })) {
+    return data;
+  }
   const newLog = {
     id: 'log_' + Date.now(),
     timestamp: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' }),
@@ -1163,7 +1168,7 @@ export function logAuditAction(data: AppData, action: string, details: string, u
     details,
     user
   };
-  const existingLogs = data.auditTrail || data.auditLogs || [];
+  const existingLogs = filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []);
   const updatedLogs = [newLog, ...existingLogs].slice(0, 200);
   const updated = { ...data, auditLogs: updatedLogs, auditTrail: updatedLogs };
   saveAppData(updated);

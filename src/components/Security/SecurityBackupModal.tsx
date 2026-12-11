@@ -33,6 +33,7 @@ import {
   parseClientBackupOrDatabaseFileAsync,
 } from '../../utils/caAuditorLoader';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { filterBusinessAuditLogs } from '../../utils/auditFilter';
 import { 
   exportInvoicesCSV, 
   exportVouchersCSV, 
@@ -1032,7 +1033,7 @@ export const SecurityBackupModal: React.FC<SecurityBackupModalProps> = ({
                 </h4>
 
                 <div className="hv-elevated border border-[var(--border-primary)] rounded-xl max-h-48 overflow-y-auto p-3 space-y-2">
-                  {(data.auditLogs || []).map((log) => (
+                  {filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []).map((log) => (
                     <div key={log.id} className="text-[11px] p-2 hv-surface rounded-lg border border-[var(--border-primary)] flex justify-between items-start">
                       <div>
                         <span className="font-bold text-indigo-500">{log.action}:</span>{' '}

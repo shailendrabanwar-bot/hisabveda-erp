@@ -852,11 +852,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <button
                 type="button"
                 onClick={handleTriggerDownloadClick}
-                className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
+                className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all hidden md:flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
               >
                 <Download className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{isHindi ? 'Windows (.exe)' : 'Windows (.exe)'}</span>
               </button>
+
+              <PWAInstallButton variant="hero-mobile" isHindi={isHindi} />
 
               {onToggleLanguage && (
                 <button
@@ -1818,11 +1820,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <button
                   type="button"
                   onClick={handleTriggerDownloadClick}
-                  className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
+                  className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all hidden md:flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
                 >
                   <Download className="w-5 h-5 shrink-0" />
                   <span>{`Download Windows Desktop (.exe) v${windowsExeVersion}`}</span>
                 </button>
+
+                <PWAInstallButton variant="hero-mobile" isHindi={isHindi} />
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center lg:justify-end gap-2 w-full sm:w-auto">
                   <a

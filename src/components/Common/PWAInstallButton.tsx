@@ -12,7 +12,7 @@ import { isElectronDesktopRuntime } from '../../utils/storage';
 import { isRunningInIframe, resolvePublicAppUrl } from '../../utils/desktopShortcut';
 
 interface PWAInstallButtonProps {
-  variant?: 'header-compact' | 'menu-item' | 'banner' | 'pill';
+  variant?: 'header-compact' | 'menu-item' | 'banner' | 'pill' | 'hero-mobile';
   isHindi?: boolean;
   darkSurface?: boolean;
   onBeforeAction?: () => void;

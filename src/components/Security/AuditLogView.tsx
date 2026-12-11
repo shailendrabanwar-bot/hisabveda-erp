@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AppData, AuditLog, UserRole } from '../../types';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { filterBusinessAuditLogs } from '../../utils/auditFilter';
 
 interface AuditLogViewProps {
   data: AppData;
@@ -49,8 +50,8 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
 
-  // Primary audit trail retrieval with fallback
-  const auditList: AuditLog[] = data.auditTrail || data.auditLogs || [];
+  // Primary business accounting audit trail retrieval (excluding internal licensing/sub-license records)
+  const auditList: AuditLog[] = filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []);
 
   // Filter logs based on category and search query
   const filteredLogs = auditList.filter(log => {
@@ -62,11 +63,12 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
 
     if (!matchesSearch) return false;
 
+    const actLow = log.action.toLowerCase();
     if (selectedCategory === 'ALL') return true;
-    if (selectedCategory === 'INVOICES') return log.action.toLowerCase().includes('invoice') || log.action.toLowerCase().includes('payment');
-    if (selectedCategory === 'VOUCHERS') return log.action.toLowerCase().includes('voucher');
-    if (selectedCategory === 'MASTERS') return log.action.toLowerCase().includes('master') || log.action.toLowerCase().includes('party') || log.action.toLowerCase().includes('item') || log.action.toLowerCase().includes('account');
-    if (selectedCategory === 'SECURITY') return log.action.toLowerCase().includes('pin') || log.action.toLowerCase().includes('system') || log.action.toLowerCase().includes('currency') || log.action.toLowerCase().includes('audit');
+    if (selectedCategory === 'INVOICES') return actLow.includes('invoice') || actLow.includes('payment') || actLow.includes('receipt');
+    if (selectedCategory === 'VOUCHERS') return actLow.includes('voucher');
+    if (selectedCategory === 'MASTERS') return actLow.includes('master') || actLow.includes('party') || actLow.includes('item') || actLow.includes('account') || actLow.includes('stock') || actLow.includes('godown');
+    if (selectedCategory === 'SECURITY') return actLow.includes('pin') || actLow.includes('system') || actLow.includes('currency') || actLow.includes('audit') || actLow.includes('user') || actLow.includes('login') || actLow.includes('role') || actLow.includes('password');
 
     return true;
   });

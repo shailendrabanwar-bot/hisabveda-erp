@@ -2282,13 +2282,7 @@ export default function App() {
           phone: license.trialMobile || data.company.phone,
         }
       : data.company;
-    const updated = logAuditAction(
-      { ...data, company: nextCompany, license },
-      license.isLicensed ? 'License Activated' : 'Free Trial Started',
-      license.isLicensed
-        ? `Commercial software license registered to ${license.registeredOwner} (${license.licenseKey})`
-        : `7-Day Free Trial started for ${license.registeredOwner || 'Customer'} (${license.trialMobile || ''}) on ${license.machineId}`
-    );
+    const updated: AppData = { ...data, company: nextCompany, license };
     setData(updated);
     saveAppData(updated, sessionUser?.id, { immediate: true });
     if (!license.isLicensed && license.trialActivated) {

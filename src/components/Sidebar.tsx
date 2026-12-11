@@ -477,9 +477,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Scrollable List with Smooth Native Touch Scrolling & Mirror Buttons */}
+          {/* Scrollable List with Smooth Native Touch Scrolling & Compact Mirror Buttons */}
           <div 
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 space-y-1.5 pb-16 touch-pan-y box-border"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 space-y-1 pb-24 touch-pan-y box-border"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-1.5 py-0.5 flex items-center justify-between gap-2 min-w-0">
@@ -494,21 +494,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full min-w-0 min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer overflow-hidden box-border ${
+                  className={`w-full min-w-0 flex items-center justify-between gap-2 py-2 px-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer overflow-hidden box-border ${
                     isActive
                       ? 'mirror-btn-active'
                       : 'mirror-btn text-white'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <div className={`p-1.5 rounded-lg shrink-0 ${
+                    <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                       isActive 
                         ? 'bg-white/25 text-white shadow-inner' 
                         : 'bg-white/10 border border-white/15 ' + item.iconColor
                     }`}>
                       <Icon className="w-3.5 h-3.5" />
                     </div>
-                    <span className="truncate text-xs font-bold text-white text-left">{item.label}</span>
+                    <span className="truncate text-xs font-medium text-white text-left">{item.label}</span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -524,78 +524,78 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
 
             {filteredItems.length === 0 && (
-              <div className="text-center py-10 text-[var(--text-sidebar-muted)] text-sm">
+              <div className="text-center py-8 text-[var(--text-sidebar-muted)] text-sm">
                 {isHindi ? `"${menuSearch}" के नाम से कोई मेनू नहीं मिला` : `No menu matches "${menuSearch}"`}
               </div>
             )}
-          </div>
 
-          {/* Drawer Footer */}
-          <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2 overflow-hidden">
-            <PWAInstallButton
-              variant="menu-item"
-              darkSurface={true}
-              isHindi={isHindi}
-              onBeforeAction={() => setMenuOpen(false)}
-            />
-            {onOpenFeedback && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenFeedback();
-                }}
-                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-xs transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <MessageSquareHeart className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span className="truncate">{isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}</span>
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              </button>
-            )}
-            {onOpenWebsite && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenWebsite();
-                }}
-                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Globe2 className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span className="truncate">{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              </button>
-            )}
-            {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenAdminLicenseGenerator();
-                }}
-                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs transition cursor-pointer shadow-sm"
-                title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span className="truncate">{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[10px] font-mono font-bold shrink-0">
-                  WEB ADMIN
-                </span>
-              </button>
-            )}
-            <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">Hisabveda Enterprise ERP</span>
-            </p>
-            <p className="text-emerald-300 text-xs mt-0.5 font-medium truncate">
-              {isHindi ? '● मल्टी-सिस्टम क्लाउड लाइव सिंक सक्रिय' : '● Multi-System Cloud Live Sync Active'}
-            </p>
+            {/* Naturally Scrollable Drawer Footer (unfixed so module list uses full viewport height) */}
+            <div className="hv-sidebar-card mt-3 p-3 rounded-xl border border-[var(--border-sidebar)] text-xs text-center space-y-2 overflow-hidden">
+              <PWAInstallButton
+                variant="menu-item"
+                darkSurface={true}
+                isHindi={isHindi}
+                onBeforeAction={() => setMenuOpen(false)}
+              />
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenFeedback();
+                  }}
+                  className="w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-xs transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <MessageSquareHeart className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">{isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}</span>
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                </button>
+              )}
+              {onOpenWebsite && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenWebsite();
+                  }}
+                  className="w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Globe2 className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span className="truncate">{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                </button>
+              )}
+              {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenAdminLicenseGenerator();
+                  }}
+                  className="w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-xs transition cursor-pointer shadow-sm"
+                  title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[10px] font-mono font-bold shrink-0">
+                    WEB ADMIN
+                  </span>
+                </button>
+              )}
+              <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5 pt-1">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">Hisabveda Enterprise ERP</span>
+              </p>
+              <p className="text-emerald-300 text-[11px] font-medium truncate">
+                {isHindi ? '● मल्टी-सिस्टम क्लाउड लाइव सिंक सक्रिय' : '● Multi-System Cloud Live Sync Active'}
+              </p>
+            </div>
           </div>
           </div>
         </div>
