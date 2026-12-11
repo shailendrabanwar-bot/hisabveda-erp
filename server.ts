@@ -1702,11 +1702,6 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     getAdminApps().find((a) => a.name === '[DEFAULT]') ||
     initializeAdminApp({ projectId: getFirebaseProjectId() });
 
-  const PHONE_AUTH_PROJECT_ID = 'hisabveda';
-  const fbPhoneAdminApp =
-    getAdminApps().find((a) => a.name === 'hisabveda-phone-auth') ||
-    initializeAdminApp({ projectId: PHONE_AUTH_PROJECT_ID }, 'hisabveda-phone-auth');
-
   const fromB64Url = (val: string): Uint8Array => {
     const norm = val.replace(/-/g, '+').replace(/_/g, '/').trim();
     const pad = norm + '='.repeat((4 - (norm.length % 4)) % 4);
@@ -1929,12 +1924,7 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
     if (!bearerMatch) return null;
     const token = bearerMatch[1].trim();
-    let decoded: any = null;
-    try {
-      decoded = await getAdminAuth(fbAdminApp).verifyIdToken(token);
-    } catch {
-      decoded = await getAdminAuth(fbPhoneAdminApp).verifyIdToken(token);
-    }
+    const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(token);
     const ownerAdminEmail = (process.env.OWNER_ADMIN_EMAIL || 'shailendrabanwar@gmail.com').trim().toLowerCase();
     const emailMatch = Boolean(decoded.email_verified && (decoded.email || '').trim().toLowerCase() === ownerAdminEmail);
     const decodedMobile10 = normalizeServerMobile10(decoded.phone_number);
@@ -2626,12 +2616,7 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
       let leadMachineId = machineId;
 
       if (firebasePhoneIdToken) {
-        let decoded;
-        try {
-          decoded = await getAdminAuth(fbPhoneAdminApp).verifyIdToken(firebasePhoneIdToken);
-        } catch {
-          decoded = await getAdminAuth(fbAdminApp).verifyIdToken(firebasePhoneIdToken);
-        }
+        const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(firebasePhoneIdToken);
         const tokenPhone = normalizeIndianMobileServer(decoded.phone_number);
         if (!tokenPhone || tokenPhone !== phone) {
           return res.status(403).json({

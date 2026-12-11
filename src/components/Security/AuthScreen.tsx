@@ -30,7 +30,7 @@ import {
   ConfirmationResult
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, phoneAuth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../lib/firebase';
+import { auth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../lib/firebase';
 import { UserProfile, UserRole } from '../../types';
 import { SnaLogo } from '../SnaLogo';
 import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
@@ -95,7 +95,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [resendCooldownSec, setResendCooldownSec] = useState(0);
   const otpConfirmationRef = useRef<ConfirmationResult | null>(null);
-  const otpAuthInstanceRef = useRef<'primary' | 'phoneApp'>('primary');
   const otpRecaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   const [showForgot, setShowForgot] = useState(false);
@@ -475,33 +474,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       clearAuthRecaptcha();
       const formattedPhone = `+91${cleanPhone}`;
 
-      // Try primary Firebase Auth (`[DEFAULT]` paired with Firestore `db`) first;
-      // fall back cleanly to dedicated `hisabveda` Phone Auth app if Phone Auth is not enabled/authorized on primary.
-      try {
-        const primaryVerifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
-        otpRecaptchaRef.current = primaryVerifier;
-        const result = await signInWithPhoneNumber(auth, formattedPhone, primaryVerifier);
-        otpConfirmationRef.current = result;
-        otpAuthInstanceRef.current = 'primary';
-      } catch (primaryErr: any) {
-        const errCode = String(primaryErr?.code || '').toLowerCase();
-        const shouldTryDedicatedPhoneApp =
-          errCode === 'auth/operation-not-allowed' ||
-          errCode === 'auth/unauthorized-domain' ||
-          errCode === 'auth/invalid-app-credential' ||
-          errCode === 'auth/captcha-check-failed';
-
-        if (!shouldTryDedicatedPhoneApp) {
-          throw primaryErr;
-        }
-
-        clearAuthRecaptcha();
-        const secondaryVerifier = new RecaptchaVerifier(phoneAuth, containerEl, { size: 'invisible' });
-        otpRecaptchaRef.current = secondaryVerifier;
-        const result = await signInWithPhoneNumber(phoneAuth, formattedPhone, secondaryVerifier);
-        otpConfirmationRef.current = result;
-        otpAuthInstanceRef.current = 'phoneApp';
-      }
+      const primaryVerifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
+      otpRecaptchaRef.current = primaryVerifier;
+      const result = await signInWithPhoneNumber(auth, formattedPhone, primaryVerifier);
+      otpConfirmationRef.current = result;
 
       setOtpStep('verify');
       setOtpCode('');
@@ -559,19 +535,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const firebasePhoneIdToken = await fbUser.getIdToken();
       clearAuthRecaptcha();
 
-      // Hydrate or create Firestore `/users/{uid}` when authenticated against primary Firebase project
+      // Hydrate or create Firestore `/users/{uid}` on the primary Firebase project
       let userData: any = null;
       let userExists = false;
-      if (otpAuthInstanceRef.current === 'primary') {
-        try {
-          const userDocRef = doc(db, 'users', fbUser.uid);
-          const userDoc = await getDoc(userDocRef);
-          userExists = userDoc.exists();
-          userData = userExists ? userDoc.data() : null;
-        } catch (profileErr) {
-          if (isFirestoreQuotaError(profileErr)) {
-            void pauseFirestoreForQuota();
-          }
+      try {
+        const userDocRef = doc(db, 'users', fbUser.uid);
+        const userDoc = await getDoc(userDocRef);
+        userExists = userDoc.exists();
+        userData = userExists ? userDoc.data() : null;
+      } catch (profileErr) {
+        if (isFirestoreQuotaError(profileErr)) {
+          void pauseFirestoreForQuota();
         }
       }
 
@@ -604,7 +578,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         ...(userData?.gstin ? { gstin: String(userData.gstin).slice(0, 20) } : {}),
       };
 
-      if (otpAuthInstanceRef.current === 'primary' && !userExists) {
+      if (!userExists) {
         try {
           await setDoc(doc(db, 'users', fbUser.uid), loggedInUser);
         } catch (writeErr) {

@@ -94,6 +94,7 @@ import {
   updateOrderStatusAsAdmin,
 } from '../../utils/customerPortal';
 import { getOrGenerateMachineId, TrialStatus } from '../../utils/license';
+import { listAdminDeviceAlerts } from '../../utils/deviceLock';
 import { APP_VERSION, GITHUB_RELEASES_LATEST_PAGE_URL } from '../../utils/version';
 import { SnaLogo } from '../SnaLogo';
 import { OrderReceiptModal } from './OrderReceiptModal';
@@ -227,6 +228,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [adminOrders, setAdminOrders] = useState<PortalOrder[]>([]);
   const [adminTickets, setAdminTickets] = useState<SupportTicket[]>([]);
   const [loadingAdminQueue, setLoadingAdminQueue] = useState(false);
+  const [unreadDeviceAlertsCount, setUnreadDeviceAlertsCount] = useState<number>(0);
 
   // Profile form state (with clean HisabVeda Infotech fallback for admin & legacy placeholders)
   const sanitizeAdminDisplayName = (rawName?: string | null): string => {
@@ -335,6 +337,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         orderList,
         ticketList,
         releaseList,
+        adminAlertsList,
       ] = await Promise.all([
         fetchUserPortalProfile(firebaseUser.uid).catch(() => null),
         fetchUserPortalLicenses(firebaseUser.uid, activeLicense, trialStatus),
@@ -342,6 +345,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         fetchUserOrders(firebaseUser.uid).catch(() => []),
         fetchUserSupportTickets(firebaseUser.uid).catch(() => []),
         fetchDesktopReleasesList(),
+        isSuperAdmin && (firebaseUser.emailVerified || Boolean(firebaseUser.phoneNumber))
+          ? listAdminDeviceAlerts().catch(() => [])
+          : Promise.resolve([]),
       ]);
 
       if (remoteProfile) {
@@ -359,6 +365,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       setCloudOrders(orderList);
       setTickets(ticketList);
       setReleases(releaseList);
+      if (isSuperAdmin) {
+        setUnreadDeviceAlertsCount(adminAlertsList.filter((a) => a.status === 'UNREAD').length);
+      }
     } catch (err: any) {
       setPortalError(err?.message || 'Unable to load some portal records.');
     } finally {
@@ -372,19 +381,21 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   }, [firebaseUser.uid, firebaseUser.emailVerified]);
 
   const loadAdminQueues = async () => {
-    if (!isSuperAdmin || !firebaseUser.emailVerified) return;
+    if (!isSuperAdmin || (!firebaseUser.emailVerified && !firebaseUser.phoneNumber)) return;
     setLoadingAdminQueue(true);
     try {
-      const [allTransfers, allOrders, allTickets, payCfg] = await Promise.all([
+      const [allTransfers, allOrders, allTickets, payCfg, adminAlertsList] = await Promise.all([
         listAllDeviceTransferRequestsForAdmin().catch(() => []),
         listAllOrdersForAdmin().catch(() => []),
         listAllSupportTicketsForAdmin().catch(() => []),
         fetchPublicPaymentConfig().catch(() => loadCachedPaymentConfig()),
+        listAdminDeviceAlerts().catch(() => []),
       ]);
       setAdminTransfers(allTransfers);
       setAdminOrders(allOrders);
       setAdminTickets(allTickets);
       setAdminPaymentCfg(payCfg);
+      setUnreadDeviceAlertsCount(adminAlertsList.filter((a) => a.status === 'UNREAD').length);
     } finally {
       setLoadingAdminQueue(false);
     }
@@ -761,7 +772,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
               }`}
             >
               <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1 text-left">{item.label}</span>
+              {item.id === 'admin' && unreadDeviceAlertsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none shrink-0">
+                  {unreadDeviceAlertsCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -1027,6 +1043,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         >
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Admin Approvals Queue</span>
+                          {unreadDeviceAlertsCount > 0 && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none">
+                              {unreadDeviceAlertsCount}
+                            </span>
+                          )}
                         </button>
                       </div>
                     )}
@@ -2440,6 +2461,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
 
                   {/* Customer License & Device Manager Panel */}
                   <CustomerLicenseManagerPanel
+                    onAlertsCountChange={setUnreadDeviceAlertsCount}
                     onIssueLicenseForLead={
                       canOpenAdminLicenseGenerator && onOpenAdminLicenseGenerator
                         ? (prefill) => onOpenAdminLicenseGenerator(prefill)

@@ -73,21 +73,24 @@ service cloud.firestore {
       );
     }
 
-    // Validation Blueprint: User Profile + Customer Portal Metadata
+    // Validation Blueprint: User Profile + Hardware Lock & Activity Metadata
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['id', 'email', 'companyId'])
         && data.keys().hasOnly([
           'id', 'name', 'email', 'role', 'companyId', 'pin',
-          'businessName', 'phone', 'address', 'gstin', 'updatedAtMs', 'updatedAtIso'
+          'businessName', 'phone', 'address', 'gstin',
+          'hardwareId', 'deviceModel', 'lastLoginAt', 'lastLoginAtMs',
+          'deviceMismatchAlert', 'deviceMismatchAttemptId', 'deviceMismatchAttemptModel',
+          'deviceMismatchAt', 'deviceMismatchAtMs', 'deviceLockResetAtMs',
+          'updatedAtMs', 'updatedAtIso'
         ])
         && data.id is string
         && data.id.size() <= 128
         && isValidId(data.id)
         && data.id == userId
-        && data.id == request.auth.uid
         && data.companyId is string
         && isValidCompanyId(data.companyId)
-        && data.companyId == ('cmp_' + request.auth.uid)
+        && data.companyId == ('cmp_' + userId)
         && data.email is string
         && data.email.size() >= 3
         && data.email.size() <= 200
@@ -98,8 +101,63 @@ service cloud.firestore {
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
         && (!('address' in data) || (data.address is string && data.address.size() <= 400))
         && (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 20))
+        && (!('hardwareId' in data) || (data.hardwareId is string && data.hardwareId.size() <= 128))
+        && (!('deviceModel' in data) || (data.deviceModel is string && data.deviceModel.size() <= 160))
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 60))
+        && (!('lastLoginAtMs' in data) || data.lastLoginAtMs is number)
+        && (!('deviceMismatchAlert' in data) || data.deviceMismatchAlert is bool)
+        && (!('deviceMismatchAttemptId' in data) || (data.deviceMismatchAttemptId is string && data.deviceMismatchAttemptId.size() <= 128))
+        && (!('deviceMismatchAttemptModel' in data) || (data.deviceMismatchAttemptModel is string && data.deviceMismatchAttemptModel.size() <= 160))
+        && (!('deviceMismatchAt' in data) || (data.deviceMismatchAt is string && data.deviceMismatchAt.size() <= 60))
+        && (!('deviceMismatchAtMs' in data) || data.deviceMismatchAtMs is number)
+        && (!('deviceLockResetAtMs' in data) || data.deviceLockResetAtMs is number)
         && (!('updatedAtMs' in data) || data.updatedAtMs is number)
         && (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 40));
+    }
+
+    // Validation Blueprint: Super Admin Device Mismatch Alert Notification
+    function isValidAdminNotification(data, notificationId) {
+      return data.keys().hasAll([
+          'id', 'type', 'ownerUid', 'ownerEmail',
+          'registeredHardwareId', 'attemptedHardwareId', 'message', 'status',
+          'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'ownerUid', 'ownerEmail', 'customerName', 'businessName', 'phone',
+          'registeredHardwareId', 'attemptedHardwareId', 'attemptedDeviceModel',
+          'message', 'status', 'createdAtMs', 'createdAtIso', 'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == notificationId
+        && data.type is string
+        && data.type == 'DEVICE_MISMATCH'
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 3
+        && data.ownerEmail.size() <= 200
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120))
+        && (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.registeredHardwareId is string
+        && data.registeredHardwareId.size() <= 128
+        && data.attemptedHardwareId is string
+        && data.attemptedHardwareId.size() <= 128
+        && (!('attemptedDeviceModel' in data) || (data.attemptedDeviceModel is string && data.attemptedDeviceModel.size() <= 160))
+        && data.message is string
+        && data.message.size() >= 3
+        && data.message.size() <= 500
+        && data.status is string
+        && data.status in ['UNREAD', 'RESOLVED']
+        && data.createdAtMs is number
+        && data.createdAtIso is string
+        && data.createdAtIso.size() <= 40
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
     }
 
     // Validation Blueprint: Hardware ID Device Transfer / Reset Request
@@ -735,26 +793,66 @@ service cloud.firestore {
       allow delete: if isValidId(leadId) && isSuperAdminEmail();
     }
 
-    // User profile documents: strictly isolated per verified user with anti-escalation guard
+    // User profile documents: strictly isolated per verified user with admin-only hardware lock reset & Super Admin monitoring
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdminEmail());
+      allow list: if isSuperAdminEmail();
       allow create: if isValidId(userId)
         && isVerifiedSignedIn()
         && isOwner(userId)
-        && isValidUserProfile(incoming(), userId);
+        && isValidUserProfile(incoming(), userId)
+        && !('deviceLockResetAtMs' in incoming());
       allow update: if isValidId(userId)
-        && isVerifiedSignedIn()
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().id == existing().id
         && incoming().companyId == existing().companyId
         && (!('role' in existing()) || incoming().role == existing().role)
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'id', 'name', 'email', 'role', 'companyId', 'pin',
-          'businessName', 'phone', 'address', 'gstin', 'updatedAtMs', 'updatedAtIso'
-        ]);
+        && (
+          (isSuperAdminEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hardwareId', 'deviceModel', 'deviceMismatchAlert',
+              'deviceMismatchAttemptId', 'deviceMismatchAttemptModel',
+              'deviceMismatchAt', 'deviceMismatchAtMs', 'deviceLockResetAtMs',
+              'updatedAtMs', 'updatedAtIso'
+            ]))
+          ||
+          (isVerifiedSignedIn()
+            && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'id', 'name', 'email', 'role', 'companyId', 'pin',
+              'businessName', 'phone', 'address', 'gstin',
+              'hardwareId', 'deviceModel', 'lastLoginAt', 'lastLoginAtMs',
+              'deviceMismatchAlert', 'deviceMismatchAttemptId', 'deviceMismatchAttemptModel',
+              'deviceMismatchAt', 'deviceMismatchAtMs',
+              'updatedAtMs', 'updatedAtIso'
+            ])
+            && (!('hardwareId' in incoming()) || !('hardwareId' in existing()) || existing().hardwareId == '' || incoming().hardwareId == existing().hardwareId)
+            && (!('deviceMismatchAlert' in existing()) || existing().deviceMismatchAlert != true || incoming().deviceMismatchAlert == true))
+        );
       allow delete: if false;
+    }
+
+    // Super Admin Notifications (Device Mismatch Alerts logged on unrecognized device login attempts)
+    match /admin_notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isSignedIn()
+        && (isSuperAdminEmail() || existing().ownerUid == request.auth.uid);
+      allow list: if isSuperAdminEmail();
+      allow create: if isValidId(notificationId)
+        && isVerifiedSignedIn()
+        && isValidAdminNotification(incoming(), notificationId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().type == 'DEVICE_MISMATCH'
+        && incoming().status == 'UNREAD';
+      allow update: if isValidId(notificationId)
+        && isSuperAdminEmail()
+        && isValidAdminNotification(incoming(), notificationId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'updatedAtMs', 'updatedAtIso'
+        ]);
+      allow delete: if isValidId(notificationId) && isSuperAdminEmail();
     }
 
     // Company header documents: strictly tenant-isolated (cmp_<auth.uid>), verified auth, & license writes blocked

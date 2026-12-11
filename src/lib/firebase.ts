@@ -1,4 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp, getApps } from 'firebase/app';
 import {
   getFirestore,
   doc,
@@ -9,26 +9,10 @@ import {
 import { getAuth } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize Default Firebase App (Firestore Cloud Sync & Account Auth)
+// Initialize Default Firebase App (Firestore Cloud Sync, Account Auth & Phone OTP)
 export const app =
   getApps().find((existing) => existing.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-
-// Dedicated Firebase App & Auth for Live Phone Authentication (Real SMS OTP)
-export const phoneAuthFirebaseConfig = {
-  apiKey: "AIzaSyCvmCF9A2KX1nD5C4z1i7MN29Sp3fyswus",
-  authDomain: "hisabveda.firebaseapp.com",
-  projectId: "hisabveda",
-  storageBucket: "hisabveda.firebasestorage.app",
-  messagingSenderId: "480704753364",
-  appId: "1:480704753364:web:d325c9ffc8308e837f5541",
-};
-
-const PHONE_AUTH_APP_NAME = 'hisabveda-phone-auth';
-export const phoneAuthApp =
-  getApps().find((existing) => existing.name === PHONE_AUTH_APP_NAME) ||
-  initializeApp(phoneAuthFirebaseConfig, PHONE_AUTH_APP_NAME);
-export const phoneAuth = getAuth(phoneAuthApp);
 
 // Initialize Firestore (handling named database ID if provisioned)
 export const db =

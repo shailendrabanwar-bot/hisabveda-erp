@@ -24,7 +24,6 @@ import {
   normalizeIndianMobile,
   requestMobileOtp,
   shouldFallbackToDemoOtpForEnvironment,
-  signOutPhoneAuthSession,
   startFirebasePhoneOtp,
   VerifiedMobileLocalState,
   verifyMobileOtpAndTrackLead,
@@ -197,7 +196,6 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
       if (firebaseConfirmationRef.current) {
         const cred = await firebaseConfirmationRef.current.confirm(cleanOtp);
         firebasePhoneIdToken = await cred.user.getIdToken();
-        void signOutPhoneAuthSession();
       }
 
       const result = await verifyMobileOtpAndTrackLead({

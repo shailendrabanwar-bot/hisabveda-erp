@@ -1,6 +1,13 @@
-import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
+import {
+  ConfirmationResult,
+  linkWithPhoneNumber,
+  PhoneAuthProvider,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  updatePhoneNumber,
+} from 'firebase/auth';
 import { collection, doc, getDocs, limit, orderBy, query, setDoc } from 'firebase/firestore';
-import { auth, db, isFirestoreQuotaPaused, phoneAuth } from '../lib/firebase';
+import { auth, db, isFirestoreQuotaPaused } from '../lib/firebase';
 import { resolveApiUrl } from './apiBase';
 import { sendEmailJsLeadAlert } from './emailjsAlerts';
 import { getHardwareBindingInfo, getOrGenerateMachineId, isDesktopAppRuntime } from './license';
@@ -280,11 +287,8 @@ export function clearFirebaseRecaptchaVerifier(containerId = 'hv-otp-recaptcha-c
 }
 
 export async function signOutPhoneAuthSession(): Promise<void> {
-  try {
-    await phoneAuth.signOut();
-  } catch {
-    // non-fatal cleanup of temporary phone auth session
-  }
+  // Intentionally no-op: OTP now uses the shared `auth` instance from `src/lib/firebase.ts`,
+  // so signing out here would unexpectedly terminate the active user's `/app` session.
 }
 
 export function shouldFallbackToDemoOtpForEnvironment(error: unknown, isDesktop: boolean): boolean {
@@ -353,6 +357,26 @@ export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): s
       ? 'reCAPTCHA सत्यापन विफल रहा। कृपया पेज रीलोड करें या पुनः प्रयास करें।'
       : 'Invisible reCAPTCHA verification failed. Please retry or check domain authorization.';
   }
+  if (code === 'auth/credential-already-in-use') {
+    return isHindi
+      ? 'यह मोबाइल नंबर पहले से किसी दूसरे खाते से जुड़ा हुआ है। कृपया उस मोबाइल नंबर से सीधे OTP लॉगिन करें या दूसरा नंबर उपयोग करें।'
+      : 'This mobile number is already linked to another account. Please sign in directly with Mobile OTP or use another number.';
+  }
+  if (code === 'auth/provider-already-linked') {
+    return isHindi
+      ? 'इस खाते से पहले से एक मोबाइल नंबर जुड़ा हुआ है।'
+      : 'A mobile number is already linked to this account.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return isHindi
+      ? 'सुरक्षा के लिए कृपया एक बार पुनः लॉगिन करें और फिर मोबाइल OTP सत्यापित करें।'
+      : 'For security, please sign out and sign back in before verifying your mobile number.';
+  }
+  if (code === 'auth/api-key-not-valid') {
+    return isHindi
+      ? 'Firebase API कुंजी कॉन्फ़िगरेशन अमान्य है। कृपया व्यवस्थापक से संपर्क करें।'
+      : 'Firebase API key configuration error. Please refresh and try again.';
+  }
   if (code === 'auth/network-request-failed') {
     return isHindi
       ? 'इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जांचें।'
@@ -374,12 +398,47 @@ export async function startFirebasePhoneOtp(params: {
     throw new Error('reCAPTCHA container is not ready. Please try again.');
   }
 
+  const formattedPhone = `+91${phone}`;
   clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
-  const verifier = new RecaptchaVerifier(phoneAuth, containerEl, { size: 'invisible' });
+  const verifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
   activeRecaptchaVerifier = verifier;
 
   try {
-    const confirmationResult = await signInWithPhoneNumber(phoneAuth, `+91${phone}`, verifier);
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      try {
+        const confirmationResult = await linkWithPhoneNumber(currentUser, formattedPhone, verifier);
+        return { confirmationResult, verifier };
+      } catch (linkErr: any) {
+        const errCode = String(linkErr?.code || '').toLowerCase();
+        if (errCode !== 'auth/provider-already-linked') {
+          throw linkErr;
+        }
+        // User already has a phone provider linked: verify via PhoneAuthProvider + updatePhoneNumber
+        // on the same shared `auth` instance without altering or signing out their primary session.
+        clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
+        const freshVerifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
+        activeRecaptchaVerifier = freshVerifier;
+        const provider = new PhoneAuthProvider(auth);
+        const verificationId = await provider.verifyPhoneNumber(formattedPhone, freshVerifier);
+        const confirmationResult: ConfirmationResult = {
+          verificationId,
+          confirm: async (verificationCode: string) => {
+            const activeUser = auth.currentUser || currentUser;
+            const credential = PhoneAuthProvider.credential(verificationId, verificationCode);
+            await updatePhoneNumber(activeUser, credential);
+            return {
+              user: activeUser,
+              providerId: 'phone',
+              operationType: 'link',
+            } as any;
+          },
+        };
+        return { confirmationResult, verifier: freshVerifier };
+      }
+    }
+
+    const confirmationResult = await signInWithPhoneNumber(auth, formattedPhone, verifier);
     return { confirmationResult, verifier };
   } catch (err) {
     clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);

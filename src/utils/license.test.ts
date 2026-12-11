@@ -1215,5 +1215,149 @@ test('CA & Enterprise Suite defaults to 5 devices and auto-syncs Laptop license 
   }
 });
 
+test('Generates 100% deterministic HV-MOB-XXXXXXXX / HV-PC-XXXXXXXX IDs across cleared storage & grants Super Admin bypass', () => {
+  assert.equal(isValidMachineIdFormat('HV-PC-A1B2C3D4'), true);
+  assert.equal(isValidMachineIdFormat('HV-MOB-9F8E7D6C'), true);
+  assert.equal(isValidMachineIdFormat('HV-PC-12'), false);
+
+  const prevWin = (globalThis as any).window;
+  const prevDoc = (globalThis as any).document;
+  const prevScreen = (globalThis as any).screen;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevLs = (globalThis as any).localStorage;
+
+  const mockStore = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (mockStore.has(k) ? mockStore.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      mockStore.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      mockStore.delete(k);
+    },
+    clear: () => mockStore.clear(),
+  };
+
+  try {
+    const setupBrowserMocks = (opts: {
+      renderer: string;
+      width: number;
+      height: number;
+      touchPoints: number;
+      platform: string;
+      ua: string;
+    }) => {
+      const mockCtx2d = {
+        textBaseline: 'top',
+        font: '14px sans-serif',
+        fillStyle: '#000',
+        globalCompositeOperation: 'source-over',
+        fillRect: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        arc: () => {},
+        closePath: () => {},
+        fill: () => {},
+      };
+      const mockWebgl = {
+        VENDOR: 0x1f00,
+        RENDERER: 0x1f01,
+        getExtension: (name: string) =>
+          name === 'WEBGL_debug_renderer_info'
+            ? { UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 }
+            : null,
+        getParameter: (param: number) => {
+          if (param === 0x9245) return 'Qualcomm';
+          if (param === 0x9246) return opts.renderer;
+          return 'WebGLMock';
+        },
+      };
+      (globalThis as any).document = {
+        createElement: () => ({
+          width: 240,
+          height: 60,
+          getContext: (kind: string) => (kind === '2d' ? mockCtx2d : mockWebgl),
+          toDataURL: () => `data:image/png;base64,${opts.renderer}`,
+        }),
+      };
+      (globalThis as any).screen = {
+        width: opts.width,
+        height: opts.height,
+        colorDepth: 24,
+      };
+      (globalThis as any).window = {
+        localStorage: (globalThis as any).localStorage,
+        devicePixelRatio: 3,
+        innerWidth: opts.width,
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          userAgent: opts.ua,
+          hardwareConcurrency: 8,
+          deviceMemory: 8,
+          maxTouchPoints: opts.touchPoints,
+          platform: opts.platform,
+        },
+        configurable: true,
+        writable: true,
+      });
+    };
+
+    // 1. Mobile hardware produces deterministic HV-MOB-XXXXXXXX even after localStorage.clear()
+    setupBrowserMocks({
+      renderer: 'Adreno (TM) 619',
+      width: 393,
+      height: 873,
+      touchPoints: 5,
+      platform: 'Linux armv8l',
+      ua: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36',
+    });
+    const mobId1 = getOrGenerateMachineId();
+    assert.match(mobId1, /^HV-MOB-[0-9A-F]{8}$/);
+    mockStore.clear(); // Simulate Incognito / cleared browser data
+    const mobId2 = getOrGenerateMachineId();
+    assert.equal(mobId2, mobId1);
+
+    // 2. Desktop hardware produces deterministic HV-PC-XXXXXXXX distinct from mobile
+    mockStore.clear();
+    setupBrowserMocks({
+      renderer: 'ANGLE (NVIDIA GeForce RTX 3060 Direct3D11)',
+      width: 1920,
+      height: 1080,
+      touchPoints: 0,
+      platform: 'Win32',
+      ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    });
+    const pcId1 = getOrGenerateMachineId();
+    assert.match(pcId1, /^HV-PC-[0-9A-F]{8}$/);
+    mockStore.clear();
+    assert.equal(getOrGenerateMachineId(), pcId1);
+    assert.notEqual(pcId1, mobId1);
+
+    // 3. Super Admin permanent bypass returns unrestricted lifetime enterprise access
+    const superAdminStatus = getTrialStatus(
+      undefined,
+      { vouchers: [], invoices: [], purchaseInvoices: [] },
+      Date.now(),
+      { isSuperAdmin: true }
+    );
+    assert.equal(superAdminStatus.isLicensed, true);
+    assert.equal(superAdminStatus.licenseEdition, 'ENTERPRISE');
+    assert.equal(superAdminStatus.maxDevices, 999);
+    assert.equal(superAdminStatus.lockReason, 'NONE');
+  } finally {
+    (globalThis as any).localStorage = prevLs;
+    if (prevWin === undefined) delete (globalThis as any).window;
+    else (globalThis as any).window = prevWin;
+    if (prevDoc === undefined) delete (globalThis as any).document;
+    else (globalThis as any).document = prevDoc;
+    if (prevScreen === undefined) delete (globalThis as any).screen;
+    else (globalThis as any).screen = prevScreen;
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    }
+  }
+});
+
 
 

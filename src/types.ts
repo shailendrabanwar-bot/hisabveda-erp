@@ -710,8 +710,37 @@ export interface UserProfile {
   phone?: string;
   address?: string;
   gstin?: string;
+  hardwareId?: string;
+  deviceModel?: string;
+  lastLoginAt?: string;
+  lastLoginAtMs?: number;
+  deviceMismatchAlert?: boolean;
+  deviceMismatchAttemptId?: string;
+  deviceMismatchAttemptModel?: string;
+  deviceMismatchAt?: string;
+  deviceMismatchAtMs?: number;
+  deviceLockResetAtMs?: number;
   updatedAtMs?: number;
   updatedAtIso?: string;
+}
+
+export interface AdminDeviceAlertNotification {
+  id: string;
+  type: 'DEVICE_MISMATCH';
+  ownerUid: string;
+  ownerEmail: string;
+  customerName?: string;
+  businessName?: string;
+  phone?: string;
+  registeredHardwareId: string;
+  attemptedHardwareId: string;
+  attemptedDeviceModel?: string;
+  message: string;
+  status: 'UNREAD' | 'RESOLVED';
+  createdAtMs: number;
+  createdAtIso: string;
+  updatedAtMs: number;
+  updatedAtIso: string;
 }
 
 export type PortalTabId =

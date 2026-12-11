@@ -342,6 +342,52 @@
           "maxLength": 20,
           "description": "Optional 15-character Indian GSTIN"
         },
+        "hardwareId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Deterministic SHA-256 hardware device ID (HV-MOB-XXXXXXXX, HV-PC-XXXXXXXX, or HV-HWID-*)"
+        },
+        "deviceModel": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Readable device model/GPU/OS label"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Formatted human-readable last login date and time"
+        },
+        "lastLoginAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp of last login"
+        },
+        "deviceMismatchAlert": {
+          "type": "boolean",
+          "description": "True when an unrecognized hardware ID attempted login"
+        },
+        "deviceMismatchAttemptId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Hardware ID of the unrecognized device that triggered mismatch"
+        },
+        "deviceMismatchAttemptModel": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Readable model label of the unrecognized device"
+        },
+        "deviceMismatchAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Formatted timestamp of last mismatch attempt"
+        },
+        "deviceMismatchAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds of last mismatch attempt"
+        },
+        "deviceLockResetAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when Super Admin reset this user's device lock"
+        },
         "updatedAtMs": {
           "type": "number",
           "description": "Epoch milliseconds timestamp of last profile update"
@@ -941,12 +987,100 @@
         }
       },
       "required": ["id", "ownerUid", "fullName", "businessName", "phone", "countryCode", "deviceType", "machineId", "provider", "verifiedAtMs", "verifiedAtIso"]
+    },
+    "AdminNotification": {
+      "title": "Super Admin Device Mismatch Alert Notification",
+      "description": "Alert created when a customer logs in from an unrecognized hardware device so Super Admin can monitor and reset the lock.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Notification document ID"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["DEVICE_MISMATCH"],
+          "description": "Notification type"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Customer Firebase UID"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Customer email"
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Customer display name"
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Customer business name"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Customer phone number"
+        },
+        "registeredHardwareId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Registered bound Hardware ID"
+        },
+        "attemptedHardwareId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Unrecognized attempted Hardware ID"
+        },
+        "attemptedDeviceModel": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Detected device model of attempted login"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Summary alert message"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["UNREAD", "RESOLVED"],
+          "description": "Alert resolution state"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Creation epoch ms"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Update epoch ms"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Update ISO timestamp"
+        }
+      },
+      "required": ["id", "type", "ownerUid", "ownerEmail", "registeredHardwareId", "attemptedHardwareId", "message", "status", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "Authenticated user profile with strict UID-scoped tenant company ID, customer portal metadata, and immutable self-role update guard."
+      "description": "Authenticated user profile with strict UID-scoped tenant company ID, hardware device lock, login activity tracking, and admin-only reset guard."
     },
     "/companies/{companyId}": {
       "schema": "CompanyData",
@@ -987,6 +1121,10 @@
     "/verifiedLeads/{leadId}": {
       "schema": "VerifiedLead",
       "description": "Mobile OTP verified user leads readable only by owner or Super Admin (shailendrabanwar@gmail.com)."
+    },
+    "/admin_notifications/{notificationId}": {
+      "schema": "AdminNotification",
+      "description": "Device mismatch alert notifications logged on unrecognized customer login attempts, readable and resolvable by Super Admin."
     }
   }
 }

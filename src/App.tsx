@@ -288,13 +288,14 @@ import {
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
 import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, CloudSyncStatus } from './utils/cloudSync';
-import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers } from './utils/license';
+import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers, hydrateAndSyncDeterministicHardwareId } from './utils/license';
+import { verifyAndTrackUserDeviceLock, DeviceLockMismatchInfo } from './utils/deviceLock';
+import { DeviceMismatchWarningModal } from './components/Security/DeviceMismatchWarningModal';
 import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
 import { signOut, onAuthStateChanged, sendEmailVerification, User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   auth,
-  phoneAuth,
   db,
   buildFirestoreErrorInfo,
   OperationType,
@@ -350,13 +351,15 @@ const isPrimaryFirebaseVerifiedUser = (user: User | null): boolean =>
 
 export default function App() {
   // Authentication Session (Verified against Firebase Auth)
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser || phoneAuth.currentUser);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
   const [isEmailVerified, setIsEmailVerified] = useState<boolean>(() =>
-    isPrimaryFirebaseVerifiedUser(auth.currentUser || phoneAuth.currentUser)
+    isPrimaryFirebaseVerifiedUser(auth.currentUser)
   );
   const [dismissedEmailVerifyBanner, setDismissedEmailVerifyBanner] = useState<boolean>(false);
   const [isCheckingVerification, setIsCheckingVerification] = useState<boolean>(false);
   const [isCloudLicenseSyncing, setIsCloudLicenseSyncing] = useState<boolean>(false);
+  const [deviceLockMismatch, setDeviceLockMismatch] = useState<DeviceLockMismatchInfo | null>(null);
+  const [isCheckingDeviceLock, setIsCheckingDeviceLock] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [sessionUser, setSessionUser] = useState<UserProfile | null>(() => {
     const saved = safeGetLocalStorage('sna_auth_session');
@@ -747,10 +750,6 @@ export default function App() {
   // Verify session against live Firebase Auth state & hydrate verified RBAC role from Firestore
   useEffect(() => {
     let authResolved = false;
-    let primaryAuthReady = false;
-    let phoneAuthReady = false;
-    let primaryUser: User | null = auth.currentUser;
-    let secondaryPhoneUser: User | null = phoneAuth.currentUser;
 
     const authSafetyTimer = window.setTimeout(() => {
       if (!authResolved) {
@@ -758,29 +757,21 @@ export default function App() {
       }
     }, 3000);
 
-    const resolveSession = async () => {
-      const fbUser = primaryUser || secondaryPhoneUser || null;
-      const usingPrimaryAuth = Boolean(primaryUser && fbUser && primaryUser.uid === fbUser.uid);
-
-      if (fbUser || (primaryAuthReady && phoneAuthReady)) {
-        authResolved = true;
-        window.clearTimeout(authSafetyTimer);
-        setFirebaseUser(fbUser);
-        setIsEmailVerified(
-          Boolean(usingPrimaryAuth && fbUser && (fbUser.emailVerified || isPhoneAuthUser(fbUser)))
-        );
-        setAuthChecked(true);
-      }
+    const resolveSession = async (fbUser: User | null) => {
+      authResolved = true;
+      window.clearTimeout(authSafetyTimer);
+      setFirebaseUser(fbUser);
+      setIsEmailVerified(isPrimaryFirebaseVerifiedUser(fbUser));
+      setAuthChecked(true);
 
       if (isCaAuditorModeRef.current) {
         return;
       }
 
       if (!fbUser) {
-        if (!primaryAuthReady || !phoneAuthReady) {
-          return;
-        }
         setActiveStorageUserId(null);
+        setDeviceLockMismatch(null);
+        setIsCheckingDeviceLock(false);
         if (sessionUserRef.current || safeGetLocalStorage('sna_auth_session')) {
           safeRemoveLocalStorage('sna_auth_session');
           setSessionUser(null);
@@ -793,18 +784,16 @@ export default function App() {
       setMobileVerifiedRecord(getVerifiedMobileState());
       const currentSession = sessionUserRef.current;
 
-      // Hydrate authoritative role & profile from Firestore `/users/{uid}` when authenticated on primary project
+      // Hydrate authoritative role & profile from Firestore `/users/{uid}`
       let remoteProfile: Partial<UserProfile> | null = null;
       const userDocPath = `users/${fbUser.uid}`;
-      if (usingPrimaryAuth) {
-        try {
-          const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
-          if (userSnap.exists()) {
-            remoteProfile = userSnap.data() as Partial<UserProfile>;
-          }
-        } catch (err) {
-          console.warn('Role hydration notice:', JSON.stringify(buildFirestoreErrorInfo(err, OperationType.GET, userDocPath)));
+      try {
+        const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
+        if (userSnap.exists()) {
+          remoteProfile = userSnap.data() as Partial<UserProfile>;
         }
+      } catch (err) {
+        console.warn('Role hydration notice:', JSON.stringify(buildFirestoreErrorInfo(err, OperationType.GET, userDocPath)));
       }
 
       const resolvedRole = normalizeUserRole(
@@ -882,23 +871,85 @@ export default function App() {
     };
 
     const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
-      primaryAuthReady = true;
-      primaryUser = fbUser;
-      void resolveSession();
-    });
-
-    const unsubPhoneAuth = onAuthStateChanged(phoneAuth, (fbPhoneUser) => {
-      phoneAuthReady = true;
-      secondaryPhoneUser = fbPhoneUser;
-      void resolveSession();
+      void resolveSession(fbUser);
     });
 
     return () => {
       window.clearTimeout(authSafetyTimer);
       unsubAuth();
-      unsubPhoneAuth();
     };
   }, []);
+
+  // Deterministic Hardware Device Lock Verification & Last-Login Activity Tracking
+  const runDeviceLockVerification = async (
+    targetUser: User | null = firebaseUser,
+    verifiedFlag: boolean = isEmailVerified
+  ): Promise<void> => {
+    if (isCaAuditorModeRef.current || !targetUser || !verifiedFlag) {
+      return;
+    }
+    setIsCheckingDeviceLock(true);
+    try {
+      await hydrateAndSyncDeterministicHardwareId();
+      const res = await verifyAndTrackUserDeviceLock({
+        uid: targetUser.uid,
+        email: targetUser.email || sessionUserRef.current?.email,
+        phone: targetUser.phoneNumber || sessionUserRef.current?.phone,
+        name: sessionUserRef.current?.name || targetUser.displayName,
+        businessName: sessionUserRef.current?.businessName || data.company?.name,
+        companyId: sessionUserRef.current?.companyId,
+      });
+      if (res.status === 'MISMATCH_BLOCKED' && res.mismatch) {
+        setDeviceLockMismatch(res.mismatch);
+      } else {
+        setDeviceLockMismatch(null);
+      }
+    } finally {
+      setIsCheckingDeviceLock(false);
+    }
+  };
+
+  useEffect(() => {
+    void hydrateAndSyncDeterministicHardwareId();
+  }, []);
+
+  useEffect(() => {
+    if (isCaAuditorMode || !firebaseUser || !isEmailVerified) {
+      if (!firebaseUser) {
+        setDeviceLockMismatch(null);
+      }
+      return;
+    }
+    let cancelled = false;
+    setIsCheckingDeviceLock(true);
+    void hydrateAndSyncDeterministicHardwareId()
+      .then(() =>
+        verifyAndTrackUserDeviceLock({
+          uid: firebaseUser.uid,
+          email: firebaseUser.email || sessionUserRef.current?.email,
+          phone: firebaseUser.phoneNumber || sessionUserRef.current?.phone,
+          name: sessionUserRef.current?.name || firebaseUser.displayName,
+          businessName: sessionUserRef.current?.businessName || data.company?.name,
+          companyId: sessionUserRef.current?.companyId,
+        })
+      )
+      .then((res) => {
+        if (cancelled) return;
+        if (res.status === 'MISMATCH_BLOCKED' && res.mismatch) {
+          setDeviceLockMismatch(res.mismatch);
+        } else {
+          setDeviceLockMismatch(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsCheckingDeviceLock(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid, isEmailVerified, isCaAuditorMode]);
 
   // Multi-layer license sync: restores activated HV-LIC-V3 license from Electron userData, localStorage backup/vault, or Firebase cloud
   useEffect(() => {
@@ -1771,9 +1822,12 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const trialStatus = useMemo(() => getTrialStatus(data.license, data), [data.license, data]);
+  const trialStatus = useMemo(
+    () => getTrialStatus(data.license, data, Date.now(), { isSuperAdmin }),
+    [data.license, data, isSuperAdmin]
+  );
   const editionEntitlements = useMemo(() => {
-    const base = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
+    const base = getEditionEntitlements(data.license, data, Date.now(), { isHindi, isSuperAdmin });
     if (isCaAuditorMode) {
       return {
         ...base,
@@ -1788,7 +1842,7 @@ export default function App() {
       };
     }
     return base;
-  }, [isCaAuditorMode, data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]);
+  }, [isCaAuditorMode, isSuperAdmin, data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]);
   const isLicenseHardLocked = isCaAuditorMode
     ? false
     : Boolean(
@@ -2005,7 +2059,7 @@ export default function App() {
     setActiveStorageUserId(user.id);
     const verifiedMobile = getVerifiedMobileState();
     setMobileVerifiedRecord(verifiedMobile);
-    const activeFbUser = auth.currentUser || phoneAuth.currentUser || null;
+    const activeFbUser = auth.currentUser || null;
     if (activeFbUser) {
       setFirebaseUser(activeFbUser);
       setIsEmailVerified(isPrimaryFirebaseVerifiedUser(activeFbUser));
@@ -2056,6 +2110,8 @@ export default function App() {
 
   const handleLogout = () => {
     setForceWebsiteView(false);
+    setDeviceLockMismatch(null);
+    setIsCheckingDeviceLock(false);
     if (isCaAuditorMode) {
       handleExitCaAuditorMode();
       return;
@@ -2068,7 +2124,6 @@ export default function App() {
     setIsUnlocked(false);
     setData(createFreshAppData(undefined, undefined, null));
     signOut(auth).catch(() => {});
-    signOut(phoneAuth).catch(() => {});
   };
 
   const handleRegisterUser = (newUser: UserProfile) => {
@@ -5503,6 +5558,35 @@ export default function App() {
         {renderAdminLicenseGeneratorModal()}
         {renderPwaUpdateBanner()}
       </>
+    );
+  }
+
+  // Strict Hardware Device Binding Guard (blocks both Customer Portal and ERP Dashboard for mismatched customer devices; Super Admin always bypasses)
+  if (!isSuperAdmin && !isCaAuditorMode && deviceLockMismatch) {
+    return (
+      <>
+        <DeviceMismatchWarningModal
+          mismatch={deviceLockMismatch}
+          isHindi={isHindi}
+          isRefreshing={isCheckingDeviceLock}
+          onRefreshCheck={() => {
+            void runDeviceLockVerification();
+          }}
+          onLogout={handleLogout}
+        />
+        {renderPwaUpdateBanner()}
+      </>
+    );
+  }
+
+  if (!isSuperAdmin && !isCaAuditorMode && isCheckingDeviceLock) {
+    return (
+      <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
+        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-semibold tracking-wide text-[var(--text-muted)]">
+          {isHindi ? 'डिवाइस सुरक्षा लॉक जाँचा जा रहा है...' : 'Verifying authorized hardware device...'}
+        </p>
+      </div>
     );
   }
 

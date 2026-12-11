@@ -306,42 +306,331 @@ export function isValidMachineIdFormat(id?: string | null): boolean {
   const clean = (id || '').trim().toUpperCase();
   if (!clean) return false;
   if (clean === 'ANY_HARDWARE_ID') return true;
-  return /^HV-HWID-[A-F0-9]{16,64}$/.test(clean) || /^HV-MOB-[A-Z0-9]{6,16}$/.test(clean);
+  return (
+    /^HV-HWID-[A-F0-9]{16,64}$/.test(clean) ||
+    /^HV-MOB-[A-Z0-9]{6,16}$/.test(clean) ||
+    /^HV-PC-[A-Z0-9]{6,16}$/.test(clean)
+  );
+}
+
+export function isTouchOrMobileDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)) {
+    return true;
+  }
+  const touchPoints = Number(navigator.maxTouchPoints || 0);
+  const platform = String((navigator as any).platform || '');
+  if (touchPoints > 0 && /Android|iPhone|iPad|iPod|Linux arm|Linux aarch64/i.test(platform)) {
+    return true;
+  }
+  if (window.innerWidth > 0 && window.innerWidth <= 1024 && touchPoints > 1) {
+    return true;
+  }
+  return false;
 }
 
 export function getBrowserDeviceType(): 'Desktop' | 'Mobile' {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'Desktop';
-  const ua = navigator.userAgent || '';
-  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
-    return 'Mobile';
-  }
-  if (window.innerWidth > 0 && window.innerWidth <= 768 && (navigator.maxTouchPoints || 0) > 0) {
-    return 'Mobile';
-  }
-  return 'Desktop';
+  return isTouchOrMobileDevice() ? 'Mobile' : 'Desktop';
 }
 
-function generateMobileMachineIdCode(): string {
-  const charset = ACTIVATION_CODE_ALPHABET;
-  let code = '';
+export interface WebGLHardwareInfo {
+  vendor: string;
+  renderer: string;
+}
+
+export function getWebGLHardwareInfo(): WebGLHardwareInfo {
+  if (typeof document === 'undefined') {
+    return { vendor: 'NO_DOM', renderer: 'NO_DOM' };
+  }
   try {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      const buf = new Uint8Array(6);
-      crypto.getRandomValues(buf);
-      for (let i = 0; i < 6; i++) {
-        code += charset[buf[i] % charset.length];
+    const canvas = document.createElement('canvas');
+    const gl =
+      (canvas.getContext('webgl2') as WebGLRenderingContext | null) ||
+      (canvas.getContext('webgl') as WebGLRenderingContext | null) ||
+      (canvas.getContext('experimental-webgl') as WebGLRenderingContext | null);
+    if (!gl) {
+      return { vendor: 'NO_WEBGL', renderer: 'NO_WEBGL' };
+    }
+    let vendor = '';
+    let renderer = '';
+    try {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        vendor = String(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || '');
+        renderer = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '');
       }
-      return `HV-MOB-${code}`;
+      if (!vendor) vendor = String(gl.getParameter(gl.VENDOR) || '');
+      if (!renderer) renderer = String(gl.getParameter(gl.RENDERER) || '');
+    } catch {
+      // ignore parameter access errors
+    }
+    try {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // ignore context cleanup errors
+    }
+    return {
+      vendor: vendor.trim() || 'UNKNOWN_VENDOR',
+      renderer: renderer.trim() || 'UNKNOWN_RENDERER',
+    };
+  } catch {
+    return { vendor: 'WEBGL_ERROR', renderer: 'WEBGL_ERROR' };
+  }
+}
+
+export function getCanvas2dFingerprintHash(): string {
+  if (typeof document === 'undefined') return 'NO_DOM_CANVAS';
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 280;
+    canvas.height = 60;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 'NO_2D_CTX';
+
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#f60';
+    ctx.fillRect(10, 4, 96, 28);
+
+    ctx.fillStyle = '#069';
+    ctx.font = '14px "Arial", sans-serif';
+    ctx.fillText('HisabVeda-HW-ID-v3!@#', 6, 8);
+
+    ctx.fillStyle = 'rgba(102, 204, 0, 0.72)';
+    ctx.font = 'bold 13px "Times New Roman", serif';
+    ctx.fillText('7489655303-ERP-VAULT', 12, 30);
+
+    ctx.strokeStyle = '#4f46e5';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(220, 30, 18, 0, Math.PI * 1.65, false);
+    ctx.stroke();
+
+    const dataUrl = canvas.toDataURL();
+    return sha256HexSync(dataUrl).slice(0, 32);
+  } catch {
+    return 'CANVAS_ERROR';
+  }
+}
+
+export interface DeterministicHardwareSignals {
+  webglVendor: string;
+  webglRenderer: string;
+  canvasHash: string;
+  screenWidth: number;
+  screenHeight: number;
+  colorDepth: number;
+  devicePixelRatio: number;
+  hardwareConcurrency: number;
+  deviceMemory: number;
+  maxTouchPoints: number;
+  platform: string;
+}
+
+export function getHardwareFingerprintSignals(): DeterministicHardwareSignals {
+  const webgl = getWebGLHardwareInfo();
+  const canvasHash = getCanvas2dFingerprintHash();
+
+  const scr = typeof screen !== 'undefined' ? screen : undefined;
+  const win = typeof window !== 'undefined' ? window : undefined;
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+
+  const rawW = Number(scr?.width || 0);
+  const rawH = Number(scr?.height || 0);
+  // Normalize physical screen dimensions so portrait/landscape rotation on mobile produces the exact same ID
+  const screenWidth = Math.min(rawW, rawH) || rawW;
+  const screenHeight = Math.max(rawW, rawH) || rawH;
+
+  return {
+    webglVendor: webgl.vendor,
+    webglRenderer: webgl.renderer,
+    canvasHash,
+    screenWidth,
+    screenHeight,
+    colorDepth: Number(scr?.colorDepth || 24),
+    devicePixelRatio: Number((Number(win?.devicePixelRatio || 1)).toFixed(2)),
+    hardwareConcurrency: Number(nav?.hardwareConcurrency || 0),
+    deviceMemory: Number((nav as any)?.deviceMemory || 0),
+    maxTouchPoints: Number(nav?.maxTouchPoints || 0),
+    platform: String((nav as any)?.platform || 'unknown').trim(),
+  };
+}
+
+function extractReadableGpuShortName(renderer: string): string {
+  const r = (renderer || '').trim();
+  if (!r || r === 'NO_DOM' || r === 'NO_WEBGL' || r === 'UNKNOWN_RENDERER') return '';
+  // Extract common mobile/desktop GPU identifiers e.g. Adreno (TM) 619, Mali-G57, Apple GPU, Intel UHD
+  const angleMatch = r.match(/ANGLE\s*\((?:[^,]+,\s*)?([^,)]+)/i);
+  const clean = (angleMatch ? angleMatch[1] : r)
+    .replace(/\(TM\)|\(R\)|Direct3D\d*|vs_\d+_\d+|ps_\d+_\d+|OpenGL.*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.slice(0, 32);
+}
+
+export function getDeviceLabelAndModel(): string {
+  try {
+    if (typeof window !== 'undefined' && window.hisabvedaDesktop?.getHardwareSummary) {
+      const summary = window.hisabvedaDesktop.getHardwareSummary();
+      if (summary) {
+        const osLabel =
+          summary.platform === 'win32'
+            ? 'Windows Desktop EXE'
+            : summary.platform === 'darwin'
+              ? 'macOS Desktop'
+              : 'Desktop App';
+        const cpuShort = summary.cpuModel ? summary.cpuModel.split('@')[0].trim().slice(0, 28) : '';
+        return cpuShort ? `${osLabel} (${cpuShort})` : osLabel;
+      }
     }
   } catch {
-    // fallback below
+    // ignore desktop bridge read failures
   }
-  const seed = sha256HexSync(`${Date.now()}|${Math.random()}|HISABVEDA-MOBILE`);
-  for (let i = 0; i < 6; i++) {
-    const idx = parseInt(seed.slice(i * 2, i * 2 + 2), 16) % charset.length;
-    code += charset[idx];
+
+  if (typeof navigator === 'undefined') return 'Unknown Device';
+  const ua = navigator.userAgent || '';
+  const platform = String((navigator as any).platform || '');
+  const webgl = getWebGLHardwareInfo();
+  const gpuShort = extractReadableGpuShortName(webgl.renderer);
+
+  if (/iPhone/i.test(ua)) {
+    return gpuShort ? `iPhone / iOS (${gpuShort})` : 'iPhone / iOS';
   }
-  return `HV-MOB-${code}`;
+  if (/iPad/i.test(ua) || (/Mac/i.test(platform) && Number(navigator.maxTouchPoints || 0) > 1)) {
+    return gpuShort ? `iPad / iPadOS (${gpuShort})` : 'iPad / iPadOS';
+  }
+  if (/Android/i.test(ua)) {
+    return gpuShort ? `Android Mobile (${gpuShort})` : 'Android Mobile';
+  }
+  if (isTouchOrMobileDevice()) {
+    return gpuShort ? `Mobile / Tablet (${gpuShort})` : 'Mobile / Tablet';
+  }
+  if (/Windows/i.test(ua) || /Win/i.test(platform)) {
+    return gpuShort ? `Windows PC (${gpuShort})` : 'Windows PC';
+  }
+  if (/Macintosh|Mac OS/i.test(ua) || /Mac/i.test(platform)) {
+    return gpuShort ? `Mac Desktop (${gpuShort})` : 'Mac Desktop';
+  }
+  if (/Linux/i.test(ua) || /Linux/i.test(platform)) {
+    return gpuShort ? `Linux PC (${gpuShort})` : 'Linux PC';
+  }
+  return gpuShort ? `Web Browser (${gpuShort})` : 'Web Browser';
+}
+
+const HARDWARE_ID_INDEXED_DB_NAME = 'hv_hardware_vault_v1';
+const HARDWARE_ID_INDEXED_DB_STORE = 'device_identity';
+
+export async function cacheHardwareIdInIndexedDB(machineId: string, deviceModel?: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const cleanId = (machineId || '').trim().toUpperCase();
+  if (!cleanId) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const req = indexedDB.open(HARDWARE_ID_INDEXED_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HARDWARE_ID_INDEXED_DB_STORE)) {
+          db.createObjectStore(HARDWARE_ID_INDEXED_DB_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(HARDWARE_ID_INDEXED_DB_STORE, 'readwrite');
+          const store = tx.objectStore(HARDWARE_ID_INDEXED_DB_STORE);
+          store.put(
+            {
+              machineId: cleanId,
+              deviceModel: deviceModel || getDeviceLabelAndModel(),
+              updatedAtIso: new Date().toISOString(),
+            },
+            'primary_hwid'
+          );
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => {
+            db.close();
+            resolve();
+          };
+        } catch {
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function readHardwareIdFromIndexedDB(): Promise<string | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  return new Promise<string | null>((resolve) => {
+    try {
+      const req = indexedDB.open(HARDWARE_ID_INDEXED_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HARDWARE_ID_INDEXED_DB_STORE)) {
+          db.createObjectStore(HARDWARE_ID_INDEXED_DB_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(HARDWARE_ID_INDEXED_DB_STORE, 'readonly');
+          const store = tx.objectStore(HARDWARE_ID_INDEXED_DB_STORE);
+          const getReq = store.get('primary_hwid');
+          getReq.onsuccess = () => {
+            const val = getReq.result;
+            db.close();
+            const id = typeof val?.machineId === 'string' ? val.machineId.trim().toUpperCase() : '';
+            resolve(isValidMachineIdFormat(id) ? id : null);
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        } catch {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function computeDeterministicBrowserHardwareId(): string {
+  const signals = getHardwareFingerprintSignals();
+  const canonicalSeed = [
+    'HISABVEDA-HWID-DET-V4',
+    signals.webglVendor,
+    signals.webglRenderer,
+    signals.canvasHash,
+    String(signals.screenWidth),
+    String(signals.screenHeight),
+    String(signals.colorDepth),
+    String(signals.devicePixelRatio),
+    String(signals.hardwareConcurrency),
+    String(signals.deviceMemory),
+    String(signals.maxTouchPoints),
+    signals.platform,
+  ].join('|');
+  const hex8 = sha256HexSync(canonicalSeed).slice(0, 8).toUpperCase();
+  return isTouchOrMobileDevice() ? `HV-MOB-${hex8}` : `HV-PC-${hex8}`;
+}
+
+export async function hydrateAndSyncDeterministicHardwareId(): Promise<{
+  machineId: string;
+  deviceModel: string;
+}> {
+  const machineId = getOrGenerateMachineId();
+  const deviceModel = getDeviceLabelAndModel();
+  await cacheHardwareIdInIndexedDB(machineId, deviceModel);
+  return { machineId, deviceModel };
 }
 
 export function getOrGenerateMachineId(): string {
@@ -351,6 +640,7 @@ export function getOrGenerateMachineId(): string {
       if (desktopId && typeof desktopId === 'string' && desktopId.trim()) {
         const normalized = desktopId.trim().toUpperCase();
         safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, normalized);
+        void cacheHardwareIdInIndexedDB(normalized);
         return normalized;
       }
     }
@@ -363,31 +653,44 @@ export function getOrGenerateMachineId(): string {
       return `HV-HWID-${sha256HexSync(nodeSeed)}`;
     }
 
-    // Mobile / Web Browser where native hardware MAC/CPU UUID is unavailable:
-    // Generate and persist a unique HV-MOB-XXXXXX ID in localStorage.
+    // Real Browser Runtime (DOM + Canvas + Screen available):
+    // Compute 100% deterministic SHA-256 Hardware Fingerprint across immutable GPU/Canvas/Screen/CPU signals
+    // so Normal Browser, Incognito Mode, and cleared-cache sessions ALWAYS produce the exact same ID.
+    if (typeof document !== 'undefined' && typeof screen !== 'undefined') {
+      const deterministicId = computeDeterministicBrowserHardwareId();
+      safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, deterministicId);
+      safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, deterministicId);
+      void cacheHardwareIdInIndexedDB(deterministicId);
+      return deterministicId;
+    }
+
+    // Headless test environment without DOM/Screen (e.g. unit test mocks)
     const existingMobileId = (safeReadLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
-    if (/^HV-MOB-[A-Z0-9]{6,16}$/.test(existingMobileId)) {
+    if (/^HV-(MOB|PC)-[A-Z0-9]{6,16}$/.test(existingMobileId)) {
       safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, existingMobileId);
       return existingMobileId;
     }
 
     const legacyStoredId = (safeReadLocalStorage(MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
-    if (/^HV-MOB-[A-Z0-9]{6,16}$/.test(legacyStoredId)) {
+    if (/^HV-(MOB|PC)-[A-Z0-9]{6,16}$/.test(legacyStoredId)) {
       safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, legacyStoredId);
       return legacyStoredId;
     }
 
-    const generatedMobileId = generateMobileMachineIdCode();
-    safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, generatedMobileId);
-    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, generatedMobileId);
-    return generatedMobileId;
+    const deterministicFallback = computeDeterministicBrowserHardwareId();
+    safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, deterministicFallback);
+    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, deterministicFallback);
+    return deterministicFallback;
   } catch {
-    return `HV-MOB-${sha256HexSync('HISABVEDA-FALLBACK-MOB-V3').slice(0, 6)}`;
+    return isTouchOrMobileDevice()
+      ? `HV-MOB-${sha256HexSync('HISABVEDA-FALLBACK-MOB-V4').slice(0, 8)}`
+      : `HV-PC-${sha256HexSync('HISABVEDA-FALLBACK-PC-V4').slice(0, 8)}`;
   }
 }
 
 export interface HardwareBindingInfo {
   machineId: string;
+  deviceModel: string;
   isDesktopHardwareVerified: boolean;
   hostname?: string;
   platform?: string;
@@ -401,12 +704,14 @@ export interface HardwareBindingInfo {
 
 export function getHardwareBindingInfo(): HardwareBindingInfo {
   const machineId = getOrGenerateMachineId();
+  const deviceModel = getDeviceLabelAndModel();
   try {
     if (typeof window !== 'undefined' && window.hisabvedaDesktop?.getHardwareSummary) {
       const summary = window.hisabvedaDesktop.getHardwareSummary();
       if (summary) {
         return {
           machineId: (summary.machineId || machineId).trim().toUpperCase(),
+          deviceModel,
           isDesktopHardwareVerified: true,
           hostname: summary.hostname,
           platform: summary.platform,
@@ -424,6 +729,7 @@ export function getHardwareBindingInfo(): HardwareBindingInfo {
   }
   return {
     machineId,
+    deviceModel,
     isDesktopHardwareVerified: isDesktopAppRuntime(),
   };
 }
