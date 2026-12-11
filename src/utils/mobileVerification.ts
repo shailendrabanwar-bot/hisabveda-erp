@@ -7,7 +7,13 @@ import {
   updatePhoneNumber,
 } from 'firebase/auth';
 import { collection, doc, getDocs, limit, orderBy, query, setDoc } from 'firebase/firestore';
-import { auth, db, isFirestoreQuotaPaused } from '../lib/firebase';
+import {
+  auth,
+  db,
+  firebaseConfigStatus,
+  getFirebaseConfigErrorMessage,
+  isFirestoreQuotaPaused,
+} from '../lib/firebase';
 import { resolveApiUrl } from './apiBase';
 import { sendEmailJsLeadAlert } from './emailjsAlerts';
 import { getHardwareBindingInfo, getOrGenerateMachineId, isDesktopAppRuntime } from './license';
@@ -373,9 +379,11 @@ export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): s
       : 'For security, please sign out and sign back in before verifying your mobile number.';
   }
   if (code === 'auth/api-key-not-valid') {
-    return isHindi
-      ? 'Firebase API कुंजी कॉन्फ़िगरेशन अमान्य है। कृपया व्यवस्थापक से संपर्क करें।'
-      : 'Firebase API key configuration error. Please refresh and try again.';
+    return getFirebaseConfigErrorMessage(isHindi) || (
+      isHindi
+        ? 'Firebase API कुंजी कॉन्फ़िगरेशन अमान्य है। कृपया VITE_FIREBASE_API_KEY या firebase-applet-config.json जांचें।'
+        : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.'
+    );
   }
   if (code === 'auth/network-request-failed') {
     return isHindi
@@ -389,6 +397,11 @@ export async function startFirebasePhoneOtp(params: {
   phone: string;
   recaptchaContainerId: string;
 }): Promise<{ confirmationResult: ConfirmationResult; verifier: RecaptchaVerifier }> {
+  if (!firebaseConfigStatus.isValid) {
+    const err = new Error(getFirebaseConfigErrorMessage(false));
+    (err as any).code = 'auth/api-key-not-valid';
+    throw err;
+  }
   const phone = normalizeIndianMobile(params.phone);
   if (!isValidIndianMobile(phone)) {
     throw new Error('Enter a valid 10-digit Indian mobile number (+91).');

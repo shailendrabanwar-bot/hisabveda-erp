@@ -1,26 +1,139 @@
-import { initializeApp, getApps } from 'firebase/app';
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
   doc,
   getDocFromServer,
   disableNetwork,
   enableNetwork,
+  type Firestore,
 } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { getAuth, type Auth } from 'firebase/auth';
+import appletFirebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize Default Firebase App (Firestore Cloud Sync, Account Auth & Phone OTP)
-export const app =
-  getApps().find((existing) => existing.name === '[DEFAULT]') || initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+function cleanEnvValue(raw: unknown): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val) return '';
+  if (/^(MY_|YOUR_|REPLACE_|PLACEHOLDER|undefined|null)/i.test(val)) return '';
+  if (val.includes('YOUR_API_KEY') || val.includes('MY_FIREBASE')) return '';
+  return val;
+}
 
-// Initialize Firestore (handling named database ID if provisioned)
-export const db =
-  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
-    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-    : getFirestore(app);
+const envMeta =
+  typeof import.meta !== 'undefined' && (import.meta as any).env
+    ? ((import.meta as any).env as Record<string, unknown>)
+    : {};
 
-export const FIREBASE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
+const envOverrides = {
+  apiKey: cleanEnvValue(envMeta.VITE_FIREBASE_API_KEY),
+  authDomain: cleanEnvValue(envMeta.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: cleanEnvValue(envMeta.VITE_FIREBASE_PROJECT_ID),
+  storageBucket: cleanEnvValue(envMeta.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: cleanEnvValue(envMeta.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: cleanEnvValue(envMeta.VITE_FIREBASE_APP_ID),
+  firestoreDatabaseId: cleanEnvValue(envMeta.VITE_FIREBASE_FIRESTORE_DATABASE_ID),
+};
+
+const hasAnyEnvOverride = Object.values(envOverrides).some(Boolean);
+const hasAllCoreEnvOverrides = Boolean(
+  envOverrides.apiKey && envOverrides.authDomain && envOverrides.projectId && envOverrides.appId
+);
+
+const resolvedFirebaseConfig = {
+  apiKey: envOverrides.apiKey || String(appletFirebaseConfig.apiKey || '').trim(),
+  authDomain: envOverrides.authDomain || String(appletFirebaseConfig.authDomain || '').trim(),
+  projectId: envOverrides.projectId || String(appletFirebaseConfig.projectId || '').trim(),
+  storageBucket: envOverrides.storageBucket || String(appletFirebaseConfig.storageBucket || '').trim(),
+  messagingSenderId:
+    envOverrides.messagingSenderId || String(appletFirebaseConfig.messagingSenderId || '').trim(),
+  appId: envOverrides.appId || String(appletFirebaseConfig.appId || '').trim(),
+  firestoreDatabaseId:
+    envOverrides.firestoreDatabaseId || String(appletFirebaseConfig.firestoreDatabaseId || '').trim(),
+};
+
+const missingFields: string[] = [];
+if (!resolvedFirebaseConfig.apiKey) missingFields.push('VITE_FIREBASE_API_KEY');
+if (!resolvedFirebaseConfig.authDomain) missingFields.push('VITE_FIREBASE_AUTH_DOMAIN');
+if (!resolvedFirebaseConfig.projectId) missingFields.push('VITE_FIREBASE_PROJECT_ID');
+if (!resolvedFirebaseConfig.appId) missingFields.push('VITE_FIREBASE_APP_ID');
+
+const invalidFields: string[] = [];
+if (resolvedFirebaseConfig.apiKey && !/^AIza[0-9A-Za-z_-]{20,}$/.test(resolvedFirebaseConfig.apiKey)) {
+  invalidFields.push('VITE_FIREBASE_API_KEY');
+}
+
+export interface FirebaseConfigStatus {
+  isValid: boolean;
+  source: 'env' | 'applet-config' | 'mixed';
+  missingFields: string[];
+  invalidFields: string[];
+  projectId: string;
+  errorMessage: string | null;
+}
+
+export function getFirebaseConfigErrorMessage(isHindi = false): string {
+  if (missingFields.length > 0) {
+    return isHindi
+      ? `Firebase कॉन्फ़िगरेशन अधूरा है (${missingFields.join(', ')})। कृपया .env या firebase-applet-config.json में मान्य Firebase कुंजी सेट करें।`
+      : `Firebase configuration is incomplete (${missingFields.join(', ')}). Please configure valid VITE_FIREBASE_* keys or firebase-applet-config.json.`;
+  }
+  if (invalidFields.length > 0) {
+    return isHindi
+      ? `Firebase API कुंजी का प्रारूप अमान्य है (${invalidFields.join(', ')})। कृपया सही Web API Key (AIza...) सेट करें।`
+      : `Invalid Firebase API key format (${invalidFields.join(', ')}). Check your VITE_FIREBASE_API_KEY or Firebase Web App config.`;
+  }
+  return '';
+}
+
+export const firebaseConfigStatus: FirebaseConfigStatus = {
+  isValid: missingFields.length === 0 && invalidFields.length === 0,
+  source: hasAllCoreEnvOverrides ? 'env' : hasAnyEnvOverride ? 'mixed' : 'applet-config',
+  missingFields,
+  invalidFields,
+  projectId: resolvedFirebaseConfig.projectId,
+  errorMessage:
+    missingFields.length > 0 || invalidFields.length > 0 ? getFirebaseConfigErrorMessage(false) : null,
+};
+
+let initializedApp: FirebaseApp;
+let initializedAuth: Auth;
+let initializedDb: Firestore;
+
+try {
+  initializedApp =
+    getApps().find((existing) => existing.name === '[DEFAULT]') ||
+    initializeApp({
+      apiKey: resolvedFirebaseConfig.apiKey || 'AIzaSyInvalidPlaceholderConfigKey',
+      authDomain: resolvedFirebaseConfig.authDomain || 'localhost',
+      projectId: resolvedFirebaseConfig.projectId || 'hisabveda-unconfigured',
+      storageBucket: resolvedFirebaseConfig.storageBucket || undefined,
+      messagingSenderId: resolvedFirebaseConfig.messagingSenderId || undefined,
+      appId: resolvedFirebaseConfig.appId || '1:000000000000:web:000000000000',
+    });
+  initializedAuth = getAuth(initializedApp);
+  initializedDb =
+    resolvedFirebaseConfig.firestoreDatabaseId && resolvedFirebaseConfig.firestoreDatabaseId !== '(default)'
+      ? getFirestore(initializedApp, resolvedFirebaseConfig.firestoreDatabaseId)
+      : getFirestore(initializedApp);
+} catch (initError) {
+  console.error('Firebase initialization notice:', initError);
+  initializedApp =
+    getApps()[0] ||
+    initializeApp({
+      apiKey: 'AIzaSyInvalidPlaceholderConfigKey',
+      authDomain: 'localhost',
+      projectId: 'hisabveda-unconfigured',
+      appId: '1:000000000000:web:000000000000',
+    });
+  initializedAuth = getAuth(initializedApp);
+  initializedDb = getFirestore(initializedApp);
+}
+
+// Shared Default Firebase App, Auth & Firestore Instances
+export const app: FirebaseApp = initializedApp;
+export const auth: Auth = initializedAuth;
+export const db: Firestore = initializedDb;
+
+export const FIREBASE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${resolvedFirebaseConfig.projectId}/firestore/databases/${resolvedFirebaseConfig.firestoreDatabaseId || '(default)'}/data?openUpgradeDialog=true`;
 
 const QUOTA_PAUSE_KEY = 'hv_firestore_quota_paused_day';
 let quotaPausedInMemory = false;

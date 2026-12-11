@@ -5890,7 +5890,7 @@ export default function App() {
   return (
     <React.Suspense fallback={routeSuspenseFallback}>
     <div 
-      className="hv-app-shell hv-canvas h-screen h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col font-sans selection:bg-indigo-500 selection:text-white transition-colors duration-300 w-full max-w-full"
+      className={`hv-app-shell hv-canvas hv-mobile-density-${appConfig.mobileDensity || 'compact'} hv-desktop-density-${appConfig.desktopDensity || 'comfortable'} h-screen h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col font-sans selection:bg-indigo-500 selection:text-white transition-colors duration-300 w-full max-w-full`}
     >
       {/* CA / Auditor Read-Only Mode Top Banner */}
       {isCaAuditorMode && (
@@ -6360,8 +6360,8 @@ export default function App() {
         <main 
           className={`flex-1 min-h-0 min-w-0 w-full max-w-full overflow-x-hidden flex flex-col overscroll-contain bg-[var(--bg-canvas)] touch-pan-y ${
             isTableLockedView
-              ? 'overflow-y-auto md:overflow-hidden pb-24 md:pb-0'
-              : 'overflow-y-auto pb-28 md:pb-16'
+              ? 'overflow-y-auto md:overflow-hidden pb-16 md:pb-0'
+              : 'overflow-y-auto pb-20 md:pb-8'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
@@ -6863,6 +6863,15 @@ export default function App() {
               }}
               onLoadSampleDemoData={handleLoadSampleDemoData}
               onResetToCleanWorkspace={handleResetSampleData}
+              appConfig={appConfig}
+              onUpdateAppConfig={(nextCfg) => {
+                saveAppConfig(nextCfg);
+                setAppConfig(nextCfg);
+              }}
+              theme={theme}
+              onUpdateTheme={handleUpdateTheme}
+              zoomLevel={zoomLevel}
+              onUpdateZoom={handleUpdateZoom}
             />
           )}
 
@@ -7332,82 +7341,99 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Quick Action Bottom Navigation Bar (Native App Dock: Dashboard, Parties, + Bill, Reports, Menu) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)]/95 backdrop-blur-xl border-t border-[var(--border-primary)] px-2 py-1 flex items-center justify-between shadow-2xl safe-area-pb">
+      {/* Sleek Mobile Bottom Navigation Bar (Dashboard, Billing, Parties, Inventory/Reports, More) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)]/95 backdrop-blur-xl border-t border-[var(--border-primary)] px-1 py-0.5 flex items-center justify-around shadow-xl safe-area-pb">
         {/* 1. Dashboard */}
         <button
           type="button"
           onClick={() => navigateToTab('dashboard')}
-          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer ${
             activeTab === 'dashboard' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
           aria-label={isHindi ? 'डैशबोर्ड' : 'Dashboard'}
         >
-          <LayoutDashboard className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] font-medium">{isHindi ? 'डैशबोर्ड' : 'Dashboard'}</span>
+          <LayoutDashboard className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] leading-none font-semibold">{isHindi ? 'डैशबोर्ड' : 'Home'}</span>
         </button>
 
-        {/* 2. Parties */}
+        {/* 2. Billing / Invoices */}
+        {canAccessTab(effectiveRole, 'invoices', isCustomerView) && (
+          <button
+            type="button"
+            onClick={() => navigateToTab('invoices')}
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer relative ${
+              activeTab === 'invoices' || activeTab === 'pos' ? 'text-emerald-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+            aria-label={isHindi ? 'बिलिंग' : 'Billing'}
+          >
+            <Receipt className="w-[18px] h-[18px] mb-0.5" />
+            <span className="text-[10px] leading-none font-semibold">{isHindi ? 'बिलिंग' : 'Billing'}</span>
+            {pendingInvoicesCount > 0 && (
+              <span className="absolute top-1 right-3.5 min-w-[14px] h-[14px] px-1 rounded-full bg-amber-500 text-slate-950 text-[8px] font-black flex items-center justify-center">
+                {pendingInvoicesCount > 9 ? '9+' : pendingInvoicesCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* 3. Parties */}
         {canAccessTab(effectiveRole, 'parties', isCustomerView) && (
           <button
             type="button"
             onClick={() => navigateToTab('parties')}
-            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer ${
               activeTab === 'parties' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
             aria-label={isHindi ? 'पार्टी' : 'Parties'}
           >
-            <Users className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">{isHindi ? 'पार्टी' : 'Parties'}</span>
+            <Users className="w-[18px] h-[18px] mb-0.5" />
+            <span className="text-[10px] leading-none font-semibold">{isHindi ? 'पार्टी' : 'Parties'}</span>
           </button>
         )}
 
-        {/* 3. + Bill (Prominent Center Raised Button) */}
-        {canAccessTab(effectiveRole, 'invoices', isCustomerView) && (
-          <div className="flex-1 flex justify-center -mt-4">
-            <button
-              type="button"
-              onClick={() => {
-                if (!requirePermission(rbac.canCreateEditTransactions, 'नया इनवॉइस बनाना', 'create sales invoices')) return;
-                setEditingInvoice(null);
-                setShowInvoiceModal(true);
-              }}
-              className="min-h-[48px] min-w-[56px] px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white rounded-2xl shadow-lg shadow-indigo-500/30 flex flex-col items-center justify-center active:scale-95 transition transform cursor-pointer border-2 border-[var(--bg-header)]"
-              title={isHindi ? 'नया बिल बनाएँ (F8)' : 'Create New Bill (F8)'}
-              aria-label={isHindi ? 'नया बिल बनाएँ (F8)' : 'Create New Bill (F8)'}
-            >
-              <Plus className="w-5 h-5 stroke-[2.5]" />
-              <span className="text-[10px] font-bold tracking-tight">{isHindi ? '+ बिल' : '+ Bill'}</span>
-            </button>
-          </div>
-        )}
-
-        {/* 4. Reports & GST */}
-        {canAccessTab(effectiveRole, 'statements', isCustomerView) && (
+        {/* 4. Inventory (or Reports in Accounts-Only mode) */}
+        {canAccessTab(effectiveRole, 'items', isCustomerView) && isNavTabEnabled('items', appConfig) ? (
           <button
             type="button"
-            onClick={() => navigateToTab('statements')}
-            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
-              activeTab === 'statements' || activeTab === 'reports' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            onClick={() => navigateToTab('items')}
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer relative ${
+              activeTab === 'items' ? 'text-cyan-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
-            aria-label={isHindi ? 'रिपोर्ट्स' : 'Reports'}
+            aria-label={isHindi ? 'स्टॉक' : 'Inventory'}
           >
-            <BarChart3 className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">{isHindi ? 'रिपोर्ट्स' : 'Reports'}</span>
+            <Package className="w-[18px] h-[18px] mb-0.5" />
+            <span className="text-[10px] leading-none font-semibold">{isHindi ? 'स्टॉक' : 'Inventory'}</span>
+            {lowStockCount > 0 && (
+              <span className="absolute top-1 right-3.5 w-2 h-2 rounded-full bg-amber-500" />
+            )}
           </button>
+        ) : (
+          canAccessTab(effectiveRole, 'statements', isCustomerView) && (
+            <button
+              type="button"
+              onClick={() => navigateToTab('statements')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer ${
+                activeTab === 'statements' ? 'text-indigo-500 font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+              aria-label={isHindi ? 'रिपोर्ट्स' : 'Reports'}
+            >
+              <BarChart3 className="w-[18px] h-[18px] mb-0.5" />
+              <span className="text-[10px] leading-none font-semibold">{isHindi ? 'रिपोर्ट्स' : 'Reports'}</span>
+            </button>
+          )
         )}
 
-        {/* 5. Menu Drawer Trigger */}
+        {/* 5. More (Slide-Out Drawer Trigger) */}
         <button
           type="button"
           onClick={() => setIsMobileDrawerOpen(true)}
-          className="flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] relative"
-          aria-label={isHindi ? 'मेनू' : 'Menu'}
+          className="flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-lg transition cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] relative"
+          aria-label={isHindi ? 'और मेनू' : 'More'}
         >
-          <Menu className="w-5 h-5 mb-0.5 text-indigo-500" />
-          <span className="text-[10px] font-semibold text-[var(--text-primary)]">{isHindi ? 'मेनू' : 'Menu'}</span>
-          {(unreconciledCount > 0 || lowStockCount > 0) && (
-            <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-rose-500" />
+          <Menu className="w-[18px] h-[18px] mb-0.5 text-indigo-500" />
+          <span className="text-[10px] leading-none font-semibold text-[var(--text-primary)]">{isHindi ? 'अधिक' : 'More'}</span>
+          {unreconciledCount > 0 && (
+            <span className="absolute top-1 right-3.5 w-2 h-2 rounded-full bg-rose-500" />
           )}
         </button>
       </nav>

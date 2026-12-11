@@ -46,6 +46,11 @@ export interface AppConfiguration {
   defaultFinancialReportMode: 'condensed' | 'detailed';
   showZeroBalanceLedgers: boolean;
 
+  // Responsive Display & Regional Format Preferences
+  mobileDensity: 'compact' | 'comfortable';
+  desktopDensity: 'compact' | 'comfortable';
+  dateFormat: 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY';
+
   // TDS & Statutory Tax Configuration (आयकर टीडीएस एवं वैधानिक नियम)
   enableTds: boolean;
   enableTcs: boolean;
@@ -136,6 +141,10 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
 
   defaultFinancialReportMode: 'condensed',
   showZeroBalanceLedgers: false,
+
+  mobileDensity: 'compact',
+  desktopDensity: 'comfortable',
+  dateFormat: 'DD/MM/YYYY',
 
   // TDS Defaults
   enableTds: true,

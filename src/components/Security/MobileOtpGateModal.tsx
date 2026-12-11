@@ -29,6 +29,7 @@ import {
   verifyMobileOtpAndTrackLead,
 } from '../../utils/mobileVerification';
 import { isDesktopAppRuntime } from '../../utils/license';
+import { firebaseConfigStatus, getFirebaseConfigErrorMessage } from '../../lib/firebase';
 
 interface MobileOtpGateModalProps {
   isHindi?: boolean;
@@ -262,7 +263,19 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
         </div>
 
         {/* Body Form */}
-        <div className="p-5 sm:p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-3 sm:space-y-4">
+          {!firebaseConfigStatus.isValid && (
+            <div className="hv-pill-amber border rounded-xl px-3 py-2.5 text-xs font-semibold flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  {isHindi ? 'Firebase सेटअप आवश्यक है' : 'Firebase Setup Notice'}
+                </p>
+                <p className="text-[11px]">{getFirebaseConfigErrorMessage(isHindi)}</p>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="hv-pill-rose border rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

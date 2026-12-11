@@ -37,7 +37,13 @@ import {
   Copy,
   MessageCircle,
   RefreshCw,
-  Smartphone
+  Smartphone,
+  Printer,
+  Palette,
+  Monitor,
+  Sun,
+  Moon,
+  FileText
 } from 'lucide-react';
 import JSZip from 'jszip';
 import {
@@ -52,7 +58,8 @@ import {
 } from '../../types';
 import { exportBackupJSON, formatCurrency, PreImportSnapshot } from '../../utils/storage';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
-import { loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
+import type { AppTheme } from '../Header';
 import {
   COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
@@ -119,6 +126,12 @@ interface CompanySettingsProps {
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   onRecordAuditLog?: (action: string, details: string) => void;
+  appConfig?: AppConfiguration;
+  onUpdateAppConfig?: (cfg: AppConfiguration) => void;
+  theme?: AppTheme;
+  onUpdateTheme?: (t: AppTheme) => void;
+  zoomLevel?: number;
+  onUpdateZoom?: (z: number) => void;
 }
 
 export const CompanySettings: React.FC<CompanySettingsProps> = ({
@@ -155,11 +168,19 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
   permissions,
-  onRecordAuditLog
+  onRecordAuditLog,
+  appConfig: appConfigProp,
+  onUpdateAppConfig,
+  theme = 'slate',
+  onUpdateTheme,
+  zoomLevel = 100,
+  onUpdateZoom,
 }) => {
   const rbac = permissions || getRolePermissions(normalizeUserRole(activeUserRole));
   const editionEntitlements = getEditionEntitlements(data.license, data, Date.now(), { isHindi });
-  const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'license' | 'import' | 'downloads'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'invoicing' | 'preferences' | 'security' | 'license' | 'import' | 'downloads'>('profile');
+  const [localAppConfig, setLocalAppConfig] = useState<AppConfiguration>(() => appConfigProp || loadAppConfig());
+  const [prefSavedMsg, setPrefSavedMsg] = useState<string | null>(null);
   const [copiedMachineId, setCopiedMachineId] = useState(false);
   const [importSubMode, setImportSubMode] = useState<'TALLY_XML' | 'OTHER_SOFTWARE' | 'CSV'>('TALLY_XML');
   const [form, setForm] = useState<CompanyDetails>(data.company);
@@ -225,6 +246,24 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
     setForm(normalizeCompanyForm(data.company));
     setProfileError(null);
   }, [data.company]);
+
+  useEffect(() => {
+    if (appConfigProp) {
+      setLocalAppConfig(appConfigProp);
+    }
+  }, [appConfigProp]);
+
+  const updateConfigSetting = (patch: Partial<AppConfiguration>, feedbackLabel?: string) => {
+    const nextConfig: AppConfiguration = { ...localAppConfig, ...patch };
+    setLocalAppConfig(nextConfig);
+    if (onUpdateAppConfig) {
+      onUpdateAppConfig(nextConfig);
+    } else {
+      saveAppConfig(nextConfig);
+    }
+    setPrefSavedMsg(feedbackLabel || (isHindi ? 'सेटिंग तुरंत लागू हो गई!' : 'Setting applied live!'));
+    setTimeout(() => setPrefSavedMsg(null), 2200);
+  };
 
   // Security & Master PIN State
   const [securityPinInput, setSecurityPinInput] = useState(data.securityPin || '');
@@ -442,30 +481,30 @@ FOLDER CONTENTS:
   };
 
   return (
-    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 max-w-4xl mx-auto w-full md:overflow-hidden text-[var(--text-primary)] text-xs">
+    <div className="md:flex-1 md:min-h-0 flex flex-col p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-3.5 max-w-5xl mx-auto w-full md:overflow-hidden text-[var(--text-primary)] text-xs">
       {/* Top Banner */}
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg gap-4">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between hv-surface p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--border-primary)] shadow-lg gap-2.5 sm:gap-4">
         <div>
-          <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Settings className="w-5 h-5 text-indigo-500" />
-            <span>{isHindi ? 'सिस्टम सेटिंग्स एवं मास्टर इंपोर्ट' : 'System Settings & Data Management'}</span>
+          <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+            <Settings className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 shrink-0" />
+            <span>{isHindi ? 'सेटिंग्स एवं कॉन्फ़िगरेशन केंद्र' : 'Settings & Configuration'}</span>
           </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'कंपनी प्रोफ़ाइल, बल्क CSV इंपोर्ट, बैंक विवरण एवं बैकअप प्रबंधन'
-              : 'Customize company profile, bulk CSV master import, remittance details, and backups'}
+          <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5">
+            {isHindi
+              ? 'व्यापार प्रोफ़ाइल, प्रिंट/थर्मल सेटिंग्स, डिस्प्ले घनत्व, सुरक्षा और डेटा इंपोर्ट'
+              : 'Business profile, thermal/A4 print layout, display preferences, security & data import'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {onOpenSoftwareUpdateModal && (
             <button
               type="button"
               onClick={onOpenSoftwareUpdateModal}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl hv-pill-indigo border hover:opacity-90 font-bold text-xs transition cursor-pointer shadow"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl hv-pill-indigo border hover:opacity-90 font-bold text-[11px] sm:text-xs transition cursor-pointer shadow"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'अपडेट जांचें' : 'Check for Updates'}</span>
+              <span>{isHindi ? 'अपडेट' : 'Updates'}</span>
               <span className="font-mono text-[10px] hv-surface px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-primary)]">
                 {appVersionLabel}
               </span>
@@ -475,101 +514,133 @@ FOLDER CONTENTS:
             <button
               type="button"
               onClick={onOpenFeaturesModal}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl hv-pill-cyan border hover:opacity-90 font-bold text-xs transition cursor-pointer shadow"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl hv-pill-cyan border hover:opacity-90 font-bold text-[11px] sm:text-xs transition cursor-pointer shadow"
             >
               <ToggleRight className="w-4 h-4" />
-              <span>{isHindi ? '⚡ फीचर्स ऑन/ऑफ (POS / Accounts Only)' : '⚡ Enable / Disable Features (POS, Accounts-Only)'}</span>
+              <span>{isHindi ? 'मॉड्यूल ऑन/ऑफ (F12)' : 'Modules On/Off (F12)'}</span>
             </button>
           )}
-          {saved && (
-            <span className="hv-pill-emerald border text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4" />
-              {isHindi ? 'सेटिंग्स सेव हो गईं!' : 'Settings Saved!'}
+          {(saved || prefSavedMsg) && (
+            <span className="hv-pill-emerald border text-[11px] sm:text-xs px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{prefSavedMsg || (isHindi ? 'सेटिंग्स सेव हो गईं!' : 'Settings Saved!')}</span>
             </span>
           )}
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs */}
-      <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
+      {/* Sub-Navigation Tabs — Horizontal scrollable on mobile */}
+      <div className="shrink-0 flex items-center gap-1.5 sm:gap-2 border-b border-[var(--border-primary)] pb-2 overflow-x-auto scrollbar-none">
         <button
+          type="button"
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'profile'
               ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
               : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>{isHindi ? 'कंपनी एवं बैंक प्रोफ़ाइल' : 'Company & Bank Profile'}</span>
+          <Building2 className="w-3.5 h-3.5" />
+          <span>{isHindi ? 'बिज़नेस प्रोफ़ाइल' : 'Business Profile'}</span>
         </button>
 
-        {rbac.canImportData && (
+        {rbac.canEditCompanySettings && (
           <button
-            onClick={() => setActiveTab('import')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-              activeTab === 'import'
+            type="button"
+            onClick={() => setActiveTab('invoicing')}
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'invoicing'
                 ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
                 : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
             }`}
           >
-            <UploadCloud className={`w-4 h-4 ${activeTab === 'import' ? '' : 'text-emerald-500'}`} />
-            <span>{isHindi ? 'XML व अन्य सॉफ़्टवेयर डेटा इम्पोर्ट' : 'ERP XML, Other Software & Excel Import'}</span>
+            <Printer className={`w-3.5 h-3.5 ${activeTab === 'invoicing' ? '' : 'text-cyan-500'}`} />
+            <span>{isHindi ? 'इनवॉइस व प्रिंट' : 'Invoice & Print'}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('preferences')}
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+            activeTab === 'preferences'
+              ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
+              : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
+          }`}
+        >
+          <Palette className={`w-3.5 h-3.5 ${activeTab === 'preferences' ? '' : 'text-indigo-400'}`} />
+          <span>{isHindi ? 'ऐप व डिस्प्ले' : 'App & Display'}</span>
+        </button>
+
+        {rbac.canManageUsersAndPin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('security')}
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'security'
+                ? 'bg-amber-500 text-slate-950 font-extrabold shadow-md'
+                : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <KeyRound className={`w-3.5 h-3.5 ${activeTab === 'security' ? 'text-slate-950' : 'text-amber-500'}`} />
+            <span>{isHindi ? 'सुरक्षा व डिवाइस' : 'Security & Device'}</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={() => setActiveTab('license')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'license'
               ? 'bg-emerald-600 text-white hv-keep-white shadow-md'
               : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
           }`}
         >
-          <ShieldCheck className={`w-4 h-4 ${activeTab === 'license' ? '' : 'text-emerald-500'}`} />
-          <span>{isHindi ? 'सॉफ़्टवेयर लाइसेंस' : 'Software License'}</span>
+          <ShieldCheck className={`w-3.5 h-3.5 ${activeTab === 'license' ? '' : 'text-emerald-500'}`} />
+          <span>{isHindi ? 'लाइसेंस' : 'License'}</span>
           {!trialStatus.isLicensed && (
             <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
               activeTab === 'license' ? 'bg-white/20 text-white' : 'hv-pill-amber border'
             }`}>
-              {trialStatus.isTrialExpired ? (isHindi ? 'समाप्त' : 'Expired') : `${trialStatus.daysRemaining}d`}
+              {trialStatus.isTrialExpired ? (isHindi ? 'समाप्त' : 'Exp') : `${trialStatus.daysRemaining}d`}
             </span>
           )}
         </button>
 
-        {rbac.canManageUsersAndPin && (
-          <>
-            <button
-              onClick={() => setActiveTab('security')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                activeTab === 'security'
-                  ? 'bg-amber-500 text-slate-950 font-extrabold shadow-md'
-                  : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-              }`}
-            >
-              <KeyRound className={`w-4 h-4 ${activeTab === 'security' ? 'text-slate-950' : 'text-amber-500'}`} />
-              <span>{isHindi ? '🔑 मास्टर पिन व सुरक्षा' : '🔑 Master PIN & Security'}</span>
-            </button>
+        {rbac.canImportData && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('import')}
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'import'
+                ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
+                : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <UploadCloud className={`w-3.5 h-3.5 ${activeTab === 'import' ? '' : 'text-emerald-500'}`} />
+            <span>{isHindi ? 'डेटा इम्पोर्ट' : 'Import Data'}</span>
+          </button>
+        )}
 
-            <button
-              onClick={() => setActiveTab('downloads')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                activeTab === 'downloads'
-                  ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
-                  : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-              }`}
-            >
-              <Download className={`w-4 h-4 ${activeTab === 'downloads' ? '' : 'text-amber-500'}`} />
-              <span>{isHindi ? 'डाउनलोड सेंटर' : 'Setup & Downloads'}</span>
-            </button>
-          </>
+        {rbac.canManageUsersAndPin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('downloads')}
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'downloads'
+                ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
+                : 'hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <Download className={`w-3.5 h-3.5 ${activeTab === 'downloads' ? '' : 'text-amber-500'}`} />
+            <span>{isHindi ? 'डाउनलोड' : 'Downloads'}</span>
+          </button>
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-6">
+      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 sm:pr-1 space-y-4 sm:space-y-6">
       {/* Tab 1: Company & Bank Profile */}
-      {(activeTab === 'profile' || (!rbac.canManageUsersAndPin && (activeTab === 'security' || activeTab === 'downloads')) || (!rbac.canImportData && activeTab === 'import')) && (
+      {(activeTab === 'profile' || (!rbac.canManageUsersAndPin && (activeTab === 'security' || activeTab === 'downloads')) || (!rbac.canImportData && activeTab === 'import') || (!rbac.canEditCompanySettings && activeTab === 'invoicing')) && (
         <form onSubmit={handleSubmit} noValidate className="space-y-6">
           {!rbac.canEditCompanySettings && (
             <div className="hv-pill-amber border rounded-xl px-4 py-3 text-xs flex items-center gap-2">
@@ -1979,6 +2050,524 @@ FOLDER CONTENTS:
         </form>
       )}
 
+          {/* Tab 1B: Invoice & Print Settings */}
+      {activeTab === 'invoicing' && rbac.canEditCompanySettings && (
+        <div className="space-y-4 sm:space-y-5">
+          {/* Paper Format & Thermal Printer Layout */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <Printer className="w-4 h-4 text-cyan-500" />
+                  <span>{isHindi ? 'इनवॉइस पेपर साइज व थर्मल प्रिंटर लेआउट' : 'Invoice Print Layout & Thermal Printer Preset'}</span>
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  {isHindi
+                    ? 'A4/A5 ऑफिस प्रिंट या 58mm/80mm थर्मल POS रसीद चुनें — सभी बिल तुरंत अपडेट होंगे'
+                    : 'Choose standard A4/A5 sheet or 58mm/80mm POS thermal receipt layout'}
+                </p>
+              </div>
+              <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg hv-pill-cyan border">
+                {localAppConfig.enableThermalPosPrinter
+                  ? `Thermal ${localAppConfig.thermalPaperWidth}`
+                  : localAppConfig.defaultPaperSize}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'A4',
+                    title: 'A4 Tax Invoice',
+                    sub: isHindi ? 'मानक पूरा पेज (GST)' : 'Full Standard Sheet',
+                    paper: 'A4' as const,
+                    thermal: false,
+                    width: '80mm' as const,
+                  },
+                  {
+                    id: 'A5',
+                    title: 'A5 Compact',
+                    sub: isHindi ? 'हाफ पेज बिल' : 'Compact Half-Sheet',
+                    paper: 'A5' as const,
+                    thermal: false,
+                    width: '80mm' as const,
+                  },
+                  {
+                    id: 'Thermal-3inch',
+                    title: 'Thermal 80mm',
+                    sub: isHindi ? '3-इंच POS प्रिंटर' : '3-inch Retail POS',
+                    paper: 'Thermal-3inch' as const,
+                    thermal: true,
+                    width: '80mm' as const,
+                  },
+                  {
+                    id: 'Thermal-58mm',
+                    title: 'Thermal 58mm',
+                    sub: isHindi ? '2-इंच मिनी प्रिंटर' : '2-inch Mini Receipt',
+                    paper: 'Thermal-58mm' as const,
+                    thermal: true,
+                    width: '58mm' as const,
+                  },
+                ]
+              ).map((preset) => {
+                const isSelected = localAppConfig.defaultPaperSize === preset.paper;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      updateConfigSetting(
+                        {
+                          defaultPaperSize: preset.paper,
+                          enableThermalPosPrinter: preset.thermal,
+                          thermalPaperWidth: preset.width,
+                        },
+                        isHindi ? `${preset.title} लेआउट लागू हुआ` : `${preset.title} layout selected`
+                      )
+                    }
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'hv-pill-indigo border-indigo-500 shadow-md'
+                        : 'hv-elevated border-[var(--border-primary)] hover:border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <div className="font-extrabold text-xs text-[var(--text-primary)]">{preset.title}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">{preset.sub}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'इनवॉइस प्रीफ़िक्स (Prefix)' : 'Custom Invoice Prefix'}
+                </label>
+                <input
+                  type="text"
+                  value={localAppConfig.invoicePrefix}
+                  onChange={(e) => updateConfigSetting({ invoicePrefix: e.target.value })}
+                  placeholder="INV/2026-27/"
+                  className="w-full hv-input border rounded-xl px-3 py-2 font-mono font-semibold text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'इनवॉइस थीम (Print Style)' : 'Print Design Theme'}
+                </label>
+                <select
+                  value={localAppConfig.invoicePrintTheme}
+                  onChange={(e) =>
+                    updateConfigSetting({ invoicePrintTheme: e.target.value as 'GST_STANDARD' | 'MODERN' })
+                  }
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="GST_STANDARD">GST Tax Standard (Classic Tally/Vyapar)</option>
+                  <option value="MODERN">Modern Clean Corporate (Zoho Style)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'डिफ़ॉल्ट कॉपी लेबल' : 'Print Copy Label'}
+                </label>
+                <select
+                  value={localAppConfig.printCopyLabel}
+                  onChange={(e) =>
+                    updateConfigSetting({
+                      printCopyLabel: e.target.value as AppConfiguration['printCopyLabel'],
+                    })
+                  }
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ORIGINAL">ORIGINAL FOR RECIPIENT</option>
+                  <option value="DUPLICATE">DUPLICATE FOR TRANSPORTER</option>
+                  <option value="TRIPLICATE">TRIPLICATE FOR SUPPLIER</option>
+                  <option value="OFFICE">OFFICE COPY</option>
+                  <option value="NONE">No Label</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+              {(
+                [
+                  {
+                    key: 'autoRoundOff' as const,
+                    title: isHindi ? 'ऑटो राउंड-ऑफ (₹1)' : 'Auto Round-Off Total',
+                    desc: isHindi ? 'बिल की राशि निकटतम ₹1 में राउंड करें' : 'Round grand total to nearest whole unit',
+                  },
+                  {
+                    key: 'showHsnTaxBreakdown' as const,
+                    title: isHindi ? 'HSN व GST टैक्स टेबल' : 'Show HSN Tax Summary',
+                    desc: isHindi ? 'प्रिंट पर CGST/SGST/IGST अलग दिखाएं' : 'Print HSN-wise CGST/SGST/IGST table',
+                  },
+                  {
+                    key: 'showBankQrCode' as const,
+                    title: isHindi ? 'UPI पेमेंट QR कोड' : 'Show UPI Payment QR',
+                    desc: isHindi ? 'इनवॉइस पर स्कैन-टू-पे QR प्रिंट करें' : 'Display UPI QR on printed bills',
+                  },
+                  {
+                    key: 'showAuthorizedSignatory' as const,
+                    title: isHindi ? 'हस्ताक्षर बॉक्स' : 'Authorized Signatory Box',
+                    desc: isHindi ? 'अधिकृत हस्ताक्षर व मुहर स्थान दिखाएं' : 'Show signature & stamp box on print',
+                  },
+                  {
+                    key: 'showCompanyLogoOnPrint' as const,
+                    title: isHindi ? 'प्रिंट पर कंपनी लोगो' : 'Show Company Logo',
+                    desc: isHindi ? 'इनवॉइस हेडर में लोगो दिखाएं' : 'Include logo in invoice header',
+                  },
+                  {
+                    key: 'autoPrintInvoice' as const,
+                    title: isHindi ? 'सेव करते ही प्रिंट (Auto-Print)' : 'Auto-Print on Save',
+                    desc: isHindi ? 'बिल सेव होने पर तुरंत प्रिंट डायलॉग खोलें' : 'Launch print dialog after saving POS/Bill',
+                  },
+                ]
+              ).map((item) => {
+                const checked = Boolean(localAppConfig[item.key]);
+                return (
+                  <label
+                    key={item.key}
+                    className={`flex items-start justify-between gap-2.5 p-3 rounded-xl border transition cursor-pointer ${
+                      checked
+                        ? 'hv-pill-indigo'
+                        : 'hv-elevated border-[var(--border-primary)] hover:border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-xs text-[var(--text-primary)]">{item.title}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">{item.desc}</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => updateConfigSetting({ [item.key]: e.target.checked })}
+                      className="mt-0.5 w-4 h-4 accent-indigo-500 rounded shrink-0 cursor-pointer"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* GST Mode Quick Control & Terms/Declaration */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-500" />
+                <span>{isHindi ? 'टैक्स (GST) एवं नियम-शर्तें (Terms & Conditions)' : 'GST Mode & Invoice Terms / Declaration'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                className="text-[11px] font-bold text-indigo-500 hover:underline cursor-pointer"
+              >
+                {isHindi ? 'पूर्ण GST प्रोफ़ाइल संपादित करें →' : 'Edit Full GSTIN / Bank Profile →'}
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 hv-elevated border border-[var(--border-primary)] rounded-xl p-3">
+              <div>
+                <div className="text-xs font-bold text-[var(--text-primary)]">
+                  {isHindi ? 'इनवॉइस में GST लागू करें (Enable Tax Billing)' : 'GST Tax Billing Status'}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {form.gstEnabled !== false
+                    ? `${getCompanyRegistrationLabel(form, isHindi)} · GSTIN: ${form.gstin || 'Pending'}`
+                    : isHindi
+                    ? 'अपंजीकृत डीलर मोड (बिना GST के बिल ऑफ़ सप्लाई)'
+                    : 'Unregistered / Non-GST Billing Mode (Bill of Supply)'}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${
+                    form.gstEnabled === false ? 'hv-pill-amber' : 'hv-pill-emerald'
+                  }`}
+                >
+                  {form.gstEnabled === false ? 'Non-GST' : 'GST Active'}
+                </span>
+                <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(localAppConfig.showTermsOnPrint)}
+                    onChange={(e) => updateConfigSetting({ showTermsOnPrint: e.target.checked })}
+                    className="w-4 h-4 accent-indigo-500 rounded cursor-pointer"
+                  />
+                  <span>{isHindi ? 'नियम प्रिंट करें' : 'Print Terms'}</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'इनवॉइस नियम एवं शर्तें (Terms & Conditions)' : 'Standard Invoice Terms & Conditions'}
+                </label>
+                <textarea
+                  value={form.terms}
+                  onChange={(e) => handleChange('terms', e.target.value)}
+                  rows={3}
+                  className="w-full hv-input border rounded-xl p-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'GST इनवॉइस घोषणा (Declaration)' : 'GST Invoice Declaration'}
+                </label>
+                <textarea
+                  value={form.declaration || ''}
+                  onChange={(e) => handleChange('declaration', e.target.value)}
+                  placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct."
+                  rows={3}
+                  className="w-full hv-input border rounded-xl p-2.5 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const updated = { ...form, terms: form.terms, declaration: form.declaration };
+                  onUpdateCompany(updated);
+                  setSaved(true);
+                  setTimeout(() => setSaved(false), 2500);
+                }}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow transition cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'नियम व घोषणा सेव करें' : 'Save Terms & Declaration'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 1C: App & Display Preferences */}
+      {activeTab === 'preferences' && (
+        <div className="space-y-4 sm:space-y-5">
+          {/* Separate Mobile vs Desktop View Density */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-4">
+            <div className="border-b border-[var(--border-primary)] pb-2.5">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Monitor className="w-4 h-4 text-indigo-500" />
+                <span>{isHindi ? 'मोबाइल बनाम डेस्कटॉप व्यू घनत्व (View Density)' : 'Responsive View Density (Mobile vs Desktop)'}</span>
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {isHindi
+                  ? 'मोबाइल (<768px) और डेस्कटॉप/लैपटॉप (>=768px) के लिए अलग-अलग लेआउट सघनता सेट करें'
+                  : 'Configure independent UI compactness for phone screens (<768px) and desktop monitors (>=768px)'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-emerald-500" />
+                    <span>{isHindi ? 'मोबाइल व्यू (< 768px)' : 'Mobile Layout Density (< 768px)'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono hv-pill-emerald border px-2 py-0.5 rounded uppercase font-bold">
+                    {localAppConfig.mobileDensity}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['compact', 'comfortable'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => updateConfigSetting({ mobileDensity: mode })}
+                      className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                        localAppConfig.mobileDensity === mode
+                          ? 'hv-pill-indigo border-indigo-500 shadow-sm'
+                          : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="font-bold text-xs capitalize">{mode}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {mode === 'compact'
+                          ? (isHindi ? 'छोटी स्क्रीन, क्रिस्प कार्ड' : 'Crisp Zoho/Vyapar style')
+                          : (isHindi ? 'अधिक पैडिंग व बड़ा टेक्स्ट' : 'Relaxed touch spacing')}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Monitor className="w-4 h-4 text-indigo-500" />
+                    <span>{isHindi ? 'डेस्कटॉप व्यू (>= 768px)' : 'Desktop Table Density (>= 768px)'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono hv-pill-indigo border px-2 py-0.5 rounded uppercase font-bold">
+                    {localAppConfig.desktopDensity}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['compact', 'comfortable'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => updateConfigSetting({ desktopDensity: mode })}
+                      className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                        localAppConfig.desktopDensity === mode
+                          ? 'hv-pill-indigo border-indigo-500 shadow-sm'
+                          : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="font-bold text-xs capitalize">{mode}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {mode === 'compact'
+                          ? (isHindi ? 'टैली जैसी सघन तालिका' : 'Data-dense Tally grid')
+                          : (isHindi ? 'संतुलित कार्यक्षेत्र' : 'Balanced workspace rows')}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Theme Switcher & Zoom Scale */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Palette className="w-4 h-4 text-amber-500" />
+                <span>{isHindi ? 'थीम (Dark / Light) और ज़ूम स्केल' : 'Color Theme (Light / Dark) & Workspace Scale'}</span>
+              </h3>
+              {onUpdateTheme && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateTheme(theme === 'light' ? 'slate' : 'light')}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl hv-elevated border border-[var(--border-subtle)] text-xs font-bold cursor-pointer hover:bg-[var(--hover-surface)]"
+                >
+                  {theme === 'light' ? <Moon className="w-3.5 h-3.5 text-indigo-500" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+                  <span>{theme === 'light' ? (isHindi ? 'डार्क मोड चालू करें' : 'Switch to Dark') : (isHindi ? 'लाइट मोड चालू करें' : 'Switch to Light')}</span>
+                </button>
+              )}
+            </div>
+
+            {onUpdateTheme && (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {(
+                  [
+                    { id: 'light' as const, label: 'Daylight White', dot: 'bg-white border border-slate-300' },
+                    { id: 'slate' as const, label: 'Classic Slate', dot: 'bg-slate-800' },
+                    { id: 'navy' as const, label: 'Executive Navy', dot: 'bg-blue-900' },
+                    { id: 'emerald' as const, label: 'Forest Emerald', dot: 'bg-emerald-900' },
+                    { id: 'purple' as const, label: 'Royal Indigo', dot: 'bg-purple-900' },
+                  ]
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onUpdateTheme(t.id)}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                      theme === t.id
+                        ? 'hv-pill-indigo border-indigo-500 shadow'
+                        : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${t.dot}`} />
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'दिनांक प्रारूप (Date Format)' : 'Date Display Format'}
+                </label>
+                <select
+                  value={localAppConfig.dateFormat}
+                  onChange={(e) =>
+                    updateConfigSetting({
+                      dateFormat: e.target.value as AppConfiguration['dateFormat'],
+                    })
+                  }
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-xs font-mono font-semibold"
+                >
+                  <option value="DD/MM/YYYY">DD/MM/YYYY (31/03/2027 - India)</option>
+                  <option value="YYYY-MM-DD">YYYY-MM-DD (2027-03-31 - ISO)</option>
+                  <option value="MM/DD/YYYY">MM/DD/YYYY (03/31/2027 - US)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'मुद्रा (Currency)' : 'Currency'}
+                </label>
+                <select
+                  value={form.currency || 'INR'}
+                  onChange={(e) => {
+                    const nextCur = e.target.value as Currency;
+                    handleChange('currency', nextCur);
+                    onUpdateCompany({ ...form, currency: nextCur });
+                    setPrefSavedMsg(isHindi ? 'मुद्रा अपडेट हो गई!' : 'Currency updated!');
+                    setTimeout(() => setPrefSavedMsg(null), 2000);
+                  }}
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-xs font-bold text-amber-500"
+                >
+                  {CURRENCY_OPTIONS.map((c) => (
+                    <option key={c.code} value={c.code}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'नंबर फॉर्मेट (Number Scale)' : 'Number Format Scale'}
+                </label>
+                <select
+                  value={form.numberFormat || 'INDIAN'}
+                  onChange={(e) => {
+                    const nextFmt = e.target.value as NumberFormatMode;
+                    handleChange('numberFormat', nextFmt);
+                    onUpdateCompany({ ...form, numberFormat: nextFmt });
+                    setPrefSavedMsg(isHindi ? 'फॉर्मेट अपडेट हो गया!' : 'Number format updated!');
+                    setTimeout(() => setPrefSavedMsg(null), 2000);
+                  }}
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="INDIAN">Lakhs / Crores (12,34,567.50)</option>
+                  <option value="INTERNATIONAL">Millions (1,234,567.50)</option>
+                </select>
+              </div>
+            </div>
+
+            {onUpdateZoom && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-primary)]">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {isHindi ? 'डेस्कटॉप ज़ूम स्केल (UI Scale):' : 'Workspace Display Scale:'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {[90, 100, 110, 120].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => onUpdateZoom(z)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${
+                        zoomLevel === z
+                          ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                          : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {z}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Tab 2: Accounting XML, Other Software & Excel/CSV Data Import */}
       {activeTab === 'import' && rbac.canImportData && (
         <div className="space-y-4">
@@ -2505,11 +3094,81 @@ FOLDER CONTENTS:
         </div>
       )}
 
-      {/* Tab: Security & Master PIN Management */}
+      {/* Tab: Security & Device Management */}
       {activeTab === 'security' && rbac.canManageUsersAndPin && (
-        <div className="space-y-6">
+        <div className="space-y-4 sm:space-y-6">
+          {/* Active Hardware Device & Lock Status Card */}
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl hv-pill-indigo border">
+                  <Cpu className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    {isHindi ? 'सक्रिय डिवाइस व हार्डवेयर लॉक स्थिति' : 'Active Device & Hardware Lock Status'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {hwInfo.deviceModel} ({hwInfo.platform})
+                  </p>
+                </div>
+              </div>
+              <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${
+                trialStatus.isLicensed ? 'hv-pill-emerald' : 'hv-pill-amber'
+              }`}>
+                {trialStatus.isLicensed
+                  ? (isHindi ? 'हार्डवेयर लॉक सत्यापित' : 'Device Bound · Active')
+                  : (isHindi ? 'ट्रायल / अनबाउंड डिवाइस' : 'Trial Mode Device')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">
+                    {isHindi ? 'डिवाइस हार्डवेयर ID' : 'Hardware Machine ID'}
+                  </div>
+                  <div className="font-mono text-xs font-extrabold text-[var(--text-primary)] truncate select-all">
+                    {machineId}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(machineId);
+                    setCopiedMachineId(true);
+                    setTimeout(() => setCopiedMachineId(false), 2000);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg hv-surface border border-[var(--border-subtle)] text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedMachineId ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedMachineId ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">
+                    {isHindi ? 'तुरंत JSON बैकअप डाउनलोड' : 'Instant Workspace Backup'}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {isHindi ? 'स्थानीय JSON स्नैपशॉट सुरक्षित करें' : 'Save complete JSON backup file'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => exportBackupJSON(data)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'बैकअप' : 'Backup'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Status Banner */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-3">
               <div className="flex items-center gap-2.5">
                 <div className={`p-2 rounded-xl border ${pinEnabled ? 'hv-pill-amber' : 'hv-pill-slate'}`}>

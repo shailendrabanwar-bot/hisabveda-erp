@@ -703,19 +703,19 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-    <header className="hv-header sticky top-0 z-50 bg-[var(--bg-header)] backdrop-blur-xl border-b border-[var(--border-primary)] text-[var(--text-primary)] shadow-md px-2.5 sm:px-4 py-2 shrink-0 w-full max-w-full">
+    <header className="hv-header sticky top-0 z-50 bg-[var(--bg-header)] backdrop-blur-xl border-b border-[var(--border-primary)] text-[var(--text-primary)] shadow-sm px-2 sm:px-4 py-1.5 md:py-2 shrink-0 w-full max-w-full">
       
       {/* ============================================================
           1. MOBILE TOP TASKBAR (For small phone screens < md)
           ============================================================ */}
-      <div className="flex md:hidden items-center justify-between w-full gap-1.5 min-w-0">
+      <div className="flex md:hidden items-center justify-between w-full gap-1 min-w-0 min-h-[40px]">
         {/* Left: Hamburger Toggle + Brand Icon + Company Switcher + Mobile FY Switcher */}
         <div className="flex items-center gap-1 min-w-0 flex-1">
           {onOpenMobileMenu && (
             <button
               type="button"
               onClick={onOpenMobileMenu}
-              className="p-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0 cursor-pointer transition"
+              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0 cursor-pointer transition"
               aria-label={isHindi ? 'मेनू खोलें' : 'Open navigation menu'}
               title={isHindi ? 'सभी मेनू खोलें' : 'Open Menu'}
             >

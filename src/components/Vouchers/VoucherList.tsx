@@ -359,7 +359,7 @@ export const VoucherList: React.FC<VoucherListProps> = ({
       {/* Vouchers Table */}
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
-          <table className="w-full text-left text-sm text-[var(--text-primary)]">
+          <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
             <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 w-10 text-center">
@@ -505,6 +505,98 @@ export const VoucherList: React.FC<VoucherListProps> = ({
               )}
             </tbody>
           </table>
+
+          {/* Mobile Card View (< 768px) for Vouchers */}
+          <div className="md:hidden divide-y divide-[var(--border-primary)] p-2 space-y-2">
+            {filtered.length === 0 ? (
+              <div className="p-8 text-center text-[var(--text-muted)] text-xs">
+                {isHindi ? 'कोई वाउचर प्रविष्टि नहीं मिली।' : 'No voucher entries found matching filter.'}
+              </div>
+            ) : (
+              filtered.map((vch) => {
+                const isSelected = selectedVoucherIds.includes(vch.id);
+                return (
+                  <div key={`mob-vch-${vch.id}`} className={`p-3 rounded-xl border space-y-2 ${isSelected ? 'hv-pill-indigo' : 'bg-[var(--bg-elevated)] border-[var(--border-primary)]'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectVoucher(vch.id)}
+                          className="mt-0.5 rounded border-[var(--border-subtle)] text-indigo-500 w-4 h-4 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs text-indigo-500">{vch.voucherNumber}</div>
+                          <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{vch.partyName || vch.narration || '-'}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] font-mono">{vch.date} {vch.referenceNo ? `· ${vch.referenceNo}` : ''}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-block ${
+                          vch.type === 'JOURNAL' ? 'hv-pill-indigo' :
+                          vch.type === 'PAYMENT' ? 'hv-pill-rose' :
+                          vch.type === 'CONTRA' ? 'hv-pill-amber' : 'hv-pill-emerald'
+                        }`}>
+                          {vch.type}
+                        </span>
+                        <div className="font-mono font-black text-xs text-[var(--text-primary)] tabular-nums mt-1">
+                          {formatCurrency(vch.totalAmount, currency)}
+                        </div>
+                      </div>
+                    </div>
+                    {vch.narration && (
+                      <div className="text-[11px] text-[var(--text-muted)] italic truncate">{vch.narration}</div>
+                    )}
+                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                      {perms.canExportData && (
+                        <button
+                          type="button"
+                          onClick={() => setPrintingVoucher(vch)}
+                          className="min-h-[36px] px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-primary)] text-indigo-500 rounded-lg text-xs font-bold flex items-center gap-1"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </button>
+                      )}
+                      {perms.canCreateEditVouchers && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenQuickModal(vch.type.toLowerCase() as any, vch)}
+                          className="min-h-[36px] px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-primary)] text-amber-500 rounded-lg text-xs font-bold flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+                      {perms.canDeleteRecords && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingId(deletingId === vch.id ? null : vch.id)}
+                          className="min-h-[36px] px-2.5 py-1 hv-pill-rose border rounded-lg text-xs font-bold"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {deletingId === vch.id && perms.canDeleteRecords && (
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteVoucher(vch.id);
+                            setDeletingId(null);
+                          }}
+                          className="px-3 py-1 bg-rose-600 text-white hv-keep-white rounded-lg text-xs font-bold"
+                        >
+                          {isHindi ? 'पुष्टि करें - हटाएँ' : 'Confirm Delete'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </div>
 

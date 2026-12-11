@@ -349,7 +349,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           </div>
 
           <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
+            <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-primary)]">
               <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-[var(--border-subtle)]">
                 <tr>
                   <th className="p-3">Bill Ref #</th>
@@ -493,6 +493,88 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                 )}
               </tbody>
             </table>
+
+            {/* Mobile Card View (< 768px) for Purchase Bills */}
+            <div className="md:hidden divide-y divide-[var(--border-primary)] p-2 space-y-2">
+              {filteredBills.length === 0 ? (
+                <div className="p-8 text-center text-[var(--text-muted)] text-xs">
+                  {isHindi ? 'कोई परचेज बिल नहीं मिला' : 'No Purchase Bills Found'}
+                </div>
+              ) : (
+                filteredBills.map((b) => {
+                  const paid = Number(b.amountPaid) || 0;
+                  const due = Math.max(0, Math.round((b.grandTotal - paid) * 100) / 100);
+                  return (
+                    <div key={`mob-bill-${b.id}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-xs text-amber-500">{b.billNumber} {b.supplierInvoiceNo ? `· ${b.supplierInvoiceNo}` : ''}</div>
+                          <div className="font-bold text-xs text-[var(--text-primary)] truncate">{b.partyName}</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">{b.date} · {b.items.length} items</div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          b.status === 'PAID' ? 'hv-pill-emerald' : b.status === 'PARTIAL' ? 'hv-pill-amber' : 'hv-pill-rose'
+                        }`}>
+                          {b.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
+                        <div>
+                          <span className="text-[10px] text-[var(--text-muted)] block">Total Bill</span>
+                          <span className="font-bold text-amber-500">{formatCurrency(b.grandTotal, currency)}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] text-[var(--text-muted)] block">Due</span>
+                          <span className={`font-bold ${due > 0.005 ? 'text-rose-500' : 'text-emerald-500'}`}>
+                            {formatCurrency(due, currency)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {onRecordPayment && b.status !== 'CANCELLED' && due > 0.005 && (perms.canCreateEditVouchers || perms.canCreateEditTransactions) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecordPayModal(b);
+                              setPayAmount(due);
+                              setPayMode('CASH');
+                              setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                            }}
+                            className="flex-1 min-h-[38px] px-2.5 py-1.5 hv-pill-emerald border rounded-lg text-xs font-bold"
+                          >
+                            + Pay
+                          </button>
+                        )}
+                        {perms.canExportData && (
+                          <button
+                            type="button"
+                            onClick={() => setPrintingBill(b)}
+                            className="min-h-[38px] px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-primary)] text-indigo-500 rounded-lg text-xs font-bold flex items-center gap-1"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print</span>
+                          </button>
+                        )}
+                        {perms.canCreateEditVouchers && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBill(b);
+                              setSelectedPOForConversion(null);
+                              setShowBillModal(true);
+                            }}
+                            className="min-h-[38px] px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-primary)] text-amber-500 rounded-lg text-xs font-bold flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

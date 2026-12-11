@@ -25,7 +25,9 @@ import {
   FolderArchive,
   UtensilsCrossed,
   Globe2,
-  ArrowUpRight
+  ArrowUpRight,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { BusinessType, UserRole } from '../types';
@@ -110,6 +112,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
+  const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem('hv_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleDesktopCollapse = () => {
+    setDesktopCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('hv_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const versionClickCountRef = useRef(0);
   const versionClickTimerRef = useRef<number | null>(null);
 
@@ -392,11 +412,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <div
-            className="hv-sidebar w-[88vw] max-w-[330px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden overflow-x-hidden box-border"
+            className="hv-sidebar w-[82vw] max-w-[300px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden overflow-x-hidden box-border"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
-            <div className="hv-sidebar-card flex items-center justify-between gap-2 p-3.5 border-b shrink-0 min-w-0">
+            <div className="hv-sidebar-card flex items-center justify-between gap-2 p-2.5 border-b shrink-0 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {onOpenWebsite ? (
                   <button
@@ -423,31 +443,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setMenuOpen(false);
                   setMenuSearch('');
                 }}
-                className="flex items-center gap-1 px-2.5 py-1.5 bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-white rounded-xl text-xs font-bold border border-[var(--border-sidebar)] transition cursor-pointer shrink-0"
+                className="flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-white rounded-xl text-xs font-bold border border-[var(--border-sidebar)] transition cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4 text-rose-400" />
+                <X className="w-3.5 h-3.5 text-rose-400" />
                 <span>{isHindi ? 'बंद' : 'Close'}</span>
               </button>
             </div>
 
           {/* Quick Search inside Drawer */}
-          <div className="p-3.5 border-b border-[var(--border-sidebar)] bg-[var(--bg-sidebar-card)] shrink-0">
+          <div className="p-2.5 border-b border-[var(--border-sidebar)] bg-[var(--bg-sidebar-card)] shrink-0">
             <div className="relative flex items-center">
-              <Search className="w-4 h-4 text-slate-200 absolute left-3.5 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-200 absolute left-3 pointer-events-none" />
               <input
                 type="text"
                 value={menuSearch}
                 onChange={(e) => setMenuSearch(e.target.value)}
-                placeholder={isHindi ? 'मेनू खोजें (जैसे: सेल, खरीद, स्टॉक, जीएसटी)...' : 'Search module (e.g. Sales, Stock, Tax)...'}
-                className="w-full bg-[var(--bg-sidebar)] text-white text-sm rounded-xl pl-10 pr-9 py-2.5 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
+                placeholder={isHindi ? 'मेनू खोजें (सेल, स्टॉक, जीएसटी)...' : 'Search module...'}
+                className="w-full bg-[var(--bg-sidebar)] text-white text-xs rounded-xl pl-8 pr-8 py-2 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
               />
               {menuSearch && (
                 <button
                   type="button"
                   onClick={() => setMenuSearch('')}
-                  className="absolute right-3 text-slate-200 hover:text-white p-1 cursor-pointer"
+                  className="absolute right-2.5 text-slate-200 hover:text-white p-1 cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -455,10 +475,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Scrollable List with Smooth Native Touch Scrolling & Mirror Buttons */}
           <div 
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 space-y-2 pb-28 touch-pan-y box-border"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 space-y-1.5 pb-16 touch-pan-y box-border"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-2 py-1 flex items-center justify-between gap-2 min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-1.5 py-0.5 flex items-center justify-between gap-2 min-w-0">
               <span className="truncate">{isHindi ? 'सभी सॉफ्टवेयर मॉड्यूल' : 'All ERP Modules'}</span>
               <span className="text-indigo-300 font-mono shrink-0">({filteredItems.length})</span>
             </div>
@@ -470,30 +490,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-sm font-semibold transition-all cursor-pointer overflow-hidden box-border ${
+                  className={`w-full min-w-0 min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer overflow-hidden box-border ${
                     isActive
                       ? 'mirror-btn-active'
                       : 'mirror-btn text-white'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className={`p-2 rounded-xl shrink-0 ${
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className={`p-1.5 rounded-lg shrink-0 ${
                       isActive 
                         ? 'bg-white/25 text-white shadow-inner' 
                         : 'bg-white/10 border border-white/15 ' + item.iconColor
                     }`}>
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-3.5 h-3.5" />
                     </div>
-                    <span className="truncate text-[13px] font-bold text-white text-left">{item.label}</span>
+                    <span className="truncate text-xs font-bold text-white text-left">{item.label}</span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {item.badge && (
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'}`}>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'}`}>
                         {item.badge}
                       </span>
                     )}
-                    {isActive && <Check className="w-4 h-4 text-emerald-300 shrink-0" />}
+                    {isActive && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
                   </div>
                 </button>
               );
@@ -555,34 +575,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* 3. DESKTOP PERMANENT SIDEBAR (Visible on md+ screens) */}
-      <aside className="hv-sidebar hidden md:flex md:w-56 lg:w-60 xl:w-64 backdrop-blur-xl border-r flex-col shrink-0 h-full min-h-0 overflow-hidden shadow-2xl">
-        {/* Quick Menu Filter on Desktop */}
-        <div className="hv-sidebar-card px-2.5 py-2 border-b shrink-0">
-          <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-slate-200 absolute left-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={menuSearch}
-              onChange={(e) => setMenuSearch(e.target.value)}
-              placeholder={isHindi ? 'मेनू खोजें...' : 'Quick menu search...'}
-              className="w-full bg-[var(--bg-sidebar)] text-white text-xs rounded-lg pl-8 pr-6 py-1.5 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
-            />
-            {menuSearch && (
-              <button
-                type="button"
-                onClick={() => setMenuSearch('')}
-                className="absolute right-2 text-slate-200 hover:text-white p-0.5 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+      {/* 3. DESKTOP PERMANENT COLLAPSIBLE SIDEBAR (Visible on md+ screens) */}
+      <aside
+        className={`hv-sidebar hidden md:flex backdrop-blur-xl border-r flex-col shrink-0 h-full min-h-0 overflow-hidden shadow-2xl transition-all duration-200 ${
+          desktopCollapsed ? 'md:w-[68px]' : 'md:w-56 lg:w-60 xl:w-64'
+        }`}
+      >
+        {/* Quick Menu Filter + Collapse Toggle on Desktop */}
+        <div className={`hv-sidebar-card px-2 py-2 border-b shrink-0 flex items-center gap-1.5 ${desktopCollapsed ? 'justify-center' : ''}`}>
+          {!desktopCollapsed && (
+            <div className="relative flex items-center flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-200 absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={menuSearch}
+                onChange={(e) => setMenuSearch(e.target.value)}
+                placeholder={isHindi ? 'मेनू खोजें...' : 'Quick menu search...'}
+                className="w-full bg-[var(--bg-sidebar)] text-white text-xs rounded-lg pl-8 pr-6 py-1.5 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
+              />
+              {menuSearch && (
+                <button
+                  type="button"
+                  onClick={() => setMenuSearch('')}
+                  className="absolute right-2 text-slate-200 hover:text-white p-0.5 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={toggleDesktopCollapse}
+            className="p-1.5 rounded-lg bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-slate-200 hover:text-white border border-[var(--border-sidebar)] transition cursor-pointer shrink-0"
+            title={desktopCollapsed ? (isHindi ? 'साइडबार खोलें' : 'Expand Sidebar') : (isHindi ? 'साइडबार छोटा करें' : 'Collapse Sidebar')}
+            aria-label={desktopCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+          >
+            {desktopCollapsed ? <PanelLeftOpen className="w-4 h-4 text-indigo-300" /> : <PanelLeftClose className="w-4 h-4 text-indigo-300" />}
+          </button>
         </div>
 
         {/* Desktop Navigation List with Premium Mirror Buttons */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <nav className="p-2 space-y-1 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700">
+          <nav className={`space-y-1 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'p-1.5' : 'p-2'}`}>
             {filteredItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -590,25 +625,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl text-[12.5px] font-semibold transition-all cursor-pointer ${
+                  className={`w-full flex items-center rounded-xl text-[12.5px] font-semibold transition-all cursor-pointer ${
+                    desktopCollapsed ? 'justify-center px-1.5 py-2' : 'justify-between gap-1.5 px-2.5 py-1.5'
+                  } ${
                     isActive
                       ? 'mirror-btn-active font-bold'
                       : 'mirror-btn text-white hover:text-white'
                   }`}
                   title={item.label}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className={`flex items-center min-w-0 ${desktopCollapsed ? 'justify-center' : 'gap-2'}`}>
                     <div className={`p-1.5 rounded-lg shrink-0 ${
                       isActive 
                         ? 'bg-white/20 text-white' 
                         : 'bg-white/10 border border-white/15 ' + item.iconColor
                     }`}>
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon className={desktopCollapsed ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
                     </div>
-                    <span className="truncate text-white">{item.label}</span>
+                    {!desktopCollapsed && <span className="truncate text-white">{item.label}</span>}
                   </div>
 
-                  {item.badge && (
+                  {!desktopCollapsed && item.badge && (
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${
                       item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'
                     }`}>
@@ -619,7 +656,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
 
-            {filteredItems.length === 0 && (
+            {!desktopCollapsed && filteredItems.length === 0 && (
               <div className="text-center py-8 text-[var(--text-sidebar-muted)] text-xs">
                 {isHindi ? `"${menuSearch}" के नाम से कोई मेनू नहीं` : `No menu matches "${menuSearch}"`}
               </div>
@@ -627,77 +664,97 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
 
           {/* Desktop Footer Badge + Quick Modules Switcher */}
-          <div className="hv-sidebar-card p-2.5 border-t text-[11px] text-center shrink-0 space-y-1">
-            {onOpenWebsite && (
-              <button
-                type="button"
-                onClick={onOpenWebsite}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-[11px] transition cursor-pointer mb-1"
-                title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
-              >
-                <span className="flex items-center gap-1.5">
-                  <Globe2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span>{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+          <div className={`hv-sidebar-card border-t text-[11px] text-center shrink-0 space-y-1 ${desktopCollapsed ? 'p-1.5' : 'p-2.5'}`}>
+            {desktopCollapsed ? (
+              <div className="flex flex-col items-center gap-1.5">
+                {onOpenFeaturesModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeaturesModal}
+                    className="p-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 cursor-pointer"
+                    title={isHindi ? 'फीचर्स ऑन/ऑफ' : 'Modules On/Off'}
+                  >
+                    <ToggleRight className="w-4 h-4 text-cyan-300" />
+                  </button>
+                )}
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border bg-indigo-500/25 text-indigo-100 border-indigo-400/45">
+                  {normalizedRole.slice(0, 3)}
                 </span>
-                <ArrowUpRight className="w-3 h-3 text-sky-300 shrink-0" />
-              </button>
+              </div>
+            ) : (
+              <>
+                {onOpenWebsite && (
+                  <button
+                    type="button"
+                    onClick={onOpenWebsite}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-[11px] transition cursor-pointer mb-1"
+                    title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Globe2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span>{isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website'}</span>
+                    </span>
+                    <ArrowUpRight className="w-3 h-3 text-sky-300 shrink-0" />
+                  </button>
+                )}
+                {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdminLicenseGenerator}
+                    className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-[11px] transition cursor-pointer shadow-sm mb-1"
+                    title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[9px] font-mono font-bold">
+                      ADMIN
+                    </span>
+                  </button>
+                )}
+                {onOpenFeaturesModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeaturesModal}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-[11px] transition cursor-pointer"
+                    title={isHindi ? 'POS, बिना इन्वेंटरी अकाउंटिंग व अन्य मॉड्यूल ऑन/ऑफ करें' : 'Enable / Disable POS, Accounts-Only & ERP Modules'}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ToggleRight className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>{isHindi ? 'फीचर्स ऑन/ऑफ' : 'Modules On/Off'}</span>
+                    </span>
+                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold ${
+                      effectiveConfig.accountingWithoutInventory
+                        ? 'bg-amber-500/25 text-amber-200'
+                        : 'bg-emerald-500/25 text-emerald-200'
+                    }`}>
+                      {effectiveConfig.accountingWithoutInventory ? 'ACC ONLY' : 'FULL ERP'}
+                    </span>
+                  </button>
+                )}
+                <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
+                  <span>Hisabveda ERP Software</span>
+                  <span
+                    onClick={handleVersionBadgeClick}
+                    className={`text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/10 border border-white/20 text-white ${
+                      onOpenAdminLicenseGenerator ? 'cursor-pointer select-none hover:border-indigo-400' : ''
+                    }`}
+                  >
+                    {softwareVersion || getDisplayAppVersion()}
+                  </span>
+                </p>
+                <div className="flex items-center justify-center">
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border bg-indigo-500/25 text-indigo-100 border-indigo-400/45">
+                    {normalizedRole}
+                  </span>
+                </div>
+                <p className="text-emerald-300 flex items-center justify-center gap-1 font-medium text-[11px]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span>{isHindi ? 'मल्टी-सिस्टम क्लाउड सिंक ऑन' : 'Multi-System Cloud Sync Active'}</span>
+                </p>
+              </>
             )}
-            {(isOwner || normalizedRole === 'ADMIN') && onOpenAdminLicenseGenerator && (
-              <button
-                type="button"
-                onClick={onOpenAdminLicenseGenerator}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-amber-200 font-extrabold text-[11px] transition cursor-pointer shadow-sm mb-1"
-                title={isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर खोलें' : 'Open Super Admin License Generator'}
-              >
-                <span className="flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{isHindi ? 'लाइसेंस जनरेटर (एडमिन)' : 'Admin License Generator'}</span>
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/35 text-amber-100 text-[9px] font-mono font-bold">
-                  ADMIN
-                </span>
-              </button>
-            )}
-            {onOpenFeaturesModal && (
-              <button
-                type="button"
-                onClick={onOpenFeaturesModal}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-[11px] transition cursor-pointer"
-                title={isHindi ? 'POS, बिना इन्वेंटरी अकाउंटिंग व अन्य मॉड्यूल ऑन/ऑफ करें' : 'Enable / Disable POS, Accounts-Only & ERP Modules'}
-              >
-                <span className="flex items-center gap-1.5">
-                  <ToggleRight className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>{isHindi ? 'फीचर्स ऑन/ऑफ' : 'Modules On/Off'}</span>
-                </span>
-                <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold ${
-                  effectiveConfig.accountingWithoutInventory
-                    ? 'bg-amber-500/25 text-amber-200'
-                    : 'bg-emerald-500/25 text-emerald-200'
-                }`}>
-                  {effectiveConfig.accountingWithoutInventory ? 'ACC ONLY' : 'FULL ERP'}
-                </span>
-              </button>
-            )}
-            <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
-              <span>Hisabveda ERP Software</span>
-              <span
-                onClick={handleVersionBadgeClick}
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/10 border border-white/20 text-white ${
-                  onOpenAdminLicenseGenerator ? 'cursor-pointer select-none hover:border-indigo-400' : ''
-                }`}
-              >
-                {softwareVersion || getDisplayAppVersion()}
-              </span>
-            </p>
-            <div className="flex items-center justify-center">
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border bg-indigo-500/25 text-indigo-100 border-indigo-400/45">
-                {normalizedRole}
-              </span>
-            </div>
-            <p className="text-emerald-300 flex items-center justify-center gap-1 font-medium text-[11px]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>{isHindi ? 'मल्टी-सिस्टम क्लाउड सिंक ऑन' : 'Multi-System Cloud Sync Active'}</span>
-            </p>
           </div>
         </div>
       </aside>

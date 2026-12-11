@@ -1266,7 +1266,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         >
           <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
             <span>{isHindi ? 'रीऑर्डर एवं न्यूनतम स्तर' : 'Reorder Point Alerts'}</span>
-            <AlertTriangle className={`w-4 h-4 ${valuationReport.lowStockCount > 0 ? 'text-amber-500 animate-pulse' : 'text-[var(--text-muted)]'}`} />
+            <AlertTriangle className={`w-4 h-4 ${valuationReport.lowStockCount > 0 ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
           </div>
           <div className="text-xl sm:text-2xl font-black text-amber-500 font-mono tabular-nums tracking-tight flex items-center gap-2">
             <span>{valuationReport.lowStockCount}</span>
@@ -1513,7 +1513,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                   {isHindi ? 'आउट ऑफ स्टॉक' : 'OUT OF STOCK'}
                                 </span>
                               ) : isLow ? (
-                                <span className="hv-pill-amber border text-[10px] font-bold px-1.5 py-0.5 rounded animate-pulse">
+                                <span className="hv-pill-amber border text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   {isHindi ? 'कम स्टॉक' : 'LOW STOCK'}
                                 </span>
                               ) : null}
@@ -1696,7 +1696,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                               OUT OF STOCK
                             </span>
                           ) : isLow ? (
-                            <span className="hv-pill-amber border text-[10px] font-bold px-2 py-0.5 rounded shrink-0 animate-pulse">
+                            <span className="hv-pill-amber border text-[10px] font-bold px-2 py-0.5 rounded shrink-0">
                               LOW STOCK
                             </span>
                           ) : (
@@ -1817,7 +1817,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           ) : (
             <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
               <div className="flex-1 min-h-0 overflow-auto">
-                <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
+                <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-primary)]">
                   <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
                     <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                       <th className="py-3.5 px-4 w-12 text-center">#</th>
@@ -1898,6 +1898,57 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     })}
                   </tbody>
                 </table>
+
+                {/* Mobile Card View (< 768px) for Low Stock / Reorder Alerts */}
+                <div className="md:hidden divide-y divide-[var(--border-primary)] p-2 space-y-2">
+                  {lowStockItems.map((row) => {
+                    const item = row.item;
+                    const shortage = Math.max(0, row.reorderPoint - row.currentStock);
+                    const suggestedBatch = row.reorderQuantity || Math.max(row.reorderPoint * 2, 10);
+                    const restockCost = (shortage + suggestedBatch) * row.costRate;
+                    return (
+                      <div key={`mob-reord-${item.id}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-[var(--text-primary)] truncate">{item.name}</div>
+                            <div className="text-[10px] font-mono text-[var(--text-muted)]">{item.code} • {item.category}</div>
+                          </div>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${row.isOutOfStock ? 'hv-pill-rose' : 'hv-pill-amber'}`}>
+                            {row.isOutOfStock ? 'NIL STOCK' : 'BELOW MIN'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
+                          <div>
+                            <span className="text-[9px] text-[var(--text-muted)] block">Stock</span>
+                            <span className="font-bold text-rose-500">{row.currentStock} {row.unit}</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] text-[var(--text-muted)] block">Min</span>
+                            <span className="font-bold">{row.reorderPoint} {row.unit}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[9px] text-[var(--text-muted)] block">Est. Cost</span>
+                            <span className="font-bold text-amber-500">{formatCurrency(restockCost, currency)}</span>
+                          </div>
+                        </div>
+                        {perms.canCreateEditMasters && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickAdjustItem(item);
+                              setAdjustNewQty((item.currentStock || 0) + suggestedBatch);
+                              setAdjustReason('Restock Inflow');
+                              setAdjustNotes('Quick Restock');
+                            }}
+                            className="w-full min-h-[40px] bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-2 rounded-xl text-xs"
+                          >
+                            {isHindi ? 'त्वरित स्टॉक जोड़ें' : `Restock +${suggestedBatch} ${row.unit}`}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

@@ -6,7 +6,20 @@ dev-dist/
 coverage/
 .firebase/
 .DS_Store
+Thumbs.db
 *.log
+*.tmp
+*.bak
+*.swp
+*.swo
+.aistudio/
+*.mp4
+*.mov
+*.avi
+*.exe
+*.msi
+*.dmg
+*.apk
 
 # Strictly keep all environment files, private keys, and local vaults out of GitHub
 .env

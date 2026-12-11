@@ -30,7 +30,14 @@ import {
   ConfirmationResult
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, db, isFirestoreQuotaError, pauseFirestoreForQuota } from '../../lib/firebase';
+import {
+  auth,
+  db,
+  firebaseConfigStatus,
+  getFirebaseConfigErrorMessage,
+  isFirestoreQuotaError,
+  pauseFirestoreForQuota,
+} from '../../lib/firebase';
 import { UserProfile, UserRole } from '../../types';
 import { SnaLogo } from '../SnaLogo';
 import { ALL_USER_ROLES, ROLE_METADATA } from '../../utils/rbac';
@@ -251,6 +258,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ? 'Google साइन-इन अभी Firebase Console में सक्षम नहीं है। कृपया Authentication > Sign-in method में Google चालू करें।'
             : 'Google Sign-In is not enabled in Firebase Console. Enable it in Authentication > Sign-in method.'
         );
+      } else if (err?.code === 'auth/api-key-not-valid') {
+        setErrorMsg(
+          getFirebaseConfigErrorMessage(isHindi) ||
+            (isHindi
+              ? 'Firebase API कुंजी अमान्य है। कृपया .env या firebase-applet-config.json जांचें।'
+              : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.')
+        );
       } else {
         setErrorMsg(err?.message || (isHindi ? 'Google लॉगिन असफल रहा।' : 'Google Sign-In failed.'));
       }
@@ -323,6 +337,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           isHindi
             ? 'गलत ईमेल या पासवर्ड! यदि आपका पासवर्ड याद नहीं है या नया अकाउंट है, तो "Continue with Google" चुनें या पासवर्ड रीसेट करें।'
             : 'Invalid Email or Password. Use "Forgot Password?" to reset, or click "Continue with Google" / Sign Up.'
+        );
+      } else if (err?.code === 'auth/api-key-not-valid') {
+        setErrorMsg(
+          getFirebaseConfigErrorMessage(isHindi) ||
+            (isHindi
+              ? 'Firebase API कुंजी अमान्य है। कृपया .env या firebase-applet-config.json जांचें।'
+              : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.')
         );
       } else {
         setErrorMsg(err?.message || (isHindi ? 'लॉगिन असफल रहा। कृपया पुनः प्रयास करें।' : 'Sign-in failed. Please try again.'));
@@ -762,6 +783,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <span>{isHindi ? 'मोबाइल OTP' : 'Mobile OTP'}</span>
           </button>
         </div>
+
+        {!firebaseConfigStatus.isValid && (
+          <div className="hv-pill-amber border p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-bold">
+                {isHindi ? 'Firebase सेटअप आवश्यक है' : 'Firebase Configuration Notice'}
+              </p>
+              <p className="text-[11px]">{getFirebaseConfigErrorMessage(isHindi)}</p>
+            </div>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="hv-pill-rose border p-3 rounded-xl text-xs font-semibold space-y-2">

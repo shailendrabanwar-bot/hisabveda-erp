@@ -635,9 +635,9 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
   };
 
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 w-full md:overflow-hidden animate-fadeIn">
+    <div className="md:h-full md:min-h-0 flex flex-col p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-3.5 w-full md:overflow-hidden animate-fadeIn">
       {/* Top Header Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-4 md:p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
+      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 sm:gap-4 hv-surface p-3 sm:p-4 md:p-5 rounded-xl sm:rounded-2xl border border-[var(--border-primary)] shadow-lg">
         <div>
           <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
             <FolderTree className="w-5 h-5 text-indigo-500" />
@@ -821,7 +821,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
           </div>
 
           <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-left text-sm text-[var(--text-secondary)] min-w-[720px]">
+            <table className="hidden md:table w-full text-left text-sm text-[var(--text-secondary)] min-w-[720px]">
               <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
                 <tr>
                   <th className="p-3 w-12">#</th>
@@ -927,6 +927,83 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                 })}
               </tbody>
             </table>
+
+            {/* Mobile Card View (< 768px) for Condensed Groups */}
+            <div className="md:hidden divide-y divide-[var(--border-primary)] p-2 space-y-2">
+              {Array.from(groupedMap.entries()).map(([groupName, accounts]) => {
+                const matchedGroupObj = groupByKeyMap.get(groupName);
+                const groupCategory = accounts[0]?.category || matchedGroupObj?.category || 'EXPENSE';
+                let openSigned = 0;
+                let netSigned = 0;
+                accounts.forEach(acc => {
+                  openSigned += acc.balanceType === 'CR' ? -(acc.openingBalance || 0) : (acc.openingBalance || 0);
+                  const b = balancesMap.get(acc.id);
+                  if (b) netSigned += b.balanceType === 'CR' ? -b.netBalance : b.netBalance;
+                });
+                const grpLower = groupName.toLowerCase();
+                const isDebtorsGroup = grpLower.includes('debtor') || grpLower.includes('receivable');
+                const isCreditorsGroup = grpLower.includes('creditor') || grpLower.includes('payable');
+                const matchingPartiesCount = isDebtorsGroup ? customerPartiesCount : isCreditorsGroup ? vendorPartiesCount : 0;
+
+                return (
+                  <div key={`mob-grp-${groupName}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-[var(--text-primary)] truncate">{groupName}</div>
+                        <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                          {accounts.length} {isHindi ? 'लेजर्स' : 'Ledgers'}
+                          {matchingPartiesCount > 0 ? ` + ${matchingPartiesCount} ${isHindi ? 'पार्टियां' : 'Parties'}` : ''}
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${
+                        groupCategory === 'ASSET' ? 'hv-pill-emerald' :
+                        groupCategory === 'LIABILITY' ? 'hv-pill-rose' :
+                        groupCategory === 'REVENUE' ? 'hv-pill-indigo' : 'hv-pill-amber'
+                      }`}>
+                        {groupCategory}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] block">Opening</span>
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          {formatCurrency(Math.abs(openSigned), currency)} ({openSigned >= 0 ? 'DR' : 'CR'})
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-[var(--text-muted)] block">Closing Net</span>
+                        <span className={`font-bold ${netSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}`}>
+                          {formatCurrency(Math.abs(netSigned), currency)} ({netSigned >= 0 ? 'DR' : 'CR'})
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSummaryGroup({ name: groupName, accounts })}
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 hv-pill-indigo border rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <FolderTree className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'समरी' : 'Inspect'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch(groupName);
+                          setCoaViewMode('detailed');
+                        }}
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'खोलें' : 'Expand'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : (
@@ -1010,7 +1087,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
               {/* Sub-Ledgers Table */}
               <div className="overflow-auto max-h-[420px]">
-                <table className="w-full text-left text-sm text-[var(--text-secondary)]">
+                <table className="hidden md:table w-full text-left text-sm text-[var(--text-secondary)]">
                   <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
                     <tr>
                       <th className="p-3 w-20">Code</th>
@@ -1167,6 +1244,114 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                     })()}
                   </tbody>
                 </table>
+
+                {/* Mobile Card View (< 768px) for Detailed Sub-Ledgers & Parties */}
+                <div className="md:hidden divide-y divide-[var(--border-primary)] p-2 space-y-2">
+                  {accounts.map((acc) => {
+                    const balInfo = balancesMap.get(acc.id);
+                    return (
+                      <div key={`mob-acc-${acc.id}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-[var(--text-primary)] truncate">{acc.name}</div>
+                            <div className="text-[10px] font-mono text-indigo-500 font-bold">
+                              {acc.code} · {acc.subCategory || 'Sub-Ledger'}
+                            </div>
+                          </div>
+                          {acc.isSystem && (
+                            <span className="text-[9px] hv-pill-amber px-1.5 py-0.5 rounded border shrink-0">System</span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
+                          <div>
+                            <span className="text-[10px] text-[var(--text-muted)] block">Opening</span>
+                            <span>{formatCurrency(acc.openingBalance, currency)} ({acc.balanceType})</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] text-[var(--text-muted)] block">Closing Net</span>
+                            <span className="font-bold text-[var(--text-primary)]">
+                              {formatCurrency(balInfo?.netBalance || 0, currency)} ({balInfo?.balanceType || 'DR'})
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onSelectAccountLedger(acc.id)}
+                            className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-500 rounded-lg text-xs font-bold flex items-center justify-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                          {onUpdateAccount && perms.canCreateEditVouchers && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditAccount(acc)}
+                              className="min-h-[38px] px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-amber-500 rounded-lg text-xs font-bold flex items-center justify-center gap-1"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {onDeleteAccount && !acc.isSystem && perms.canDeleteRecords && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTarget({ kind: 'ACCOUNT', id: acc.id, name: acc.name })}
+                              className="min-h-[38px] px-2.5 py-1.5 hv-pill-rose border rounded-lg text-xs font-bold flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {(() => {
+                    const grpLower = groupName.toLowerCase();
+                    const isDebtorsGroup = grpLower.includes('debtor') || grpLower.includes('receivable');
+                    const isCreditorsGroup = grpLower.includes('creditor') || grpLower.includes('payable');
+                    if (!isDebtorsGroup && !isCreditorsGroup) return null;
+                    const partyList = isDebtorsGroup
+                      ? data.parties.filter(p => (p.type === 'CUSTOMER' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())))
+                      : data.parties.filter(p => (p.type === 'VENDOR' || p.type === 'BOTH') && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.code.toLowerCase().includes(search.toLowerCase())));
+                    return partyList.map(p => {
+                      const out = partyOutstandingsMap.get(p.id) || {
+                        netBalance: Math.abs(p.openingBalance || 0),
+                        balanceType: p.balanceType || 'DR',
+                      };
+                      return (
+                        <div key={`mob-pty-${p.id}`} className="p-3 rounded-xl bg-indigo-500/5 border border-[var(--border-primary)] space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs text-emerald-500 truncate">{p.name}</div>
+                              <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                                {p.code} {p.gstin ? `· ${p.gstin}` : ''}
+                              </div>
+                            </div>
+                            <span className="text-[9px] hv-pill-emerald px-1.5 py-0.5 rounded border shrink-0">
+                              {isDebtorsGroup ? 'Customer' : 'Vendor'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
+                            <span className="text-[var(--text-muted)]">Net Balance</span>
+                            <span className="font-bold text-emerald-500">
+                              {formatCurrency(out.netBalance, currency)} ({out.balanceType})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectAccountLedger(p.id)}
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white rounded-lg text-xs font-bold flex items-center justify-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{isHindi ? 'लेजर देखें' : 'View Ledger'}</span>
+                          </button>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
             </div>
           );

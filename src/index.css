@@ -962,125 +962,13 @@ body {
 }
 
 /* ============================================================
-   INNER WORKSPACE TEXT SCALE & COMFORTABLE ERP READABILITY
-   Scales ONLY <main> content (--hv-scale: 1 | 1.15 | 1.3),
-   keeping Top Header Bar, Left Sidebar & Print Sheets fixed.
+   RESPONSIVE WORKSPACE TEXT SCALE & VIEW DENSITY
+   - Mobile (< 768px): Crisp, compact Vyapar / Zoho Books density
+   - Desktop (>= 768px): Spacious ERP table & workspace scaling (--hv-scale)
    ============================================================ */
 @media screen {
   .hv-workspace-content {
     --hv-scale: 1;
-  }
-
-  /* Scale Dashboard & all general inner workspace typography cleanly without affecting outer shell */
-  .hv-workspace-content .text-\[9px\],
-  .hv-workspace-content .text-\[10px\] {
-    font-size: calc(0.72rem * var(--hv-scale, 1));
-    line-height: 1.35;
-  }
-
-  .hv-workspace-content .text-\[10\.5px\],
-  .hv-workspace-content .text-\[11px\] {
-    font-size: calc(0.78rem * var(--hv-scale, 1));
-    line-height: 1.38;
-  }
-
-  .hv-workspace-content .text-xs {
-    font-size: calc(0.84rem * var(--hv-scale, 1));
-    line-height: 1.42;
-  }
-
-  .hv-workspace-content .text-sm {
-    font-size: calc(0.9375rem * var(--hv-scale, 1));
-    line-height: 1.48;
-  }
-
-  .hv-workspace-content .text-base {
-    font-size: calc(1.03125rem * var(--hv-scale, 1));
-    line-height: 1.52;
-  }
-
-  .hv-workspace-content .text-lg {
-    font-size: calc(1.16rem * var(--hv-scale, 1));
-    line-height: 1.5;
-  }
-
-  .hv-workspace-content .text-xl {
-    font-size: calc(1.3rem * var(--hv-scale, 1));
-    line-height: 1.4;
-  }
-
-  .hv-workspace-content .text-2xl {
-    font-size: calc(1.55rem * var(--hv-scale, 1));
-    line-height: 1.3;
-  }
-
-  .hv-workspace-content input:not([type="checkbox"]):not([type="radio"]):not(#printable-invoice *):not(.a4-sheet-paper *),
-  .hv-workspace-content select:not(#printable-invoice *):not(.a4-sheet-paper *),
-  .hv-workspace-content textarea:not(#printable-invoice *):not(.a4-sheet-paper *) {
-    font-size: calc(0.92rem * var(--hv-scale, 1)) !important;
-  }
-
-  /* 1. Expand narrow centered containers in non-dashboard modules to utilize full screen width */
-  .comfortable-erp-view .max-w-7xl,
-  .comfortable-erp-view .max-w-6xl,
-  .comfortable-erp-view .max-w-5xl {
-    max-width: 100% !important;
-  }
-
-  /* 2. Upgrade micro fonts inside ERP modules & data tables to comfortable 14px-15px baseline at 100% */
-  .comfortable-erp-view .text-\[9px\],
-  .comfortable-erp-view .text-\[10px\] {
-    font-size: calc(0.78rem * var(--hv-scale, 1)) !important;
-    line-height: 1.35 !important;
-  }
-
-  .comfortable-erp-view .text-\[10\.5px\],
-  .comfortable-erp-view .text-\[11px\] {
-    font-size: calc(0.84rem * var(--hv-scale, 1)) !important;
-    line-height: 1.4 !important;
-  }
-
-  .comfortable-erp-view .text-xs {
-    font-size: calc(0.9rem * var(--hv-scale, 1)) !important;
-    line-height: 1.45 !important;
-  }
-
-  .comfortable-erp-view .text-sm {
-    font-size: calc(0.975rem * var(--hv-scale, 1)) !important;
-    line-height: 1.5 !important;
-  }
-
-  .comfortable-erp-view .text-base {
-    font-size: calc(1.1rem * var(--hv-scale, 1)) !important;
-    line-height: 1.55 !important;
-  }
-
-  .comfortable-erp-view .text-lg {
-    font-size: calc(1.25rem * var(--hv-scale, 1)) !important;
-    line-height: 1.5 !important;
-  }
-
-  .comfortable-erp-view table th {
-    font-size: calc(0.84rem * var(--hv-scale, 1)) !important;
-    line-height: 1.3 !important;
-    letter-spacing: 0.03em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .comfortable-erp-view table td {
-    font-size: calc(0.925rem * var(--hv-scale, 1)) !important;
-    line-height: 1.45 !important;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .comfortable-erp-view .font-mono {
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Crisp sticky table headers inside independent scroll containers */
-  .comfortable-erp-view table thead.sticky th,
-  .comfortable-erp-view table thead th.sticky {
-    box-shadow: inset 0 -1px 0 var(--border-primary);
   }
 
   /* Exclude document preview sheets from workspace scale overrides */
@@ -1095,86 +983,237 @@ body {
     --hv-scale: 1;
   }
 
-  /* 3. Mobile viewport safety & Tablet/Desktop modal expansion */
-  @media (max-width: 639px) {
-    .fixed.inset-0:not(.comfortable-erp-view) > div:not(.hv-sidebar):not(.print-preview-dialog):not(.fixed),
-    .fixed.inset-0:not(.comfortable-erp-view) > form {
-      width: 95vw !important;
-      max-width: 95vw !important;
-      max-height: 90dvh !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-      overflow-y: auto !important;
-      box-sizing: border-box !important;
-    }
-    .hv-workspace-content,
-    .hv-workspace-content > * {
-      max-width: 100%;
-      box-sizing: border-box;
-    }
+  .comfortable-erp-view .font-mono {
+    font-variant-numeric: tabular-nums;
   }
 
-  @media (min-width: 640px) {
-    .fixed.inset-0 > div.max-w-md:not(.print-preview-dialog) {
-      max-width: 36rem !important;
-    }
-    .fixed.inset-0 > div.max-w-lg:not(.print-preview-dialog) {
-      max-width: 46rem !important;
-    }
-    .fixed.inset-0 > div.max-w-xl:not(.print-preview-dialog) {
-      max-width: 56rem !important;
-    }
-    .fixed.inset-0 > div.max-w-2xl:not(.print-preview-dialog) {
-      max-width: 66rem !important;
-    }
-    .fixed.inset-0 > div.max-w-3xl:not(.print-preview-dialog) {
-      max-width: 76rem !important;
-    }
-    .fixed.inset-0 > div.max-w-4xl:not(.print-preview-dialog) {
-      max-width: 92vw !important;
-    }
-    .fixed.inset-0 > div.max-w-5xl:not(.print-preview-dialog) {
-      max-width: 95vw !important;
-    }
-    .fixed.inset-0 > div.max-w-6xl:not(.print-preview-dialog) {
-      max-width: 97vw !important;
-    }
-    .fixed.inset-0 > div.max-h-\[90vh\]:not(.print-preview-dialog),
-    .fixed.inset-0 > div.max-h-\[92vh\]:not(.print-preview-dialog) {
-      max-height: 95vh !important;
-    }
+  .comfortable-erp-view table thead.sticky th,
+  .comfortable-erp-view table thead th.sticky {
+    box-shadow: inset 0 -1px 0 var(--border-primary);
+  }
+}
+
+/* MOBILE VIEWPORT (< 768px): Sleek compact typography & zero horizontal overflow */
+@media screen and (max-width: 767px) {
+  .hv-workspace-content,
+  .hv-workspace-content > * {
+    max-width: 100%;
+    box-sizing: border-box;
   }
 
-  /* 4. Upscale micro fonts inside interactive modal forms & tables (strictly excluding all print preview dialogs & sheets) */
+  .hv-workspace-content table th,
+  .hv-workspace-content table td {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hv-workspace-content input:not([type="checkbox"]):not([type="radio"]):not(#printable-invoice *):not(.a4-sheet-paper *),
+  .hv-workspace-content select:not(#printable-invoice *):not(.a4-sheet-paper *),
+  .hv-workspace-content textarea:not(#printable-invoice *):not(.a4-sheet-paper *),
+  .fixed.inset-0:not(:has(.print-preview-dialog)) input:not([type="checkbox"]):not([type="radio"]):not(#printable-invoice *):not(.a4-sheet-paper *),
+  .fixed.inset-0:not(:has(.print-preview-dialog)) select:not(#printable-invoice *):not(.a4-sheet-paper *),
+  .fixed.inset-0:not(:has(.print-preview-dialog)) textarea:not(#printable-invoice *):not(.a4-sheet-paper *) {
+    font-size: 0.875rem;
+  }
+
+  /* Compact Mobile Density (default on phones) */
+  .hv-mobile-density-compact .hv-workspace-content .text-2xl {
+    font-size: 1.25rem;
+    line-height: 1.65rem;
+  }
+
+  .hv-mobile-density-compact .hv-workspace-content .text-xl {
+    font-size: 1.075rem;
+    line-height: 1.45rem;
+  }
+
+  .hv-mobile-density-compact .hv-workspace-content .text-lg {
+    font-size: 0.975rem;
+    line-height: 1.35rem;
+  }
+
+  /* Modal safety & compact mobile fit */
+  .fixed.inset-0:not(.comfortable-erp-view) > div:not(.hv-sidebar):not(.print-preview-dialog):not(.fixed),
+  .fixed.inset-0:not(.comfortable-erp-view) > form {
+    width: 95vw !important;
+    max-width: 95vw !important;
+    max-height: 90dvh !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    overflow-y: auto !important;
+    box-sizing: border-box !important;
+  }
+}
+
+/* DESKTOP & TABLET WORKSPACE (>= 768px): Multi-column data-dense ERP scaling */
+@media screen and (min-width: 768px) {
+  .hv-workspace-content .text-\[9px\],
+  .hv-workspace-content .text-\[10px\] {
+    font-size: calc(0.7rem * var(--hv-scale, 1));
+    line-height: 1.35;
+  }
+
+  .hv-workspace-content .text-\[10\.5px\],
+  .hv-workspace-content .text-\[11px\] {
+    font-size: calc(0.75rem * var(--hv-scale, 1));
+    line-height: 1.38;
+  }
+
+  .hv-workspace-content .text-xs {
+    font-size: calc(0.8125rem * var(--hv-scale, 1));
+    line-height: 1.4;
+  }
+
+  .hv-workspace-content .text-sm {
+    font-size: calc(0.9rem * var(--hv-scale, 1));
+    line-height: 1.45;
+  }
+
+  .hv-workspace-content .text-base {
+    font-size: calc(1rem * var(--hv-scale, 1));
+    line-height: 1.5;
+  }
+
+  .hv-workspace-content .text-lg {
+    font-size: calc(1.14rem * var(--hv-scale, 1));
+    line-height: 1.45;
+  }
+
+  .hv-workspace-content .text-xl {
+    font-size: calc(1.26rem * var(--hv-scale, 1));
+    line-height: 1.38;
+  }
+
+  .hv-workspace-content .text-2xl {
+    font-size: calc(1.5rem * var(--hv-scale, 1));
+    line-height: 1.3;
+  }
+
+  .hv-workspace-content input:not([type="checkbox"]):not([type="radio"]):not(#printable-invoice *):not(.a4-sheet-paper *),
+  .hv-workspace-content select:not(#printable-invoice *):not(.a4-sheet-paper *),
+  .hv-workspace-content textarea:not(#printable-invoice *):not(.a4-sheet-paper *) {
+    font-size: calc(0.88rem * var(--hv-scale, 1)) !important;
+  }
+
+  /* Expand narrow centered containers in non-dashboard modules on desktop */
+  .comfortable-erp-view .max-w-7xl,
+  .comfortable-erp-view .max-w-6xl,
+  .comfortable-erp-view .max-w-5xl {
+    max-width: 100% !important;
+  }
+
+  .comfortable-erp-view .text-\[9px\],
+  .comfortable-erp-view .text-\[10px\] {
+    font-size: calc(0.74rem * var(--hv-scale, 1)) !important;
+    line-height: 1.35 !important;
+  }
+
+  .comfortable-erp-view .text-\[10\.5px\],
+  .comfortable-erp-view .text-\[11px\] {
+    font-size: calc(0.8rem * var(--hv-scale, 1)) !important;
+    line-height: 1.38 !important;
+  }
+
+  .comfortable-erp-view .text-xs {
+    font-size: calc(0.85rem * var(--hv-scale, 1)) !important;
+    line-height: 1.42 !important;
+  }
+
+  .comfortable-erp-view .text-sm {
+    font-size: calc(0.9375rem * var(--hv-scale, 1)) !important;
+    line-height: 1.48 !important;
+  }
+
+  .comfortable-erp-view .text-base {
+    font-size: calc(1.05rem * var(--hv-scale, 1)) !important;
+    line-height: 1.5 !important;
+  }
+
+  .comfortable-erp-view .text-lg {
+    font-size: calc(1.2rem * var(--hv-scale, 1)) !important;
+    line-height: 1.45 !important;
+  }
+
+  .comfortable-erp-view table th {
+    font-size: calc(0.8rem * var(--hv-scale, 1)) !important;
+    line-height: 1.3 !important;
+    letter-spacing: 0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .comfortable-erp-view table td {
+    font-size: calc(0.89rem * var(--hv-scale, 1)) !important;
+    line-height: 1.42 !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Compact Desktop Density Preset */
+  .hv-desktop-density-compact .comfortable-erp-view table th,
+  .hv-desktop-density-compact .comfortable-erp-view table td {
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    font-size: calc(0.82rem * var(--hv-scale, 1)) !important;
+  }
+
+  /* Modal expansion for desktop workspaces */
+  .fixed.inset-0 > div.max-w-md:not(.print-preview-dialog) {
+    max-width: 36rem !important;
+  }
+  .fixed.inset-0 > div.max-w-lg:not(.print-preview-dialog) {
+    max-width: 46rem !important;
+  }
+  .fixed.inset-0 > div.max-w-xl:not(.print-preview-dialog) {
+    max-width: 56rem !important;
+  }
+  .fixed.inset-0 > div.max-w-2xl:not(.print-preview-dialog) {
+    max-width: 66rem !important;
+  }
+  .fixed.inset-0 > div.max-w-3xl:not(.print-preview-dialog) {
+    max-width: 76rem !important;
+  }
+  .fixed.inset-0 > div.max-w-4xl:not(.print-preview-dialog) {
+    max-width: 92vw !important;
+  }
+  .fixed.inset-0 > div.max-w-5xl:not(.print-preview-dialog) {
+    max-width: 95vw !important;
+  }
+  .fixed.inset-0 > div.max-w-6xl:not(.print-preview-dialog) {
+    max-width: 97vw !important;
+  }
+  .fixed.inset-0 > div.max-h-\[90vh\]:not(.print-preview-dialog),
+  .fixed.inset-0 > div.max-h-\[92vh\]:not(.print-preview-dialog) {
+    max-height: 95vh !important;
+  }
+
+  /* Desktop modal font readability */
   .fixed.inset-0:not(:has(.print-preview-dialog)) .text-\[10px\]:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *) {
-    font-size: 0.8rem !important;
+    font-size: 0.78rem !important;
     line-height: 1.3 !important;
   }
 
   .fixed.inset-0:not(:has(.print-preview-dialog)) .text-\[11px\]:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *) {
-    font-size: 0.875rem !important;
+    font-size: 0.85rem !important;
     line-height: 1.38 !important;
   }
 
   .fixed.inset-0:not(:has(.print-preview-dialog)) .text-xs:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *) {
-    font-size: 0.9375rem !important;
-    line-height: 1.45 !important;
+    font-size: 0.9rem !important;
+    line-height: 1.42 !important;
   }
 
   .fixed.inset-0:not(:has(.print-preview-dialog)) .text-sm:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *) {
-    font-size: 1.03125rem !important;
-    line-height: 1.5 !important;
+    font-size: 0.98rem !important;
+    line-height: 1.48 !important;
   }
 
   .fixed.inset-0:not(:has(.print-preview-dialog)) input:not([type="checkbox"]):not([type="radio"]):not(#printable-invoice *):not(.a4-sheet-paper *),
   .fixed.inset-0:not(:has(.print-preview-dialog)) select:not(#printable-invoice *):not(.a4-sheet-paper *),
   .fixed.inset-0:not(:has(.print-preview-dialog)) textarea:not(#printable-invoice *):not(.a4-sheet-paper *) {
-    font-size: 0.9375rem !important;
+    font-size: 0.9rem !important;
   }
 
   .fixed.inset-0:not(:has(.print-preview-dialog)) table th:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *),
   .fixed.inset-0:not(:has(.print-preview-dialog)) table td:not(#printable-invoice *):not(#printable-purchase-bill *):not(#printable-voucher *):not(#salary-slip-document *):not(#printable-financial-statement *):not(#printable-brs-report *):not(.a4-sheet-paper *) {
-    font-size: 0.925rem !important;
+    font-size: 0.9rem !important;
     line-height: 1.4 !important;
     font-variant-numeric: tabular-nums;
   }
