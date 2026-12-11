@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isSuperAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.email == 'shailendrabanwar@gmail.com' ||
+         (request.auth.token.firebase != null && request.auth.token.firebase.identities != null &&
+          (request.auth.token.firebase.identities['email'] != null && request.auth.token.firebase.identities['email'][0] == 'shailendrabanwar@gmail.com')));
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // 1. Admin Vault (Strictly Super Admin Only)
+    match /admin_vault/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // 2. Users Collection
+    match /users/{userId} {
+      allow read, write: if isAuthenticated() && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+    }
+
+    // 3. Licenses Collection
+    match /licenses/{licenseId} {
+      allow read, write: if isAuthenticated() && 
+        (resource == null || resource.data.ownerUid == request.auth.uid || request.auth.token.email == 'shailendrabanwar@gmail.com' || isSuperAdmin());
+      allow create: if isAuthenticated();
+      allow list: if isAuthenticated();
+    }
+
+    // 4. Companies & Subcollections (members, dataShards)
+    match /companies/{companyId} {
+      allow read, write, create, update: if isAuthenticated();
+      
+      match /members/{memberId} {
+        allow read, write, create, update: if isAuthenticated();
+      }
+      
+      match /dataShards/{shardId} {
+        allow read, write, create, update: if isAuthenticated();
+      }
+    }
+
+    // 5. Device Transfer Requests
+    match /deviceTransferRequests/{requestId} {
+      allow read, write, create, update: if isAuthenticated();
+    }
+
+    // 6. Orders
+    match /orders/{orderId} {
+      allow read, write, create, update: if isAuthenticated();
+    }
+
+    // 7. Support Tickets
+    match /supportTickets/{ticketId} {
+      allow read, write, create, update: if isAuthenticated();
+    }
+
+    // 8. Site Settings
+    match /siteSettings/{settingId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // 9. Admin Notifications
+    match /admin_notifications/{notifId} {
+      allow read, write, create, update: if isAuthenticated();
+    }
+
+    // 10. Verified Leads & Website Leads
+    match /verifiedLeads/{leadId} {
+      allow read, write, create: if true;
+    }
+    match /website_leads/{leadId} {
+      allow read, write, create: if true;
+    }
+
+    // 11. Test Connection
+    match /test/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
