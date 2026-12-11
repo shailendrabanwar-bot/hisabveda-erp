@@ -52,6 +52,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
+import { PWAInstallButton } from '../Common/PWAInstallButton';
 import { formatCurrency } from '../../utils/storage';
 import {
   DEFAULT_WINDOWS_INSTALLER_URL,
@@ -706,6 +707,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
           {/* Zone 3: Customer Login & Primary App CTA */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
+            <PWAInstallButton variant="header-compact" isHindi={isHindi} />
             <button
               type="button"
               onClick={onOpenCustomerPortal || onLaunchDemo}

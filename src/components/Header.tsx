@@ -46,6 +46,7 @@ import {
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
 import { TrialStatus } from '../utils/license';
 import { SnaLogo } from './SnaLogo';
+import { PWAInstallButton } from './Common/PWAInstallButton';
 import { formatCurrency, isElectronDesktopRuntime } from '../utils/storage';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
 import {
@@ -930,6 +931,14 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Clean Non-Cramped Mobile Actions */}
         <div className="flex items-center gap-1 shrink-0">
+          {!isDesktopApp && (
+            <PWAInstallButton
+              variant="header-compact"
+              isHindi={isHindi}
+              onOpenFullSetup={onOpenMobileModal}
+            />
+          )}
+
           {!isCaAuditorMode && trialStatus && !trialStatus.isLicensed && (
             <button
               type="button"
@@ -2106,6 +2115,15 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
+                  {!isDesktopApp && (
+                    <PWAInstallButton
+                      variant="menu-item"
+                      isHindi={isHindi}
+                      onBeforeAction={() => setShowMoreMenu(false)}
+                      onOpenFullSetup={onOpenMobileModal}
+                    />
+                  )}
+
                   {onOpenMobileModal && !isDesktopApp && (
                     <button
                       type="button"
@@ -2117,7 +2135,7 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <span className="flex items-center gap-2">
                         <Smartphone className="w-4 h-4" />
-                        <span>{isHindi ? '🖥️📱 डेस्कटॉप व मोबाइल ऐप इंस्टॉल (Logo Shortcut)' : 'Install App (Desktop Shortcut & Mobile)'}</span>
+                        <span>{isHindi ? '🖥️📱 डेस्कटॉप व मोबाइल ऐप इंस्टॉल (Logo Shortcut)' : 'Desktop Shortcut, QR & APK Setup'}</span>
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>

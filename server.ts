@@ -1522,6 +1522,7 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
       req.path === '/sw.js' ||
       req.path === '/dev-sw.js' ||
       req.path === '/registerSW.js' ||
+      req.path === '/manifest.json' ||
       req.path === '/manifest.webmanifest'
     ) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

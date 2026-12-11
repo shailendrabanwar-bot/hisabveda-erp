@@ -43,17 +43,16 @@ export async function registerPwaUpdaterServiceWorker(
   const isProd = Boolean((import.meta as any)?.env?.PROD);
   if (!isProd) {
     try {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      const existingReg = await navigator.serviceWorker.getRegistration();
+      return existingReg || null;
     } catch {
-      // ignore in dev
+      return null;
     }
-    return null;
   }
 
   try {
-    const registration = await navigator.serviceWorker.register('./sw.js', {
-      scope: './',
+    const registration = await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
       updateViaCache: 'none',
     });
 

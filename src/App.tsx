@@ -101,6 +101,8 @@ import type { ConfigureSection } from './components/Settings/ConfigureSettingsMo
 import type { DesktopUpdateState } from './components/Settings/SoftwareUpdateModal';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { AppUpdateBanner } from './components/Common/AppUpdateBanner';
+import { PWAInstallButton } from './components/Common/PWAInstallButton';
+import { OfflineIndicator } from './components/Common/OfflineIndicator';
 
 // Queue & retry dynamic imports to prevent Cloud Run / dev-proxy burst throttling
 // and automatically recover from transient "Failed to fetch dynamically imported module" errors.
@@ -520,6 +522,17 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    const themeColorMap: Record<AppTheme, string> = {
+      slate: '#0f172a',
+      navy: '#0b1120',
+      emerald: '#062c22',
+      purple: '#1e1035',
+      light: '#ffffff',
+    };
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', themeColorMap[theme] || '#0f172a');
+    }
   }, [theme]);
 
   // Keep root document unscaled so Top Header Bar & Left Sidebar stay locked at 100%
@@ -5442,13 +5455,16 @@ export default function App() {
     ) : null;
 
   const renderPwaUpdateBanner = () => (
-    <AppUpdateBanner
-      visible={pwaUpdater.showBanner}
-      latestVersion={pwaUpdater.latestVersion}
-      isUpdating={pwaUpdater.isUpdating}
-      onUpdateNow={() => void pwaUpdater.applyUpdateNow()}
-      onDismiss={pwaUpdater.dismissUpdate}
-    />
+    <>
+      <AppUpdateBanner
+        visible={pwaUpdater.showBanner}
+        latestVersion={pwaUpdater.latestVersion}
+        isUpdating={pwaUpdater.isUpdating}
+        onUpdateNow={() => void pwaUpdater.applyUpdateNow()}
+        onDismiss={pwaUpdater.dismissUpdate}
+      />
+      <OfflineIndicator isHindi={isHindi} />
+    </>
   );
 
   const renderCaAuditorFileModal = () =>
@@ -6039,15 +6055,6 @@ export default function App() {
         onSelectParty={() => navigateToTab('parties')}
         onSelectAccount={(accId) => navigateToTab('ledger', accId)}
         onOpenMobileModal={() => {
-          if (!editionEntitlements.allowMultiCounterSync) {
-            showErrorToast(
-              isHindi
-                ? 'मल्टी-काउंटर LAN / मोबाइल सिंक के लिए Business Pro Edition या CA & Enterprise Suite आवश्यक है।'
-                : 'Multi-Counter LAN / Mobile Sync requires Business Pro Edition or CA & Enterprise Suite.'
-            );
-            setShowLicenseModal(true);
-            return;
-          }
           setShowMobileModal(true);
         }}
         onOpenUserManual={() => setShowUserManualModal(true)}
@@ -6067,6 +6074,14 @@ export default function App() {
         onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
         onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
       />
+
+      {!isDesktopRuntime && !isCaAuditorMode && (
+        <PWAInstallButton
+          variant="banner"
+          isHindi={isHindi}
+          onOpenFullSetup={() => setShowMobileModal(true)}
+        />
+      )}
 
       {/* GitHub Releases Auto-Update Notification Banner */}
       {desktopUpdateState.available && !dismissedUpdateBanner && (

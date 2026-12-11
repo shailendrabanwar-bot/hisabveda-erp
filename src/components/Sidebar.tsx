@@ -30,6 +30,7 @@ import {
   PanelLeftOpen
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
+import { PWAInstallButton } from './Common/PWAInstallButton';
 import { BusinessType, UserRole } from '../types';
 import { canAccessTab, normalizeUserRole, ROLE_METADATA } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
@@ -528,6 +529,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Drawer Footer */}
           <div className="hv-sidebar-card p-3.5 border-t text-xs text-center shrink-0 space-y-2 overflow-hidden">
+            <PWAInstallButton
+              variant="menu-item"
+              darkSurface={true}
+              isHindi={isHindi}
+              onBeforeAction={() => setMenuOpen(false)}
+            />
             {onOpenWebsite && (
               <button
                 type="button"

@@ -19,7 +19,7 @@ export default defineConfig(() => {
   const builtAtIso = new Date(Number(buildTimestamp) || Date.now()).toISOString();
 
   return {
-    base: './',
+    base: isElectronBuild ? './' : '/',
     define: {
       __HISABVEDA_DESKTOP_BUILD__: JSON.stringify(isElectronBuild),
       __HISABVEDA_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
@@ -86,7 +86,11 @@ export default defineConfig(() => {
             VitePWA({
               injectRegister: 'auto',
               registerType: 'autoUpdate',
+              manifestFilename: 'manifest.json',
               includeAssets: [
+                'favicon.ico',
+                'apple-touch-icon.png',
+                'icon.svg',
                 'hv-icon.ico',
                 'hv-apple-touch-180.png',
                 'hv-app-192.png',
@@ -95,31 +99,32 @@ export default defineConfig(() => {
                 'assets/aistudio/HISAB_VEDA_ERP_accounting_logo_58b6a0fc.png',
               ],
               manifest: {
-                id: './',
-                name: 'Hisabveda ERP Software',
-                short_name: 'Hisabveda',
-                description: 'Hisabveda ERP - Indian GST billing, inventory management, e-Way bills, banking and accounts.',
+                id: '/',
+                name: 'HisabVeda ERP',
+                short_name: 'HisabVeda',
+                description: 'Smart Indian GST accounting, billing, e-invoicing, inventory, and financial accounts ERP.',
                 theme_color: '#0f172a',
-                background_color: '#ffffff',
+                background_color: '#0f172a',
                 display: 'standalone',
                 orientation: 'any',
-                start_url: './',
-                scope: './',
+                start_url: '/',
+                scope: '/',
+                categories: ['business', 'finance', 'productivity'],
                 icons: [
                   {
-                    src: './hv-app-192.png',
+                    src: '/pwa-192x192.png',
                     sizes: '192x192',
                     type: 'image/png',
                     purpose: 'any',
                   },
                   {
-                    src: './hv-app-512.png',
+                    src: '/pwa-512x512.png',
                     sizes: '512x512',
                     type: 'image/png',
                     purpose: 'any',
                   },
                   {
-                    src: './hv-app-maskable-512.png',
+                    src: '/pwa-maskable-512x512.png',
                     sizes: '512x512',
                     type: 'image/png',
                     purpose: 'maskable',
@@ -130,7 +135,7 @@ export default defineConfig(() => {
                 skipWaiting: true,
                 clientsClaim: true,
                 cleanupOutdatedCaches: true,
-                globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
+                globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
                 globIgnores: ['**/version.json', '**/robots.txt', '**/sitemap.xml'],
                 maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
                 navigateFallbackDenylist: [/^\/api\//, /\/version\.json$/, /\/robots\.txt$/, /\/sitemap\.xml$/],
@@ -139,10 +144,39 @@ export default defineConfig(() => {
                     urlPattern: /\/version\.json/i,
                     handler: 'NetworkOnly',
                   },
+                  {
+                    urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'google-fonts-cache',
+                      expiration: {
+                        maxEntries: 10,
+                        maxAgeSeconds: 60 * 60 * 24 * 365,
+                      },
+                      cacheableResponse: {
+                        statuses: [0, 200],
+                      },
+                    },
+                  },
+                  {
+                    urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'gstatic-fonts-cache',
+                      expiration: {
+                        maxEntries: 10,
+                        maxAgeSeconds: 60 * 60 * 24 * 365,
+                      },
+                      cacheableResponse: {
+                        statuses: [0, 200],
+                      },
+                    },
+                  },
                 ],
               },
               devOptions: {
-                enabled: false,
+                enabled: true,
+                type: 'module',
               },
             }),
           ]
