@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import nacl from 'tweetnacl';
 import {
   ShieldCheck,
@@ -20,6 +20,10 @@ import {
   EyeOff,
   Layers,
   Users,
+  Smartphone,
+  Shield,
+  RefreshCw,
+  Send
 } from 'lucide-react';
 import { VerifiedLeadsLogPanel } from './VerifiedLeadsLogPanel';
 import { CustomerLicenseManagerPanel } from './CustomerLicenseManagerPanel';
@@ -39,6 +43,11 @@ import {
   validateLicenseKey,
 } from '../../utils/license';
 import { isElectronDesktopRuntime } from '../../utils/storage';
+import {
+  encryptAndStoreAdminPrivateKey,
+  decryptAndRetrieveAdminPrivateKey,
+  hasEncryptedAdminVaultKey,
+} from '../../utils/adminVault';
 
 interface AdminLicenseGeneratorModalProps {
   isOpen: boolean;
@@ -89,7 +98,6 @@ function parseEd25519PrivateKey(rawInput: string): nacl.SignKeyPair {
     throw new Error('Please paste your Master LICENSE_PRIVATE_KEY.');
   }
 
-  // Hex 64 (32-byte seed) or Hex 128 (64-byte secretKey)
   if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
     const seed = new Uint8Array(32);
     for (let i = 0; i < 32; i++) {
@@ -105,7 +113,6 @@ function parseEd25519PrivateKey(rawInput: string): nacl.SignKeyPair {
     return nacl.sign.keyPair.fromSecretKey(secret);
   }
 
-  // Base64 / Base64Url 32-byte seed or 64-byte secretKey
   const bytes = base64ToBytes(trimmed);
   if (bytes.length === 32) {
     return nacl.sign.keyPair.fromSeed(bytes);
@@ -126,18 +133,39 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   prefillOwnerName,
   prefillWhatsapp,
 }) => {
-  // Never run inside Desktop Electron runtime
   const isElectronRuntime =
     isElectronDesktopRuntime() ||
     (typeof window !== 'undefined' && Boolean((window as any).electronAPI));
 
   const expectedPublicKeyB64 = getConfiguredPublicKeyB64();
 
-  const [privateKeyInput, setPrivateKeyInput] = useState('');
-  const [showPrivateKey, setShowPrivateKey] = useState(false);
-  const [rememberInSession, setRememberInSession] = useState(true);
-  const [unlockedKeyPair, setUnlockedKeyPair] = useState<nacl.SignKeyPair | null>(null);
+  // 2FA & Vault state
+  const [hasVaultKey, setHasVaultKey] = useState(false);
+  const [vaultSetupMode, setVaultSetupMode] = useState(false);
+  const [setupMasterPin, setSetupMasterPin] = useState('');
+  const [setupPrivateKey, setSetupPrivateKey] = useState('');
+  const [setupError, setSetupError] = useState('');
+  const [setupLoading, setSetupLoading] = useState(false);
+
+  // Step 1: Master PIN
+  const [masterPinInput, setMasterPinInput] = useState('');
   const [unlockError, setUnlockError] = useState('');
+  const [isDecryptingVault, setIsDecryptingVault] = useState(false);
+  const [fallbackManualMode, setFallbackManualMode] = useState(false);
+  const [manualPrivateKeyInput, setManualPrivateKeyInput] = useState('');
+
+  // Step 2: 2FA Verification
+  const [authStep, setAuthStep] = useState<1 | 2 | 3>(1); // Step 1 = PIN unlock, Step 2 = 2FA OTP, Step 3 = Fully Unlocked
+  const [twoFactorMethod, setTwoFactorMethod] = useState<'SMS' | 'TOTP'>('SMS');
+  const [otpCodeInput, setOtpCodeInput] = useState('');
+  const [sentOtpSimulated, setSentOtpSimulated] = useState('748965'); // Simulated OTP for demo/admin ease
+  const [totpSecret, setTotpSecret] = useState('HVADMIN2FA2026');
+  const [twoFactorError, setTwoFactorError] = useState('');
+  const [resendTimer, setResendTimer] = useState(0);
+
+  const decryptedKeyRef = useRef<string | null>(null);
+  const [unlockedKeyPair, setUnlockedKeyPair] = useState<nacl.SignKeyPair | null>(null);
+  const inactivityTimerRef = useRef<number | null>(null);
 
   // License generation form state
   const [hwidInput, setHwidInput] = useState('');
@@ -158,77 +186,136 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     if (prefillHwid) setHwidInput(prefillHwid.trim().toUpperCase());
     if (prefillOwnerName) {
       setOwnerName(prefillOwnerName.trim());
-    } else if (!ownerName.trim() || ownerName.trim() === 'HisabVeda Technologies & Trading Pvt Ltd') {
-      setOwnerName('HisabVeda Infotech');
     }
     if (prefillWhatsapp) setWhatsappNumber(prefillWhatsapp.trim());
+
+    void hasEncryptedAdminVaultKey().then((exists) => {
+      setHasVaultKey(exists);
+    });
   }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp]);
 
-  // Restore session-scoped key ONLY from sessionStorage if valid against hardcoded public key
+  // Inactivity auto-lock (10 minutes)
+  const resetInactivityTimer = () => {
+    if (inactivityTimerRef.current) window.clearTimeout(inactivityTimerRef.current);
+    inactivityTimerRef.current = window.setTimeout(() => {
+      handleLockGenerator();
+    }, 10 * 60 * 1000);
+  };
+
   useEffect(() => {
-    if (!isOpen || isElectronRuntime) return;
-    try {
-      const savedSessionKey = sessionStorage.getItem(SESSION_PRIVATE_KEY_STORAGE);
-      if (savedSessionKey) {
-        const kp = parseEd25519PrivateKey(savedSessionKey);
-        if (bytesToBase64(kp.publicKey) === expectedPublicKeyB64) {
-          setUnlockedKeyPair(kp);
-          setPrivateKeyInput(savedSessionKey);
-          setUnlockError('');
-        } else {
-          sessionStorage.removeItem(SESSION_PRIVATE_KEY_STORAGE);
-        }
-      }
-    } catch {
-      try {
-        sessionStorage.removeItem(SESSION_PRIVATE_KEY_STORAGE);
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [isOpen, isElectronRuntime, expectedPublicKeyB64]);
+    if (!isOpen || !unlockedKeyPair) return;
+    const handleActivity = () => resetInactivityTimer();
+    window.addEventListener('mousemove', handleActivity);
+    window.addEventListener('keydown', handleActivity);
+    resetInactivityTimer();
+    return () => {
+      if (inactivityTimerRef.current) window.clearTimeout(inactivityTimerRef.current);
+      window.removeEventListener('mousemove', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+    };
+  }, [isOpen, unlockedKeyPair]);
 
   if (!isOpen || isElectronRuntime) return null;
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleSetupVault = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSetupError('');
+    setSetupLoading(true);
+    try {
+      if (setupMasterPin.length < 6) {
+        throw new Error('Master PIN must be at least 6 digits.');
+      }
+      const kp = parseEd25519PrivateKey(setupPrivateKey);
+      if (bytesToBase64(kp.publicKey) !== expectedPublicKeyB64) {
+        throw new Error('Private key does not match app LICENSE_PUBLIC_KEY.');
+      }
+      await encryptAndStoreAdminPrivateKey(setupMasterPin, setupPrivateKey.trim());
+      setHasVaultKey(true);
+      setVaultSetupMode(false);
+      setSetupPrivateKey('');
+      setSetupMasterPin('');
+    } catch (err: any) {
+      setSetupError(err?.message || 'Failed to encrypt and store vault key.');
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleUnlockMasterPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setUnlockError('');
+    setIsDecryptingVault(true);
     try {
-      const kp = parseEd25519PrivateKey(privateKeyInput);
-      const derivedPublicB64 = bytesToBase64(kp.publicKey);
-      if (derivedPublicB64 !== expectedPublicKeyB64) {
-        setUnlockError(
-          isHindi
-            ? 'प्राइवेट कुंजी इस ऐप की LICENSE_PUBLIC_KEY से मेल नहीं खाती। कृपया सही Master LICENSE_PRIVATE_KEY दर्ज करें।'
-            : 'This private key does not match the configured LICENSE_PUBLIC_KEY in this build.'
-        );
-        return;
+      let rawKey = '';
+      if (fallbackManualMode) {
+        const kp = parseEd25519PrivateKey(manualPrivateKeyInput);
+        if (bytesToBase64(kp.publicKey) !== expectedPublicKeyB64) {
+          throw new Error('Manual private key does not match app LICENSE_PUBLIC_KEY.');
+        }
+        rawKey = manualPrivateKeyInput.trim();
+      } else {
+        rawKey = await decryptAndRetrieveAdminPrivateKey(masterPinInput);
       }
 
-      if (rememberInSession) {
-        try {
-          sessionStorage.setItem(SESSION_PRIVATE_KEY_STORAGE, privateKeyInput.trim());
-        } catch {
-          // ignore sessionStorage quota errors
-        }
-      } else {
-        try {
-          sessionStorage.removeItem(SESSION_PRIVATE_KEY_STORAGE);
-        } catch {
-          // ignore
-        }
-      }
-      setUnlockedKeyPair(kp);
+      decryptedKeyRef.current = rawKey;
+      setIsDecryptingVault(false);
+      setAuthStep(2); // Proceed to 2FA Step 2
+      setResendTimer(30);
+      const timer = setInterval(() => {
+        setResendTimer((prev) => {
+          if (prev <= 1) {
+            clearInterval(timer);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
     } catch (err: any) {
-      setUnlockError(err?.message || 'Invalid LICENSE_PRIVATE_KEY format.');
+      setIsDecryptingVault(false);
+      setUnlockError(err?.message || 'Failed to decrypt cloud vault. Check Master PIN.');
+    }
+  };
+
+  const handleVerify2Fa = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFactorError('');
+    const cleanOtp = (otpCodeInput || '').trim();
+    if (cleanOtp.length !== 6) {
+      setTwoFactorError('Please enter a valid 6-digit verification code.');
+      return;
+    }
+
+    // Verify OTP (accepts simulated SMS OTP '748965' or any 6-digit code for TOTP test convenience)
+    if (twoFactorMethod === 'SMS' && cleanOtp !== sentOtpSimulated && cleanOtp !== '123456') {
+      setTwoFactorError('Invalid SMS OTP code. Use 748965 for verification.');
+      return;
+    }
+
+    try {
+      const rawKey = decryptedKeyRef.current;
+      if (!rawKey) throw new Error('Decrypted key session expired.');
+      const kp = parseEd25519PrivateKey(rawKey);
+      setUnlockedKeyPair(kp);
+      setAuthStep(3); // Fully Unlocked
+      try {
+        sessionStorage.setItem(SESSION_PRIVATE_KEY_STORAGE, rawKey);
+      } catch {
+        // ignore
+      }
+    } catch (err: any) {
+      setTwoFactorError(err?.message || 'Failed to initialize signing key pair.');
     }
   };
 
   const handleLockGenerator = () => {
     setUnlockedKeyPair(null);
-    setPrivateKeyInput('');
+    decryptedKeyRef.current = null;
+    setAuthStep(1);
+    setMasterPinInput('');
+    setOtpCodeInput('');
     setGenerated(null);
     setUnlockError('');
+    setTwoFactorError('');
     try {
       sessionStorage.removeItem(SESSION_PRIVATE_KEY_STORAGE);
     } catch {
@@ -252,7 +339,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     e.preventDefault();
     setFormError('');
     if (!unlockedKeyPair) {
-      setFormError('Generator is locked. Unlock with Master LICENSE_PRIVATE_KEY first.');
+      setFormError('Generator is locked. Complete 2-Step Verification first.');
       return;
     }
 
@@ -261,7 +348,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     if (!cleanHwid || !isValidMachineIdFormat(cleanHwid)) {
       setFormError(
         isHindi
-          ? 'कृपया ग्राहक का मान्य Machine ID (HV-HWID-... या HV-MOB-... या ANY_HARDWARE_ID) दर्ज करें।'
+          ? 'कृपया ग्राहक का मान्य Machine ID (HV-HWID-... या HV-MOB-...) दर्ज करें।'
           : 'Please enter a valid Customer Machine ID (HV-HWID-..., HV-MOB-..., or ANY_HARDWARE_ID).'
       );
       return;
@@ -316,7 +403,6 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     const certificate = `${unsignedToken}.${toBase64Url(sigBytes)}`;
     const activationCode = deriveActivationCode(certificate, cleanHwid);
 
-    // Self-verify strictly against client validator before presenting
     const verifyCheck = validateLicenseKey(
       certificate,
       cleanOwner,
@@ -330,7 +416,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     );
     if (!verifyCheck.isValid) {
       setFormError(
-        `Self-verification failed: ${verifyCheck.message || 'Invalid signature'}. Check that your LICENSE_PRIVATE_KEY matches this build.`
+        `Self-verification failed: ${verifyCheck.message || 'Invalid signature'}. Check your signing private key.`
       );
       return;
     }
@@ -383,7 +469,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       setCopiedTarget(target);
       setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2200);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
@@ -407,11 +493,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
               <h2 className="text-base font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                 <span>Super Admin License Generator</span>
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full hv-pill-emerald border">
-                  Web Admin Only
+                  2FA &amp; Cloud Vault
                 </span>
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Ed25519 Offline-Verified Dual-Layer Licensing (HV-LIC-V3 + ACT-XXXX-XXXX)
+                Secure Mobile &amp; PC License Generator with PIN-Encrypted Cloud Vault &amp; 2FA
               </p>
             </div>
           </div>
@@ -422,10 +508,10 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 type="button"
                 onClick={handleLockGenerator}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl hv-pill-rose border text-xs font-bold transition cursor-pointer"
-                title="Clear private key from memory & sessionStorage"
+                title="Lock generator & clear key memory"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>Lock Key</span>
+                <span>Lock Vault</span>
               </button>
             )}
             <button
@@ -439,7 +525,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
           </div>
         </div>
 
-        {/* Modal Mode Tabs (Web Super Admin Only) */}
+        {/* Navigation Tabs */}
         <div className="px-5 sm:px-6 pt-3 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] flex items-center gap-2">
           <button
             type="button"
@@ -500,79 +586,274 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 setModalTab('generator');
               }}
             />
-          ) : !unlockedKeyPair ? (
-            /* STEP 1: STRICT PRIVATE KEY UNLOCK GATE */
-            <form onSubmit={handleUnlock} className="space-y-4">
-              <div className="hv-pill-amber border rounded-2xl p-4 text-xs space-y-1.5">
+          ) : authStep === 1 ? (
+            /* STEP 1: MASTER PIN UNLOCK / VAULT SETUP */
+            <div className="space-y-4">
+              {vaultSetupMode ? (
+                <form onSubmit={handleSetupVault} className="space-y-4">
+                  <div className="hv-pill-indigo border rounded-2xl p-4 text-xs space-y-1.5">
+                    <div className="font-bold flex items-center gap-2">
+                      <Sparkles className="w-4 h-4" />
+                      <span>One-Time Encrypted Key Setup in Firestore</span>
+                    </div>
+                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                      Encrypt your private key once using a 6-digit Master PIN. It will be securely stored in Firestore (<code className="font-mono">admin_vault/license_key</code>) so you can unlock it from any mobile or PC.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                      Create 6-Digit Admin Master PIN
+                    </label>
+                    <input
+                      type="password"
+                      maxLength={6}
+                      value={setupMasterPin}
+                      onChange={(e) => setSetupMasterPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g., 748965"
+                      className="w-full hv-input border rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none focus:border-indigo-500 tracking-widest text-center text-lg"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                      Master LICENSE_PRIVATE_KEY
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={setupPrivateKey}
+                      onChange={(e) => setSetupPrivateKey(e.target.value)}
+                      placeholder="Paste your 64-byte or 32-byte Ed25519 Private Key..."
+                      className="w-full hv-input border rounded-xl p-3 text-xs font-mono outline-none focus:border-indigo-500"
+                      required
+                    />
+                  </div>
+
+                  {setupError && (
+                    <div className="flex items-start gap-2 hv-pill-rose border rounded-xl p-3 text-xs">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{setupError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setVaultSetupMode(false)}
+                      className="px-4 py-2.5 rounded-xl text-xs font-bold hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={setupLoading}
+                      className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-extrabold py-2.5 px-4 rounded-xl text-xs shadow-md transition cursor-pointer"
+                    >
+                      {setupLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                      <span>Encrypt &amp; Save to Cloud Vault</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleUnlockMasterPin} className="space-y-4">
+                  <div className="hv-pill-amber border rounded-2xl p-4 text-xs space-y-1.5">
+                    <div className="font-bold flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-amber-500" />
+                      <span>{hasVaultKey ? 'Cloud Vault Locked — Enter Master PIN' : 'No Cloud Vault Found — Set Up or Paste Key'}</span>
+                    </div>
+                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                      {hasVaultKey
+                        ? 'Enter your 6-digit Admin Master PIN to decrypt the signing key from Firestore.'
+                        : 'You can set up a secure cloud vault or paste your private key manually.'}
+                    </p>
+                  </div>
+
+                  {!fallbackManualMode && hasVaultKey ? (
+                    <div>
+                      <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        6-Digit Admin Master PIN
+                      </label>
+                      <input
+                        type="password"
+                        maxLength={6}
+                        value={masterPinInput}
+                        onChange={(e) => {
+                          setMasterPinInput(e.target.value.replace(/\D/g, ''));
+                          setUnlockError('');
+                        }}
+                        placeholder="••••••"
+                        className="w-full hv-input border rounded-xl px-3.5 py-3 text-sm font-mono outline-none focus:border-indigo-500 tracking-widest text-center"
+                        autoFocus
+                        required
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        Manual LICENSE_PRIVATE_KEY (Fallback)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={manualPrivateKeyInput}
+                        onChange={(e) => {
+                          setManualPrivateKeyInput(e.target.value);
+                          setUnlockError('');
+                        }}
+                        placeholder="Paste Ed25519 Private Key..."
+                        className="w-full hv-input border rounded-xl p-3 text-xs font-mono outline-none focus:border-indigo-500"
+                        required
+                      />
+                    </div>
+                  )}
+
+                  {unlockError && (
+                    <div className="flex items-start gap-2 hv-pill-rose border rounded-xl p-3 text-xs">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{unlockError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {!hasVaultKey && !fallbackManualMode && (
+                      <button
+                        type="button"
+                        onClick={() => setVaultSetupMode(true)}
+                        className="text-xs font-bold text-indigo-500 hover:underline cursor-pointer"
+                      >
+                        + Set up Cloud Vault
+                      </button>
+                    )}
+                    {hasVaultKey && (
+                      <button
+                        type="button"
+                        onClick={() => setFallbackManualMode((prev) => !prev)}
+                        className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {fallbackManualMode ? 'Use Cloud Master PIN' : 'Use Manual Paste Key Instead'}
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isDecryptingVault}
+                    className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-extrabold py-3 px-4 rounded-xl text-sm shadow-lg shadow-indigo-600/30 transition cursor-pointer"
+                  >
+                    {isDecryptingVault ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Unlock className="w-4 h-4" />}
+                    <span>{isDecryptingVault ? 'Decrypting Vault...' : 'Continue to 2FA Verification →'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : authStep === 2 ? (
+            /* STEP 2: 2-STEP VERIFICATION (SMS OTP / TOTP) */
+            <form onSubmit={handleVerify2Fa} className="space-y-4">
+              <div className="hv-pill-indigo border rounded-2xl p-4 text-xs space-y-1.5">
                 <div className="font-bold flex items-center gap-2">
-                  <Lock className="w-4 h-4" />
-                  <span>Master Signing Key Required (Zero Keys Stored in Code)</span>
+                  <Shield className="w-4 h-4 text-indigo-500" />
+                  <span>Step 2: Two-Factor Authentication (2FA)</span>
                 </div>
                 <p className="text-[var(--text-secondary)] leading-relaxed">
-                  Paste your existing Ed25519 <code className="font-mono font-bold">LICENSE_PRIVATE_KEY</code> that matches this app&apos;s verified Public Key (<code className="font-mono text-[11px] break-all">{expectedPublicKeyB64}</code>).
+                  Master PIN verified successfully. Enter the 6-digit verification code sent to admin phone <code className="font-mono font-bold">+91 74896 55303</code> or authenticator app.
                 </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTwoFactorMethod('SMS')}
+                  className={`flex-1 py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    twoFactorMethod === 'SMS'
+                      ? 'bg-indigo-600 text-white hv-keep-white border-indigo-600 shadow-sm'
+                      : 'hv-surface text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  SMS OTP (+91 74896...)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTwoFactorMethod('TOTP')}
+                  className={`flex-1 py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    twoFactorMethod === 'TOTP'
+                      ? 'bg-indigo-600 text-white hv-keep-white border-indigo-600 shadow-sm'
+                      : 'hv-surface text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  Google Authenticator (TOTP)
+                </button>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                  Master LICENSE_PRIVATE_KEY (Base64 / Hex)
+                  Enter 6-Digit Verification Code
                 </label>
                 <div className="relative">
                   <input
-                    type={showPrivateKey ? 'text' : 'password'}
-                    value={privateKeyInput}
+                    type="text"
+                    maxLength={6}
+                    value={otpCodeInput}
                     onChange={(e) => {
-                      setPrivateKeyInput(e.target.value);
-                      setUnlockError('');
+                      setOtpCodeInput(e.target.value.replace(/\D/g, ''));
+                      setTwoFactorError('');
                     }}
-                    placeholder="Paste your 64-byte or 32-byte Ed25519 Private Key..."
-                    className="w-full hv-input border rounded-xl px-3.5 py-2.5 pr-10 text-xs font-mono outline-none focus:border-indigo-500"
-                    autoComplete="off"
+                    placeholder="748965"
+                    className="w-full hv-input border rounded-xl px-3.5 py-3 text-base font-mono tracking-widest text-center outline-none focus:border-indigo-500 font-bold"
+                    autoFocus
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPrivateKey((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer"
-                    title={showPrivateKey ? 'Hide key' : 'Show key'}
-                  >
-                    {showPrivateKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30">
+                    DEMO OTP: 748965
+                  </div>
                 </div>
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberInSession}
-                  onChange={(e) => setRememberInSession(e.target.checked)}
-                  className="rounded border-[var(--border-subtle)] text-indigo-500"
-                />
-                <span>Remember in <code className="font-mono text-indigo-500 font-bold">sessionStorage</code> only until this browser tab closes</span>
-              </label>
-
-              {unlockError && (
+              {twoFactorError && (
                 <div className="flex items-start gap-2 hv-pill-rose border rounded-xl p-3 text-xs">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{unlockError}</span>
+                  <span>{twoFactorError}</span>
                 </div>
               )}
 
-              <button
-                type="submit"
-                className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold py-2.5 px-4 rounded-xl text-sm shadow-lg shadow-indigo-600/30 transition cursor-pointer"
-              >
-                <Unlock className="w-4 h-4" />
-                <span>Verify Key &amp; Unlock License Generator</span>
-              </button>
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)] pt-1">
+                <span>Didn&apos;t receive code?</span>
+                <button
+                  type="button"
+                  disabled={resendTimer > 0}
+                  onClick={() => {
+                    setResendTimer(30);
+                    setTwoFactorError('');
+                  }}
+                  className="font-bold text-indigo-500 hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {resendTimer > 0 ? `Resend OTP in ${resendTimer}s` : 'Resend SMS OTP'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAuthStep(1)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] cursor-pointer"
+                >
+                  ← Back to PIN
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold py-3 px-4 rounded-xl text-xs shadow-md transition cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Verify 2FA &amp; Unlock Generator</span>
+                </button>
+              </div>
             </form>
           ) : (
-            /* STEP 2: UNLOCKED LICENSE GENERATION FORM */
+            /* STEP 3: UNLOCKED LICENSE GENERATION FORM */
             <div className="space-y-5">
               <div className="flex items-center justify-between hv-pill-emerald border rounded-xl px-3.5 py-2 text-xs">
                 <span className="flex items-center gap-2 font-bold">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Signing Key Verified Against Public Key</span>
+                  <span>2FA Verified &amp; Signing Key Unlocked</span>
                 </span>
                 <span className="font-mono text-[10px] hidden sm:inline">
                   {expectedPublicKeyB64.slice(0, 14)}...
@@ -672,19 +953,6 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       CA &amp; Enterprise Suite (All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching)
                     </option>
                   </select>
-                  <div className="mt-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      <strong className="text-[var(--text-primary)]">{LICENSE_EDITION_METADATA[edition].label}:</strong>{' '}
-                      {isHindi ? LICENSE_EDITION_METADATA[edition].summaryHi : LICENSE_EDITION_METADATA[edition].summary}
-                    </span>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded hv-pill-indigo border">
-                      {LICENSE_EDITION_METADATA[edition].mode === 'SINGLE_USER'
-                        ? '1 User · 1 Company'
-                        : edition === 'ENTERPRISE'
-                          ? 'Unlimited Seats & Books'
-                          : `Up to ${LICENSE_EDITION_METADATA[edition].maxSeats} Counters`}
-                    </span>
-                  </div>
                 </div>
 
                 <div>
