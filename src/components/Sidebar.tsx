@@ -27,7 +27,8 @@ import {
   Globe2,
   ArrowUpRight,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  MessageSquareHeart
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -76,6 +77,7 @@ interface SidebarProps {
   allowPayroll?: boolean;
   businessType?: BusinessType;
   onOpenWebsite?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 interface MenuItem {
@@ -108,7 +110,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOwner = false,
   allowPayroll = true,
   businessType = 'GENERAL',
-  onOpenWebsite
+  onOpenWebsite,
+  onOpenFeedback
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -535,6 +538,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
               isHindi={isHindi}
               onBeforeAction={() => setMenuOpen(false)}
             />
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenFeedback();
+                }}
+                className="w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-xs transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <MessageSquareHeart className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="truncate">{isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}</span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              </button>
+            )}
             {onOpenWebsite && (
               <button
                 type="button"
@@ -674,6 +693,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className={`hv-sidebar-card border-t text-[11px] text-center shrink-0 space-y-1 ${desktopCollapsed ? 'p-1.5' : 'p-2.5'}`}>
             {desktopCollapsed ? (
               <div className="flex flex-col items-center gap-1.5">
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 cursor-pointer"
+                    title={isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}
+                  >
+                    <MessageSquareHeart className="w-4 h-4 text-amber-300" />
+                  </button>
+                )}
                 {onOpenFeaturesModal && (
                   <button
                     type="button"
@@ -690,6 +719,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ) : (
               <>
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-[11px] transition cursor-pointer mb-1"
+                    title={isHindi ? 'फीडबैक व समीक्षा भेजें' : 'Send Feedback & Review'}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <MessageSquareHeart className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>{isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}</span>
+                    </span>
+                    <ArrowUpRight className="w-3 h-3 text-amber-300 shrink-0" />
+                  </button>
+                )}
                 {onOpenWebsite && (
                   <button
                     type="button"

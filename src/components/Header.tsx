@@ -41,7 +41,8 @@ import {
   Keyboard,
   ToggleRight,
   Menu,
-  Lock
+  Lock,
+  MessageSquareHeart
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
 import { TrialStatus } from '../utils/license';
@@ -114,6 +115,7 @@ interface HeaderProps {
   onExitCaAuditorMode?: () => void;
   onOpenMobileMenu?: () => void;
   onOpenWebsite?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -166,7 +168,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCaClientLoader,
   onExitCaAuditorMode,
   onOpenMobileMenu,
-  onOpenWebsite
+  onOpenWebsite,
+  onOpenFeedback
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -972,6 +975,19 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* Feedback Icon Trigger on Mobile Header */}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="p-1.5 sm:p-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 rounded-xl border border-[var(--border-subtle)] cursor-pointer shrink-0"
+              title={isHindi ? 'फीडबैक व सुझाव भेजें' : 'Feedback & Review'}
+              aria-label={isHindi ? 'फीडबैक भेजें' : 'Send Feedback'}
+            >
+              <MessageSquareHeart className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Search Toggle */}
           <button
             type="button"
@@ -1587,6 +1603,19 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* 3.3c FEEDBACK & REVIEW BUTTON */}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="flex items-center gap-1 text-xs hv-pill-amber px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
+              title={isHindi ? 'फीडबैक, बग रिपोर्ट या सुझाव भेजें' : 'Share Feedback, Bug Report or Review'}
+            >
+              <MessageSquareHeart className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">{isHindi ? 'फीडबैक' : 'Feedback'}</span>
+            </button>
+          )}
+
           {/* 3.4 LANGUAGE SWITCHER */}
           <button
             onClick={onToggleHindi}
@@ -2122,6 +2151,23 @@ export const Header: React.FC<HeaderProps> = ({
                       onBeforeAction={() => setShowMoreMenu(false)}
                       onOpenFullSetup={onOpenMobileModal}
                     />
+                  )}
+
+                  {onOpenFeedback && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenFeedback();
+                        setShowMoreMenu(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                    >
+                      <span className="flex items-center gap-2">
+                        <MessageSquareHeart className="w-4 h-4 shrink-0" />
+                        <span>{isHindi ? '⭐ फीडबैक और समीक्षा भेजें' : 'Feedback & Review (WhatsApp / Email)'}</span>
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
                   )}
 
                   {onOpenMobileModal && !isDesktopApp && (

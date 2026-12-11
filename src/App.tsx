@@ -58,7 +58,7 @@ import {
   validateVoucherAccountingRules
 } from './utils/accounting';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
-import { resolveCompanyTaxProfile } from './utils/companyProfile';
+import { resolveCompanyTaxProfile, getSafeCompanyDisplayName } from './utils/companyProfile';
 import { initialSampleData } from './data/sampleData';
 import {
   ALL_FINANCIAL_YEARS,
@@ -103,6 +103,7 @@ import { useAppUpdater } from './hooks/useAppUpdater';
 import { AppUpdateBanner } from './components/Common/AppUpdateBanner';
 import { PWAInstallButton } from './components/Common/PWAInstallButton';
 import { OfflineIndicator } from './components/Common/OfflineIndicator';
+import { FeedbackModal } from './components/Common/FeedbackModal';
 
 // Queue & retry dynamic imports to prevent Cloud Run / dev-proxy burst throttling
 // and automatically recover from transient "Failed to fetch dynamically imported module" errors.
@@ -1078,6 +1079,7 @@ export default function App() {
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('connected');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Just now');
   const [showMobileModal, setShowMobileModal] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showEWayBillModal, setShowEWayBillModal] = useState(false);
   const [showAdminLicenseGenModal, setShowAdminLicenseGenModal] = useState<boolean>(() => {
@@ -1578,6 +1580,7 @@ export default function App() {
     if (showLicenseModal && !isLicenseHardLocked) { setShowLicenseModal(false); return true; }
     if (showCloudSyncModal) { setShowCloudSyncModal(false); return true; }
     if (showMobileModal) { setShowMobileModal(false); return true; }
+    if (showFeedbackModal) { setShowFeedbackModal(false); return true; }
     if (showSoftwareUpdateModal) { setShowSoftwareUpdateModal(false); return true; }
     if (showResetModal) { setShowResetModal(false); return true; }
     if (showAdminLicenseGenModal) { setShowAdminLicenseGenModal(false); return true; }
@@ -6073,6 +6076,7 @@ export default function App() {
         }
         onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
         onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
+        onOpenFeedback={() => setShowFeedbackModal(true)}
       />
 
       {!isDesktopRuntime && !isCaAuditorMode && (
@@ -6369,6 +6373,7 @@ export default function App() {
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
           }
           onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
+          onOpenFeedback={() => setShowFeedbackModal(true)}
         />
 
         {/* Main Content Area */}
@@ -7215,6 +7220,19 @@ export default function App() {
           isHindi={isHindi}
           data={fyData}
           fyLabel={activeFyRange.label}
+        />
+      )}
+
+      {/* Early-Access Feedback & Review Modal */}
+      {showFeedbackModal && (
+        <FeedbackModal
+          isOpen={true}
+          onClose={() => setShowFeedbackModal(false)}
+          isHindi={isHindi}
+          userName={activeUser?.name || sessionUser?.name}
+          userEmail={firebaseUser?.email || sessionUser?.email}
+          companyName={getSafeCompanyDisplayName(data.company, '')}
+          appVersion={getDisplayAppVersion()}
         />
       )}
 
