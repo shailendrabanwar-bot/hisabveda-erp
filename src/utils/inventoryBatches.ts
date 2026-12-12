@@ -626,7 +626,7 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
   if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED') {
     const invGodown = params.previousInvoice.godownId || fallbackGodownId;
     for (const line of params.previousInvoice.items || []) {
-      const qty = Number(line.quantity) || 0;
+      const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
       if (!qty) continue;
       const lineGodown = line.godownId || invGodown;
       addItemDelta(line.itemId, lineGodown, +qty);
@@ -640,7 +640,7 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
   if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED') {
     const invGodown = params.nextInvoice.godownId || fallbackGodownId;
     for (const line of params.nextInvoice.items || []) {
-      const qty = Number(line.quantity) || 0;
+      const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
       if (!qty) continue;
       const lineGodown = line.godownId || invGodown;
       addItemDelta(line.itemId, lineGodown, -qty);

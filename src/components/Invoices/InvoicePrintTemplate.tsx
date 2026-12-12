@@ -81,6 +81,22 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
   const copyBadge = getPrintCopyBadgeText(printConfig.printCopyLabel);
 
   const items = invoice.items || [];
+  const isMedicalMode =
+    printConfig.industryPreset === 'MEDICAL_PHARMACY' ||
+    Boolean(printConfig.enableDoctorPatientFields) ||
+    Boolean(company.drugLicenseNo) ||
+    Boolean(invoice.patientName || invoice.doctorName);
+  const hasPharmacyColumns =
+    isMedicalMode ||
+    Boolean(printConfig.enableBatchExpiry) ||
+    Boolean(taxProfile.batchGodownEnabled) ||
+    items.some((it) => Boolean(it.batchNumber || it.mfgDate || it.expiryDate || it.packSize || it.mrp));
+  const hasPatientPrescription = Boolean(
+    invoice.patientName || invoice.patientAgeGender || invoice.doctorName
+  );
+  const showHsnCol = (printConfig.showHsnTaxBreakdown || hasPharmacyColumns) && !printHeader.hideTaxColumns;
+  const showFullTaxBreakdownCols = printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns;
+  const showPharmacyGstPctOnly = !showFullTaxBreakdownCols && hasPharmacyColumns && !printHeader.hideTaxColumns;
   const hasLineDiscounts = items.some((it) => (Number(it.discountPercent) || 0) > 0);
   const lineDiscountFallback = items.reduce(
     (sum, it) =>
@@ -195,6 +211,13 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 {companyStateLabel}
               </p>
             )}
+            {(company.drugLicenseNo || company.pharmacistDetails) && (
+              <p className="text-[10px] font-semibold text-slate-700">
+                {company.drugLicenseNo ? `DL No: ${company.drugLicenseNo}` : ''}
+                {company.drugLicenseNo && company.pharmacistDetails ? ' · ' : ''}
+                {company.pharmacistDetails ? `Pharmacist: ${company.pharmacistDetails}` : ''}
+              </p>
+            )}
             {contactLineCompact && (
               <p className="text-[11px] text-slate-600">
                 {contactLineCompact}
@@ -214,6 +237,21 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
             {(taxProfile.gstEnabled || (invoice.partyGstin && invoice.partyGstin !== 'URP')) && (
               <p className="text-[11px] font-mono text-slate-800">GSTIN: {buyerGstinDisplay}</p>
             )}
+            {hasPatientPrescription && (
+              <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[10px] text-slate-800 space-y-0.5">
+                {invoice.patientName && (
+                  <p>
+                    <span className="font-semibold">Patient:</span> {invoice.patientName}
+                    {invoice.patientAgeGender ? ` (${invoice.patientAgeGender})` : ''}
+                  </p>
+                )}
+                {invoice.doctorName && (
+                  <p>
+                    <span className="font-semibold">Prescribed By:</span> {invoice.doctorName}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <table className="w-full text-left border-collapse text-[10px] border-b border-dashed border-slate-400">
@@ -230,6 +268,19 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 <tr key={item.id}>
                   <td className="py-1 pr-1 font-medium text-slate-900">
                     <div>{item.itemName}</div>
+                    {(item.packSize || item.batchNumber || item.mfgDate || item.expiryDate || item.mrp) && (
+                      <div className="text-[8.5px] font-mono text-slate-600">
+                        {[
+                          item.packSize ? item.packSize : '',
+                          item.batchNumber ? `B:${item.batchNumber}` : '',
+                          item.mfgDate ? `M:${item.mfgDate.slice(0, 7)}` : '',
+                          item.expiryDate ? `E:${item.expiryDate.slice(0, 7)}` : '',
+                          item.mrp ? `MRP:${formatCurrency(item.mrp, currency)}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
                     {item.description && (
                       <div className="text-[9px] text-slate-500">{item.description}</div>
                     )}
@@ -420,6 +471,30 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                         </span>
                       </>
                     )}
+
+                    {company.drugLicenseNo && (
+                      <>
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span>
+                          <span className={isModernTheme ? 'text-indigo-300 font-semibold' : 'text-slate-500 font-semibold'}>
+                            DL No:{' '}
+                          </span>
+                          <span className="font-mono font-bold">{company.drugLicenseNo}</span>
+                        </span>
+                      </>
+                    )}
+
+                    {company.pharmacistDetails && (
+                      <>
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span>
+                          <span className={isModernTheme ? 'text-indigo-300 font-semibold' : 'text-slate-500 font-semibold'}>
+                            Pharmacist:{' '}
+                          </span>
+                          <span className="font-semibold">{company.pharmacistDetails}</span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {contactParts.length > 0 && (
@@ -540,6 +615,36 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
             </div>
           )}
 
+          {/* 2B. Patient & Doctor Prescription Header (Medical / Pharmacy Mode) */}
+          {hasPatientPrescription && (
+            <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
+              {invoice.patientName && (
+                <div>
+                  <span className="block text-[9.5px] font-bold uppercase tracking-wider text-cyan-800">
+                    Patient Name
+                  </span>
+                  <span className="font-extrabold text-slate-900">{invoice.patientName}</span>
+                </div>
+              )}
+              {invoice.patientAgeGender && (
+                <div>
+                  <span className="block text-[9.5px] font-bold uppercase tracking-wider text-cyan-800">
+                    Age / Gender
+                  </span>
+                  <span className="font-semibold text-slate-900">{invoice.patientAgeGender}</span>
+                </div>
+              )}
+              {invoice.doctorName && (
+                <div>
+                  <span className="block text-[9.5px] font-bold uppercase tracking-wider text-cyan-800">
+                    Prescribed By (Doctor)
+                  </span>
+                  <span className="font-extrabold text-slate-900">{invoice.doctorName}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 3. Billed To & Shipped To Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
             {/* Billed To Card */}
@@ -633,26 +738,41 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       isModernTheme ? 'bg-indigo-950 text-white' : 'bg-slate-900 text-white'
                     } text-[10.5px] font-bold uppercase tracking-wider`}
                   >
-                    <th className="py-2.5 px-2.5 w-8 text-center">#</th>
-                    <th className="py-2.5 px-3">Item &amp; Specifications</th>
-                    {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
-                      <th className="py-2.5 px-2.5 text-center">HSN/SAC</th>
+                    <th className="py-2.5 px-2 w-8 text-center">#</th>
+                    <th className="py-2.5 px-2.5">
+                      {hasPharmacyColumns ? 'Item Name' : 'Item & Specifications'}
+                    </th>
+                    {hasPharmacyColumns && (
+                      <>
+                        <th className="py-2.5 px-2 text-center">Pack</th>
+                        <th className="py-2.5 px-2 text-center">Batch No.</th>
+                        <th className="py-2.5 px-2 text-center">Mfg. Date</th>
+                        <th className="py-2.5 px-2 text-center">Exp. Date</th>
+                      </>
                     )}
-                    <th className="py-2.5 px-2.5 text-center">Qty</th>
-                    <th className="py-2.5 px-2.5 text-right">Rate</th>
+                    {showHsnCol && (
+                      <th className="py-2.5 px-2 text-center">HSN</th>
+                    )}
+                    {hasPharmacyColumns && (
+                      <th className="py-2.5 px-2 text-right">MRP</th>
+                    )}
+                    <th className="py-2.5 px-2 text-center">Qty</th>
+                    <th className="py-2.5 px-2 text-right">Rate</th>
                     {hasLineDiscounts && (
                       <th className="py-2.5 px-2 text-center">Disc. %</th>
                     )}
-                    {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
+                    {showFullTaxBreakdownCols ? (
                       <>
                         <th className="py-2.5 px-2 text-center">GST %</th>
                         {printHeader.showCessColumn && (
-                          <th className="py-2.5 px-2.5 text-right">Cess</th>
+                          <th className="py-2.5 px-2 text-right">Cess</th>
                         )}
-                        <th className="py-2.5 px-2.5 text-right">Tax Amt</th>
+                        <th className="py-2.5 px-2 text-right">Tax Amt</th>
                       </>
-                    )}
-                    <th className="py-2.5 px-3 text-right">Amount ({currency})</th>
+                    ) : showPharmacyGstPctOnly ? (
+                      <th className="py-2.5 px-2 text-center">GST %</th>
+                    ) : null}
+                    <th className="py-2.5 px-2.5 text-right">Amount ({currency})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -661,35 +781,63 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       key={item.id}
                       className="text-slate-800 even:bg-slate-50/50 align-top"
                     >
-                      <td className="py-2.5 px-2.5 text-center text-slate-500 font-medium">
+                      <td className="py-2.5 px-2 text-center text-slate-500 font-medium">
                         {idx + 1}
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-semibold text-slate-900 leading-snug">
-                          {item.itemName}
+                      <td className="py-2.5 px-2.5">
+                        <div className="font-semibold text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
+                          <span>{item.itemName}</span>
+                          {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
+                            <span className="text-[9px] bg-rose-600 text-white px-1 py-0.2 rounded font-bold uppercase">
+                              {item.drugScheduleTag === 'SCHEDULE_H1'
+                                ? 'H1'
+                                : item.drugScheduleTag === 'NARCOTIC'
+                                ? 'NARC'
+                                : 'H'}
+                            </span>
+                          )}
                         </div>
+                        {item.saltComposition && (
+                          <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                            {item.saltComposition}
+                          </div>
+                        )}
                         {item.description && (
                           <div className="text-[10.5px] text-slate-600 whitespace-pre-line mt-0.5 leading-snug">
                             {item.description}
                           </div>
                         )}
-                        {(item.batchNumber || item.expiryDate) && (
-                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                            {item.batchNumber ? `Batch: ${item.batchNumber}` : ''}
-                            {item.batchNumber && item.expiryDate ? ' · ' : ''}
-                            {item.expiryDate ? `Exp: ${item.expiryDate}` : ''}
-                          </div>
-                        )}
                       </td>
-                      {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
-                        <td className="py-2.5 px-2.5 text-center font-mono text-[11px] text-slate-700">
+                      {hasPharmacyColumns && (
+                        <>
+                          <td className="py-2.5 px-2 text-center text-[11px] text-slate-700 whitespace-nowrap">
+                            {item.packSize || item.unit || '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-800 whitespace-nowrap">
+                            {item.batchNumber || '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {item.mfgDate ? item.mfgDate.slice(0, 7) : '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-rose-700 font-semibold whitespace-nowrap">
+                            {item.expiryDate ? item.expiryDate.slice(0, 7) : '-'}
+                          </td>
+                        </>
+                      )}
+                      {showHsnCol && (
+                        <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-700">
                           {item.hsnSacCode || '-'}
                         </td>
                       )}
-                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap font-medium text-slate-800">
+                      {hasPharmacyColumns && (
+                        <td className="py-2.5 px-2 text-right font-mono text-[11px] text-slate-700">
+                          {item.mrp ? formatCurrency(item.mrp, currency) : '-'}
+                        </td>
+                      )}
+                      <td className="py-2.5 px-2 text-center whitespace-nowrap font-medium text-slate-800">
                         {item.quantity} {item.unit}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono text-slate-800">
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-800">
                         {formatCurrency(item.rate, currency)}
                       </td>
                       {hasLineDiscounts && (
@@ -697,22 +845,26 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                           {(item.discountPercent || 0) > 0 ? `${item.discountPercent}%` : '-'}
                         </td>
                       )}
-                      {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
+                      {showFullTaxBreakdownCols ? (
                         <>
                           <td className="py-2.5 px-2 text-center font-mono text-slate-700">
                             {item.taxRate}%
                           </td>
                           {printHeader.showCessColumn && (
-                            <td className="py-2.5 px-2.5 text-right font-mono text-slate-700">
+                            <td className="py-2.5 px-2 text-right font-mono text-slate-700">
                               {formatCurrency(item.cessAmount || 0, currency)}
                             </td>
                           )}
-                          <td className="py-2.5 px-2.5 text-right font-mono text-slate-700">
+                          <td className="py-2.5 px-2 text-right font-mono text-slate-700">
                             {formatCurrency(item.taxAmount, currency)}
                           </td>
                         </>
-                      )}
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                      ) : showPharmacyGstPctOnly ? (
+                        <td className="py-2.5 px-2 text-center font-mono text-slate-700">
+                          {item.taxRate}%
+                        </td>
+                      ) : null}
+                      <td className="py-2.5 px-2.5 text-right font-mono font-bold text-slate-900">
                         {formatCurrency(item.totalAmount, currency)}
                       </td>
                     </tr>
@@ -720,32 +872,41 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100/90 border-t border-slate-300 font-bold text-slate-900 text-[11.5px]">
-                    <td className="py-2 px-2.5"></td>
-                    <td className="py-2 px-3 text-right uppercase tracking-wider text-[10.5px] text-slate-600">
+                    <td className="py-2 px-2"></td>
+                    <td className="py-2 px-2.5 text-right uppercase tracking-wider text-[10.5px] text-slate-600">
                       Summary Total
                     </td>
-                    {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
-                      <td className="py-2 px-2.5"></td>
+                    {hasPharmacyColumns && (
+                      <>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2"></td>
+                      </>
                     )}
-                    <td className="py-2 px-2.5 text-center font-mono whitespace-nowrap text-indigo-950">
+                    {showHsnCol && <td className="py-2 px-2"></td>}
+                    {hasPharmacyColumns && <td className="py-2 px-2"></td>}
+                    <td className="py-2 px-2 text-center font-mono whitespace-nowrap text-indigo-950">
                       {totalQtySummary}
                     </td>
-                    <td className="py-2 px-2.5"></td>
+                    <td className="py-2 px-2"></td>
                     {hasLineDiscounts && <td className="py-2 px-2"></td>}
-                    {printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns && (
+                    {showFullTaxBreakdownCols ? (
                       <>
                         <td className="py-2 px-2"></td>
                         {printHeader.showCessColumn && (
-                          <td className="py-2 px-2.5 text-right font-mono">
+                          <td className="py-2 px-2 text-right font-mono">
                             {formatCurrency(invoice.cessAmount || 0, currency)}
                           </td>
                         )}
-                        <td className="py-2 px-2.5 text-right font-mono">
+                        <td className="py-2 px-2 text-right font-mono">
                           {formatCurrency(totalTaxAmount - (invoice.cessAmount || 0), currency)}
                         </td>
                       </>
-                    )}
-                    <td className="py-2 px-3 text-right font-mono text-indigo-950">
+                    ) : showPharmacyGstPctOnly ? (
+                      <td className="py-2 px-2"></td>
+                    ) : null}
+                    <td className="py-2 px-2.5 text-right font-mono text-indigo-950">
                       {formatCurrency(grandTotal, currency)}
                     </td>
                   </tr>

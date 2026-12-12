@@ -94,11 +94,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [confirmCreditOverride, setConfirmCreditOverride] = useState(false);
   const [priceTier, setPriceTier] = useState<PriceTier>('RETAIL');
   const [dueDateManuallyEdited, setDueDateManuallyEdited] = useState<boolean>(Boolean(editingInvoice));
+  const [patientName, setPatientName] = useState<string>(editingInvoice?.patientName || '');
+  const [patientAgeGender, setPatientAgeGender] = useState<string>(editingInvoice?.patientAgeGender || '');
+  const [doctorName, setDoctorName] = useState<string>(editingInvoice?.doctorName || '');
 
   const appConfig = loadAppConfig();
   const negativeStockPolicy = resolveNegativeStockPolicy(data.company, appConfig);
   const accountsOnly = Boolean(appConfig.accountingWithoutInventory);
-  const batchGodownActive = taxProfile.batchGodownEnabled || Boolean(appConfig.maintainBatches);
+  const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
+  const showDoctorPatientFields =
+    Boolean(appConfig.enableDoctorPatientFields) ||
+    appConfig.industryPreset === 'MEDICAL_PHARMACY' ||
+    Boolean(editingInvoice?.patientName || editingInvoice?.doctorName || editingInvoice?.patientAgeGender);
+  const batchGodownActive = taxProfile.batchGodownEnabled || Boolean(appConfig.maintainBatches) || Boolean(appConfig.enableBatchExpiry) || isMedicalMode;
   const showCessCol = taxProfile.isRegularGst && taxProfile.cessEnabled && !forceZeroTaxByCompany && invoiceType !== 'NIL_RATED' && invoiceType !== 'EXEMPT';
   const cashLedgers = getCashLedgers(data);
   const bankLedgers = getBankLedgers(data);
@@ -269,7 +277,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       const matchedBatch = line.batchId
         ? (data.itemBatches || []).find(b => b.id === line.batchId)
         : undefined;
-      const nextRate = getItemPriceForTier(master, nextTier, matchedBatch);
+      const packBaseRate = getItemPriceForTier(master, nextTier, matchedBatch);
+      const packCount = line.packUnitsCount || master.packUnitsCount || 1;
+      const nextRate = line.billingMode === 'LOOSE' && packCount > 1
+        ? Math.round((packBaseRate / packCount) * 100) / 100
+        : packBaseRate;
       const qty = Number(line.quantity) || 0;
       const disc = Number(line.discountPercent) || 0;
       const taxRate = forceZeroTaxByCompany ? 0 : (Number(line.taxRate) || 0);
@@ -320,9 +332,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         godownId,
         batchId: firstBatch?.id,
         batchNumber: firstBatch?.batchNumber,
+        mfgDate: firstBatch?.mfgDate,
         expiryDate: firstBatch?.expiryDate,
         mrp: firstBatch?.mrp ?? master.mrp,
         barcode: firstBatch?.barcode ?? master.barcode,
+        saltComposition: master.saltComposition,
+        packSize: master.packSize,
+        packUnitsCount: master.packUnitsCount,
+        drugScheduleTag: master.drugScheduleTag,
+        billingMode: 'PACK',
+        stockDeductionQty: Number(qty) || 0,
       };
     }));
   };
@@ -332,9 +351,13 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     setItems(prev => prev.map(line => {
       if (line.id !== lineId) return line;
       if (!batch) {
-        return { ...line, batchId: undefined, batchNumber: undefined, expiryDate: undefined };
+        return { ...line, batchId: undefined, batchNumber: undefined, mfgDate: undefined, expiryDate: undefined };
       }
-      const rate = batch.salesRate || line.rate;
+      const packCount = line.packUnitsCount || 1;
+      const basePackRate = batch.salesRate || (line.billingMode === 'LOOSE' && packCount > 1 ? line.rate * packCount : line.rate);
+      const rate = line.billingMode === 'LOOSE' && packCount > 1
+        ? Math.round((basePackRate / packCount) * 100) / 100
+        : basePackRate;
       const qty = Number(line.quantity) || 0;
       const disc = Number(line.discountPercent) || 0;
       const taxRate = Number(line.taxRate) || 0;
@@ -344,12 +367,51 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         ...line,
         batchId: batch.id,
         batchNumber: batch.batchNumber,
+        mfgDate: batch.mfgDate,
         expiryDate: batch.expiryDate,
         mrp: batch.mrp ?? line.mrp,
         barcode: batch.barcode ?? line.barcode,
         rate,
         taxAmount,
         totalAmount: sub + taxAmount,
+      };
+    }));
+  };
+
+  const handleBillingUnitModeToggle = (lineId: string, nextMode: 'PACK' | 'LOOSE') => {
+    setItems(prev => prev.map(line => {
+      if (line.id !== lineId) return line;
+      const master = data.items.find(i => i.id === line.itemId);
+      const packCount = line.packUnitsCount || master?.packUnitsCount || 1;
+      if (packCount <= 1) return line;
+      const currentMode = line.billingMode || 'PACK';
+      if (currentMode === nextMode) return line;
+
+      const qty = Number(line.quantity) || 0;
+      const newRate = nextMode === 'LOOSE'
+        ? Math.round(((Number(line.rate) || 0) / packCount) * 100) / 100
+        : Math.round(((Number(line.rate) || 0) * packCount) * 100) / 100;
+      const newUnit = nextMode === 'LOOSE' ? 'TAB' : (master?.unit || 'STRIP');
+      const stockDeductionQty = nextMode === 'LOOSE'
+        ? Math.round((qty / packCount) * 10000) / 10000
+        : qty;
+
+      const disc = Number(line.discountPercent) || 0;
+      const taxRate = forceZeroTaxByCompany ? 0 : (Number(line.taxRate) || 0);
+      const cessPercent = showCessCol ? (Number(line.cessPercent) || 0) : 0;
+      const sub = qty * newRate * (1 - disc / 100);
+      const taxAmount = (sub * taxRate) / 100;
+      const cessAmount = (sub * cessPercent) / 100;
+
+      return {
+        ...line,
+        billingMode: nextMode,
+        unit: newUnit,
+        rate: newRate,
+        stockDeductionQty,
+        taxAmount,
+        cessAmount,
+        totalAmount: sub + taxAmount + cessAmount,
       };
     }));
   };
@@ -365,6 +427,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       const disc = Number(updated.discountPercent) || 0;
       const taxRate = forceZeroTaxByCompany ? 0 : (Number(updated.taxRate) || 0);
       const cessPercent = showCessCol ? (Number(updated.cessPercent) || 0) : 0;
+      const packCount = updated.packUnitsCount || 1;
+      const stockDeductionQty = updated.billingMode === 'LOOSE' && packCount > 1
+        ? Math.round((qty / packCount) * 10000) / 10000
+        : qty;
 
       const sub = qty * rate * (1 - disc / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -373,6 +439,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
       return {
         ...updated,
+        stockDeductionQty,
         taxRate,
         taxAmount,
         cessPercent,
@@ -620,6 +687,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       ewayBillNumber: ewayBillNumber.trim() || undefined,
       ewayBillDate: editingInvoice?.ewayBillDate,
       vehicleNo: vehicleNo.trim() || undefined,
+      patientName: patientName.trim() || undefined,
+      patientAgeGender: patientAgeGender.trim() || undefined,
+      doctorName: doctorName.trim() || undefined,
     };
 
     onSaveInvoice(newInvoice);
@@ -802,6 +872,53 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Patient & Doctor Prescription Details (Medical / Pharmacy Mode) */}
+          {showDoctorPatientFields && (
+            <div className="hv-pill-cyan border rounded-xl p-3.5 space-y-2.5">
+              <div className="font-bold text-xs flex items-center gap-2">
+                <span>🩺 {isHindi ? 'रोगी एवं डॉक्टर प्रिस्क्रिप्शन विवरण (Patient & Prescription)' : 'Patient & Doctor Prescription Details'}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'रोगी का नाम (Patient Name)' : 'Patient Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                    placeholder="e.g. Suresh Patidar"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'उम्र / लिंग (Patient Age / Gender)' : 'Patient Age / Gender'}
+                  </label>
+                  <input
+                    type="text"
+                    value={patientAgeGender}
+                    onChange={(e) => setPatientAgeGender(e.target.value)}
+                    placeholder="e.g. 42 Yrs / Male"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'डॉक्टर का नाम (Prescribed By)' : 'Doctor Name (Prescribed By)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={doctorName}
+                    onChange={(e) => setDoctorName(e.target.value)}
+                    placeholder="e.g. Dr. R. K. Joshi (MD)"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Live Customer Credit Limit & Overdue Bills Alert Banner */}
           {selectedParty && partyCreditEval && (hasCreditAlert || hasOverdueAlert) && (
@@ -1211,29 +1328,86 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                               isHindi={isHindi}
                               onAddNewItem={() => setShowQuickItemModal(true)}
                             />
+                            {(line.saltComposition || (line.drugScheduleTag && line.drugScheduleTag !== 'NORMAL') || line.packSize) && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                {line.drugScheduleTag && line.drugScheduleTag !== 'NORMAL' && (
+                                  <span className="bg-rose-600 text-white hv-keep-white font-black px-1.5 py-0.5 rounded uppercase">
+                                    {line.drugScheduleTag === 'SCHEDULE_H1' ? 'Schedule H1' : line.drugScheduleTag === 'NARCOTIC' ? 'Narcotic' : 'Schedule H'}
+                                  </span>
+                                )}
+                                {line.packSize && (
+                                  <span className="hv-pill-cyan border px-1.5 py-0.5 rounded font-semibold">
+                                    {line.packSize}
+                                  </span>
+                                )}
+                                {line.saltComposition && (
+                                  <span className="text-cyan-600 dark:text-cyan-400 font-medium truncate">
+                                    {line.saltComposition}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {(batchGodownActive || (data.itemBatches || []).length > 0) && (() => {
                               const itemBatches = getSortedItemBatchesFefo(data.itemBatches || [], line.itemId, godownId, { includeExpired: true });
-                              if (itemBatches.length === 0) return null;
                               const expInfo = line.expiryDate ? getExpiryStatus(line.expiryDate) : null;
+                              if (itemBatches.length === 0 && !line.itemId) return null;
                               return (
-                                <div className="flex items-center gap-1.5">
-                                  <select
-                                    value={line.batchId || ''}
-                                    onChange={(e) => handleBatchSelect(line.id, e.target.value)}
-                                    className="flex-1 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] text-indigo-500 font-mono"
-                                  >
-                                    <option value="">{isHindi ? 'कोई बैच नहीं (Auto)' : 'Select Batch (FEFO)'}</option>
-                                    {itemBatches.map(b => {
-                                      const bexp = getExpiryStatus(b.expiryDate);
-                                      return (
-                                        <option key={b.id} value={b.id} disabled={bexp.bucket === 'EXPIRED'}>
-                                          {b.batchNumber} • Qty:{b.availableQty}{b.expiryDate ? ` • Exp:${b.expiryDate}` : ''}{bexp.bucket === 'EXPIRED' ? ' (EXPIRED)' : ''}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
-                                  {expInfo && expInfo.bucket === 'EXPIRED' && (
-                                    <span className="text-[10px] font-bold text-rose-500">EXPIRED</span>
+                                <div className="space-y-1">
+                                  {itemBatches.length > 0 ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <select
+                                        value={line.batchId || ''}
+                                        onChange={(e) => handleBatchSelect(line.id, e.target.value)}
+                                        className="flex-1 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] text-indigo-500 font-mono"
+                                      >
+                                        <option value="">{isHindi ? 'कोई बैच नहीं (Auto)' : 'Select Batch (FEFO)'}</option>
+                                        {itemBatches.map(b => {
+                                          const bexp = getExpiryStatus(b.expiryDate);
+                                          return (
+                                            <option key={b.id} value={b.id} disabled={bexp.bucket === 'EXPIRED'}>
+                                              {b.batchNumber} • Qty:{b.availableQty}{b.mfgDate ? ` • Mfg:${b.mfgDate.slice(0, 7)}` : ''}{b.expiryDate ? ` • Exp:${b.expiryDate.slice(0, 7)}` : ''}{bexp.bucket === 'EXPIRED' ? ' (EXPIRED)' : ''}
+                                            </option>
+                                          );
+                                        })}
+                                      </select>
+                                      {expInfo && expInfo.bucket === 'EXPIRED' && (
+                                        <span className="text-[10px] font-bold text-rose-500">EXPIRED</span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="grid grid-cols-3 gap-1">
+                                      <input
+                                        type="text"
+                                        value={line.batchNumber || ''}
+                                        onChange={(e) => handleLineChange(line.id, 'batchNumber', e.target.value)}
+                                        placeholder="Batch #"
+                                        className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[10px] font-mono text-indigo-500"
+                                        title="Batch Number"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={line.mfgDate || ''}
+                                        onChange={(e) => handleLineChange(line.id, 'mfgDate', e.target.value)}
+                                        placeholder="Mfg MM/YY"
+                                        className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[10px] font-mono"
+                                        title="Manufacturing Date"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={line.expiryDate || ''}
+                                        onChange={(e) => handleLineChange(line.id, 'expiryDate', e.target.value)}
+                                        placeholder="Exp MM/YY"
+                                        className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[10px] font-mono text-rose-500"
+                                        title="Expiry Date"
+                                      />
+                                    </div>
+                                  )}
+                                  {(line.batchNumber || line.mfgDate || line.expiryDate) && itemBatches.length > 0 && (
+                                    <div className="text-[10px] font-mono text-[var(--text-muted)] flex flex-wrap gap-x-2">
+                                      {line.batchNumber && <span>Batch: {line.batchNumber}</span>}
+                                      {line.mfgDate && <span>Mfg: {line.mfgDate}</span>}
+                                      {line.expiryDate && <span className="text-rose-500 font-semibold">Exp: {line.expiryDate}</span>}
+                                    </div>
                                   )}
                                 </div>
                               );
@@ -1258,14 +1432,42 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                           />
                         </td>
                       )}
-                      <td className="p-2">
+                      <td className="p-2 space-y-1">
                         <input
                           type="number"
                           min="1"
                           value={line.quantity}
                           onChange={(e) => handleLineChange(line.id, 'quantity', e.target.value)}
-                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center font-bold"
                         />
+                        {line.packUnitsCount && line.packUnitsCount > 1 && (
+                          <div className="flex items-center justify-center rounded-lg overflow-hidden border border-[var(--border-subtle)] text-[9px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => handleBillingUnitModeToggle(line.id, 'PACK')}
+                              className={`flex-1 py-0.5 px-1 cursor-pointer transition ${
+                                (line.billingMode || 'PACK') === 'PACK'
+                                  ? 'bg-indigo-600 text-white hv-keep-white'
+                                  : 'hv-elevated text-[var(--text-muted)]'
+                              }`}
+                              title="Bill in full Strip / Pack"
+                            >
+                              Pack
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleBillingUnitModeToggle(line.id, 'LOOSE')}
+                              className={`flex-1 py-0.5 px-1 cursor-pointer transition ${
+                                line.billingMode === 'LOOSE'
+                                  ? 'bg-cyan-600 text-white hv-keep-white'
+                                  : 'hv-elevated text-[var(--text-muted)]'
+                              }`}
+                              title={`Loose Units (1 Pack = ${line.packUnitsCount})`}
+                            >
+                              Loose
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="p-2">
                         <input

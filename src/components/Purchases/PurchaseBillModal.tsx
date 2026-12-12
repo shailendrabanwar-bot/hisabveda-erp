@@ -686,8 +686,8 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
                   <tr>
                     <th className="p-3">{accountsOnly ? (isHindi ? 'सेवा / खर्च विवरण (Particulars)' : 'Expense / Service Particulars') : 'Item Master'}</th>
                     {gstActive && <th className="p-3 w-20">HSN/SAC</th>}
-                    {!accountsOnly && (batchGodownActive || items.some(i => i.batchNumber || i.expiryDate)) && (
-                      <th className="p-3 min-w-[190px]">{isHindi ? 'बैच / एक्सपायरी / MRP' : 'Batch / Expiry / MRP'}</th>
+                    {!accountsOnly && (batchGodownActive || items.some(i => i.batchNumber || i.expiryDate || i.mfgDate)) && (
+                      <th className="p-3 min-w-[260px]">{isHindi ? 'बैच / Mfg / एक्सपायरी / MRP' : 'Batch / Mfg / Expiry / MRP'}</th>
                     )}
                     <th className="p-3 w-20">Qty</th>
                     <th className="p-3 w-28">Purchase Rate ({currency})</th>
@@ -735,9 +735,9 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
                           />
                         </td>
                       )}
-                      {!accountsOnly && (batchGodownActive || items.some(i => i.batchNumber || i.expiryDate)) && (
+                      {!accountsOnly && (batchGodownActive || items.some(i => i.batchNumber || i.expiryDate || i.mfgDate)) && (
                         <td className="p-2">
-                          <div className="grid grid-cols-3 gap-1">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
                             <input
                               type="text"
                               value={item.batchNumber || ''}
@@ -745,6 +745,13 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
                               placeholder="Batch #"
                               className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1.5 text-[11px] text-indigo-500 font-mono"
                               title="Batch / Lot Number"
+                            />
+                            <input
+                              type="date"
+                              value={item.mfgDate || ''}
+                              onChange={(e) => updateItemRow(idx, 'mfgDate', e.target.value)}
+                              className="hv-input border border-[var(--border-subtle)] rounded-lg px-1 py-1.5 text-[10px] text-emerald-500 font-mono"
+                              title="Mfg. Date"
                             />
                             <input
                               type="date"

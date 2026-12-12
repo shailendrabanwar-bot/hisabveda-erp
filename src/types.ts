@@ -67,6 +67,10 @@ export interface ItemMaster {
   importedClosingQty?: number;
   importedPurchasePrice?: number;
   externalGuid?: string;
+  saltComposition?: string;
+  packSize?: string;
+  packUnitsCount?: number;
+  drugScheduleTag?: 'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC';
 }
 
 export type GodownType = 'MAIN_WAREHOUSE' | 'RETAIL_SHOP' | 'POS_COUNTER' | 'COLD_STORAGE' | 'BRANCH';
@@ -207,6 +211,12 @@ export interface InvoiceItem {
   mrp?: number;
   godownId?: string;
   godownName?: string;
+  saltComposition?: string;
+  packSize?: string;
+  packUnitsCount?: number;
+  drugScheduleTag?: 'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC';
+  billingMode?: 'PACK' | 'LOOSE';
+  stockDeductionQty?: number;
 }
 
 export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';
@@ -294,6 +304,9 @@ export interface SalesInvoice {
   godownName?: string;
   isPosSale?: boolean;
   posCounterName?: string;
+  patientName?: string;
+  patientAgeGender?: string;
+  doctorName?: string;
   tenderedAmount?: number;
   changeAmount?: number;
   paymentBreakdown?: {
@@ -610,6 +623,8 @@ export interface CompanyDetails {
   verifiedMobile?: string;
   verifiedMobileAtIso?: string;
   verifiedOwnerName?: string;
+  drugLicenseNo?: string;
+  pharmacistDetails?: string;
 }
 
 export interface AuditLog {

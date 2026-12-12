@@ -1798,6 +1798,43 @@ FOLDER CONTENTS:
                   className="w-full hv-input border rounded-xl p-2.5"
                 />
               </div>
+
+              {(localAppConfig.industryPreset === 'MEDICAL_PHARMACY' ||
+                localAppConfig.enableDoctorPatientFields ||
+                Boolean(form.drugLicenseNo) ||
+                Boolean(form.pharmacistDetails)) && (
+                <>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi
+                        ? 'ड्रग लाइसेंस नंबर (Drug License No. DL 20B / 21B)'
+                        : 'Drug License No. (DL 20B / 21B)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={form.drugLicenseNo || ''}
+                      onChange={(e) => handleChange('drugLicenseNo', e.target.value.toUpperCase())}
+                      placeholder="e.g. DL-20B-12345 / DL-21B-67890"
+                      className="w-full hv-input border rounded-xl p-2.5 font-mono uppercase"
+                      style={{ textTransform: 'uppercase' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                      {isHindi
+                        ? 'फार्मासिस्ट नाम / पंजीकरण नंबर (Pharmacist Reg. No.)'
+                        : 'Pharmacist Name / Reg. No.'}
+                    </label>
+                    <input
+                      type="text"
+                      value={form.pharmacistDetails || ''}
+                      onChange={(e) => handleChange('pharmacistDetails', e.target.value)}
+                      placeholder="e.g. R. Sharma (Reg. No. MP-45821)"
+                      className="w-full hv-input border rounded-xl p-2.5"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">

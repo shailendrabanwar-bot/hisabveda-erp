@@ -223,16 +223,23 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                 key={idx}
                 className="border border-dashed border-slate-400 rounded-lg p-2.5 flex flex-col justify-between bg-white text-slate-900"
               >
-                <div className="border-b border-slate-200 pb-1 mb-1.5 space-y-0.5">
+                <div className="border-b border-slate-200 pb-1 mb-1.5 space-y-0.5 text-center">
                   <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 truncate">
                     {companyName || 'Hisabveda Store'}
                   </div>
                   <div className="text-[11px] font-extrabold text-slate-950 truncate leading-tight">
                     {target.itemName}
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-mono tabular-nums">
+                </div>
+
+                <div className="px-1">
+                  <BarcodeSvg value={effectiveCode} height={sheetLayout === 'TWO_UP' ? 32 : 38} />
+                </div>
+
+                <div className="mt-1.5 pt-1 border-t border-slate-200 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
                     {target.mrp && target.mrp > 0 ? (
-                      <span className="text-slate-600 font-bold">
+                      <span className="text-slate-700 font-bold">
                         MRP {currencySymbol}{Number(target.mrp).toFixed(2)}
                       </span>
                     ) : (
@@ -244,19 +251,16 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                       </span>
                     )}
                   </div>
-                </div>
-
-                <div className="px-1">
-                  <BarcodeSvg value={effectiveCode} height={sheetLayout === 'TWO_UP' ? 32 : 38} />
-                </div>
-
-                <div className="mt-1.5 pt-1 border-t border-slate-200 flex items-center justify-between text-[9px] font-mono text-slate-700 gap-1">
-                  <span className="truncate">
-                    {target.batchNumber ? `B:${target.batchNumber}` : (target.itemCode || 'SKU')}
-                  </span>
-                  <span className="shrink-0 font-bold">
-                    {target.expiryDate ? `EXP:${target.expiryDate.slice(0, 7)}` : (target.unit || 'PCS')}
-                  </span>
+                  {(target.batchNumber || target.expiryDate || target.itemCode || target.unit) && (
+                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-600 gap-1">
+                      <span className="truncate">
+                        {target.batchNumber ? `B:${target.batchNumber}` : (target.itemCode || 'SKU')}
+                      </span>
+                      <span className="shrink-0 font-bold">
+                        {target.expiryDate ? `EXP:${target.expiryDate.slice(0, 7)}` : (target.unit || 'PCS')}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

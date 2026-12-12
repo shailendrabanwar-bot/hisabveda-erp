@@ -67,6 +67,7 @@ import {
 import { BarcodeSvg, BarcodePrintModal, BarcodeLabelTarget } from '../Common/BarcodeSvg';
 import { findStockSmartMergeClusters, executeStockSmartMerge } from '../../utils/stockDeduplicator';
 import { StockSmartMergeModal } from './StockSmartMergeModal';
+import { loadAppConfig } from '../../utils/appConfig';
 
 interface InventoryModuleProps {
   data: AppData;
@@ -116,11 +117,40 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const currencySymbol = getCurrencySymbol(currency);
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const showCessCol = taxProfile.isRegularGst && taxProfile.cessEnabled;
+  const appConfig = useMemo(() => loadAppConfig(), []);
+  const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
+  const showMedicalFields = isMedicalMode || Boolean(appConfig.enableBatchExpiry) || Boolean(taxProfile.batchGodownEnabled);
 
   const godowns = useMemo(() => ensureGodowns(data.godowns), [data.godowns]);
   const batches = useMemo(() => data.itemBatches || [], [data.itemBatches]);
   const transfers = useMemo(() => data.stockTransfers || [], [data.stockTransfers]);
   const batchStats = useMemo(() => getBatchSummaryStats(batches), [batches]);
+
+  const expiryAlertCounts = useMemo(() => {
+    let expired = 0;
+    let d30 = 0;
+    let d60 = 0;
+    let d90 = 0;
+    let returnValue = 0;
+    for (const b of batches) {
+      const qty = Number(b.availableQty) || 0;
+      if (qty <= 0 || b.status === 'WRITTEN_OFF') continue;
+      const exp = getExpiryStatus(b.expiryDate);
+      if (exp.daysRemaining === null) continue;
+      if (exp.daysRemaining < 0) {
+        expired++;
+        returnValue += qty * (Number(b.purchaseRate) || 0);
+      } else {
+        if (exp.daysRemaining <= 30) d30++;
+        if (exp.daysRemaining <= 60) d60++;
+        if (exp.daysRemaining <= 90) {
+          d90++;
+          returnValue += qty * (Number(b.purchaseRate) || 0);
+        }
+      }
+    }
+    return { expired, d30, d60, d90, totalAlerts: expired + d90, returnValue: Math.round(returnValue * 100) / 100 };
+  }, [batches]);
 
   const negativeStockItems = useMemo(
     () => (data.items || []).filter((it) => Number(it.currentStock || 0) < 0),
@@ -128,7 +158,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   );
 
   // Active Sub-tab in Inventory Module
-  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  const [expiryAlertWindow, setExpiryAlertWindow] = useState<'ALL_ALERTS' | 'EXPIRED' | '30' | '60' | '90'>('ALL_ALERTS');
 
   // Search & Filter States
   const [search, setSearch] = useState(initialSearchQuery);
@@ -260,10 +291,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [location, setLocation] = useState('');
   const [defaultGodownId, setDefaultGodownId] = useState<string>('');
   const [trackBatchExpiry, setTrackBatchExpiry] = useState<boolean>(false);
+  const [saltComposition, setSaltComposition] = useState<string>('');
+  const [packSize, setPackSize] = useState<string>('');
+  const [packUnitsCount, setPackUnitsCount] = useState<number>(1);
+  const [drugScheduleTag, setDrugScheduleTag] = useState<'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC'>('NORMAL');
+  const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
 
   // Batch Tracker States
   const [batchSearch, setBatchSearch] = useState('');
-  const [batchBucketFilter, setBatchBucketFilter] = useState<'ALL' | 'EXPIRED' | 'EXPIRING_SOON' | 'WATCH' | 'SAFE' | 'NO_EXPIRY'>('ALL');
+  const [batchBucketFilter, setBatchBucketFilter] = useState<'ALL' | 'EXPIRED' | 'EXPIRING_30' | 'EXPIRING_60' | 'EXPIRING_90' | 'EXPIRING_SOON' | 'WATCH' | 'SAFE' | 'NO_EXPIRY'>('ALL');
   const [batchGodownFilter, setBatchGodownFilter] = useState<string>('ALL');
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [editingBatch, setEditingBatch] = useState<ItemBatch | null>(null);
@@ -434,6 +470,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       const q = search.toLowerCase().trim();
       const matchSearch = !q || 
         item.name.toLowerCase().includes(q) || 
+        (item.saltComposition && item.saltComposition.toLowerCase().includes(q)) ||
+        (item.packSize && item.packSize.toLowerCase().includes(q)) ||
         (item.code && item.code.toLowerCase().includes(q)) ||
         (item.barcode && item.barcode.toLowerCase().includes(q)) ||
         (item.hsnSacCode && item.hsnSacCode.includes(q)) ||
@@ -480,15 +518,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   // Filtered Batches for Batch & Expiry Tracker
   const filteredBatches = useMemo(() => {
     const q = batchSearch.toLowerCase().trim();
+    const itemById = new Map<string, ItemMaster>(data.items.map((it) => [it.id, it]));
     return batches
       .filter((b) => {
         const exp = getExpiryStatus(b.expiryDate);
-        if (batchBucketFilter !== 'ALL' && exp.bucket !== batchBucketFilter) return false;
+        if (batchBucketFilter === 'EXPIRING_30') {
+          if (exp.daysRemaining === null || exp.daysRemaining < 0 || exp.daysRemaining > 30) return false;
+        } else if (batchBucketFilter === 'EXPIRING_60') {
+          if (exp.daysRemaining === null || exp.daysRemaining < 0 || exp.daysRemaining > 60) return false;
+        } else if (batchBucketFilter === 'EXPIRING_90') {
+          if (exp.daysRemaining === null || exp.daysRemaining < 0 || exp.daysRemaining > 90) return false;
+        } else if (batchBucketFilter !== 'ALL' && exp.bucket !== batchBucketFilter) {
+          return false;
+        }
         if (batchGodownFilter !== 'ALL' && b.godownId !== batchGodownFilter) return false;
         if (!q) return true;
+        const masterItem = itemById.get(b.itemId);
         return (
           b.itemName.toLowerCase().includes(q) ||
           b.batchNumber.toLowerCase().includes(q) ||
+          (masterItem?.saltComposition || '').toLowerCase().includes(q) ||
           (b.barcode || '').toLowerCase().includes(q) ||
           (b.itemCode || '').toLowerCase().includes(q) ||
           (b.godownName || '').toLowerCase().includes(q)
@@ -499,11 +548,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         const bExp = b.expiryDate || '9999-12-31';
         return aExp.localeCompare(bExp);
       });
-  }, [batches, batchSearch, batchBucketFilter, batchGodownFilter]);
+  }, [batches, batchSearch, batchBucketFilter, batchGodownFilter, data.items]);
 
   // Open Create Item Modal
   const openAddModal = () => {
     setItemFormError(null);
+    setBarcodeNotice(null);
     setEditingItem(null);
     setCode('');
     setBarcode('');
@@ -526,13 +576,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setMaxStockLevel(0);
     setDefaultGodownId('');
     setLocation('');
-    setTrackBatchExpiry(false);
+    setTrackBatchExpiry(isMedicalMode || Boolean(appConfig.enableBatchExpiry));
+    setSaltComposition('');
+    setPackSize('');
+    setPackUnitsCount(1);
+    setDrugScheduleTag('NORMAL');
     setShowAddEditModal(true);
   };
 
   // Open Edit Item Modal
   const openEditModal = (item: ItemMaster) => {
     setItemFormError(null);
+    setBarcodeNotice(null);
     setEditingItem(item);
     setCode(item.code || '');
     setBarcode(item.barcode || '');
@@ -556,6 +611,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setDefaultGodownId(item.defaultGodownId || resolveDefaultGodownId(godowns));
     setLocation(item.location || 'Main Godown');
     setTrackBatchExpiry(Boolean(item.trackBatchExpiry));
+    setSaltComposition(item.saltComposition || '');
+    setPackSize(item.packSize || '');
+    setPackUnitsCount(item.packUnitsCount && item.packUnitsCount > 0 ? item.packUnitsCount : 1);
+    setDrugScheduleTag(item.drugScheduleTag || 'NORMAL');
     setShowAddEditModal(true);
   };
 
@@ -626,6 +685,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         defaultGodownId: targetGodownId,
         godownStocks: updatedMap,
         trackBatchExpiry,
+        saltComposition: saltComposition.trim() || undefined,
+        packSize: packSize.trim() || undefined,
+        packUnitsCount: Number(packUnitsCount) > 1 ? Number(packUnitsCount) : undefined,
+        drugScheduleTag: drugScheduleTag !== 'NORMAL' ? drugScheduleTag : undefined,
         ...(stockOrRateChanged
           ? { closingStockValue: undefined, importedClosingQty: undefined, importedPurchasePrice: undefined }
           : {}),
@@ -659,6 +722,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         defaultGodownId: targetGodownId,
         godownStocks: { [targetGodownId]: nextQty },
         trackBatchExpiry,
+        saltComposition: saltComposition.trim() || undefined,
+        packSize: packSize.trim() || undefined,
+        packUnitsCount: Number(packUnitsCount) > 1 ? Number(packUnitsCount) : undefined,
+        drugScheduleTag: drugScheduleTag !== 'NORMAL' ? drugScheduleTag : undefined,
       };
       onAddItem(newItem);
     }
@@ -1377,6 +1444,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveSubTab('expiry_alerts')}
+          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeSubTab === 'expiry_alerts'
+              ? 'border-amber-500 text-amber-500'
+              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <ShieldAlert className="w-4 h-4" />
+          <span>{isHindi ? 'निकट-एक्सपायरी व रिटर्न अलर्ट' : 'Near-Expiry & Return Alerts'}</span>
+          {expiryAlertCounts.totalAlerts > 0 && (
+            <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
+              {expiryAlertCounts.totalAlerts}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubTab('godowns')}
           className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
             activeSubTab === 'godowns'
@@ -1423,7 +1508,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={isHindi ? 'नाम, कोड, एचएसएन या वेयरहाउस लोकेशन से खोजें...' : 'Search by name, code, HSN, location...'}
+                placeholder={showMedicalFields
+                  ? (isHindi ? 'दवा नाम, सॉल्ट/कंपोजिशन, पैक, कोड, HSN या लोकेशन से खोजें...' : 'Search by name, salt/composition, pack, code, HSN...')
+                  : (isHindi ? 'नाम, कोड, एचएसएन या वेयरहाउस लोकेशन से खोजें...' : 'Search by name, code, HSN, location...')}
                 className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-indigo-500"
               />
               {search && (
@@ -1506,8 +1593,23 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             {idx + 1}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-bold text-[var(--text-primary)] flex items-center gap-2">
+                            <div className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                               <span>{item.name}</span>
+                              {item.packSize && (
+                                <span className="hv-pill-cyan border text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.packSize}
+                                  {item.packUnitsCount && item.packUnitsCount > 1 ? ` (1=${item.packUnitsCount})` : ''}
+                                </span>
+                              )}
+                              {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
+                                <span className="bg-rose-600 text-white hv-keep-white text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
+                                  {item.drugScheduleTag === 'SCHEDULE_H1'
+                                    ? 'Schedule H1'
+                                    : item.drugScheduleTag === 'NARCOTIC'
+                                    ? 'Narcotic'
+                                    : 'Schedule H'}
+                                </span>
+                              )}
                               {isOut ? (
                                 <span className="hv-pill-rose border text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   {isHindi ? 'आउट ऑफ स्टॉक' : 'OUT OF STOCK'}
@@ -1518,6 +1620,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                 </span>
                               ) : null}
                             </div>
+                            {item.saltComposition && (
+                              <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-semibold mt-0.5">
+                                {isHindi ? 'सॉल्ट:' : 'Salt:'} {item.saltComposition}
+                              </div>
+                            )}
                             <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5">
                               {item.code && <span className="font-mono text-indigo-500 font-semibold">{item.code}</span>}
                               <span className="font-mono hv-pill-cyan border px-1.5 rounded flex items-center gap-1">
@@ -1683,9 +1790,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)]">{item.name}</div>
-                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5">
+                            <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                              <span>{item.name}</span>
+                              {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
+                                <span className="bg-rose-600 text-white hv-keep-white text-[9px] font-black px-1.5 py-0.5 rounded uppercase">
+                                  {item.drugScheduleTag === 'SCHEDULE_H1' ? 'H1' : item.drugScheduleTag === 'NARCOTIC' ? 'NARC' : 'H'}
+                                </span>
+                              )}
+                            </div>
+                            {item.saltComposition && (
+                              <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-semibold mt-0.5">
+                                {item.saltComposition}
+                              </div>
+                            )}
+                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5 flex-wrap">
                               {item.code && <span className="font-mono text-indigo-500 font-bold">{item.code}</span>}
+                              {item.packSize && (
+                                <span className="hv-pill-cyan border px-1.5 py-0.2 rounded text-[10px] font-semibold">
+                                  {item.packSize}
+                                </span>
+                              )}
                               <span className="hv-pill-slate border px-1.5 py-0.2 rounded text-[10px]">
                                 {item.category || 'General'}
                               </span>
@@ -2328,6 +2452,207 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
       )}
 
+      {/* VIEW 4B: Near-Expiry & Expired Stock Alert (30/60/90d Distributor Return) */}
+      {activeSubTab === 'expiry_alerts' && (() => {
+        const itemById = new Map<string, ItemMaster>(data.items.map((it) => [it.id, it]));
+        const alertRows = batches
+          .filter((b) => {
+            const qty = Number(b.availableQty) || 0;
+            if (qty <= 0 || b.status === 'WRITTEN_OFF') return false;
+            const exp = getExpiryStatus(b.expiryDate);
+            if (exp.daysRemaining === null) return false;
+            if (expiryAlertWindow === 'EXPIRED') return exp.daysRemaining < 0;
+            if (expiryAlertWindow === '30') return exp.daysRemaining >= 0 && exp.daysRemaining <= 30;
+            if (expiryAlertWindow === '60') return exp.daysRemaining >= 0 && exp.daysRemaining <= 60;
+            if (expiryAlertWindow === '90') return exp.daysRemaining >= 0 && exp.daysRemaining <= 90;
+            return exp.daysRemaining <= 90;
+          })
+          .sort((a, b) => (a.expiryDate || '9999-12-31').localeCompare(b.expiryDate || '9999-12-31'));
+
+        return (
+          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+            <div className="shrink-0 grid grid-cols-2 md:grid-cols-5 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setExpiryAlertWindow('EXPIRED')}
+                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  expiryAlertWindow === 'EXPIRED' ? 'hv-pill-rose ring-2 ring-rose-500/40' : 'hv-surface border-[var(--border-primary)]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-rose-500">
+                  {isHindi ? 'एक्सपायर हो चुके' : 'Expired'}
+                </div>
+                <div className="text-xl font-black text-rose-500 font-mono">{expiryAlertCounts.expired}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpiryAlertWindow('30')}
+                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  expiryAlertWindow === '30' ? 'hv-pill-amber ring-2 ring-amber-500/40' : 'hv-surface border-[var(--border-primary)]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-amber-500">
+                  {isHindi ? '≤ 30 दिन में समाप्ति' : 'Expiring ≤ 30 Days'}
+                </div>
+                <div className="text-xl font-black text-amber-500 font-mono">{expiryAlertCounts.d30}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpiryAlertWindow('60')}
+                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  expiryAlertWindow === '60' ? 'hv-pill-cyan ring-2 ring-cyan-500/40' : 'hv-surface border-[var(--border-primary)]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-cyan-500">
+                  {isHindi ? '≤ 60 दिन में समाप्ति' : 'Expiring ≤ 60 Days'}
+                </div>
+                <div className="text-xl font-black text-cyan-500 font-mono">{expiryAlertCounts.d60}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpiryAlertWindow('90')}
+                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  expiryAlertWindow === '90' ? 'hv-pill-indigo ring-2 ring-indigo-500/40' : 'hv-surface border-[var(--border-primary)]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-indigo-500">
+                  {isHindi ? '≤ 90 दिन में समाप्ति' : 'Expiring ≤ 90 Days'}
+                </div>
+                <div className="text-xl font-black text-indigo-500 font-mono">{expiryAlertCounts.d90}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpiryAlertWindow('ALL_ALERTS')}
+                className={`col-span-2 md:col-span-1 text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  expiryAlertWindow === 'ALL_ALERTS' ? 'hv-pill-emerald ring-2 ring-emerald-500/40' : 'hv-surface border-[var(--border-primary)]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  {isHindi ? 'कुल रिटर्न योग्य मूल्य' : 'Distributor Return Value'}
+                </div>
+                <div className="text-lg font-black text-emerald-500 font-mono truncate">
+                  {formatCurrency(expiryAlertCounts.returnValue, currency)}
+                </div>
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
+              <div className="px-4 py-3 border-b border-[var(--border-primary)] bg-[var(--bg-elevated)] flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-500" />
+                  <span>
+                    {isHindi
+                      ? `डिस्ट्रीब्यूटर रिटर्न एवं निकट-एक्सपायरी सूची (${alertRows.length} बैच)`
+                      : `Near-Expiry & Expired Stock for Distributor Return (${alertRows.length} batches)`}
+                  </span>
+                </div>
+                {perms.canExportData && alertRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printDomElement('expiry-return-print-area', {
+                        paperSize: 'A4',
+                        orientation: 'landscape',
+                        marginMode: 'compact',
+                        title: 'Near-Expiry-Distributor-Return-List',
+                      })
+                    }
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'रिटर्न सूची प्रिंट करें' : 'Print Return List'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div id="expiry-return-print-area" className="flex-1 min-h-0 overflow-auto">
+                <table className="w-full text-left border-collapse text-xs text-[var(--text-primary)]">
+                  <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                    <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-[10px]">
+                      <th className="py-3 px-4">{isHindi ? 'दवा / आइटम व सॉल्ट' : 'Item & Salt/Composition'}</th>
+                      <th className="py-3 px-3">{isHindi ? 'बैच नंबर' : 'Batch No.'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'Mfg. डेट' : 'Mfg. Date'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'Exp. डेट' : 'Exp. Date'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'स्थिति' : 'Alert Window'}</th>
+                      <th className="py-3 px-3 text-right">{isHindi ? 'उपलब्ध स्टॉक' : 'Avail Qty'}</th>
+                      <th className="py-3 px-3 text-right">{isHindi ? 'क्रय मूल्य (Return Val)' : 'Return Value (Cost)'}</th>
+                      <th className="py-3 px-4 text-center">{isHindi ? 'कार्रवाई' : 'Action'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {alertRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-12 text-center text-[var(--text-muted)]">
+                          <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-emerald-500 opacity-60" />
+                          <p>{isHindi ? 'चयनित अवधि में कोई एक्सपायरी या निकट-एक्सपायरी स्टॉक नहीं है।' : 'No expired or near-expiry batches found in this window.'}</p>
+                        </td>
+                      </tr>
+                    ) : (
+                      alertRows.map((b) => {
+                        const masterItem = itemById.get(b.itemId);
+                        const exp = getExpiryStatus(b.expiryDate);
+                        const qty = Number(b.availableQty) || 0;
+                        const costRate = Number(b.purchaseRate) || Number(masterItem?.purchasePrice) || 0;
+                        const retVal = qty * costRate;
+
+                        return (
+                          <tr key={b.id} className="hover:bg-[var(--hover-surface)] transition">
+                            <td className="py-2.5 px-4">
+                              <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                                <span>{b.itemName}</span>
+                                {masterItem?.packSize && (
+                                  <span className="text-[10px] hv-pill-cyan border px-1.5 rounded">{masterItem.packSize}</span>
+                                )}
+                              </div>
+                              {masterItem?.saltComposition && (
+                                <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-medium">{masterItem.saltComposition}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-indigo-500">{b.batchNumber}</td>
+                            <td className="py-2.5 px-3 text-center font-mono text-[var(--text-muted)]">{b.mfgDate || '—'}</td>
+                            <td className="py-2.5 px-3 text-center font-mono font-bold text-rose-500">{b.expiryDate || '—'}</td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                exp.bucket === 'EXPIRED' ? 'hv-pill-rose' :
+                                (exp.daysRemaining !== null && exp.daysRemaining <= 30) ? 'hv-pill-amber' :
+                                (exp.daysRemaining !== null && exp.daysRemaining <= 60) ? 'hv-pill-cyan' : 'hv-pill-indigo'
+                              }`}>
+                                {isHindi ? exp.labelHi : exp.labelEn}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold">
+                              {qty} {masterItem?.unit || 'PCS'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-500">
+                              {formatCurrency(retVal, currency)}
+                            </td>
+                            <td className="py-2.5 px-4 text-center">
+                              {onWriteOffBatch && perms.canCreateEditMasters && (
+                                <button
+                                  type="button"
+                                  onClick={() => onWriteOffBatch(b.id)}
+                                  className="px-2.5 py-1 rounded-lg hv-pill-amber border hover:opacity-85 font-bold text-[10px] cursor-pointer"
+                                >
+                                  {isHindi ? 'रिटर्न / राइट-ऑफ' : 'Write-Off / Return'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* VIEW 5: Batch & Expiry Tracker (FEFO) */}
       {activeSubTab === 'batches' && (
         <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
@@ -2401,7 +2726,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               >
                 <option value="ALL">{isHindi ? 'सभी एक्सपायरी स्थिति' : 'All Expiry Buckets'}</option>
                 <option value="EXPIRED">{isHindi ? 'केवल एक्सपायर्ड' : 'Expired Only'}</option>
-                <option value="EXPIRING_SOON">{isHindi ? '≤ 30 दिन में समाप्त' : 'Expiring <= 30d'}</option>
+                <option value="EXPIRING_30">{isHindi ? '≤ 30 दिन में समाप्त' : 'Expiring ≤ 30 Days'}</option>
+                <option value="EXPIRING_60">{isHindi ? '≤ 60 दिन में समाप्त' : 'Expiring ≤ 60 Days'}</option>
+                <option value="EXPIRING_90">{isHindi ? '≤ 90 दिन में समाप्त' : 'Expiring ≤ 90 Days'}</option>
                 <option value="WATCH">{isHindi ? '31–90 दिन' : '31–90 Days'}</option>
                 <option value="SAFE">{isHindi ? '90+ दिन सुरक्षित' : 'Safe (90+ d)'}</option>
                 <option value="NO_EXPIRY">{isHindi ? 'बिना एक्सपायरी' : 'No Expiry Date'}</option>
@@ -2439,6 +2766,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <th className="py-3 px-4">{isHindi ? 'आइटम / बारकोड' : 'Item & Barcode'}</th>
                     <th className="py-3 px-3">{isHindi ? 'बैच नंबर' : 'Batch No.'}</th>
                     <th className="py-3 px-3">{isHindi ? 'गोदाम' : 'Godown'}</th>
+                    <th className="py-3 px-3 text-center">{isHindi ? 'Mfg. दिनांक' : 'Mfg. Date'}</th>
                     <th className="py-3 px-3 text-center">{isHindi ? 'एक्सपायरी दिनांक' : 'Expiry & Status'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'MRP / विक्रय दर' : 'MRP / Sale'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'उपलब्ध मात्रा' : 'Avail Qty'}</th>
@@ -2448,7 +2776,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 <tbody className="divide-y divide-[var(--border-primary)]">
                   {filteredBatches.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-[var(--text-muted)]">
+                      <td colSpan={8} className="py-12 text-center text-[var(--text-muted)]">
                         <Calendar className="w-8 h-8 mx-auto mb-2 opacity-40" />
                         <p>{isHindi ? 'कोई बैच रिकॉर्ड नहीं मिला। परचेज बिल या "Add Batch" से बैच दर्ज करें।' : 'No batches recorded yet. Record via Purchase Bill or "Add Batch".'}</p>
                       </td>
@@ -2465,6 +2793,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           </td>
                           <td className="py-3 px-3 font-mono font-bold text-indigo-500">{b.batchNumber}</td>
                           <td className="py-3 px-3 text-[var(--text-secondary)]">{b.godownName || godowns.find(g => g.id === b.godownId)?.name || 'Main Godown'}</td>
+                          <td className="py-3 px-3 text-center font-mono text-[var(--text-muted)]">{b.mfgDate || '—'}</td>
                           <td className="py-3 px-3 text-center">
                             <div className="font-mono text-[var(--text-primary)]">{b.expiryDate || '—'}</div>
                             <span className={`inline-block mt-0.5 text-xs font-bold px-2 py-0.5 rounded-full border ${
@@ -3362,8 +3691,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   <input
                     type="text"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Dell Core i7 Business Laptop"
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (e.target.value.trim().length >= 2) setBarcodeNotice(null);
+                    }}
+                    placeholder={isMedicalMode ? 'e.g. Dolo 650mg Tablet' : 'e.g. Dell Core i7 Business Laptop'}
                     className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-medium focus:border-indigo-500 focus:outline-none"
                     required
                   />
@@ -3388,8 +3720,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <span>{isHindi ? 'बारकोड (EAN-13)' : 'Barcode (EAN-13)'}</span>
                     <button
                       type="button"
-                      onClick={() => setBarcode(generateEan13Barcode(`${editingItem?.id || 'new'}::${code || ''}::${name || ''}::${Date.now()}`))}
-                      className="text-[10px] hv-pill-cyan border font-bold px-2 py-0.5 rounded cursor-pointer transition hover:opacity-90"
+                      aria-disabled={name.trim().length < 2}
+                      onClick={() => {
+                        if (name.trim().length < 2) {
+                          setBarcodeNotice(
+                            isHindi
+                              ? 'बारकोड बनाने से पहले कृपया आइटम का नाम दर्ज करें'
+                              : 'Please enter Item Name before generating a barcode'
+                          );
+                          return;
+                        }
+                        setBarcodeNotice(null);
+                        setBarcode(generateEan13Barcode(`${editingItem?.id || 'new'}::${code || ''}::${name.trim()}::${Date.now()}`));
+                      }}
+                      className={`text-[10px] hv-pill-cyan border font-bold px-2 py-0.5 rounded transition ${
+                        name.trim().length < 2
+                          ? 'opacity-50 cursor-not-allowed'
+                          : 'cursor-pointer hover:opacity-90'
+                      }`}
                     >
                       {isHindi ? 'ऑटो बारकोड बनाएं' : 'Auto-Generate Barcode'}
                     </button>
@@ -3401,6 +3749,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     placeholder="890..."
                     className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 text-cyan-500 font-mono focus:border-cyan-500 focus:outline-none"
                   />
+                  {barcodeNotice && (
+                    <p className="text-[10px] text-rose-500 font-semibold mt-1">{barcodeNotice}</p>
+                  )}
                 </div>
               </div>
               {barcode && (
@@ -3699,6 +4050,76 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   </span>
                 </label>
               </div>
+
+              {(showMedicalFields || trackBatchExpiry || Boolean(saltComposition) || Boolean(packSize)) && (
+                <div className="p-3.5 hv-pill-cyan border rounded-2xl space-y-3">
+                  <div className="font-bold flex items-center gap-1.5 text-xs">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'फार्मेसी / मेडिकल विवरण (Salt, Pack Size, Strip-to-Loose & Schedule):'
+                        : 'Pharmacy & Medicine Details (Salt, Pack Size, Strip-to-Loose & Schedule):'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'सॉल्ट / जेनेरिक कंपोजिशन (Salt / Composition)' : 'Salt / Generic Composition'}
+                      </label>
+                      <input
+                        type="text"
+                        value={saltComposition}
+                        onChange={(e) => setSaltComposition(e.target.value)}
+                        placeholder="e.g. Paracetamol 650mg"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'ड्रग शेड्यूल टैग (Drug Schedule)' : 'Drug Schedule Tag'}
+                      </label>
+                      <select
+                        value={drugScheduleTag}
+                        onChange={(e) => setDrugScheduleTag(e.target.value as any)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-semibold"
+                      >
+                        <option value="NORMAL">{isHindi ? 'सामान्य (Normal / OTC)' : 'Normal (OTC)'}</option>
+                        <option value="SCHEDULE_H">{isHindi ? 'शेड्यूल H (Schedule H - Rx)' : 'Schedule H (Rx Only)'}</option>
+                        <option value="SCHEDULE_H1">{isHindi ? 'शेड्यूल H1 (Schedule H1 - Strict Rx)' : 'Schedule H1 (Strict Rx)'}</option>
+                        <option value="NARCOTIC">{isHindi ? 'नारकोटिक (Narcotic / X)' : 'Narcotic / Schedule X'}</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'पैक साइज (Pack Size)' : 'Pack Size'}
+                      </label>
+                      <input
+                        type="text"
+                        value={packSize}
+                        onChange={(e) => setPackSize(e.target.value)}
+                        placeholder="e.g. 1x10 Tabs, 100ml Bottle"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? '1 पैक/स्ट्रिप में कुल टैबलेट/यूनिट (Loose Conversion)' : 'Loose Units per Pack (1 Strip = N Tabs)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="1"
+                        value={packUnitsCount || 1}
+                        onChange={(e) => setPackUnitsCount(Math.max(1, parseInt(e.target.value || '1', 10)))}
+                        placeholder="e.g. 10"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Row 5: Description */}
               <div>

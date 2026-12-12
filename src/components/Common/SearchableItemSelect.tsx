@@ -106,7 +106,9 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
     const barcodeMatch = (item.barcode || '').toLowerCase().includes(cleanSearch);
     const hsnMatch = (item.hsnSacCode || '').toLowerCase().includes(cleanSearch);
     const catMatch = (item.category || '').toLowerCase().includes(cleanSearch);
-    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch;
+    const saltMatch = (item.saltComposition || '').toLowerCase().includes(cleanSearch);
+    const packMatch = (item.packSize || '').toLowerCase().includes(cleanSearch);
+    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch || saltMatch || packMatch;
   });
 
   const handleOpen = () => {
@@ -205,7 +207,7 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                 setHighlightedIndex(0);
               }}
               onKeyDown={handleKeyDown}
-              placeholder={isHindi ? 'नाम, कोड, HSN या श्रेणी टाइप करें...' : 'Type name, code, HSN, or category...'}
+              placeholder={isHindi ? 'नाम, सॉल्ट/कंपोजिशन, कोड, HSN या श्रेणी टाइप करें...' : 'Type name, salt/composition, code, HSN, or category...'}
               className="w-full bg-transparent text-[var(--text-primary)] text-xs placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             {search && (
@@ -271,6 +273,8 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                   : getItemPriceForTier(item, activePriceTier);
                 const stock = item.currentStock ?? item.openingStock ?? 0;
                 const isLowStock = stock <= (item.minStockLevel || 5);
+                const sched = item.drugScheduleTag;
+                const isRestrictedDrug = sched === 'SCHEDULE_H' || sched === 'SCHEDULE_H1' || sched === 'NARCOTIC';
 
                 return (
                   <div
@@ -289,6 +293,16 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                         <span className="text-[10px] hv-pill-indigo px-1.5 py-0.2 rounded font-mono border shrink-0">
                           {item.code}
                         </span>
+                        {item.packSize && (
+                          <span className="text-[10px] hv-pill-cyan px-1.5 py-0.2 rounded font-semibold border shrink-0">
+                            {item.packSize}
+                          </span>
+                        )}
+                        {isRestrictedDrug && (
+                          <span className="text-[9px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wide shrink-0">
+                            {sched === 'SCHEDULE_H1' ? 'Rx H1' : sched === 'NARCOTIC' ? 'NARCOTIC' : 'Rx H'}
+                          </span>
+                        )}
                         {item.hsnSacCode && (
                           <span className="text-[10px] hv-elevated text-[var(--text-secondary)] px-1 py-0.2 rounded font-mono border shrink-0">
                             HSN: {item.hsnSacCode}
@@ -298,6 +312,11 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                           {item.taxRate || 18}% GST
                         </span>
                       </div>
+                      {item.saltComposition && (
+                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-medium truncate mt-0.5">
+                          Salt: {item.saltComposition}
+                        </div>
+                      )}
                       
                       <div className="flex items-center gap-3 mt-1 text-[11px] text-[var(--text-muted)] flex-wrap">
                         <span>
