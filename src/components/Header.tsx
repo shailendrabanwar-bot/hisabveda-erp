@@ -1548,6 +1548,27 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* 3.2c ACTIVE LICENSE EXPIRY REMINDER BADGE (<= 15 days remaining) */}
+          {!isCaAuditorMode && trialStatus && trialStatus.isLicensed && trialStatus.daysRemaining <= 15 && (
+            <button
+              type="button"
+              onClick={onOpenLicenseModal}
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] lg:text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 hv-pill-amber animate-pulse"
+              title={
+                isHindi
+                  ? `आपका लाइसेंस ${trialStatus.daysRemaining} दिन में समाप्त हो रहा है — नवीनीकरण करें`
+                  : `Your license expires in ${trialStatus.daysRemaining} days — Renew Now`
+              }
+            >
+              <KeyRound className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+              <span>
+                {isHindi
+                  ? `लाइसेंस समाप्त: ${trialStatus.daysRemaining} दिन शेष`
+                  : `License Expires in ${trialStatus.daysRemaining}d — Renew`}
+              </span>
+            </button>
+          )}
+
           {/* 3.3 CLOUD LIVE SYNC / LOCAL MODE STATUS PILL */}
           {isCaAuditorMode ? (
             <div

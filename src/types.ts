@@ -831,7 +831,7 @@ export interface CategoryBudget {
 }
 
 export type LicenseEdition = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
-export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'LIFETIME';
+export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'THREE_YEARS' | 'LIFETIME';
 
 export interface RegisteredDeviceEntry {
   machineId: string;

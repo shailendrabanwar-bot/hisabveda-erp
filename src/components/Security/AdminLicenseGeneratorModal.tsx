@@ -960,19 +960,20 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     <CalendarClock className="w-3.5 h-3.5 text-amber-500" />
                     <span>{isHindi ? 'लाइसेंस वैधता (License Validity)' : 'License Validity'}</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     {(
                       [
                         { id: 'TRIAL', title: '7-Day Trial', sub: '7 Days Evaluation' },
-                        { id: 'ANNUAL', title: 'Annual License (1 Year)', sub: '365 Days Commercial' },
-                        { id: 'LIFETIME', title: 'Lifetime License (One-Time)', sub: 'Perpetual Validity' },
+                        { id: 'ANNUAL', title: 'Annual (1 Year)', sub: '365 Days Commercial' },
+                        { id: 'THREE_YEARS', title: '3 Years License', sub: '1095 Days Commercial' },
+                        { id: 'LIFETIME', title: 'Lifetime License', sub: 'Perpetual Validity' },
                       ] as const
                     ).map((opt) => {
                       const selected = validityOption === opt.id;
                       return (
                         <label
                           key={opt.id}
-                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition ${
                             selected
                               ? 'hv-pill-indigo font-bold shadow-sm'
                               : 'bg-[var(--bg-elevated)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'

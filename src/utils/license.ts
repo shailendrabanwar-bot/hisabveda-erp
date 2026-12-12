@@ -1202,6 +1202,13 @@ export const LICENSE_VALIDITY_METADATA: Record<LicenseValidity, LicenseValidityM
     shortLabel: 'Annual License',
     validityDays: 365,
   },
+  THREE_YEARS: {
+    id: 'THREE_YEARS',
+    label: '3 Years License',
+    labelHi: '3-वर्षीय लाइसेंस',
+    shortLabel: '3 Years',
+    validityDays: 1095,
+  },
   LIFETIME: {
     id: 'LIFETIME',
     label: 'Lifetime License (One-Time)',

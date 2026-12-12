@@ -48,7 +48,9 @@ import {
   Globe,
   Eye,
   FileArchive,
-  FileCode2
+  FileCode2,
+  Coins,
+  Sparkles
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -389,6 +391,88 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
+  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'GENERAL'>('MEDICAL');
+
+  const industryShowcaseTabs = [
+    {
+      id: 'MEDICAL' as const,
+      title: isHindi ? 'मेडिकल & फार्मेसी' : 'Medical & Pharmacy',
+      subtitle: isHindi ? 'बैच, एक्सपायरी, साल्ट & ड्रग लाइसेंस' : 'Batch, Expiry, Salt & Drug License',
+      icon: Layers,
+      items: [
+        isHindi ? 'ड्रग लाइसेंस (DL 20B / 21B) और फार्मासिस्ट प्रोफाइल' : 'Drug License (DL 20B/21B) & Pharmacist Profile',
+        isHindi ? 'साल्ट / जेनेरिक कम्पोजीशन (जैसे Paracetamol 650mg) द्वारा त्वरित साल्ट सर्च' : 'Salt / Generic Composition Search & Substitute Finder',
+        isHindi ? 'स्ट्रिप-टू-लूज यूनिट कन्वर्जन (1 Strip = 10 Tablets) स्टॉक व बिलिंग में सटीक कटौती' : 'Strip-to-Tablet Secondary Unit Conversion & Loose POS Deductions',
+        isHindi ? 'ड्रग शेड्यूल टैग (Schedule H, H1, Narcotic) लाल चेतावनी बैज के साथ' : 'Drug Schedule Tags (Schedule H, H1, Narcotic) with Red Badge Alerts',
+        isHindi ? '30, 60, 90 दिनों की एक्सपायरी वाले स्टॉक का नियर-एक्सपायरी अलर्ट फिल्टर' : 'Near-Expiry & Expired Stock Return Alert Filter (30/60/90 Days)'
+      ]
+    },
+    {
+      id: 'MOBILE' as const,
+      title: isHindi ? 'मोबाइल & इलेक्ट्रॉनिक्स' : 'Mobile & Electronics',
+      subtitle: isHindi ? 'IMEI / सीरियल नंबर & वारंटी ट्रैकिंग' : 'IMEI / Serial Number & Warranty Management',
+      icon: Smartphone,
+      items: [
+        isHindi ? 'परचेज बिल और ओपनिंग स्टॉक में बल्क IMEI-1 / IMEI-2 नंबर स्कैन/एंट्री' : 'Bulk IMEI-1 / IMEI-2 Number Entry on Purchase & Opening Stock',
+        isHindi ? 'ब्रांड, मॉडल / वेरिएंट (जैसे 8GB/128GB Black) और वारंटी अवधि (महीने)' : 'Brand, Model Variant & Warranty Duration (Months) in Item Master',
+        isHindi ? 'सेल्स इनवॉइस और POS पर केवल उपलब्ध (In-Stock) IMEI नंबरों की चयन सूची' : 'In-Stock IMEI Selection on Sales Invoice & Retail POS',
+        isHindi ? 'बेचे गए IMEI नंबरों को स्वतः "Sold" मार्क कर ग्राहक नाम व इनवॉइस से लिंक करना' : 'Automatic "Sold" Status Tracking Linked to Customer & Invoice No.',
+        isHindi ? 'इनवॉइस और POS रसीद पर आइटम के नीचे वारंटी और IMEI नंबर का क्लीन प्रिंट' : 'Clean Printed IMEI & Warranty Duration Directly Beneath Item Name'
+      ]
+    },
+    {
+      id: 'GARMENTS' as const,
+      title: isHindi ? 'गारमेंट्स, बुटीक & फुटवियर' : 'Garments & Footwear',
+      subtitle: isHindi ? 'साइज, कलर & आर्टिकल वेरिएंट मैट्रिक्स' : 'Size, Color & Style Variant Matrix',
+      icon: QrCode,
+      items: [
+        isHindi ? 'साइज (XS, S, M, L, XL, XXL, 6–11 शू साइज) और कलर वेरिएंट मैट्रिक्स' : 'Size & Color Quick-Select Chips (XS–XXL, Shoes 6–11)',
+        isHindi ? 'ब्रांड, आर्टिकल / स्टाइल नंबर, फैब्रिक / मटेरियल फील्ड्स' : 'Brand, Article / Style Number & Fabric / Material Fields',
+        isHindi ? 'प्रत्येक साइज-कलर कॉम्बिनेशन के लिए अलग बारकोड हैंग-टैग स्टिकर प्रिंटिंग' : 'Individual Variant Barcode Hang-Tag Sticker Generation',
+        isHindi ? 'सेल्स इनवॉइस व POS में साइज और कलर बैज प्रदर्शन व साइज-कलर स्टॉक मैट्रिक्स' : 'Size & Color Stock Matrix View across Inventory Items',
+        isHindi ? 'इनवॉइस और बारकोड हैंग-टैग पर साइज, कलर और MRP का सुंदर मुद्रण' : 'Clean Size & Color Printing on Sales Invoice & POS Receipts'
+      ]
+    },
+    {
+      id: 'HOTEL' as const,
+      title: isHindi ? 'होटल रूम & रेस्टोरेंट POS' : 'Hotel Rooms & Restaurant KOT',
+      subtitle: isHindi ? 'टेबल KOT POS & रूम बुकिंग मैनेजमेंट' : 'Table KOT POS & Room Check-In/Check-Out',
+      icon: Users,
+      items: [
+        isHindi ? 'रेस्टोरेंट & कैफे KOT POS और होटल रूम बुकिंग के लिए सेपरेट ऑन/ऑफ टॉगल' : 'Granular On/Off Toggles for Restaurant KOT POS & Hotel Booking',
+        isHindi ? 'इंटरेक्टिव रूम स्टेटस कार्ड (उपलब्ध, बुक/ऑक्यूपाइड, हाउसकीपिंग सफाई)' : 'Interactive Room Status Cards (Available, Occupied, Cleaning)',
+        isHindi ? 'एक-क्लिक गेस्ट चेक-इन (नाम, फोन, आईडी प्रूफ, एडवांस भुगतान) और चेक-आउट बिलिंग' : 'One-Click Guest Check-In, ID Proof, Advance & Check-Out Billing',
+        isHindi ? 'प्रति रात्रि टैरिफ (Tariff per Night) की गणना और इनवॉइस में रूम चार्ज' : 'Nightly Tariff Calculation & Direct Invoice Integration',
+        isHindi ? 'जीरो साइडबोर्ड ब्लोट - केवल टॉगल ऑन होने पर ही संबंधित टैब प्रकट होना' : 'Zero Sidebar Bloat - Tabs appear dynamically only when toggled ON'
+      ]
+    },
+    {
+      id: 'JEWELLERY' as const,
+      title: isHindi ? 'ज्वेलरी & गोल्ड/सिल्वर शोरूम' : 'Jewellery & Gold/Silver Showroom',
+      subtitle: isHindi ? 'हॉलमार्क HUID, शुद्धता & मेकिंग चार्ज' : 'Hallmark HUID, Metal Purity & Making Charges',
+      icon: Coins,
+      items: [
+        isHindi ? 'मेटल टाइप (Gold, Silver, Diamond, Platinum) और शुद्धता (24K, 22K 916, 18K)' : 'Metal Type (Gold, Silver, Diamond) & Purity (24K, 22K 916, 18K)',
+        isHindi ? 'ग्रॉस वेट, स्टोन/लेस वेट और ऑटो-कैलकुलेटेड नेट वेट (ग्राम में)' : 'Gross Weight, Stone/Less Weight & Auto-Calculated Net Weight (g)',
+        isHindi ? '6-कैरेक्टर HUID (हॉलमार्क यूनिक आइडेंटिफिकेशन नंबर) बारकोड हैंग-टैग' : '6-Character Alphanumeric HUID Hallmark Number on Tags',
+        isHindi ? 'आज का मेटल रेट प्रति ग्राम और मेकिंग चार्ज (प्रति ग्राम या %) ऑटो-कैलकुलेशन' : 'Today Metal Rate / Gram & Making Charges Auto-Calculation',
+        isHindi ? 'पुराना सोना एक्सचेंज (Old Gold Trade-In) डिडक्शन रो और 3% GST इनवॉइस' : 'Old Gold / Silver Exchange Trade-In Deduction Row & 3% GST'
+      ]
+    },
+    {
+      id: 'GENERAL' as const,
+      title: isHindi ? 'जनरल रिटेल & होलसेल' : 'General Retail & Wholesale',
+      subtitle: isHindi ? 'तेज GST बिलिंग, बारकोड & एकाउंटिंग' : 'Fast GST Billing, Barcode & Accounting',
+      icon: Zap,
+      items: [
+        isHindi ? 'A4, हाफ-पेज और थर्मल 3-इंच इनवॉइस प्रिंटिंग और डायनामिक UPI QR' : 'A4, Half-Page & Thermal POS Printing with UPI QR Codes',
+        isHindi ? 'AI परचेज बिल स्कैनर और AI बैंक स्टेटमेंट पार्सर (BRS)' : 'AI Purchase Bill Scanner & AI Bank Statement BRS Reconciliation',
+        isHindi ? 'GSTR-1, GSTR-2B ITC मिलान, GSTR-3B और E-Way Bill JSON' : 'GSTR-1, GSTR-2B ITC Comparison, GSTR-3B & E-Way Bill Export',
+        isHindi ? 'कर्मचारी पेरोल, सैलरी स्लिप PDF, TDS रजिस्टर और बजटिंग' : 'Employee Payroll, Salary Slip PDF, TDS Register & Budgeting',
+        isHindi ? 'मल्टी-काउंटर क्लाउड सिंक या 100% प्राइवेट लोकल डिवाइस मोड' : 'Multi-Counter Cloud Sync or 100% Private Local Device Mode'
+      ]
+    }
+  ];
 
   const getEmbedUrl = (rawUrl: string) => {
     if (!rawUrl) return '';
@@ -1587,6 +1671,101 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* INDUSTRY SHOWCASE SECTION (Medical, Mobile, Garments, Hotel, Jewellery, General) */}
+      <section id="industries" className="scroll-mt-24 py-16 bg-slate-50 border-b border-slate-200/70">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="text-center max-w-3xl mx-auto space-y-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-xs font-extrabold text-indigo-700">
+              <Building2 className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'विशेष व्यापार समाधान' : 'Industry-Specific Retail Solutions'}</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight">
+              {isHindi ? 'हर व्यापार के लिए अनुकूलित विशेष फीचर्स' : 'Tailor-Made Features for Every Retail Trade'}
+            </h2>
+            <p className="text-slate-600 text-sm sm:text-base">
+              {isHindi
+                ? 'अपने व्यवसाय का प्रकार चुनें और देखें कि HisabVeda ERP आपके दैनिक व्यापार, बिलिंग व स्टॉक को कैसे आसान बनाता है।'
+                : 'Select your industry below to explore specialized inventory, barcode, and billing features built for your exact trade.'}
+            </p>
+          </div>
+
+          {/* Industry Tabs Bar */}
+          <div className="flex flex-wrap items-center justify-center gap-2 max-w-5xl mx-auto">
+            {industryShowcaseTabs.map((ind) => {
+              const Icon = ind.icon;
+              const isSelected = activeIndustryTab === ind.id;
+              return (
+                <button
+                  key={ind.id}
+                  onClick={() => setActiveIndustryTab(ind.id)}
+                  className={`flex items-center gap-2 px-4 py-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md scale-105'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 shadow-sm'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${isSelected ? 'text-white' : 'text-indigo-600'}`} />
+                  <span>{ind.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Industry Details Card */}
+          {(() => {
+            const currentInd = industryShowcaseTabs.find((i) => i.id === activeIndustryTab) || industryShowcaseTabs[0];
+            const Icon = currentInd.icon;
+            return (
+              <div className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 sm:p-10 shadow-lg space-y-6 animate-fadeIn">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                      <Icon className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900">{currentInd.title}</h3>
+                      <p className="text-xs sm:text-sm font-semibold text-indigo-600 mt-0.5">{currentInd.subtitle}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowCheckoutModal(true)}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer"
+                  >
+                    {isHindi ? 'यह ट्रेड एडिशन लें →' : 'Get This Edition →'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {currentInd.items.map((featureText, fIdx) => (
+                    <div key={fIdx} className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span className="text-xs sm:text-sm text-slate-700 font-medium leading-relaxed">{featureText}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-4 text-xs sm:text-sm">
+                  <div className="flex items-center gap-2 text-amber-900 font-bold">
+                    <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? '1-क्लिक डेमो डेटा लोडर से तुरंत सभी ट्रेड-स्पेसिफिक आइटम व इनवॉइस लोड करें।'
+                        : 'Instantly load realistic trade-specific sample items & invoices with 1-Click Demo Loader.'}
+                    </span>
+                  </div>
+                  <button
+                    onClick={onLaunchDemo}
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs transition whitespace-nowrap cursor-pointer"
+                  >
+                    {isHindi ? 'लाइव डेमो खोलें' : 'Open Demo'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
 
