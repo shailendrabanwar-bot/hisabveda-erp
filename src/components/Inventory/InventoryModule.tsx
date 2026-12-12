@@ -39,7 +39,10 @@ import {
   Smartphone,
   ShieldCheck,
   Check,
-  Copy
+  Copy,
+  Shirt,
+  Palette,
+  LayoutGrid
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
@@ -76,6 +79,15 @@ import {
   validateSerialEntriesNoDuplicates,
   reconcileOpeningSerialsForItem,
 } from '../../utils/serialImei';
+import {
+  APPAREL_SIZE_CHIPS,
+  FOOTWEAR_SIZE_CHIPS,
+  ALL_QUICK_SIZE_CHIPS,
+  COMMON_COLOR_CHIPS,
+  buildVariantSkuCode,
+  generateVariantBarcode,
+  buildVariantMatrixGroups,
+} from '../../utils/garmentVariants';
 import { BarcodeSvg, BarcodePrintModal, BarcodeLabelTarget } from '../Common/BarcodeSvg';
 import { findStockSmartMergeClusters, executeStockSmartMerge } from '../../utils/stockDeduplicator';
 import { StockSmartMergeModal } from './StockSmartMergeModal';
@@ -133,6 +145,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
   const showMedicalFields = isMedicalMode || Boolean(appConfig.enableBatchExpiry) || Boolean(taxProfile.batchGodownEnabled);
   const showSerialImeiFields = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
+  const showVariantFields = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
+  const hasAnyVariantItems = useMemo(
+    () => (data.items || []).some((it) => Boolean(it.variantSize || it.variantColor || it.articleStyleNo || it.fabricMaterial)),
+    [data.items]
+  );
+  const variantFeaturesActive = showVariantFields || hasAnyVariantItems;
 
   const godowns = useMemo(() => ensureGodowns(data.godowns), [data.godowns]);
   const batches = useMemo(() => data.itemBatches || [], [data.itemBatches]);
@@ -198,7 +216,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   );
 
   // Active Sub-tab in Inventory Module
-  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'variant_matrix' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
   const [expiryAlertWindow, setExpiryAlertWindow] = useState<'ALL_ALERTS' | 'EXPIRED' | '30' | '60' | '90'>('ALL_ALERTS');
 
   // Search & Filter States
@@ -207,6 +225,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NEGATIVE_STOCK'>('ALL');
   const [valuationMethod, setValuationMethod] = useState<ValuationMethod>('WAC');
   const [valCategoryFilter, setValCategoryFilter] = useState<string>('ALL');
+  const [matrixSearch, setMatrixSearch] = useState('');
+  const [matrixBrandFilter, setMatrixBrandFilter] = useState('ALL');
 
   // Selected item for Ledger / Movements view
   const [selectedLedgerItemId, setSelectedLedgerItemId] = useState<string>(() => data.items[0]?.id || '');
@@ -221,6 +241,28 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [quickAdjustItem, setQuickAdjustItem] = useState<ItemMaster | null>(null);
   const [itemFormError, setItemFormError] = useState<string | null>(null);
   const [barcodePrintTarget, setBarcodePrintTarget] = useState<BarcodeLabelTarget | null>(null);
+  const [batchBarcodeTargets, setBatchBarcodeTargets] = useState<BarcodeLabelTarget[] | null>(null);
+
+  // Bulk Size x Color Matrix Generator States
+  const [showMatrixGeneratorModal, setShowMatrixGeneratorModal] = useState(false);
+  const [mxBaseName, setMxBaseName] = useState('');
+  const [mxBrand, setMxBrand] = useState('');
+  const [mxArticleNo, setMxArticleNo] = useState('');
+  const [mxFabric, setMxFabric] = useState('');
+  const [mxCategory, setMxCategory] = useState('Textiles & Garments');
+  const [mxUnit, setMxUnit] = useState('PCS');
+  const [mxHsn, setMxHsn] = useState('6205');
+  const [mxTaxRate, setMxTaxRate] = useState<number>(5);
+  const [mxPurchasePrice, setMxPurchasePrice] = useState<number>(0);
+  const [mxSalesPrice, setMxSalesPrice] = useState<number>(0);
+  const [mxMrp, setMxMrp] = useState<number>(0);
+  const [mxDefaultQty, setMxDefaultQty] = useState<number>(5);
+  const [mxSelectedSizes, setMxSelectedSizes] = useState<string[]>(['S', 'M', 'L', 'XL']);
+  const [mxSelectedColors, setMxSelectedColors] = useState<string[]>(['Black', 'Blue']);
+  const [mxCustomSize, setMxCustomSize] = useState('');
+  const [mxCustomColor, setMxCustomColor] = useState('');
+  const [mxCellStocks, setMxCellStocks] = useState<Record<string, number>>({});
+  const [mxError, setMxError] = useState<string | null>(null);
 
   // One-Click IMEI / Serial Lookup States
   const [showSerialLookupModal, setShowSerialLookupModal] = useState(false);
@@ -347,6 +389,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [modelVariant, setModelVariant] = useState<string>('');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(0);
   const [trackSerialImei, setTrackSerialImei] = useState<boolean>(false);
+  const [articleStyleNo, setArticleStyleNo] = useState<string>('');
+  const [variantSize, setVariantSize] = useState<string>('');
+  const [variantColor, setVariantColor] = useState<string>('');
+  const [fabricMaterial, setFabricMaterial] = useState<string>('');
   const [openingSerialEntries, setOpeningSerialEntries] = useState<SerialImeiEntry[]>([]);
   const [opImei1, setOpImei1] = useState('');
   const [opImei2, setOpImei2] = useState('');
@@ -532,6 +578,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         item.name.toLowerCase().includes(q) || 
         (item.brand && item.brand.toLowerCase().includes(q)) ||
         (item.modelVariant && item.modelVariant.toLowerCase().includes(q)) ||
+        (item.articleStyleNo && item.articleStyleNo.toLowerCase().includes(q)) ||
+        (item.variantSize && item.variantSize.toLowerCase().includes(q)) ||
+        (item.variantColor && item.variantColor.toLowerCase().includes(q)) ||
+        (item.fabricMaterial && item.fabricMaterial.toLowerCase().includes(q)) ||
         (item.saltComposition && item.saltComposition.toLowerCase().includes(q)) ||
         (item.packSize && item.packSize.toLowerCase().includes(q)) ||
         (item.code && item.code.toLowerCase().includes(q)) ||
@@ -662,6 +712,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setModelVariant('');
     setWarrantyMonths(showSerialImeiFields ? 12 : 0);
     setTrackSerialImei(showSerialImeiFields);
+    setArticleStyleNo('');
+    setVariantSize('');
+    setVariantColor('');
+    setFabricMaterial('');
     setOpeningSerialEntries([]);
     setOpImei1('');
     setOpImei2('');
@@ -706,6 +760,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setModelVariant(item.modelVariant || '');
     setWarrantyMonths(item.warrantyMonths || 0);
     setTrackSerialImei(Boolean(item.trackSerialImei));
+    setArticleStyleNo(item.articleStyleNo || '');
+    setVariantSize(item.variantSize || '');
+    setVariantColor(item.variantColor || '');
+    setFabricMaterial(item.fabricMaterial || '');
     const existingOpenSerials: SerialImeiEntry[] = (data.serialNumbers || [])
       .filter((s) => s.itemId === item.id && s.sourceType === 'OPENING_STOCK' && s.status === 'IN_STOCK')
       .map((s) => ({
@@ -903,6 +961,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         modelVariant: modelVariant.trim() || undefined,
         warrantyMonths: nextWarrantyMonths,
         trackSerialImei: trackSerialImei || undefined,
+        articleStyleNo: articleStyleNo.trim() || undefined,
+        variantSize: variantSize.trim() || undefined,
+        variantColor: variantColor.trim() || undefined,
+        fabricMaterial: fabricMaterial.trim() || undefined,
         ...(stockOrRateChanged
           ? { closingStockValue: undefined, importedClosingQty: undefined, importedPurchasePrice: undefined }
           : {}),
@@ -943,6 +1005,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         modelVariant: modelVariant.trim() || undefined,
         warrantyMonths: nextWarrantyMonths,
         trackSerialImei: trackSerialImei || undefined,
+        articleStyleNo: articleStyleNo.trim() || undefined,
+        variantSize: variantSize.trim() || undefined,
+        variantColor: variantColor.trim() || undefined,
+        fabricMaterial: fabricMaterial.trim() || undefined,
       };
     }
 
@@ -1478,6 +1544,35 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 <span>{isHindi ? 'नया आइटम जोड़ें' : 'Add New Item'}</span>
               </button>
 
+              {variantFeaturesActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMxBaseName('');
+                    setMxBrand('');
+                    setMxArticleNo('');
+                    setMxFabric('');
+                    setMxCategory('Textiles & Garments');
+                    setMxUnit('PCS');
+                    setMxHsn('6205');
+                    setMxTaxRate(5);
+                    setMxPurchasePrice(0);
+                    setMxSalesPrice(0);
+                    setMxMrp(0);
+                    setMxDefaultQty(5);
+                    setMxSelectedSizes(['S', 'M', 'L', 'XL']);
+                    setMxSelectedColors(['Black', 'Blue']);
+                    setMxCellStocks({});
+                    setMxError(null);
+                    setShowMatrixGeneratorModal(true);
+                  }}
+                  className="bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/20 flex items-center gap-1.5 text-xs transition cursor-pointer"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  <span>{isHindi ? '+ साइज × कलर मैट्रिक्स' : '+ Size × Color Matrix'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowStockSmartMergeModal(true)}
@@ -1739,6 +1834,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </button>
         )}
 
+        {variantFeaturesActive && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('variant_matrix')}
+            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+              activeSubTab === 'variant_matrix'
+                ? 'border-amber-500 text-amber-500'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>{isHindi ? 'साइज एवं कलर स्टॉक मैट्रिक्स' : 'Size & Color Stock Matrix'}</span>
+            <span className="hv-pill-amber border text-[10px] px-1.5 py-0.5 rounded-full">
+              {buildVariantMatrixGroups(data.items || []).length}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setActiveSubTab('godowns')}
@@ -1789,6 +1902,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={showMedicalFields
                   ? (isHindi ? 'दवा नाम, सॉल्ट/कंपोजिशन, पैक, कोड, HSN या लोकेशन से खोजें...' : 'Search by name, salt/composition, pack, code, HSN...')
+                  : showVariantFields
+                  ? (isHindi ? 'नाम, स्टाइल नंबर, साइज, कलर, फैब्रिक या ब्रांड से खोजें...' : 'Search by name, style no., size, color, fabric, brand...')
                   : showSerialImeiFields
                   ? (isHindi ? 'नाम, ब्रांड, मॉडल/वैरिएंट, कोड या HSN से खोजें...' : 'Search by name, brand, model/variant, code, HSN...')
                   : (isHindi ? 'नाम, कोड, एचएसएन या वेयरहाउस लोकेशन से खोजें...' : 'Search by name, code, HSN, location...')}
@@ -1879,6 +1994,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                               {item.brand && (
                                 <span className="hv-pill-indigo border text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   {item.brand}
+                                </span>
+                              )}
+                              {item.variantSize && (
+                                <span className="hv-pill-amber border text-[10px] font-mono font-black px-1.5 py-0.5 rounded">
+                                  Size: {item.variantSize}
+                                </span>
+                              )}
+                              {item.variantColor && (
+                                <span className="hv-pill-cyan border text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.variantColor}
+                                </span>
+                              )}
+                              {item.articleStyleNo && (
+                                <span className="hv-pill-slate border text-[10px] font-mono px-1.5 py-0.5 rounded">
+                                  Style: {item.articleStyleNo}
+                                </span>
+                              )}
+                              {item.fabricMaterial && (
+                                <span className="text-[10px] text-[var(--text-muted)] font-medium">
+                                  {item.fabricMaterial}
                                 </span>
                               )}
                               {item.modelVariant && (
@@ -2017,7 +2152,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
                               {/* Print Barcode Label */}
                               <button
-                                onClick={() =>
+                                onClick={() => {
+                                  setBatchBarcodeTargets(null);
                                   setBarcodePrintTarget({
                                     itemId: item.id,
                                     itemName: item.name,
@@ -2028,10 +2164,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                     mrp: item.mrp,
                                     unit: item.unit,
                                     godownName: godowns.find(g => g.id === item.defaultGodownId)?.name || item.location,
-                                  })
-                                }
+                                    brand: item.brand,
+                                    articleStyleNo: item.articleStyleNo,
+                                    variantSize: item.variantSize,
+                                    variantColor: item.variantColor,
+                                    fabricMaterial: item.fabricMaterial,
+                                  });
+                                }}
                                 className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-cyan-500/20 border border-[var(--border-subtle)] text-cyan-500 transition"
-                                title={isHindi ? 'बारकोड लेबल प्रिंट' : 'Print Barcode Stickers'}
+                                title={isHindi ? 'बारकोड लेबल / हैंग-टैग प्रिंट' : 'Print Barcode / Hang-Tag Stickers'}
                               >
                                 <Barcode className="w-3.5 h-3.5" />
                               </button>
@@ -2108,6 +2249,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                               {item.brand && (
                                 <span className="hv-pill-indigo border text-[9px] font-bold px-1.5 py-0.5 rounded">
                                   {item.brand}
+                                </span>
+                              )}
+                              {item.variantSize && (
+                                <span className="hv-pill-amber border text-[9px] font-mono font-black px-1.5 py-0.5 rounded">
+                                  {item.variantSize}
+                                </span>
+                              )}
+                              {item.variantColor && (
+                                <span className="hv-pill-cyan border text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.variantColor}
                                 </span>
                               )}
                               {item.modelVariant && (
@@ -4148,6 +4299,276 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
       )}
 
+      {/* VIEW 9: Size & Color Stock Matrix */}
+      {activeSubTab === 'variant_matrix' && (() => {
+        const allGroups = buildVariantMatrixGroups(data.items || []);
+        const distinctBrands = Array.from(
+          new Set(allGroups.map((g) => g.brand).filter(Boolean) as string[])
+        ).sort();
+        const mq = matrixSearch.trim().toLowerCase();
+        const visibleGroups = allGroups.filter((g) => {
+          if (matrixBrandFilter !== 'ALL' && g.brand !== matrixBrandFilter) return false;
+          if (!mq) return true;
+          return (
+            g.title.toLowerCase().includes(mq) ||
+            (g.brand || '').toLowerCase().includes(mq) ||
+            (g.articleStyleNo || '').toLowerCase().includes(mq) ||
+            (g.fabricMaterial || '').toLowerCase().includes(mq) ||
+            g.colors.some((c) => c.toLowerCase().includes(mq)) ||
+            g.sizes.some((s) => s.toLowerCase().includes(mq))
+          );
+        });
+
+        return (
+          <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto pr-1">
+            {/* Toolbar */}
+            <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-2xl p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={matrixSearch}
+                  onChange={(e) => setMatrixSearch(e.target.value)}
+                  placeholder={isHindi ? 'स्टाइल, ब्रांड, साइज, कलर या फैब्रिक से खोजें...' : 'Search by style, article no., brand, size, color, fabric...'}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {distinctBrands.length > 0 && (
+                  <select
+                    value={matrixBrandFilter}
+                    onChange={(e) => setMatrixBrandFilter(e.target.value)}
+                    className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="ALL">{isHindi ? 'सभी ब्रांड (All Brands)' : 'All Brands'}</option>
+                    {distinctBrands.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                )}
+                {perms.canCreateEditMasters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMxBaseName('');
+                      setMxBrand('');
+                      setMxArticleNo('');
+                      setMxFabric('');
+                      setMxCategory('Textiles & Garments');
+                      setMxUnit('PCS');
+                      setMxHsn('6205');
+                      setMxTaxRate(5);
+                      setMxPurchasePrice(0);
+                      setMxSalesPrice(0);
+                      setMxMrp(0);
+                      setMxDefaultQty(5);
+                      setMxSelectedSizes(['S', 'M', 'L', 'XL']);
+                      setMxSelectedColors(['Black', 'Blue']);
+                      setMxCellStocks({});
+                      setMxError(null);
+                      setShowMatrixGeneratorModal(true);
+                    }}
+                    className="bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isHindi ? '+ नया साइज × कलर मैट्रिक्स बनाएं' : '+ Create Size × Color Matrix'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {visibleGroups.length === 0 ? (
+              <div className="hv-surface border border-[var(--border-primary)] rounded-3xl p-10 text-center space-y-3">
+                <Shirt className="w-10 h-10 mx-auto text-amber-500 opacity-70" />
+                <div className="text-sm font-bold text-[var(--text-primary)]">
+                  {isHindi ? 'कोई साइज व कलर वेरिएंट नहीं मिला' : 'No Size & Color Variant Stock Found Yet'}
+                </div>
+                <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+                  {isHindi
+                    ? 'प्रत्येक साइज (S, M, L, XL या 6–11) और कलर के लिए अलग स्टॉक व हैंग-टैग बारकोड तुरंत बनाने के लिए नीचे क्लिक करें।'
+                    : 'Generate Size × Color variants (Apparel S–XXL / Footwear 6–11) with unique variant barcodes, MRP, and printable hang-tag labels in one step.'}
+                </p>
+                {perms.canCreateEditMasters && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMatrixGeneratorModal(true)}
+                    className="inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold px-4 py-2.5 rounded-xl text-xs cursor-pointer transition"
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                    <span>{isHindi ? 'पहला वेरिएंट मैट्रिक्स बनाएं' : 'Create First Size × Color Matrix'}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4 pb-4">
+                {visibleGroups.map((group) => {
+                  const hangTagsForGroup: BarcodeLabelTarget[] = group.items.map((it) => ({
+                    itemId: it.id,
+                    itemName: it.name,
+                    itemCode: it.code,
+                    barcode: resolveUniqueItemBarcode(it),
+                    price: it.salesPrice || it.sellingPrice,
+                    wholesalePrice: it.wholesalePrice,
+                    mrp: it.mrp,
+                    unit: it.unit,
+                    brand: it.brand,
+                    articleStyleNo: it.articleStyleNo,
+                    variantSize: it.variantSize,
+                    variantColor: it.variantColor,
+                    fabricMaterial: it.fabricMaterial,
+                  }));
+
+                  return (
+                    <div
+                      key={group.groupKey}
+                      className="hv-surface border border-[var(--border-primary)] rounded-2xl overflow-hidden shadow-lg"
+                    >
+                      <div className="hv-elevated px-4 py-3 border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-bold text-sm text-[var(--text-primary)]">{group.title}</h4>
+                            {group.brand && (
+                              <span className="hv-pill-indigo border text-[10px] font-bold px-2 py-0.5 rounded">
+                                {group.brand}
+                              </span>
+                            )}
+                            {group.articleStyleNo && (
+                              <span className="hv-pill-slate border text-[10px] font-mono px-2 py-0.5 rounded">
+                                Style: {group.articleStyleNo}
+                              </span>
+                            )}
+                            {group.fabricMaterial && (
+                              <span className="text-[11px] text-[var(--text-muted)] font-medium">
+                                · {group.fabricMaterial}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono tabular-nums">
+                            {group.colors.length} Colors × {group.sizes.length} Sizes · Total Stock: <strong className="text-emerald-500">{group.totalStock}</strong>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (hangTagsForGroup.length > 0) {
+                              setBatchBarcodeTargets(hangTagsForGroup.length > 1 ? hangTagsForGroup : null);
+                              setBarcodePrintTarget(hangTagsForGroup[0]);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold cursor-pointer transition"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'सभी हैंग-टैग प्रिंट करें' : 'Print All Hang-Tags'}</span>
+                        </button>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-[var(--border-primary)] hv-canvas text-[var(--text-muted)] uppercase font-bold">
+                              <th className="py-2.5 px-4 min-w-[130px]">{isHindi ? 'कलर \\ साइज' : 'Color \\ Size'}</th>
+                              {group.sizes.map((sz) => (
+                                <th key={sz} className="py-2.5 px-3 text-center font-mono min-w-[92px]">
+                                  {sz}
+                                </th>
+                              ))}
+                              <th className="py-2.5 px-3 text-right font-mono">{isHindi ? 'कुल' : 'Total'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-primary)]">
+                            {group.colors.map((col) => {
+                              let rowTotal = 0;
+                              return (
+                                <tr key={col} className="hover:bg-[var(--hover-surface)]">
+                                  <td className="py-2.5 px-4 font-bold text-[var(--text-primary)]">{col}</td>
+                                  {group.sizes.map((sz) => {
+                                    const cellItems = group.cellMap.get(`${col}:::${sz}`) || [];
+                                    const cellQty = cellItems.reduce((s, it) => s + Number(it.currentStock || 0), 0);
+                                    rowTotal += cellQty;
+                                    const firstItem = cellItems[0];
+                                    const isOut = cellQty <= 0;
+                                    const isLow = firstItem && cellQty > 0 && cellQty <= (firstItem.minStockLevel || 5);
+                                    return (
+                                      <td key={sz} className="py-2 px-2 text-center">
+                                        {firstItem ? (
+                                          <div className="inline-flex flex-col items-center gap-0.5">
+                                            <span
+                                              className={`font-mono tabular-nums font-black px-2 py-0.5 rounded border text-xs ${
+                                                isOut
+                                                  ? 'hv-pill-rose'
+                                                  : isLow
+                                                  ? 'hv-pill-amber'
+                                                  : 'hv-pill-emerald'
+                                              }`}
+                                            >
+                                              {cellQty}
+                                            </span>
+                                            <div className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setBatchBarcodeTargets(null);
+                                                  setBarcodePrintTarget({
+                                                    itemId: firstItem.id,
+                                                    itemName: firstItem.name,
+                                                    itemCode: firstItem.code,
+                                                    barcode: resolveUniqueItemBarcode(firstItem),
+                                                    price: firstItem.salesPrice || firstItem.sellingPrice,
+                                                    wholesalePrice: firstItem.wholesalePrice,
+                                                    mrp: firstItem.mrp,
+                                                    unit: firstItem.unit,
+                                                    brand: firstItem.brand,
+                                                    articleStyleNo: firstItem.articleStyleNo,
+                                                    variantSize: firstItem.variantSize,
+                                                    variantColor: firstItem.variantColor,
+                                                    fabricMaterial: firstItem.fabricMaterial,
+                                                  });
+                                                }}
+                                                className="text-cyan-500 hover:underline cursor-pointer"
+                                                title="Print Hang-Tag"
+                                              >
+                                                Tag
+                                              </button>
+                                              {perms.canCreateEditMasters && (
+                                                <>
+                                                  <span>·</span>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openEditModal(firstItem)}
+                                                    className="text-indigo-500 hover:underline cursor-pointer"
+                                                    title="Edit Variant"
+                                                  >
+                                                    Edit
+                                                  </button>
+                                                </>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <span className="text-[var(--text-muted)] opacity-40 font-mono">—</span>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black text-[var(--text-primary)]">
+                                    {rowTotal}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* ===================== MODALS ===================== */}
 
       {/* MODAL 1: Add or Edit Item Modal */}
@@ -4264,7 +4685,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <span className="text-[10px] font-mono text-slate-700 font-bold">POS READY</span>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setBatchBarcodeTargets(null);
                         setBarcodePrintTarget({
                           itemName: name.trim() || 'Item',
                           itemCode: code.trim() || 'SKU',
@@ -4273,8 +4695,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           wholesalePrice: Number(wholesalePrice) || undefined,
                           mrp: Number(mrp) || undefined,
                           unit: unit || 'PCS',
-                        })
-                      }
+                          brand: brand.trim() || undefined,
+                          articleStyleNo: articleStyleNo.trim() || undefined,
+                          variantSize: variantSize.trim() || undefined,
+                          variantColor: variantColor.trim() || undefined,
+                          fabricMaterial: fabricMaterial.trim() || undefined,
+                        });
+                      }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white hv-keep-white text-[11px] font-bold cursor-pointer transition shadow-sm"
                     >
                       <Printer className="w-3 h-3 text-cyan-400" />
@@ -4798,6 +5225,166 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               )}
 
+              {(showVariantFields || Boolean(articleStyleNo || variantSize || variantColor || fabricMaterial)) && (
+                <div className="p-3.5 hv-pill-amber border rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold flex items-center gap-1.5 text-xs text-[var(--text-primary)]">
+                      <Shirt className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>
+                        {isHindi
+                          ? 'गारमेंट्स, बुटीक एवं फुटवियर वेरिएंट (Article, Size, Color & Fabric)'
+                          : 'Garments, Boutique & Footwear Variant Details'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanName = (name || '').trim();
+                        if (cleanName.length < 2) {
+                          setBarcodeNotice(
+                            isHindi
+                              ? 'वेरिएंट बारकोड बनाने से पहले कृपया आइटम नाम दर्ज करें'
+                              : 'Please enter Item Name before generating a variant barcode'
+                          );
+                          return;
+                        }
+                        setBarcodeNotice(null);
+                        const existingSet = new Set<string>(
+                          (data.items || [])
+                            .filter((it) => !editingItem || it.id !== editingItem.id)
+                            .map((it) => (it.barcode || '').trim())
+                            .filter(Boolean)
+                        );
+                        setCode(
+                          buildVariantSkuCode({
+                            name: cleanName,
+                            articleStyleNo,
+                            color: variantColor,
+                            size: variantSize,
+                          })
+                        );
+                        setBarcode(
+                          generateVariantBarcode({
+                            name: cleanName,
+                            articleStyleNo,
+                            color: variantColor,
+                            size: variantSize,
+                            existingBarcodes: existingSet,
+                          })
+                        );
+                      }}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white hv-keep-white flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Barcode className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'वेरिएंट SKU व बारकोड बनाएं' : 'Generate Variant Barcode'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                    {!(showSerialImeiFields || trackSerialImei || Boolean(modelVariant || warrantyMonths) || openingSerialEntries.length > 0) && (
+                      <div>
+                        <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                          {isHindi ? 'ब्रांड (Brand)' : 'Brand'}
+                        </label>
+                        <input
+                          type="text"
+                          value={brand}
+                          onChange={(e) => setBrand(e.target.value)}
+                          placeholder="e.g. Raymond, Nike"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'आर्टिकल / स्टाइल नं.' : 'Article / Style No.'}
+                      </label>
+                      <input
+                        type="text"
+                        value={articleStyleNo}
+                        onChange={(e) => setArticleStyleNo(e.target.value)}
+                        placeholder="e.g. ART-502"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'रंग (Color)' : 'Color'}
+                      </label>
+                      <input
+                        type="text"
+                        value={variantColor}
+                        onChange={(e) => setVariantColor(e.target.value)}
+                        placeholder="e.g. Red, Navy Blue"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'फैब्रिक / मटेरियल' : 'Fabric / Material'}
+                      </label>
+                      <input
+                        type="text"
+                        value={fabricMaterial}
+                        onChange={(e) => setFabricMaterial(e.target.value)}
+                        placeholder="e.g. 100% Cotton, Leather"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-[var(--text-secondary)] font-semibold shrink-0">
+                        {isHindi ? 'साइज (Size):' : 'Size:'}
+                      </label>
+                      <input
+                        type="text"
+                        value={variantSize}
+                        onChange={(e) => setVariantSize(e.target.value)}
+                        placeholder="e.g. L, XL, 8, Free Size"
+                        className="w-40 hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 font-mono font-bold"
+                      />
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        {isHindi ? 'अथवा नीचे से तुरंत चुनें:' : 'Quick-select apparel or shoe size:'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {APPAREL_SIZE_CHIPS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantSize(sz)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                            variantSize.trim().toUpperCase() === sz.toUpperCase()
+                              ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-indigo-400'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                      <span className="mx-1 text-[var(--text-muted)] self-center">|</span>
+                      {FOOTWEAR_SIZE_CHIPS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantSize(sz)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border cursor-pointer transition ${
+                            variantSize.trim() === sz
+                              ? 'bg-amber-600 border-amber-500 text-white hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-amber-400'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Row 5: Description */}
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
@@ -5128,10 +5715,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       {barcodePrintTarget && (
         <BarcodePrintModal
           target={barcodePrintTarget}
+          batchTargets={batchBarcodeTargets || undefined}
           companyName={getSafeCompanyDisplayName(data.company)}
           currencySymbol={currencySymbol}
           isHindi={isHindi}
-          onClose={() => setBarcodePrintTarget(null)}
+          onClose={() => {
+            setBarcodePrintTarget(null);
+            setBatchBarcodeTargets(null);
+          }}
         />
       )}
 
@@ -5796,6 +6387,482 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* MODAL 12: Bulk Size x Color Variant Matrix Generator */}
+      {showMatrixGeneratorModal && (() => {
+        const targetGodownId = resolveDefaultGodownId(godowns);
+        const resolvedGodownName = godowns.find((g) => g.id === targetGodownId)?.name || 'Main Godown';
+        const combinations: Array<{ key: string; color: string; size: string; sku: string; qty: number }> = [];
+        for (const col of mxSelectedColors) {
+          for (const sz of mxSelectedSizes) {
+            const key = `${col}:::${sz}`;
+            const sku = buildVariantSkuCode({
+              name: mxBaseName || 'Item',
+              articleStyleNo: mxArticleNo,
+              color: col,
+              size: sz,
+            });
+            const qty = mxCellStocks[key] !== undefined ? mxCellStocks[key] : mxDefaultQty;
+            combinations.push({ key, color: col, size: sz, sku, qty });
+          }
+        }
+
+        const handleCreateMatrixVariants = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (mxBaseName.trim().length < 2) {
+            setMxError(isHindi ? 'कृपया आइटम का नाम दर्ज करें।' : 'Please enter Base Item Name (at least 2 characters).');
+            return;
+          }
+          if (mxSelectedSizes.length === 0 || mxSelectedColors.length === 0) {
+            setMxError(isHindi ? 'कम से कम 1 साइज और 1 कलर चुनें।' : 'Select at least 1 Size and 1 Color.');
+            return;
+          }
+          setMxError(null);
+
+          const existingBarcodes = new Set<string>(
+            (data.items || []).map((it) => (it.barcode || '').trim()).filter(Boolean)
+          );
+          const existingCodes = new Set<string>(
+            (data.items || []).map((it) => (it.code || '').trim().toUpperCase()).filter(Boolean)
+          );
+
+          const createdItems: ItemMaster[] = combinations.map((comb, idx) => {
+            let uniqueSku = comb.sku;
+            let suffix = 1;
+            while (existingCodes.has(uniqueSku.toUpperCase())) {
+              uniqueSku = `${comb.sku}-${suffix}`;
+              suffix += 1;
+            }
+            existingCodes.add(uniqueSku.toUpperCase());
+
+            const uniqueBarcode = generateVariantBarcode({
+              name: mxBaseName.trim(),
+              articleStyleNo: mxArticleNo.trim(),
+              color: comb.color,
+              size: comb.size,
+              existingBarcodes,
+            });
+            existingBarcodes.add(uniqueBarcode);
+
+            const qty = Math.max(0, Number(comb.qty) || 0);
+            return {
+              id: `itm_var_${Date.now()}_${idx}`,
+              code: uniqueSku,
+              barcode: uniqueBarcode,
+              name: `${mxBaseName.trim()} - ${comb.color} - ${comb.size}`,
+              description: [mxBrand, mxArticleNo, mxFabric, comb.color, comb.size].filter(Boolean).join(' • '),
+              hsnSacCode: mxHsn.trim(),
+              unit: mxUnit || 'PCS',
+              category: mxCategory || 'Textiles & Garments',
+              purchasePrice: Number(mxPurchasePrice) || 0,
+              salesPrice: Number(mxSalesPrice) || 0,
+              sellingPrice: Number(mxSalesPrice) || 0,
+              mrp: Number(mxMrp) || Number(mxSalesPrice) || undefined,
+              taxRate: taxProfile.gstEnabled ? Number(mxTaxRate) || 0 : 0,
+              gstRate: taxProfile.gstEnabled ? Number(mxTaxRate) || 0 : 0,
+              currentStock: qty,
+              openingStock: qty,
+              minStockLevel: 2,
+              minStockAlert: 2,
+              reorderQuantity: 5,
+              maxStockLevel: 100,
+              location: resolvedGodownName,
+              defaultGodownId: targetGodownId,
+              godownStocks: { [targetGodownId]: qty },
+              brand: mxBrand.trim() || undefined,
+              articleStyleNo: mxArticleNo.trim() || undefined,
+              variantSize: comb.size,
+              variantColor: comb.color,
+              fabricMaterial: mxFabric.trim() || undefined,
+            };
+          });
+
+          if (onUpdateAppData) {
+            onUpdateAppData({
+              ...data,
+              items: [...createdItems, ...data.items],
+            });
+          } else {
+            createdItems.forEach((it) => onAddItem(it));
+          }
+
+          setShowMatrixGeneratorModal(false);
+          setActiveSubTab('variant_matrix');
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn">
+              <div className="hv-elevated px-5 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl hv-pill-amber border flex items-center justify-center">
+                    <LayoutGrid className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      {isHindi ? 'साइज × कलर वेरिएंट मैट्रिक्स जनरेटर' : 'Bulk Size × Color Variant & Barcode Generator'}
+                    </h3>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi ? 'हर साइज और कलर के लिए अलग स्टॉक, MRP और हैंग-टैग बारकोड बनाएं' : 'Create individual SKUs & EAN-13 hang-tag barcodes for every size/color combination'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMatrixGeneratorModal(false)}
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateMatrixVariants} className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                {mxError && (
+                  <div className="hv-pill-rose border px-3 py-2 rounded-xl font-bold">{mxError}</div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'प्रोडक्ट / स्टाइल का नाम *' : 'Base Product Name *'}
+                    </label>
+                    <input
+                      type="text"
+                      value={mxBaseName}
+                      onChange={(e) => setMxBaseName(e.target.value)}
+                      placeholder="e.g. Oxford Cotton Shirt / Running Shoe"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-semibold"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'ब्रांड (Brand)' : 'Brand'}
+                    </label>
+                    <input
+                      type="text"
+                      value={mxBrand}
+                      onChange={(e) => setMxBrand(e.target.value)}
+                      placeholder="e.g. Raymond, Puma"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'आर्टिकल / स्टाइल नं.' : 'Article / Style No.'}
+                    </label>
+                    <input
+                      type="text"
+                      value={mxArticleNo}
+                      onChange={(e) => setMxArticleNo(e.target.value)}
+                      placeholder="e.g. ART-104"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                  <div className="col-span-2">
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Fabric / Material</label>
+                    <input
+                      type="text"
+                      value={mxFabric}
+                      onChange={(e) => setMxFabric(e.target.value)}
+                      placeholder="e.g. 100% Cotton / Mesh"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Cost ({currencySymbol})</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={mxPurchasePrice || ''}
+                      onChange={(e) => setMxPurchasePrice(parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Sale ({currencySymbol})</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={mxSalesPrice || ''}
+                      onChange={(e) => setMxSalesPrice(parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono font-bold text-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">MRP ({currencySymbol})</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={mxMrp || ''}
+                      onChange={(e) => setMxMrp(parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono text-cyan-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Default Qty</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={mxDefaultQty}
+                      onChange={(e) => setMxDefaultQty(Math.max(0, parseInt(e.target.value || '0', 10)))}
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono font-bold text-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Category</label>
+                    <input
+                      type="text"
+                      value={mxCategory}
+                      onChange={(e) => setMxCategory(e.target.value)}
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">Unit / HSN</label>
+                    <div className="flex gap-2">
+                      <select
+                        value={mxUnit}
+                        onChange={(e) => setMxUnit(e.target.value)}
+                        className="w-24 hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      >
+                        <option value="PCS">PCS</option>
+                        <option value="PAIR">PAIR</option>
+                        <option value="SET">SET</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={mxHsn}
+                        onChange={(e) => setMxHsn(e.target.value)}
+                        placeholder="HSN"
+                        className="flex-1 hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
+                    </div>
+                  </div>
+                  {taxProfile.gstEnabled && (
+                    <div>
+                      <label className="block font-semibold text-[var(--text-secondary)] mb-1">GST %</label>
+                      <select
+                        value={mxTaxRate}
+                        onChange={(e) => setMxTaxRate(Number(e.target.value))}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      >
+                        <option value={0}>0% GST</option>
+                        <option value={5}>5% GST</option>
+                        <option value={12}>12% GST</option>
+                        <option value={18}>18% GST</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-select Size Chips */}
+                <div className="p-3 rounded-2xl hv-elevated border border-[var(--border-primary)] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {isHindi ? '1. साइज चुनें (Sizes):' : '1. Select Sizes:'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={mxCustomSize}
+                        onChange={(e) => setMxCustomSize(e.target.value)}
+                        placeholder="Custom size (e.g. 32)"
+                        className="w-32 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const s = mxCustomSize.trim();
+                          if (s && !mxSelectedSizes.includes(s)) {
+                            setMxSelectedSizes((prev) => [...prev, s]);
+                            setMxCustomSize('');
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-indigo-600 text-white hv-keep-white font-bold text-[11px] cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_QUICK_SIZE_CHIPS.map((sz) => {
+                      const active = mxSelectedSizes.includes(sz);
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() =>
+                            setMxSelectedSizes((prev) =>
+                              active ? prev.filter((x) => x !== sz) : [...prev, sz]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      );
+                    })}
+                    {mxSelectedSizes
+                      .filter((s) => !(ALL_QUICK_SIZE_CHIPS as readonly string[]).includes(s))
+                      .map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setMxSelectedSizes((prev) => prev.filter((x) => x !== sz))}
+                          className="px-2.5 py-1 rounded-lg font-bold border text-[11px] bg-indigo-600 border-indigo-500 text-white hv-keep-white cursor-pointer"
+                        >
+                          {sz} ×
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Multi-select Color Chips */}
+                <div className="p-3 rounded-2xl hv-elevated border border-[var(--border-primary)] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5 text-cyan-500" />
+                      <span>{isHindi ? '2. रंग चुनें (Colors):' : '2. Select Colors:'}</span>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={mxCustomColor}
+                        onChange={(e) => setMxCustomColor(e.target.value)}
+                        placeholder="Custom color (e.g. Olive)"
+                        className="w-36 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const c = mxCustomColor.trim();
+                          if (c && !mxSelectedColors.includes(c)) {
+                            setMxSelectedColors((prev) => [...prev, c]);
+                            setMxCustomColor('');
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-cyan-600 text-white hv-keep-white font-bold text-[11px] cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_COLOR_CHIPS.map((col) => {
+                      const active = mxSelectedColors.includes(col);
+                      return (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() =>
+                            setMxSelectedColors((prev) =>
+                              active ? prev.filter((x) => x !== col) : [...prev, col]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+                            active
+                              ? 'bg-cyan-600 border-cyan-500 text-white hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {col}
+                        </button>
+                      );
+                    })}
+                    {mxSelectedColors
+                      .filter((c) => !(COMMON_COLOR_CHIPS as readonly string[]).includes(c))
+                      .map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => setMxSelectedColors((prev) => prev.filter((x) => x !== col))}
+                          className="px-2.5 py-1 rounded-lg font-bold border text-[11px] bg-cyan-600 border-cyan-500 text-white hv-keep-white cursor-pointer"
+                        >
+                          {col} ×
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Combinations Preview Grid */}
+                {combinations.length > 0 && (
+                  <div className="border border-[var(--border-primary)] rounded-2xl overflow-hidden">
+                    <div className="px-3 py-2 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {combinations.length} {isHindi ? 'वेरिएंट SKUs व बारकोड बनेंगे' : 'Variant SKUs & Barcodes Preview'}
+                      </span>
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        {isHindi ? 'प्रत्येक साइज/कलर का ओपनिंग स्टॉक संपादित करें' : 'Adjust opening qty per size & color'}
+                      </span>
+                    </div>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                      {combinations.map((comb) => (
+                        <div key={comb.key} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="hv-pill-cyan border px-1.5 py-0.5 rounded font-bold text-[10px]">
+                              {comb.color}
+                            </span>
+                            <span className="hv-pill-amber border px-1.5 py-0.5 rounded font-mono font-black text-[10px]">
+                              {comb.size}
+                            </span>
+                            <span className="font-mono text-[11px] text-indigo-500 truncate">{comb.sku}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] text-[var(--text-muted)]">Qty:</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={comb.qty}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseInt(e.target.value || '0', 10));
+                                setMxCellStocks((prev) => ({ ...prev, [comb.key]: val }));
+                              }}
+                              className="w-16 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-center font-mono font-bold"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-[var(--border-primary)] flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowMatrixGeneratorModal(false)}
+                    className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-bold cursor-pointer"
+                  >
+                    {isHindi ? 'रद्द करें' : 'Cancel'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold shadow-lg cursor-pointer"
+                  >
+                    {isHindi ? `${combinations.length} वेरिएंट एवं बारकोड सेव करें` : `Create ${combinations.length} Variant SKUs`}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

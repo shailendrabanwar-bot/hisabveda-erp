@@ -371,6 +371,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         warrantyMonths: master.warrantyMonths,
         warrantyExpiryDate: computeWarrantyExpiryDate(date, master.warrantyMonths),
         serialEntries: [],
+        articleStyleNo: master.articleStyleNo,
+        variantSize: master.variantSize,
+        variantColor: master.variantColor,
+        fabricMaterial: master.fabricMaterial,
       };
     }));
   };
@@ -678,6 +682,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             modelVariant: it.modelVariant ?? master?.modelVariant,
             warrantyMonths: wMonths,
             warrantyExpiryDate: wExp,
+            articleStyleNo: it.articleStyleNo ?? master?.articleStyleNo,
+            variantSize: it.variantSize ?? master?.variantSize,
+            variantColor: it.variantColor ?? master?.variantColor,
+            fabricMaterial: it.fabricMaterial ?? master?.fabricMaterial,
             serialEntries: (it.serialEntries || []).map(se => ({
               ...se,
               warrantyMonths: se.warrantyMonths ?? wMonths,
@@ -698,6 +706,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             modelVariant: it.modelVariant ?? master?.modelVariant,
             warrantyMonths: wMonths,
             warrantyExpiryDate: wExp,
+            articleStyleNo: it.articleStyleNo ?? master?.articleStyleNo,
+            variantSize: it.variantSize ?? master?.variantSize,
+            variantColor: it.variantColor ?? master?.variantColor,
+            fabricMaterial: it.fabricMaterial ?? master?.fabricMaterial,
             serialEntries: (it.serialEntries || []).map(se => ({
               ...se,
               warrantyMonths: se.warrantyMonths ?? wMonths,
@@ -1409,6 +1421,30 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                               isHindi={isHindi}
                               onAddNewItem={() => setShowQuickItemModal(true)}
                             />
+                            {(line.variantSize || line.variantColor || line.articleStyleNo || line.fabricMaterial) && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                {line.variantSize && (
+                                  <span className="hv-pill-amber border px-1.5 py-0.5 rounded font-mono font-black">
+                                    Size: {line.variantSize}
+                                  </span>
+                                )}
+                                {line.variantColor && (
+                                  <span className="hv-pill-cyan border px-1.5 py-0.5 rounded font-bold">
+                                    Color: {line.variantColor}
+                                  </span>
+                                )}
+                                {line.articleStyleNo && (
+                                  <span className="hv-pill-slate border px-1.5 py-0.5 rounded font-mono">
+                                    Style: {line.articleStyleNo}
+                                  </span>
+                                )}
+                                {line.fabricMaterial && (
+                                  <span className="text-[var(--text-muted)] font-medium">
+                                    {line.fabricMaterial}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {(line.saltComposition || (line.drugScheduleTag && line.drugScheduleTag !== 'NORMAL') || line.packSize) && (
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                 {line.drugScheduleTag && line.drugScheduleTag !== 'NORMAL' && (

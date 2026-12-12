@@ -64,6 +64,7 @@ import {
   computeWarrantyExpiryDate,
   normalizeSerialToken,
 } from '../../utils/serialImei';
+import { sortVariantSizes } from '../../utils/garmentVariants';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
@@ -103,6 +104,10 @@ interface PosCartLine {
   warrantyMonths?: number;
   warrantyExpiryDate?: string;
   serialEntries?: SerialImeiEntry[];
+  articleStyleNo?: string;
+  variantSize?: string;
+  variantColor?: string;
+  fabricMaterial?: string;
 }
 
 interface ParkedPosBill {
@@ -145,6 +150,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const [posAppConfig, setPosAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const batchGodownActive = taxProfile.batchGodownEnabled || posAppConfig.maintainBatches;
   const serialImeiActive = posAppConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(posAppConfig.enableSerialImei);
+  const variantsActive =
+    posAppConfig.industryPreset === 'GARMENTS_FOOTWEAR' ||
+    Boolean(posAppConfig.enableSizeColorVariants) ||
+    (data.items || []).some((it) => Boolean(it.variantSize || it.variantColor || it.articleStyleNo));
   const negativeStockPolicy = resolveNegativeStockPolicy(data.company, posAppConfig);
   const accountsOnly = Boolean(posAppConfig.accountingWithoutInventory);
   const todayIso = new Date().toISOString().split('T')[0];
@@ -182,6 +191,8 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const [scanInput, setScanInput] = useState('');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedPosSize, setSelectedPosSize] = useState<string>('ALL');
+  const [selectedPosColor, setSelectedPosColor] = useState<string>('ALL');
   const [inclusivePricing, setInclusivePricing] = useState<boolean>(false);
   const [priceTier, setPriceTier] = useState<PriceTier>('RETAIL');
 
@@ -300,21 +311,48 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     return map;
   }, [data.items, data.itemBatches, activeGodown?.id, todayIso]);
 
+  const distinctSizes = useMemo(() => {
+    const s = new Set<string>();
+    (data.items || []).forEach((it) => {
+      if (it.variantSize?.trim()) s.add(it.variantSize.trim());
+    });
+    return sortVariantSizes(Array.from(s));
+  }, [data.items]);
+
+  const distinctColors = useMemo(() => {
+    const s = new Set<string>();
+    (data.items || []).forEach((it) => {
+      if (it.variantColor?.trim()) s.add(it.variantColor.trim());
+    });
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [data.items]);
+
   // Filtered quick catalog items
   const catalogItems = useMemo(() => {
     const q = (catalogSearch || scanInput).trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     return (data.items || []).filter((it) => {
       const catOk = selectedCategory === 'ALL' || it.category === selectedCategory;
       if (!catOk) return false;
-      if (!q) return true;
-      return (
-        it.name.toLowerCase().includes(q) ||
-        (it.code || '').toLowerCase().includes(q) ||
-        (it.barcode || '').toLowerCase().includes(q) ||
-        (it.hsnSacCode || '').toLowerCase().includes(q)
-      );
+      if (selectedPosSize !== 'ALL' && (it.variantSize || '').trim() !== selectedPosSize) return false;
+      if (selectedPosColor !== 'ALL' && (it.variantColor || '').trim() !== selectedPosColor) return false;
+      if (tokens.length === 0) return true;
+      const haystack = [
+        it.name,
+        it.code || '',
+        it.barcode || '',
+        it.hsnSacCode || '',
+        it.brand || '',
+        it.articleStyleNo || '',
+        it.variantSize || '',
+        it.variantColor || '',
+        it.fabricMaterial || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
     });
-  }, [data.items, selectedCategory, catalogSearch, scanInput]);
+  }, [data.items, selectedCategory, selectedPosSize, selectedPosColor, catalogSearch, scanInput]);
 
   const computeCartRate = useCallback(
     (item: ItemMaster, tier: PriceTier, batch?: ItemBatch): number => {
@@ -481,6 +519,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           warrantyMonths: effWarrantyMonths,
           warrantyExpiryDate: effWarrantyExpiry,
           serialEntries: serialEntryToAttach ? [serialEntryToAttach] : undefined,
+          articleStyleNo: item.articleStyleNo,
+          variantSize: item.variantSize,
+          variantColor: item.variantColor,
+          fabricMaterial: item.fabricMaterial,
         };
         return [...prev, newLine];
       });
@@ -583,13 +625,21 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     }
 
     // Fallback: if filtered catalog has exact 1 item, add it cleanly
-    const qLower = query.toLowerCase();
-    const partialMatches = (data.items || []).filter(
-      (it) =>
-        it.name.toLowerCase().includes(qLower) ||
-        (it.code || '').toLowerCase().includes(qLower) ||
-        (it.barcode || '').toLowerCase().includes(qLower)
-    );
+    const qTokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const partialMatches = (data.items || []).filter((it) => {
+      const hay = [
+        it.name,
+        it.code || '',
+        it.barcode || '',
+        it.brand || '',
+        it.articleStyleNo || '',
+        it.variantSize || '',
+        it.variantColor || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return qTokens.every((t) => hay.includes(t));
+    });
     if (partialMatches.length === 1) {
       setUnmatchedCode('');
       addItemToCart(partialMatches[0]);
@@ -832,6 +882,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           modelVariant: line.modelVariant ?? master?.modelVariant,
           warrantyMonths: wMonths,
           warrantyExpiryDate: wExp,
+          articleStyleNo: line.articleStyleNo ?? master?.articleStyleNo,
+          variantSize: line.variantSize ?? master?.variantSize,
+          variantColor: line.variantColor ?? master?.variantColor,
+          fabricMaterial: line.fabricMaterial ?? master?.fabricMaterial,
           serialEntries: (line.serialEntries || []).map((se) => ({
             ...se,
             warrantyMonths: se.warrantyMonths ?? wMonths,
@@ -1613,11 +1667,58 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   type="text"
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder={isHindi ? 'आइटम खोजें...' : 'Filter catalog...'}
+                  placeholder={variantsActive ? (isHindi ? 'नाम, साइज, कलर या स्टाइल...' : 'Name, size, color, style...') : (isHindi ? 'आइटम खोजें...' : 'Filter catalog...')}
                   className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
+
+            {variantsActive && (distinctSizes.length > 0 || distinctColors.length > 0) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-primary)] text-[11px]">
+                {distinctSizes.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-[var(--text-muted)]">{isHindi ? 'साइज:' : 'Size:'}</span>
+                    <select
+                      value={selectedPosSize}
+                      onChange={(e) => setSelectedPosSize(e.target.value)}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-mono font-bold text-amber-500"
+                    >
+                      <option value="ALL">{isHindi ? 'सभी साइज' : 'All Sizes'}</option>
+                      {distinctSizes.map((sz) => (
+                        <option key={sz} value={sz}>{sz}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {distinctColors.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-[var(--text-muted)]">{isHindi ? 'रंग:' : 'Color:'}</span>
+                    <select
+                      value={selectedPosColor}
+                      onChange={(e) => setSelectedPosColor(e.target.value)}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-semibold text-cyan-500"
+                    >
+                      <option value="ALL">{isHindi ? 'सभी रंग' : 'All Colors'}</option>
+                      {distinctColors.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {(selectedPosSize !== 'ALL' || selectedPosColor !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPosSize('ALL');
+                      setSelectedPosColor('ALL');
+                    }}
+                    className="text-[10px] text-rose-500 hover:underline font-bold cursor-pointer"
+                  >
+                    {isHindi ? 'रीसेट' : 'Clear Variant Filter'}
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Catalog Item Touch Grid */}
             {catalogItems.length === 0 ? (
@@ -1671,6 +1772,20 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         <div className="text-xs font-bold text-[var(--text-primary)] line-clamp-2 leading-snug">
                           {item.name}
                         </div>
+                        {(item.variantSize || item.variantColor) && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.variantSize && (
+                              <span className="hv-pill-amber border text-[9px] font-mono font-black px-1.5 py-0.2 rounded">
+                                {item.variantSize}
+                              </span>
+                            )}
+                            {item.variantColor && (
+                              <span className="hv-pill-cyan border text-[9px] font-bold px-1.5 py-0.2 rounded">
+                                {item.variantColor}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
                           {resolveUniqueItemBarcode(item)}
                         </div>
@@ -1862,7 +1977,19 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     <div key={line.id} className="p-3 hover:bg-[var(--hover-surface)] space-y-2 text-xs transition">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-bold text-[var(--text-primary)] truncate">{line.itemName}</div>
+                          <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate">{line.itemName}</span>
+                            {line.variantSize && (
+                              <span className="hv-pill-amber border text-[9px] font-mono font-black px-1.5 py-0.2 rounded shrink-0">
+                                Size: {line.variantSize}
+                              </span>
+                            )}
+                            {line.variantColor && (
+                              <span className="hv-pill-cyan border text-[9px] font-bold px-1.5 py-0.2 rounded shrink-0">
+                                {line.variantColor}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] font-mono text-[var(--text-muted)] flex flex-wrap items-center gap-x-2">
                             {!forceZeroTax && <span>Tax: {line.taxRate}%</span>}
                             {showCess && (line.cessPercent || 0) > 0 && (

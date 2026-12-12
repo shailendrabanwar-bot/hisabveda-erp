@@ -268,6 +268,16 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 <tr key={item.id}>
                   <td className="py-1 pr-1 font-medium text-slate-900">
                     <div>{item.itemName}</div>
+                    {(item.variantSize || item.variantColor || item.articleStyleNo || item.fabricMaterial) && (
+                      <div className="text-[8.5px] font-semibold text-slate-800 leading-tight">
+                        {[
+                          item.variantSize ? `Size: ${item.variantSize}` : '',
+                          item.variantColor ? `Color: ${item.variantColor}` : '',
+                          item.articleStyleNo ? `Style: ${item.articleStyleNo}` : '',
+                          item.fabricMaterial || '',
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                     {(item.brand || item.modelVariant) && (
                       <div className="text-[8.5px] text-slate-600">
                         {[item.brand, item.modelVariant].filter(Boolean).join(' • ')}
@@ -803,6 +813,16 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       <td className="py-2.5 px-2.5">
                         <div className="font-semibold text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
                           <span>{item.itemName}</span>
+                          {item.variantSize && (
+                            <span className="text-[9.5px] border border-slate-400 bg-slate-100 text-slate-900 px-1.5 py-0.2 rounded font-mono font-bold">
+                              Size: {item.variantSize}
+                            </span>
+                          )}
+                          {item.variantColor && (
+                            <span className="text-[9.5px] border border-slate-300 bg-slate-50 text-slate-800 px-1.5 py-0.2 rounded font-semibold">
+                              Color: {item.variantColor}
+                            </span>
+                          )}
                           {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
                             <span className="text-[9px] bg-rose-600 text-white px-1 py-0.2 rounded font-bold uppercase">
                               {item.drugScheduleTag === 'SCHEDULE_H1'
@@ -813,9 +833,14 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                             </span>
                           )}
                         </div>
-                        {(item.brand || item.modelVariant) && (
+                        {(item.brand || item.articleStyleNo || item.fabricMaterial || item.modelVariant) && (
                           <div className="text-[10px] text-slate-600 font-medium mt-0.5 leading-snug">
-                            {[item.brand, item.modelVariant].filter(Boolean).join(' • ')}
+                            {[
+                              item.brand,
+                              item.articleStyleNo ? `Style: ${item.articleStyleNo}` : '',
+                              item.fabricMaterial,
+                              item.modelVariant,
+                            ].filter(Boolean).join(' • ')}
                           </div>
                         )}
                         {item.saltComposition && (

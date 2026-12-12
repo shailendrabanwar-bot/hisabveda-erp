@@ -110,7 +110,11 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
     const packMatch = (item.packSize || '').toLowerCase().includes(cleanSearch);
     const brandMatch = (item.brand || '').toLowerCase().includes(cleanSearch);
     const modelMatch = (item.modelVariant || '').toLowerCase().includes(cleanSearch);
-    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch || saltMatch || packMatch || brandMatch || modelMatch;
+    const sizeMatch = (item.variantSize || '').toLowerCase().includes(cleanSearch);
+    const colorMatch = (item.variantColor || '').toLowerCase().includes(cleanSearch);
+    const styleMatch = (item.articleStyleNo || '').toLowerCase().includes(cleanSearch);
+    const fabricMatch = (item.fabricMaterial || '').toLowerCase().includes(cleanSearch);
+    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch || saltMatch || packMatch || brandMatch || modelMatch || sizeMatch || colorMatch || styleMatch || fabricMatch;
   });
 
   const handleOpen = () => {
@@ -168,6 +172,16 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
           {displayText ? (
             <span className="text-[var(--text-primary)] font-semibold flex items-center gap-1.5">
               <span className="truncate">{selectedItem?.name || displayText}</span>
+              {selectedItem?.variantSize && (
+                <span className="text-[10px] hv-pill-amber px-1.5 py-0.2 rounded border font-mono font-bold shrink-0">
+                  {selectedItem.variantSize}
+                </span>
+              )}
+              {selectedItem?.variantColor && (
+                <span className="text-[10px] hv-pill-cyan px-1.5 py-0.2 rounded border font-semibold shrink-0">
+                  {selectedItem.variantColor}
+                </span>
+              )}
               {selectedItem?.code && (
                 <span className="text-[10px] hv-pill-indigo px-1.5 py-0.5 rounded border font-mono shrink-0">
                   {selectedItem.code}
@@ -292,6 +306,16 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                         <span className="font-bold text-[var(--text-primary)] truncate">
                           {item.name}
                         </span>
+                        {item.variantSize && (
+                          <span className="text-[10px] hv-pill-amber px-1.5 py-0.2 rounded font-mono font-bold border shrink-0">
+                            Size: {item.variantSize}
+                          </span>
+                        )}
+                        {item.variantColor && (
+                          <span className="text-[10px] hv-pill-cyan px-1.5 py-0.2 rounded font-semibold border shrink-0">
+                            {item.variantColor}
+                          </span>
+                        )}
                         <span className="text-[10px] hv-pill-indigo px-1.5 py-0.2 rounded font-mono border shrink-0">
                           {item.code}
                         </span>
@@ -319,9 +343,15 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                           Salt: {item.saltComposition}
                         </div>
                       )}
-                      {(item.brand || item.modelVariant || (item.warrantyMonths && item.warrantyMonths > 0)) && (
+                      {(item.brand || item.articleStyleNo || item.fabricMaterial || item.modelVariant || (item.warrantyMonths && item.warrantyMonths > 0)) && (
                         <div className="text-[10px] text-indigo-500 font-medium truncate mt-0.5">
-                          {[item.brand, item.modelVariant, item.warrantyMonths ? `${item.warrantyMonths}M Warranty` : ''].filter(Boolean).join(' • ')}
+                          {[
+                            item.brand,
+                            item.articleStyleNo ? `Style: ${item.articleStyleNo}` : '',
+                            item.fabricMaterial,
+                            item.modelVariant,
+                            item.warrantyMonths ? `${item.warrantyMonths}M Warranty` : '',
+                          ].filter(Boolean).join(' • ')}
                         </div>
                       )}
                       

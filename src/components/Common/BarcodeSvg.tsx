@@ -66,10 +66,16 @@ export interface BarcodeLabelTarget {
   batchNumber?: string;
   expiryDate?: string;
   godownName?: string;
+  brand?: string;
+  articleStyleNo?: string;
+  variantSize?: string;
+  variantColor?: string;
+  fabricMaterial?: string;
 }
 
 interface BarcodePrintModalProps {
   target: BarcodeLabelTarget;
+  batchTargets?: BarcodeLabelTarget[];
   companyName: string;
   currencySymbol?: string;
   isHindi: boolean;
@@ -80,23 +86,40 @@ export type BarcodeSheetLayout = 'ONE_UP' | 'TWO_UP' | 'A4_SHEET';
 
 export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
   target,
+  batchTargets,
   companyName,
   currencySymbol = '₹',
   isHindi,
   onClose,
 }) => {
+  const hasBatch = Boolean(batchTargets && batchTargets.length > 1);
   const [sheetLayout, setSheetLayout] = useState<BarcodeSheetLayout>('A4_SHEET');
-  const [labelCount, setLabelCount] = useState<number>(12);
+  const [labelCount, setLabelCount] = useState<number>(hasBatch ? 2 : 12);
   const [copied, setCopied] = useState(false);
 
-  const cleanStoredBarcode = (target.barcode || '').trim();
-  const effectiveCode =
-    cleanStoredBarcode && cleanStoredBarcode !== LEGACY_COLLIDED_EAN13
-      ? cleanStoredBarcode
-      : generateEan13Barcode(
-          [target.itemId, target.itemCode, target.itemName, target.batchNumber].filter(Boolean).join('::')
-        );
-  const stickers = Array.from({ length: Math.min(60, Math.max(1, labelCount)) });
+  const resolveCode = (t: BarcodeLabelTarget) => {
+    const clean = (t.barcode || '').trim();
+    if (clean && clean !== LEGACY_COLLIDED_EAN13) return clean;
+    return generateEan13Barcode(
+      [t.itemId, t.itemCode, t.itemName, t.variantSize, t.variantColor, t.batchNumber].filter(Boolean).join('::')
+    );
+  };
+
+  const effectiveCode = resolveCode(target);
+  const activeBatchList = hasBatch ? batchTargets! : [target];
+  const stickers: BarcodeLabelTarget[] = [];
+  const copies = hasBatch ? Math.min(20, Math.max(1, labelCount)) : Math.min(60, Math.max(1, labelCount));
+  for (const itemTarget of activeBatchList) {
+    for (let c = 0; c < copies; c++) {
+      if (stickers.length < 120) {
+        stickers.push(itemTarget);
+      }
+    }
+  }
+
+  const isAnyGarmentTag = activeBatchList.some(
+    (t) => Boolean(t.variantSize || t.variantColor || t.articleStyleNo || t.fabricMaterial)
+  );
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(effectiveCode).catch(() => {});
@@ -106,9 +129,11 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
 
   const handleLayoutSwitch = (nextLayout: BarcodeSheetLayout) => {
     setSheetLayout(nextLayout);
-    if (nextLayout === 'ONE_UP' && labelCount > 4) setLabelCount(2);
-    else if (nextLayout === 'TWO_UP' && labelCount < 2) setLabelCount(6);
-    else if (nextLayout === 'A4_SHEET' && labelCount < 6) setLabelCount(12);
+    if (!hasBatch) {
+      if (nextLayout === 'ONE_UP' && labelCount > 4) setLabelCount(2);
+      else if (nextLayout === 'TWO_UP' && labelCount < 2) setLabelCount(6);
+      else if (nextLayout === 'A4_SHEET' && labelCount < 6) setLabelCount(12);
+    }
   };
 
   const gridClass =
@@ -129,10 +154,14 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">
-                {isHindi ? 'बारकोड स्टिकर लेबल प्रिंट (Print Barcode Stickers)' : 'Print Barcode Stickers'}
+                {isAnyGarmentTag
+                  ? (isHindi ? 'गारमेंट हैंग-टैग एवं बारकोड स्टिकर प्रिंट' : 'Print Garment Hang-Tag & Barcode Stickers')
+                  : (isHindi ? 'बारकोड स्टिकर लेबल प्रिंट (Print Barcode Stickers)' : 'Print Barcode Stickers')}
               </h3>
               <p className="text-[11px] text-slate-400 font-mono">
-                {target.itemName} • {effectiveCode}
+                {hasBatch
+                  ? `${activeBatchList.length} Variants × ${copies} copies = ${stickers.length} Tags`
+                  : `${target.itemName}${target.variantSize ? ` • Size: ${target.variantSize}` : ''}${target.variantColor ? ` • Color: ${target.variantColor}` : ''} • ${effectiveCode}`}
               </p>
             </div>
           </div>
@@ -151,14 +180,16 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
               <label className="text-slate-400 font-semibold">
-                {isHindi ? 'स्टिकर:' : 'Labels:'}
+                {hasBatch
+                  ? (isHindi ? 'प्रति वैरिएंट स्टिकर:' : 'Per Variant:')
+                  : (isHindi ? 'स्टिकर:' : 'Labels:')}
               </label>
               <input
                 type="number"
                 min={1}
-                max={60}
+                max={hasBatch ? 20 : 60}
                 value={labelCount}
-                onChange={(e) => setLabelCount(Math.min(60, Math.max(1, parseInt(e.target.value || '1', 10))))}
+                onChange={(e) => setLabelCount(Math.min(hasBatch ? 20 : 60, Math.max(1, parseInt(e.target.value || '1', 10))))}
                 className="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono text-center font-bold"
               />
             </div>
@@ -184,14 +215,16 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono text-[11px] cursor-pointer"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
-              <span>{copied ? (isHindi ? 'कॉपी हुआ' : 'Copied') : effectiveCode}</span>
-            </button>
+            {!hasBatch && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono text-[11px] cursor-pointer"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
+                <span>{copied ? (isHindi ? 'कॉपी हुआ' : 'Copied') : effectiveCode}</span>
+              </button>
+            )}
           </div>
 
           <button
@@ -207,7 +240,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl flex items-center gap-2 transition shadow-lg shadow-emerald-600/20 min-h-[40px] cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>{isHindi ? 'स्टिकर प्रिंट करें' : 'Print Stickers'}</span>
+            <span>{isAnyGarmentTag ? (isHindi ? 'हैंग-टैग प्रिंट करें' : 'Print Hang-Tags') : (isHindi ? 'स्टिकर प्रिंट करें' : 'Print Stickers')}</span>
           </button>
         </div>
 
@@ -218,52 +251,78 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             data-barcode-layout={sheetLayout}
             className={`bg-white text-slate-900 p-4 rounded-2xl grid gap-2.5 ${gridClass}`}
           >
-            {stickers.map((_, idx) => (
-              <div
-                key={idx}
-                className="border border-dashed border-slate-400 rounded-lg p-2.5 flex flex-col justify-between bg-white text-slate-900"
-              >
-                <div className="border-b border-slate-200 pb-1 mb-1.5 space-y-0.5 text-center">
-                  <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 truncate">
-                    {companyName || 'Hisabveda Store'}
-                  </div>
-                  <div className="text-[11px] font-extrabold text-slate-950 truncate leading-tight">
-                    {target.itemName}
-                  </div>
-                </div>
-
-                <div className="px-1">
-                  <BarcodeSvg value={effectiveCode} height={sheetLayout === 'TWO_UP' ? 32 : 38} />
-                </div>
-
-                <div className="mt-1.5 pt-1 border-t border-slate-200 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                    {target.mrp && target.mrp > 0 ? (
-                      <span className="text-slate-700 font-bold">
-                        MRP {currencySymbol}{Number(target.mrp).toFixed(2)}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    {target.price !== undefined && target.price > 0 && (
-                      <span className="font-black text-slate-950 text-[11px]">
-                        Sale {currencySymbol}{Number(target.price).toFixed(2)}
-                      </span>
-                    )}
-                  </div>
-                  {(target.batchNumber || target.expiryDate || target.itemCode || target.unit) && (
-                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-600 gap-1">
-                      <span className="truncate">
-                        {target.batchNumber ? `B:${target.batchNumber}` : (target.itemCode || 'SKU')}
-                      </span>
-                      <span className="shrink-0 font-bold">
-                        {target.expiryDate ? `EXP:${target.expiryDate.slice(0, 7)}` : (target.unit || 'PCS')}
-                      </span>
+            {stickers.map((card, idx) => {
+              const cardCode = resolveCode(card);
+              const isGarmentTag = Boolean(card.variantSize || card.variantColor || card.articleStyleNo || card.fabricMaterial);
+              const topBrand = card.brand?.trim() || companyName || 'Hisabveda Store';
+              const displayMrp = card.mrp && card.mrp > 0 ? card.mrp : card.price;
+              return (
+                <div
+                  key={`${cardCode}-${idx}`}
+                  className="border border-dashed border-slate-400 rounded-lg p-2.5 flex flex-col justify-between bg-white text-slate-900"
+                >
+                  <div className="border-b border-slate-200 pb-1 mb-1.5 space-y-0.5 text-center">
+                    <div className="text-[9px] font-black uppercase tracking-wider text-slate-600 truncate">
+                      {topBrand}
+                      {card.articleStyleNo ? ` · ${card.articleStyleNo}` : ''}
                     </div>
-                  )}
+                    <div className="text-[11px] font-extrabold text-slate-950 truncate leading-tight">
+                      {card.itemName}
+                    </div>
+                    {isGarmentTag && (card.variantSize || card.variantColor || card.fabricMaterial) && (
+                      <div className="flex items-center justify-center gap-1.5 pt-0.5 text-[10px] font-bold text-slate-900 flex-wrap">
+                        {card.variantSize && (
+                          <span className="border border-slate-900 px-1.5 py-0.2 rounded font-mono font-black uppercase">
+                            SIZE: {card.variantSize}
+                          </span>
+                        )}
+                        {card.variantColor && (
+                          <span className="text-slate-800 uppercase tracking-wide">
+                            COL: {card.variantColor}
+                          </span>
+                        )}
+                        {card.fabricMaterial && (
+                          <span className="text-[9px] text-slate-600 font-medium">
+                            {card.fabricMaterial}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="px-1">
+                    <BarcodeSvg value={cardCode} height={sheetLayout === 'TWO_UP' ? 32 : 36} />
+                  </div>
+
+                  <div className="mt-1.5 pt-1 border-t border-slate-200 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                      {displayMrp && displayMrp > 0 ? (
+                        <span className="text-slate-950 font-black text-[11px]">
+                          MRP {currencySymbol}{Number(displayMrp).toFixed(2)}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      {card.price !== undefined && card.price > 0 && (!card.mrp || card.price !== card.mrp) && (
+                        <span className="font-bold text-slate-800 text-[10px]">
+                          Sale {currencySymbol}{Number(card.price).toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                    {(card.batchNumber || card.expiryDate || card.itemCode || card.unit) && (
+                      <div className="flex items-center justify-between text-[9px] font-mono text-slate-600 gap-1">
+                        <span className="truncate">
+                          {card.batchNumber ? `B:${card.batchNumber}` : (card.itemCode || 'SKU')}
+                        </span>
+                        <span className="shrink-0 font-bold">
+                          {card.expiryDate ? `EXP:${card.expiryDate.slice(0, 7)}` : (card.unit || 'PCS')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

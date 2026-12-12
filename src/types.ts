@@ -75,6 +75,10 @@ export interface ItemMaster {
   modelVariant?: string;
   warrantyMonths?: number;
   trackSerialImei?: boolean;
+  articleStyleNo?: string;
+  variantSize?: string;
+  variantColor?: string;
+  fabricMaterial?: string;
 }
 
 export interface SerialImeiEntry {
@@ -268,6 +272,10 @@ export interface InvoiceItem {
   warrantyMonths?: number;
   warrantyExpiryDate?: string;
   serialEntries?: SerialImeiEntry[];
+  articleStyleNo?: string;
+  variantSize?: string;
+  variantColor?: string;
+  fabricMaterial?: string;
 }
 
 export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';

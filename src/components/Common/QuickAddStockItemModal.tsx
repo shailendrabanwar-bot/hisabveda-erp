@@ -3,6 +3,12 @@ import { X, PackagePlus, PlusCircle, Sparkles, ScanBarcode, Warehouse } from 'lu
 import { ItemMaster, Currency } from '../../types';
 import { STANDARD_UNITS, getCustomUnits, saveCustomUnit } from '../../data/hsnDirectory';
 import { generateEan13Barcode } from '../../utils/inventoryBatches';
+import {
+  APPAREL_SIZE_CHIPS,
+  FOOTWEAR_SIZE_CHIPS,
+  buildVariantSkuCode,
+  generateVariantBarcode,
+} from '../../utils/garmentVariants';
 import { getCurrencySymbol } from '../../utils/companyProfile';
 import { loadAppConfig } from '../../utils/appConfig';
 import { BarcodeSvg } from './BarcodeSvg';
@@ -57,10 +63,15 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const [trackBatchExpiry, setTrackBatchExpiry] = useState<boolean>(false);
   const appConfig = loadAppConfig();
   const isElectronicsMode = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
+  const isGarmentsMode = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
   const [brand, setBrand] = useState('');
   const [modelVariant, setModelVariant] = useState('');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(isElectronicsMode ? 12 : 0);
   const [trackSerialImei, setTrackSerialImei] = useState<boolean>(isElectronicsMode);
+  const [articleStyleNo, setArticleStyleNo] = useState('');
+  const [variantSize, setVariantSize] = useState('');
+  const [variantColor, setVariantColor] = useState('');
+  const [fabricMaterial, setFabricMaterial] = useState('');
   const [barcodeErrorToast, setBarcodeErrorToast] = useState<boolean>(false);
 
   const handleAutoGenerateBarcode = () => {
@@ -71,7 +82,28 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       return;
     }
     setBarcodeErrorToast(false);
-    setBarcode(generateEan13Barcode(`${clean}::${Date.now()}`));
+    if (isGarmentsMode || variantSize.trim() || variantColor.trim() || articleStyleNo.trim()) {
+      setBarcode(
+        generateVariantBarcode({
+          name: clean,
+          articleStyleNo,
+          color: variantColor,
+          size: variantSize,
+        })
+      );
+      if (!code.trim()) {
+        setCode(
+          buildVariantSkuCode({
+            name: clean,
+            articleStyleNo,
+            color: variantColor,
+            size: variantSize,
+          })
+        );
+      }
+    } else {
+      setBarcode(generateEan13Barcode(`${clean}::${Date.now()}`));
+    }
   };
 
   // Custom Unit States
@@ -117,6 +149,10 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       modelVariant: modelVariant.trim() || undefined,
       warrantyMonths: Number(warrantyMonths) > 0 ? Math.floor(Number(warrantyMonths)) : undefined,
       trackSerialImei: trackSerialImei || undefined,
+      articleStyleNo: articleStyleNo.trim() || undefined,
+      variantSize: variantSize.trim() || undefined,
+      variantColor: variantColor.trim() || undefined,
+      fabricMaterial: fabricMaterial.trim() || undefined,
       taxRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       gstRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       cessRate: gstEnabled && cessEnabled ? (Number(cessRate) || 0) : 0,
@@ -466,6 +502,91 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                       placeholder="Warranty (Mo)"
                       className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
                     />
+                  </div>
+                </div>
+              )}
+              {(isGarmentsMode || Boolean(variantSize || variantColor || articleStyleNo || fabricMaterial)) && (
+                <div className="p-3 rounded-xl hv-pill-amber border space-y-2.5">
+                  <div className="font-bold text-[var(--text-primary)] flex items-center justify-between gap-2">
+                    <span>
+                      {isHindi
+                        ? 'गारमेंट्स / फुटवियर वेरिएंट (Size, Color, Article & Fabric)'
+                        : 'Garments & Footwear Variant Details'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <input
+                      type="text"
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      placeholder="Brand (e.g. Nike)"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="text"
+                      value={articleStyleNo}
+                      onChange={(e) => setArticleStyleNo(e.target.value)}
+                      placeholder="Article / Style No."
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={variantColor}
+                      onChange={(e) => setVariantColor(e.target.value)}
+                      placeholder="Color (e.g. Red)"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="text"
+                      value={fabricMaterial}
+                      onChange={(e) => setFabricMaterial(e.target.value)}
+                      placeholder="Fabric / Material"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-[var(--text-secondary)] shrink-0">
+                        {isHindi ? 'साइज:' : 'Size:'}
+                      </span>
+                      <input
+                        type="text"
+                        value={variantSize}
+                        onChange={(e) => setVariantSize(e.target.value)}
+                        placeholder="e.g. L, XL, 8, Free Size"
+                        className="w-40 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-mono font-bold"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {APPAREL_SIZE_CHIPS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantSize(sz)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition ${
+                            variantSize.toUpperCase() === sz.toUpperCase()
+                              ? 'bg-indigo-600 text-white border-indigo-500 hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-indigo-400'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                      {FOOTWEAR_SIZE_CHIPS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantSize(sz)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer transition ${
+                            variantSize === sz
+                              ? 'bg-amber-600 text-white border-amber-500 hv-keep-white'
+                              : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-amber-400'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
