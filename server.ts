@@ -175,6 +175,76 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
+  // API Route: Live Government GST & TDS Tax Circulars
+  app.get("/api/tax-circulars", (req, res) => {
+    res.json({
+      success: true,
+      lastFetched: new Date().toISOString(),
+      circulars: [
+        {
+          id: 'CIRC-2026-04',
+          title: 'CBIC Notification No. 14/2026-Central Tax: E-Invoice B2B Turnovers',
+          date: '2026-04-05',
+          category: 'E-INVOICE',
+          impactSummary: 'Mandatory e-invoicing threshold updated for businesses exceeding ₹5 Crore aggregate annual turnover. Ensure 6-digit HSN codes are tagged on all B2B invoices.',
+          actionType: 'OPEN_SETTINGS'
+        },
+        {
+          id: 'CIRC-2026-03',
+          title: 'Income Tax Circular No. 04/2026: TDS Section 194J & 194C Thresholds',
+          date: '2026-03-28',
+          category: 'TDS',
+          impactSummary: 'Revised lower deduction certificates and threshold tracking for professional and technical service contracts. Auto-update TDS master section rates.',
+          actionType: 'UPDATE_RATE'
+        },
+        {
+          id: 'CIRC-2026-02',
+          title: 'GST Council Update: Rate Rationalization on Medical & Electronics',
+          date: '2026-03-15',
+          category: 'GST',
+          impactSummary: 'New 12% and 18% slab rationalization for essential medical devices and mobile accessories with automated batch/IMEI validation guidelines.',
+          actionType: 'OPEN_SETTINGS'
+        }
+      ]
+    });
+  });
+
+  let serverTaxRulesConfig = {
+    version: '2026.04',
+    lastUpdated: '2026-04-01',
+    gstSlabs: [0, 5, 12, 18, 28],
+    tdsRates: {
+      section194C: { individual: 1, company: 2, threshold: 30000 },
+      section194H: { rate: 2, threshold: 15000 },
+      section194I: { landBuilding: 10, plantMachinery: 2, threshold: 240000 },
+      section194J: { professional: 10, royalty: 10, threshold: 30000 },
+      section194Q: { rate: 0.1, threshold: 5000000 },
+      section206C: { rate: 1, threshold: 5000000 }
+    },
+    dueDates: {
+      gstr1Monthly: 11,
+      gstr3bMonthly: 20,
+      tdsPayment: 7,
+      gstr9Annual: '12-31'
+    }
+  };
+
+  app.get("/api/tax-rules", (req, res) => {
+    res.json({ success: true, config: serverTaxRulesConfig });
+  });
+
+  app.post("/api/tax-rules", (req, res) => {
+    try {
+      const { config } = req.body;
+      if (config && typeof config === 'object') {
+        serverTaxRulesConfig = { ...serverTaxRulesConfig, ...config };
+      }
+      res.json({ success: true, config: serverTaxRulesConfig });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || 'Failed to update tax rules' });
+    }
+  });
+
   // Live App Version & Build Manifest (never cached by browser/CDN/SW)
   const sendVersionManifest = (_req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

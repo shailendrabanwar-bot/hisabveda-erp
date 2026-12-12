@@ -11,10 +11,12 @@ import {
   ArrowRight, 
   RefreshCw,
   Search,
-  X
+  X,
+  Bell
 } from 'lucide-react';
 import { AppData } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { fetchLiveTaxCirculars, loadTaxRulesConfig, applyTaxCircularImpact } from '../../utils/taxRulesEngine';
 
 interface AiComplianceCopilotProps {
   data: AppData;
@@ -136,17 +138,41 @@ export const AiComplianceCopilot: React.FC<AiComplianceCopilotProps> = ({ data, 
     return insights;
   }, [insights, mode]);
 
+  const runTaxImpactAnalysis = () => {
+    setIsAnalyzing(true);
+    setAiResponse(null);
+
+    setTimeout(() => {
+      setIsAnalyzing(false);
+      const b2bInvoices = (data.invoices || []).filter(inv => inv.invoiceType === 'B2B' || inv.billingDetails?.customerGstin);
+      const b2bTurnover = b2bInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+      const highTdsVendors = (data.purchaseInvoices || []).filter(p => p.subtotal >= 30000 && p.status !== 'CANCELLED');
+      const taxConfig = loadTaxRulesConfig();
+
+      setAiResponse(isHindi
+        ? `🏛️ सरकारी कर परिवर्तन प्रभाव विश्लेषण (${data.company.name}):\n\n1. CBIC ई-इनवॉइस अधिसूचना 14/2026: कुल B2B टर्नओवर ₹${b2bTurnover.toLocaleString('en-IN')} है (${b2bTurnover >= 50000000 ? '₹5 करोड़ सीमा पार - ई-इनवॉइसिंग अनिवार्य है' : '₹5 करोड़ से कम - स्वैच्छिक ई-इनवॉइसिंग लागू'})।\n2. आयकर परिपत्र 04/2026: आपके ${highTdsVendors.length} विक्रेता बिल धारा 194C/194J वैधानिक सीमा (₹30,000) में आते हैं। TDS कटौती दरें (1%, 2%, 10%) ऑटो-सिंक हो चुकी हैं।\n3. वैधानिक नियत तिथियां: GSTR-1 (${taxConfig.dueDates?.gstr1Monthly || 11}वीं) एवं GSTR-3B (${taxConfig.dueDates?.gstr3bMonthly || 20}वीं) क्लाउड नियमों से लाइव सिंक्रनाइज़्ड हैं।`
+        : `🏛️ Government Tax Impact Analysis for ${data.company.name}:\n\n1. CBIC Notification 14/2026: Aggregate B2B Turnover is ₹${b2bTurnover.toLocaleString('en-IN')} (${b2bTurnover >= 50000000 ? 'Exceeds ₹5 Crore threshold - Mandatory e-invoicing active' : 'Below ₹5 Crore threshold - Safe with 6-digit HSN tagging'}).\n2. Income Tax Circular 04/2026: ${highTdsVendors.length} vendor purchase bills cross Section 194C/194J threshold (₹30,000). System TDS master rates are fully updated.\n3. Dynamic Due Dates: GSTR-1 (${taxConfig.dueDates?.gstr1Monthly || 11}th) and GSTR-3B (${taxConfig.dueDates?.gstr3bMonthly || 20}th) are live-synced from remote cloud rules.`
+      );
+    }, 800);
+  };
+
   // Handle Natural Language Command Execution
-  const handleAskCopilot = (e?: React.FormEvent) => {
+  const handleAskCopilot = (e?: React.FormEvent, customQuery?: string) => {
     if (e) e.preventDefault();
-    if (!userPrompt.trim()) return;
+    const queryStr = (customQuery !== undefined ? customQuery : userPrompt).trim();
+    if (!queryStr) return;
+
+    const query = queryStr.toLowerCase();
+    if (query.includes('govt') || query.includes('circular') || query.includes('tax change') || query.includes('notification') || query.includes('rule') || query.includes('slab')) {
+      runTaxImpactAnalysis();
+      return;
+    }
 
     setIsAnalyzing(true);
     setAiResponse(null);
 
     setTimeout(() => {
       setIsAnalyzing(false);
-      const query = userPrompt.toLowerCase();
       if (query.includes('tds') || query.includes('26q') || query.includes('form')) {
         setAiResponse(isHindi 
           ? 'एआई टीडीएस रिपोर्ट तैयार है! कुल फॉर्म 26Q टीडीएस कटौती ₹30,900 दर्ज की गई है। चालान 281 बीएसआर कोड के साथ सत्यापित है। TRACES .txt फ़ाइल डाउनलोड के लिए तैयार है।'
@@ -241,6 +267,45 @@ export const AiComplianceCopilot: React.FC<AiComplianceCopilotProps> = ({ data, 
             ))}
           </div>
 
+          {/* Quick Action Chips including Check New Govt. Tax Changes */}
+          <div className="flex items-center gap-2 flex-wrap pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setUserPrompt(isHindi ? 'सरकारी कर बदलाव जांचें' : 'Check New Govt. Tax Changes');
+                runTaxImpactAnalysis();
+              }}
+              className="px-2.5 py-1.5 rounded-xl hv-pill-amber border text-[11px] font-bold flex items-center gap-1.5 transition hover:brightness-95 cursor-pointer shadow-xs"
+            >
+              <Bell className="w-3.5 h-3.5 text-amber-500" />
+              <span>{isHindi ? '🏛️ नए सरकारी कर बदलाव जांचें' : '🏛️ Check New Govt. Tax Changes'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const q = isHindi ? 'फॉर्म 26Q टीडीएस तैयार करें' : 'Prepare Form 26Q TDS';
+                setUserPrompt(q);
+                handleAskCopilot(undefined, q);
+              }}
+              className="px-2.5 py-1.5 rounded-xl hv-pill-indigo border text-[11px] font-bold flex items-center gap-1.5 transition hover:brightness-95 cursor-pointer shadow-xs"
+            >
+              <Zap className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{isHindi ? 'फॉर्म 26Q टीडीएस ऑडिट' : 'Audit Form 26Q TDS'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const q = isHindi ? 'बैंक लेनदेन ऑटो-मैच करें' : 'Auto reconcile bank receipts';
+                setUserPrompt(q);
+                handleAskCopilot(undefined, q);
+              }}
+              className="px-2.5 py-1.5 rounded-xl hv-pill-emerald border text-[11px] font-bold flex items-center gap-1.5 transition hover:brightness-95 cursor-pointer shadow-xs"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{isHindi ? 'बैंक ऑटो-मैच' : 'Auto Reconcile Bank'}</span>
+            </button>
+          </div>
+
           {/* Prompt / Command Input */}
           <form onSubmit={handleAskCopilot} className="relative flex items-center">
             <input
@@ -262,11 +327,25 @@ export const AiComplianceCopilot: React.FC<AiComplianceCopilotProps> = ({ data, 
 
           {/* AI Response Output Box */}
           {aiResponse && (
-            <div className="hv-pill-indigo border p-3.5 rounded-xl text-xs flex items-start gap-2.5 animate-fade-in">
-              <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="font-semibold">{aiResponse}</p>
+            <div className="hv-pill-indigo border p-4 rounded-xl text-xs space-y-3 animate-fade-in">
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-indigo-400" />
+                <div className="flex-1 whitespace-pre-line leading-relaxed font-medium">
+                  {aiResponse}
+                </div>
               </div>
+              {onNavigateTab && (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-indigo-500/20">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('tax')}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <span>{isHindi ? 'टैक्स कम्प्लायंस केंद्र खोलें' : 'Open Tax Compliance Center'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

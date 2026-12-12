@@ -13,41 +13,50 @@ export interface StatutoryReturnAlert {
   actionTab: 'tax' | 'tds' | 'dashboard';
 }
 
+import { loadTaxRulesConfig } from './taxRulesEngine';
+
 export function getStatutoryDueDates(activeFy: string = '2026-27'): StatutoryReturnAlert[] {
   const currentDateStr = '2026-08-12';
   const currentDate = new Date(currentDateStr);
+  const taxConfig = loadTaxRulesConfig();
+  const gstr1Day = taxConfig.dueDates?.gstr1Monthly ?? 11;
+  const gstr3bDay = taxConfig.dueDates?.gstr3bMonthly ?? 20;
 
   const alerts: StatutoryReturnAlert[] = [];
 
-  // 1. GST GSTR-1 (Due 11th of every month for previous month)
-  const gstr1DueDate = new Date('2026-08-11');
+  // 1. GST GSTR-1 (Due on configured monthly date, default 11th)
+  const gstr1DayStr = String(gstr1Day).padStart(2, '0');
+  const gstr1DateStr = `2026-08-${gstr1DayStr}`;
+  const gstr1DueDate = new Date(gstr1DateStr);
   const gstr1DiffDays = Math.ceil((gstr1DueDate.getTime() - currentDate.getTime()) / (1000 * 3600 * 24));
   alerts.push({
     id: 'gst_gstr1',
     category: 'GST',
     returnName: 'GSTR-1 (Outward Sales)',
     period: 'July 2026',
-    dueDate: '2026-08-11',
+    dueDate: gstr1DateStr,
     daysRemaining: gstr1DiffDays,
     status: gstr1DiffDays < 0 ? 'OVERDUE' : gstr1DiffDays <= 5 ? 'DUE_SOON' : 'UPCOMING',
-    descriptionEn: 'Monthly GSTR-1 Outward Supplies return deadline was 11th August.',
-    descriptionHi: 'मासिक GSTR-1 बिक्री विवरणी दाखिल करने की नियत तिथि 11 अगस्त थी।',
+    descriptionEn: `Monthly GSTR-1 Outward Supplies return deadline is ${gstr1Day}th August.`,
+    descriptionHi: `मासिक GSTR-1 बिक्री विवरणी दाखिल करने की नियत तिथि ${gstr1Day} अगस्त है।`,
     actionTab: 'tax'
   });
 
-  // 2. GST GSTR-3B (Due 20th of every month)
-  const gstr3bDueDate = new Date('2026-08-20');
+  // 2. GST GSTR-3B (Due on configured monthly date, default 20th)
+  const gstr3bDayStr = String(gstr3bDay).padStart(2, '0');
+  const gstr3bDateStr = `2026-08-${gstr3bDayStr}`;
+  const gstr3bDueDate = new Date(gstr3bDateStr);
   const gstr3bDiffDays = Math.ceil((gstr3bDueDate.getTime() - currentDate.getTime()) / (1000 * 3600 * 24));
   alerts.push({
     id: 'gst_gstr3b',
     category: 'GST',
     returnName: 'GSTR-3B (Net Tax Settlement)',
     period: 'July 2026',
-    dueDate: '2026-08-20',
+    dueDate: gstr3bDateStr,
     daysRemaining: gstr3bDiffDays,
     status: gstr3bDiffDays < 0 ? 'OVERDUE' : gstr3bDiffDays <= 10 ? 'DUE_SOON' : 'UPCOMING',
-    descriptionEn: 'Monthly GSTR-3B summary tax settlement return due in 8 days.',
-    descriptionHi: 'मासिक GSTR-3B शुद्ध कर भुगतान विवरणी 20 अगस्त तक देय है।',
+    descriptionEn: `Monthly GSTR-3B summary tax settlement return due on ${gstr3bDay}th August (${gstr3bDiffDays > 0 ? `in ${gstr3bDiffDays} days` : 'overdue'}).`,
+    descriptionHi: `मासिक GSTR-3B शुद्ध कर भुगतान विवरणी ${gstr3bDay} अगस्त तक देय है।`,
     actionTab: 'tax'
   });
 

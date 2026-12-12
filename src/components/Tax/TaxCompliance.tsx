@@ -41,6 +41,7 @@ import { Gstr9AnnualReturn } from './Gstr9AnnualReturn';
 import { GstReturnAuditReport } from './GstReturnAuditReport';
 import { TdsAutomation } from './TdsAutomation';
 import { EWayBillTab } from './EWayBillTab';
+import { fetchLiveTaxCirculars, loadTaxRulesConfig, saveTaxRulesConfig, applyTaxCircularImpact } from '../../utils/taxRulesEngine';
 
 interface TaxComplianceProps {
   data: AppData;
@@ -120,6 +121,17 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
   // GST Inspector state
   const [testGstin, setTestGstin] = useState(data.company.gstin || '07AAAAA0000A1Z5');
+  const [taxCirculars, setTaxCirculars] = useState<any[]>([]);
+  const [appliedCircularIds, setAppliedCircularIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    void fetchLiveTaxCirculars().then(setTaxCirculars);
+  }, []);
+
+  const handleAutoApplyCircular = (circId: string) => {
+    applyTaxCircularImpact(circId);
+    setAppliedCircularIds(prev => ({ ...prev, [circId]: true }));
+  };
 
   // Header-selected Financial Year / Period lock: GSTR-3B Change Period locks to Header FY/Period
   const cleanActiveFy = (activeFyLabel || '').trim();
@@ -817,6 +829,61 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {/* Pinned Statutory Notices & Pending Liability Summary */}
       <div className="shrink-0 space-y-2.5">
+        {/* LATEST GST & TDS NOTIFICATIONS & REMOTE AUTO-UPDATE CARD */}
+        <div className="hv-surface border border-indigo-500/40 rounded-2xl p-4 shadow-xl space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl hv-pill-indigo border">
+                <Globe className="w-4 h-4 text-indigo-500" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black text-[var(--text-primary)] uppercase tracking-wider">
+                  {isHindi ? 'नवीनतम जीएसटी एवं टीडीएस सरकारी अधिसूचनाएं (क्लाउड सिंक)' : 'Latest GST & TDS Government Circulars & Cloud Auto-Updates'}
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  {isHindi ? 'सीबीआइस और आयकर विभाग के नवीनतम कर नियमों का ऑटो-सिंक' : 'CBIC & Income Tax Department official circulars synced without .exe reinstall'}
+                </p>
+              </div>
+            </div>
+            <span className="text-[10px] font-mono font-bold hv-pill-emerald border px-2.5 py-1 rounded-lg shrink-0">
+              Live Cloud Synced
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {taxCirculars.map(circ => {
+              const isApplied = appliedCircularIds[circ.id];
+              return (
+                <div key={circ.id} className="hv-canvas border p-3.5 rounded-xl space-y-2 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--text-primary)] text-xs truncate">{circ.title}</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded font-mono hv-pill-amber border shrink-0">{circ.category}</span>
+                    </div>
+                    <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed line-clamp-2">{circ.impactSummary}</p>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border-primary)]">
+                    <span className="text-[10px] text-[var(--text-muted)] font-mono">{circ.date}</span>
+                    <button
+                      type="button"
+                      disabled={isApplied}
+                      onClick={() => handleAutoApplyCircular(circ.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                        isApplied
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 cursor-default'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white shadow-xs'
+                      }`}
+                    >
+                      {isApplied ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                      <span>{isApplied ? (isHindi ? 'लागू किया गया' : 'Auto-Applied') : (isHindi ? 'ऑटो-अप्लाई / जाँच करें' : 'Auto-Apply / Check Impact')}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Statutory Return Due Date Alerts Banner */}
         {taxProfile.gstEnabled && <StatutoryDueDateAlerts isHindi={isHindi} activeFy={activeFyLabel} />}
 

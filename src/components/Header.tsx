@@ -42,10 +42,12 @@ import {
   ToggleRight,
   Menu,
   Lock,
-  MessageSquareHeart
+  MessageSquareHeart,
+  Bell
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
 import { TrialStatus } from '../utils/license';
+import { fetchLiveTaxCirculars, syncTaxRulesFromCloud } from '../utils/taxRulesEngine';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
 import { formatCurrency, isElectronDesktopRuntime } from '../utils/storage';
@@ -190,6 +192,14 @@ export const Header: React.FC<HeaderProps> = ({
   const [showFyMenu, setShowFyMenu] = useState(false);
   const [showMobileTxSheet, setShowMobileTxSheet] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
+
+  const [showTaxAlertsDropdown, setShowTaxAlertsDropdown] = useState(false);
+  const [taxCircularsList, setTaxCircularsList] = useState<any[]>([]);
+
+  useEffect(() => {
+    void fetchLiveTaxCirculars().then(setTaxCircularsList);
+    void syncTaxRulesFromCloud();
+  }, []);
 
   const activeFyRange = getFinancialYearRange(activeFinancialYearStart || data.company.financialYearStart);
   const isAllYearsSelected = activeFyRange.fyStart === ALL_FINANCIAL_YEARS;
@@ -1637,7 +1647,67 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* 3.4 LANGUAGE SWITCHER */}
+          {/* 3.4 GOVT TAX ALERTS NOTIFICATION BELL */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowTaxAlertsDropdown(prev => !prev)}
+              className="relative p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition cursor-pointer"
+              title={isHindi ? 'सरकारी जीएसटी एवं टीडीएस कर सूचनाएं' : 'Govt. Tax & GST Circular Alerts'}
+            >
+              <Bell className="w-4 h-4 text-amber-500" />
+              {taxCircularsList.length > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {taxCircularsList.length}
+                </span>
+              )}
+            </button>
+
+            {showTaxAlertsDropdown && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl shadow-2xl z-50 p-3.5 space-y-3 animate-fadeIn text-xs">
+                <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
+                  <div className="font-extrabold flex items-center gap-2 text-[var(--text-primary)]">
+                    <Bell className="w-4 h-4 text-amber-500" />
+                    <span>{isHindi ? 'नवीनतम सरकारी कर सूचनाएं' : 'Govt. Tax & GST Circular Alerts'}</span>
+                  </div>
+                  <button
+                    onClick={() => setShowTaxAlertsDropdown(false)}
+                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-[60vh] overflow-y-auto">
+                  {taxCircularsList.map(circ => (
+                    <div key={circ.id} className="p-3 hv-canvas border rounded-xl space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[var(--text-primary)]">{circ.title}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded font-mono hv-pill-amber border">{circ.category}</span>
+                      </div>
+                      <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed">{circ.impactSummary}</p>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[10px] text-[var(--text-muted)] font-mono">{circ.date}</span>
+                        {onNavigateTab && (
+                          <button
+                            onClick={() => {
+                              setShowTaxAlertsDropdown(false);
+                              onNavigateTab('tax');
+                            }}
+                            className="text-indigo-500 hover:underline font-bold text-[11px] cursor-pointer"
+                          >
+                            {isHindi ? 'टैक्स सेंटर खोलें →' : 'Open Tax Center →'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3.5 LANGUAGE SWITCHER */}
           <button
             onClick={onToggleHindi}
             className="flex items-center gap-1 text-xs lg:text-sm hv-pill-indigo px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"

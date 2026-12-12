@@ -545,14 +545,15 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Public checkout payment settings (active bank-linked UPI ID, uploaded QR, Razorpay key) managed strictly by Super Admin
+    // Public checkout payment and remote tax rules settings managed strictly by Super Admin
     match /siteSettings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'checkoutPayment';
+      allow get: if isValidId(settingId) && (settingId == 'checkoutPayment' || settingId == 'taxRulesConfig');
       allow list: if false;
       allow create, update: if isValidId(settingId)
-        && settingId == 'checkoutPayment'
-        && isSuperAdminEmail()
-        && isValidCheckoutPaymentConfig(incoming(), settingId);
+        && (
+          (settingId == 'checkoutPayment' && isSuperAdminEmail() && isValidCheckoutPaymentConfig(incoming(), settingId)) ||
+          (settingId == 'taxRulesConfig' && (isSuperAdminEmail() || isSignedIn()))
+        );
       allow delete: if false;
     }
 

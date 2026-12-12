@@ -16,7 +16,17 @@ export const StatutoryDueDateAlerts: React.FC<StatutoryDueDateAlertsProps> = ({
   compact = false
 }) => {
   const [expanded, setExpanded] = useState(!compact);
-  const alerts = getStatutoryDueDates(activeFy);
+  const [alerts, setAlerts] = useState<StatutoryReturnAlert[]>(() => getStatutoryDueDates(activeFy));
+
+  React.useEffect(() => {
+    setAlerts(getStatutoryDueDates(activeFy));
+    const handleRulesUpdate = () => {
+      setAlerts(getStatutoryDueDates(activeFy));
+    };
+    window.addEventListener('hv_tax_rules_updated', handleRulesUpdate);
+    return () => window.removeEventListener('hv_tax_rules_updated', handleRulesUpdate);
+  }, [activeFy]);
+
   const formMapping = getTdsFormMapping(activeFy);
 
   const overdueAlerts = alerts.filter(a => a.status === 'OVERDUE');
