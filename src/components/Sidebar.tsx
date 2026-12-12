@@ -187,21 +187,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: 'POS',
       badgeColor: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40'
     },
-    ...(businessType === 'RESTAURANT'
-      ? [
-          {
-            id: 'restaurant-pos' as NavTab,
-            label: isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS & KOT',
-            category: 'core' as const,
-            categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
-            categoryLabelEng: 'Core Accounting',
-            icon: UtensilsCrossed,
-            iconColor: 'text-emerald-400',
-            badge: 'KOT / 5%',
-            badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40',
-          },
-        ]
-      : []),
+    {
+      id: 'restaurant-pos' as NavTab,
+      label: isHindi ? 'रेस्टोरेंट व होटल POS' : 'Restaurant & Hotel POS',
+      category: 'core' as const,
+      categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
+      categoryLabelEng: 'Core Accounting',
+      icon: UtensilsCrossed,
+      iconColor: 'text-emerald-400',
+      badge: 'KOT / Room',
+      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40',
+    },
     {
       id: 'invoices',
       label: isHindi ? 'सेल एवं इनवॉइस' : 'Sales & Invoices',

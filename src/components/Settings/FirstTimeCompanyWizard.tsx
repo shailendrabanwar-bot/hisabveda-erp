@@ -20,6 +20,7 @@ import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import { sanitizeCompanyNameCandidate, validateMandatoryCompanyProfile } from '../../utils/companyProfile';
 import { TallyXmlImporter } from './TallyXmlImporter';
 import { TallyImportCommitPayload } from '../../utils/tallyXmlImporter';
+import { applyIndustryPreset, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 
 interface FirstTimeCompanyWizardProps {
   data: AppData;
@@ -77,6 +78,8 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [showTallyModal, setShowTallyModal] = useState(false);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [enableRestaurantKot, setEnableRestaurantKot] = useState<boolean>(() => loadAppConfig().enableRestaurantKotPos);
+  const [enableHotelRooms, setEnableHotelRooms] = useState<boolean>(() => loadAppConfig().enableHotelRoomBooking);
 
   const handleGstinChange = (rawVal: string) => {
     const clean = rawVal.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15);
@@ -182,6 +185,22 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       numberFormat: data.company?.numberFormat || 'INDIAN',
       isConfigured: true,
     };
+
+    const currentCfg = loadAppConfig();
+    if (businessType === 'RESTAURANT') {
+      const nextCfg = applyIndustryPreset(currentCfg, 'RESTAURANT_CAFE');
+      saveAppConfig({
+        ...nextCfg,
+        enableRestaurantKotPos: enableRestaurantKot,
+        enableHotelRoomBooking: enableHotelRooms,
+      });
+    } else if (enableHotelRooms || enableRestaurantKot) {
+      saveAppConfig({
+        ...currentCfg,
+        enableRestaurantKotPos: enableRestaurantKot,
+        enableHotelRoomBooking: enableHotelRooms,
+      });
+    }
 
     onCompleteCreateCompany(configuredCompany);
   };
@@ -470,7 +489,10 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setBusinessType('RESTAURANT')}
+                      onClick={() => {
+                        setBusinessType('RESTAURANT');
+                        setEnableRestaurantKot(true);
+                      }}
                       className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
                         businessType === 'RESTAURANT'
                           ? 'border-emerald-500 bg-emerald-500/10'
@@ -479,11 +501,34 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                     >
                       <UtensilsCrossed className="w-4 h-4 text-emerald-500 shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Restaurant / Cafe</div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">KOT, 80mm POS, 5% GST</div>
+                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Restaurant / Hotel / Cafe</div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate">KOT, Tables, Hotel Rooms, 5% GST</div>
                       </div>
                     </button>
                   </div>
+
+                  {businessType === 'RESTAURANT' && (
+                    <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex items-center gap-2 p-2 rounded-xl border border-[var(--border-primary)] bg-[var(--bg-surface)] cursor-pointer text-[11px] font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={enableRestaurantKot}
+                          onChange={(e) => setEnableRestaurantKot(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 rounded"
+                        />
+                        <span>{isHindi ? 'रेस्टोरेंट व कैफे KOT POS' : 'Restaurant & Cafe KOT POS'}</span>
+                      </label>
+                      <label className="flex items-center gap-2 p-2 rounded-xl border border-[var(--border-primary)] bg-[var(--bg-surface)] cursor-pointer text-[11px] font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={enableHotelRooms}
+                          onChange={(e) => setEnableHotelRooms(e.target.checked)}
+                          className="w-4 h-4 accent-indigo-600 rounded"
+                        />
+                        <span>{isHindi ? 'होटल रूम बुकिंग व चेक-इन' : 'Hotel Room Booking & Check-In'}</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 {/* Financial Year Start */}

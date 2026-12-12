@@ -5854,9 +5854,11 @@ export default function App() {
                 // ignore
               }
               handleUpdateCompany(nextCmp);
+              const syncedCfg = loadAppConfig();
+              setAppConfig(syncedCfg);
               setIsDesktopOperatorUnlocked(true);
               setIsUnlocked(true);
-              if (nextCmp.businessType === 'RESTAURANT') {
+              if (nextCmp.businessType === 'RESTAURANT' && (syncedCfg.enableRestaurantKotPos || syncedCfg.enableHotelRoomBooking)) {
                 setActiveTab('restaurant-pos');
               }
               setToastMessage(
@@ -6591,6 +6593,7 @@ export default function App() {
             <RestaurantPOSModule
               data={fyData}
               isHindi={isHindi}
+              appConfig={appConfig}
               activeUserRole={effectiveRole}
               permissions={rbac}
               onCompleteSale={(inv, autoPrint) => handleSaveInvoice(inv, { autoPrint, fromPos: true })}

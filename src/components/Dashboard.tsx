@@ -432,13 +432,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {data.company.businessType === 'RESTAURANT' && canAccessTab(effectiveRole, 'restaurant-pos') && (
+          {isNavTabEnabled('restaurant-pos', effectiveConfig) && canAccessTab(effectiveRole, 'restaurant-pos') && (
             <button
               onClick={() => onNavigateTab('restaurant-pos')}
               className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition cursor-pointer"
             >
               <UtensilsCrossed className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'रेस्टोरेंट POS / KOT' : 'Restaurant POS'}</span>
+              <span>{isHindi ? 'रेस्टोरेंट व होटल POS' : 'Restaurant & Hotel POS'}</span>
             </button>
           )}
           {perms.canCreateEditVouchers && (

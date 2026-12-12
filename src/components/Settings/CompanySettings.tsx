@@ -1272,7 +1272,15 @@ FOLDER CONTENTS:
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleChange('businessType', 'RESTAURANT')}
+                  onClick={() => {
+                    handleChange('businessType', 'RESTAURANT');
+                    if (!localAppConfig.enableRestaurantKotPos && !localAppConfig.enableHotelRoomBooking) {
+                      updateConfigSetting(
+                        { enableRestaurantKotPos: true, industryPreset: 'RESTAURANT_CAFE' },
+                        isHindi ? 'रेस्टोरेंट व होटल POS सक्षम हो गया' : 'Restaurant & Hotel POS enabled!'
+                      );
+                    }
+                  }}
                   className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
                     form.businessType === 'RESTAURANT'
                       ? 'hv-pill-emerald border-emerald-500'
@@ -1834,6 +1842,34 @@ FOLDER CONTENTS:
                     />
                   </div>
                 </>
+              )}
+
+              {(localAppConfig.industryPreset === 'RESTAURANT_CAFE' ||
+                Boolean(localAppConfig.enableRestaurantKotPos) ||
+                Boolean(localAppConfig.enableHotelRoomBooking) ||
+                form.businessType === 'RESTAURANT' ||
+                Boolean(form.fssaiNo)) && (
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi
+                      ? 'एफएसएसएआई लाइसेंस नंबर (FSSAI License No. - वैकल्पिक)'
+                      : 'FSSAI License No. (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={form.fssaiNo || ''}
+                    onChange={(e) => handleChange('fssaiNo', e.target.value.toUpperCase())}
+                    placeholder="e.g. 11425890000123"
+                    maxLength={20}
+                    className="w-full hv-input border rounded-xl p-2.5 font-mono uppercase"
+                    style={{ textTransform: 'uppercase' }}
+                  />
+                  <p className="text-[10px] text-[var(--text-muted)] mt-1">
+                    {isHindi
+                      ? 'थर्मल रसीद और होटल फोलियो इनवॉइस पर स्वतः प्रिंट होता है।'
+                      : 'Automatically prints on Restaurant Thermal Receipts & Hotel Folio Invoices.'}
+                  </p>
+                </div>
               )}
             </div>
 

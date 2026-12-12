@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, PackagePlus, PlusCircle, Sparkles, ScanBarcode, Warehouse } from 'lucide-react';
-import { ItemMaster, Currency } from '../../types';
+import { ItemMaster, Currency, FoodDietaryType, MenuPortionOption } from '../../types';
 import { STANDARD_UNITS, getCustomUnits, saveCustomUnit } from '../../data/hsnDirectory';
 import { generateEan13Barcode } from '../../utils/inventoryBatches';
 import {
@@ -64,6 +64,10 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const appConfig = loadAppConfig();
   const isElectronicsMode = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
   const isGarmentsMode = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
+  const isHospitalityMode =
+    appConfig.industryPreset === 'RESTAURANT_CAFE' ||
+    Boolean(appConfig.enableRestaurantKotPos) ||
+    Boolean(appConfig.enableHotelRoomBooking);
   const [brand, setBrand] = useState('');
   const [modelVariant, setModelVariant] = useState('');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(isElectronicsMode ? 12 : 0);
@@ -72,6 +76,12 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const [variantSize, setVariantSize] = useState('');
   const [variantColor, setVariantColor] = useState('');
   const [fabricMaterial, setFabricMaterial] = useState('');
+  const [foodType, setFoodType] = useState<FoodDietaryType | ''>(isHospitalityMode ? 'VEG' : '');
+  const [defaultPortion, setDefaultPortion] = useState<MenuPortionOption | ''>(isHospitalityMode ? 'Full' : '');
+  const [portionHalf, setPortionHalf] = useState<string>('');
+  const [portionFull, setPortionFull] = useState<string>('');
+  const [portionRegular, setPortionRegular] = useState<string>('');
+  const [portionLarge, setPortionLarge] = useState<string>('');
   const [barcodeErrorToast, setBarcodeErrorToast] = useState<boolean>(false);
 
   const handleAutoGenerateBarcode = () => {
@@ -130,13 +140,19 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
     const id = 'item_' + Date.now();
     const finalBarcode = barcode.trim() || generateEan13Barcode(id);
     const stockQty = Math.max(0, Number(openingStock) || 0);
+    const portionPricesObj = {
+      ...(Number(portionHalf) > 0 ? { half: Number(portionHalf) } : {}),
+      ...(Number(portionFull) > 0 ? { full: Number(portionFull) } : {}),
+      ...(Number(portionRegular) > 0 ? { regular: Number(portionRegular) } : {}),
+      ...(Number(portionLarge) > 0 ? { large: Number(portionLarge) } : {}),
+    };
     const newItem: ItemMaster = {
       id,
       name: name.trim(),
       description: description.trim() || name.trim(),
       code: code.trim() || ('ITM-' + Date.now()),
       hsnSacCode: hsnSacCode.trim(),
-      category: category || 'General Goods',
+      category: category || (isHospitalityMode ? 'Restaurant Menu' : 'General Goods'),
       unit: unit || 'PCS',
       salesPrice: Number(sellingPrice) || 0,
       sellingPrice: Number(sellingPrice) || 0,
@@ -153,6 +169,9 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       variantSize: variantSize.trim() || undefined,
       variantColor: variantColor.trim() || undefined,
       fabricMaterial: fabricMaterial.trim() || undefined,
+      foodType: foodType || undefined,
+      defaultPortion: defaultPortion || undefined,
+      portionPrices: Object.keys(portionPricesObj).length > 0 ? portionPricesObj : undefined,
       taxRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       gstRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       cessRate: gstEnabled && cessEnabled ? (Number(cessRate) || 0) : 0,
@@ -587,6 +606,94 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                         </button>
                       ))}
                     </div>
+                  </div>
+                </div>
+              )}
+              {(isHospitalityMode || Boolean(foodType || defaultPortion)) && (
+                <div className="p-3 rounded-xl hv-pill-emerald border space-y-2.5">
+                  <div className="font-bold text-[var(--text-primary)]">
+                    {isHindi
+                      ? 'रेस्टोरेंट मेनू विकल्प (Veg / Non-Veg व Portion दरें)'
+                      : 'Restaurant Menu Options (Veg / Non-Veg & Portions)'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <span className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'फूड टाइप (Dietary Type)' : 'Dietary Type'}
+                      </span>
+                      <div className="flex gap-1.5">
+                        {(
+                          [
+                            { id: 'VEG', label: 'Veg', cls: 'border-emerald-500 bg-emerald-600 text-white' },
+                            { id: 'NON_VEG', label: 'Non-Veg', cls: 'border-rose-500 bg-rose-600 text-white' },
+                            { id: 'EGG', label: 'Egg', cls: 'border-amber-500 bg-amber-600 text-white' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setFoodType(foodType === opt.id ? '' : opt.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                              foodType === opt.id
+                                ? `${opt.cls} hv-keep-white`
+                                : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'डिफ़ॉल्ट पोर्शन (Default Portion)' : 'Default Portion'}
+                      </span>
+                      <select
+                        value={defaultPortion}
+                        onChange={(e) => setDefaultPortion((e.target.value as MenuPortionOption) || '')}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-semibold"
+                      >
+                        <option value="">{isHindi ? '-- कोई नहीं --' : '-- Standard --'}</option>
+                        <option value="Half">Half</option>
+                        <option value="Full">Full</option>
+                        <option value="Regular">Regular</option>
+                        <option value="Large">Large</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      value={portionHalf}
+                      onChange={(e) => setPortionHalf(e.target.value)}
+                      placeholder={`Half (${currencySymbol})`}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={portionFull}
+                      onChange={(e) => setPortionFull(e.target.value)}
+                      placeholder={`Full (${currencySymbol})`}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={portionRegular}
+                      onChange={(e) => setPortionRegular(e.target.value)}
+                      placeholder={`Regular (${currencySymbol})`}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={portionLarge}
+                      onChange={(e) => setPortionLarge(e.target.value)}
+                      placeholder={`Large (${currencySymbol})`}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
                   </div>
                 </div>
               )}

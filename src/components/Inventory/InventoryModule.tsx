@@ -46,7 +46,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
-import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord } from '../../types';
+import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/companyProfile';
@@ -146,6 +146,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const showMedicalFields = isMedicalMode || Boolean(appConfig.enableBatchExpiry) || Boolean(taxProfile.batchGodownEnabled);
   const showSerialImeiFields = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
   const showVariantFields = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
+  const showHospitalityFields =
+    appConfig.industryPreset === 'RESTAURANT_CAFE' ||
+    Boolean(appConfig.enableRestaurantKotPos) ||
+    Boolean(appConfig.enableHotelRoomBooking) ||
+    data.company.businessType === 'RESTAURANT';
   const hasAnyVariantItems = useMemo(
     () => (data.items || []).some((it) => Boolean(it.variantSize || it.variantColor || it.articleStyleNo || it.fabricMaterial)),
     [data.items]
@@ -393,6 +398,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [variantSize, setVariantSize] = useState<string>('');
   const [variantColor, setVariantColor] = useState<string>('');
   const [fabricMaterial, setFabricMaterial] = useState<string>('');
+  const [foodType, setFoodType] = useState<FoodDietaryType | ''>('');
+  const [defaultPortion, setDefaultPortion] = useState<MenuPortionOption | ''>('');
+  const [portionHalf, setPortionHalf] = useState<string>('');
+  const [portionFull, setPortionFull] = useState<string>('');
+  const [portionRegular, setPortionRegular] = useState<string>('');
+  const [portionLarge, setPortionLarge] = useState<string>('');
   const [openingSerialEntries, setOpeningSerialEntries] = useState<SerialImeiEntry[]>([]);
   const [opImei1, setOpImei1] = useState('');
   const [opImei2, setOpImei2] = useState('');
@@ -716,6 +727,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setVariantSize('');
     setVariantColor('');
     setFabricMaterial('');
+    setFoodType(showHospitalityFields ? 'VEG' : '');
+    setDefaultPortion(showHospitalityFields ? 'Full' : '');
+    setPortionHalf('');
+    setPortionFull('');
+    setPortionRegular('');
+    setPortionLarge('');
     setOpeningSerialEntries([]);
     setOpImei1('');
     setOpImei2('');
@@ -764,6 +781,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setVariantSize(item.variantSize || '');
     setVariantColor(item.variantColor || '');
     setFabricMaterial(item.fabricMaterial || '');
+    setFoodType(item.foodType || '');
+    setDefaultPortion(item.defaultPortion || '');
+    setPortionHalf(item.portionPrices?.half ? String(item.portionPrices.half) : '');
+    setPortionFull(item.portionPrices?.full ? String(item.portionPrices.full) : '');
+    setPortionRegular(item.portionPrices?.regular ? String(item.portionPrices.regular) : '');
+    setPortionLarge(item.portionPrices?.large ? String(item.portionPrices.large) : '');
     const existingOpenSerials: SerialImeiEntry[] = (data.serialNumbers || [])
       .filter((s) => s.itemId === item.id && s.sourceType === 'OPENING_STOCK' && s.status === 'IN_STOCK')
       .map((s) => ({
@@ -913,6 +936,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     const nextPurchasePrice = Number(purchasePrice) || 0;
     const nextWarrantyMonths = Number(warrantyMonths) > 0 ? Math.floor(Number(warrantyMonths)) : undefined;
 
+    const nextPortionPrices = {
+      ...(Number(portionHalf) > 0 ? { half: Number(portionHalf) } : {}),
+      ...(Number(portionFull) > 0 ? { full: Number(portionFull) } : {}),
+      ...(Number(portionRegular) > 0 ? { regular: Number(portionRegular) } : {}),
+      ...(Number(portionLarge) > 0 ? { large: Number(portionLarge) } : {}),
+    };
+    const hasPortionPrices = Object.keys(nextPortionPrices).length > 0;
+
     let savedItem: ItemMaster;
     if (editingItem) {
       const updatedMap = { ...(editingItem.godownStocks || {}) };
@@ -965,6 +996,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         variantSize: variantSize.trim() || undefined,
         variantColor: variantColor.trim() || undefined,
         fabricMaterial: fabricMaterial.trim() || undefined,
+        foodType: foodType || undefined,
+        defaultPortion: defaultPortion || undefined,
+        portionPrices: hasPortionPrices ? nextPortionPrices : undefined,
         ...(stockOrRateChanged
           ? { closingStockValue: undefined, importedClosingQty: undefined, importedPurchasePrice: undefined }
           : {}),
@@ -1009,6 +1043,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         variantSize: variantSize.trim() || undefined,
         variantColor: variantColor.trim() || undefined,
         fabricMaterial: fabricMaterial.trim() || undefined,
+        foodType: foodType || undefined,
+        defaultPortion: defaultPortion || undefined,
+        portionPrices: hasPortionPrices ? nextPortionPrices : undefined,
       };
     }
 
@@ -1990,7 +2027,34 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           </td>
                           <td className="py-3 px-4">
                             <div className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+                              {item.foodType && (
+                                <span
+                                  className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                                    item.foodType === 'NON_VEG'
+                                      ? 'border-rose-500'
+                                      : item.foodType === 'EGG'
+                                      ? 'border-amber-500'
+                                      : 'border-emerald-500'
+                                  }`}
+                                  title={item.foodType}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      item.foodType === 'NON_VEG'
+                                        ? 'bg-rose-500'
+                                        : item.foodType === 'EGG'
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                    }`}
+                                  />
+                                </span>
+                              )}
                               <span>{item.name}</span>
+                              {item.defaultPortion && (
+                                <span className="hv-pill-emerald border text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.defaultPortion}
+                                </span>
+                              )}
                               {item.brand && (
                                 <span className="hv-pill-indigo border text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   {item.brand}
@@ -2245,7 +2309,33 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                              {item.foodType && (
+                                <span
+                                  className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                                    item.foodType === 'NON_VEG'
+                                      ? 'border-rose-500'
+                                      : item.foodType === 'EGG'
+                                      ? 'border-amber-500'
+                                      : 'border-emerald-500'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      item.foodType === 'NON_VEG'
+                                        ? 'bg-rose-500'
+                                        : item.foodType === 'EGG'
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                    }`}
+                                  />
+                                </span>
+                              )}
                               <span>{item.name}</span>
+                              {item.defaultPortion && (
+                                <span className="hv-pill-emerald border text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.defaultPortion}
+                                </span>
+                              )}
                               {item.brand && (
                                 <span className="hv-pill-indigo border text-[9px] font-bold px-1.5 py-0.5 rounded">
                                   {item.brand}
@@ -5380,6 +5470,127 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           {sz}
                         </button>
                       ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {(showHospitalityFields || Boolean(foodType || defaultPortion || portionHalf || portionFull || portionRegular || portionLarge)) && (
+                <div className="p-3.5 hv-pill-emerald border rounded-2xl space-y-3">
+                  <div className="font-bold text-xs text-[var(--text-primary)]">
+                    {isHindi
+                      ? 'रेस्टोरेंट व होटल मेनू: Veg / Non-Veg व पोर्शन दरें'
+                      : 'Restaurant & Hotel Menu: Dietary Type & Portion Rates'}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'फूड टाइप (Veg / Non-Veg)' : 'Food Type (Dietary Indicator)'}
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { id: 'VEG', label: isHindi ? 'शाकाहारी (Veg)' : 'Veg', activeCls: 'bg-emerald-600 border-emerald-500 text-white' },
+                            { id: 'NON_VEG', label: isHindi ? 'मांसाहारी (Non-Veg)' : 'Non-Veg', activeCls: 'bg-rose-600 border-rose-500 text-white' },
+                            { id: 'EGG', label: isHindi ? 'एग (Egg)' : 'Egg', activeCls: 'bg-amber-600 border-amber-500 text-white' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setFoodType(foodType === opt.id ? '' : opt.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition flex items-center gap-1.5 ${
+                              foodType === opt.id
+                                ? `${opt.activeCls} hv-keep-white`
+                                : 'hv-surface border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                opt.id === 'NON_VEG' ? 'bg-rose-400' : opt.id === 'EGG' ? 'bg-amber-400' : 'bg-emerald-400'
+                              }`}
+                            />
+                            <span>{opt.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'डिफ़ॉल्ट पोर्शन (Default Portion)' : 'Default Portion Size'}
+                      </label>
+                      <select
+                        value={defaultPortion}
+                        onChange={(e) => setDefaultPortion((e.target.value as MenuPortionOption) || '')}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-semibold"
+                      >
+                        <option value="">{isHindi ? '-- कोई नहीं (Standard) --' : '-- Standard --'}</option>
+                        <option value="Half">Half</option>
+                        <option value="Full">Full</option>
+                        <option value="Regular">Regular</option>
+                        <option value="Large">Large</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] font-semibold mb-1">
+                        Half Rate ({currencySymbol})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={portionHalf}
+                        onChange={(e) => setPortionHalf(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] font-semibold mb-1">
+                        Full Rate ({currencySymbol})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={portionFull}
+                        onChange={(e) => setPortionFull(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] font-semibold mb-1">
+                        Regular Rate ({currencySymbol})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={portionRegular}
+                        onChange={(e) => setPortionRegular(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] font-semibold mb-1">
+                        Large Rate ({currencySymbol})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={portionLarge}
+                        onChange={(e) => setPortionLarge(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono"
+                      />
                     </div>
                   </div>
                 </div>

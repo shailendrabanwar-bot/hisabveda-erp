@@ -79,6 +79,14 @@ export interface ItemMaster {
   variantSize?: string;
   variantColor?: string;
   fabricMaterial?: string;
+  foodType?: 'VEG' | 'NON_VEG' | 'EGG';
+  defaultPortion?: 'Half' | 'Full' | 'Regular' | 'Large';
+  portionPrices?: {
+    half?: number;
+    full?: number;
+    regular?: number;
+    large?: number;
+  };
 }
 
 export interface SerialImeiEntry {
@@ -276,6 +284,8 @@ export interface InvoiceItem {
   variantSize?: string;
   variantColor?: string;
   fabricMaterial?: string;
+  portionLabel?: string;
+  foodType?: 'VEG' | 'NON_VEG' | 'EGG';
 }
 
 export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';
@@ -379,6 +389,82 @@ export interface SalesInvoice {
   vehicleNo?: string;
   transporterId?: string;
   externalGuid?: string;
+  hotelFolio?: HotelFolioMetadata;
+}
+
+export type FoodDietaryType = 'VEG' | 'NON_VEG' | 'EGG';
+export type MenuPortionOption = 'Half' | 'Full' | 'Regular' | 'Large';
+export type RestaurantOrderMode = 'DINE_IN' | 'TAKEAWAY' | 'HOME_DELIVERY' | 'ROOM_SERVICE';
+export type RestaurantTableStatus = 'AVAILABLE' | 'OCCUPIED' | 'BILL_PRINTED';
+export type HotelRoomType = 'Standard' | 'Deluxe' | 'Suite';
+export type HotelRoomStatus = 'AVAILABLE' | 'OCCUPIED' | 'CLEANING';
+export type HotelIdProofType = 'Aadhaar' | 'Passport' | 'Driving License' | 'Voter ID' | 'PAN';
+
+export interface HotelRoomCharge {
+  id: string;
+  kotNumber?: string;
+  createdAt: string;
+  description: string;
+  items: Array<{
+    itemId: string;
+    itemName: string;
+    portionLabel?: string;
+    foodType?: FoodDietaryType;
+    hsnSacCode?: string;
+    unit?: string;
+    qty: number;
+    rate: number;
+    taxRate: number;
+    taxAmount: number;
+    totalAmount: number;
+  }>;
+  subtotal: number;
+  totalTax: number;
+  grandTotal: number;
+}
+
+export interface HotelGuestStay {
+  stayId: string;
+  guestName: string;
+  guestPhone: string;
+  partyId?: string;
+  guestGstin?: string;
+  guestAddress?: string;
+  idProofType: HotelIdProofType;
+  idProofNumber: string;
+  checkInAt: string; // ISO datetime-local string YYYY-MM-DDTHH:mm
+  expectedNights: number;
+  adultsCount?: number;
+  advancePaid: number;
+  advancePaymentMode?: 'CASH' | 'UPI' | 'CARD';
+  notes?: string;
+  foodCharges: HotelRoomCharge[];
+}
+
+export interface HotelRoomState {
+  id: string;
+  roomNumber: string;
+  roomType: HotelRoomType;
+  tariffPerNight: number;
+  floor?: string;
+  status: HotelRoomStatus;
+  currentStay?: HotelGuestStay | null;
+}
+
+export interface HotelFolioMetadata {
+  roomNumber: string;
+  roomType: string;
+  guestName: string;
+  guestPhone?: string;
+  idProofType?: string;
+  idProofNumber?: string;
+  checkInAt: string;
+  checkOutAt: string;
+  nights: number;
+  tariffPerNight: number;
+  advancePaid: number;
+  foodChargesTotal?: number;
+  orderCount?: number;
 }
 
 export type VoucherType = 'JOURNAL' | 'PAYMENT' | 'RECEIPT' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'CONTRA';
@@ -684,6 +770,7 @@ export interface CompanyDetails {
   verifiedOwnerName?: string;
   drugLicenseNo?: string;
   pharmacistDetails?: string;
+  fssaiNo?: string;
 }
 
 export interface AuditLog {

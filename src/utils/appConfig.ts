@@ -93,6 +93,7 @@ export interface AppConfiguration {
   enableBarcodePrinting: boolean;
   enableRetailBarcodePos: boolean;
   enableRestaurantKotPos: boolean;
+  enableHotelRoomBooking: boolean;
   enableDoctorPatientFields: boolean;
   enableTransporterVehicleDetails: boolean;
   enableGstCompliance: boolean;
@@ -219,6 +220,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableBarcodePrinting: true,
   enableRetailBarcodePos: true,
   enableRestaurantKotPos: false,
+  enableHotelRoomBooking: false,
   enableDoctorPatientFields: false,
   enableTransporterVehicleDetails: true,
   enableGstCompliance: true,
@@ -253,6 +255,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: true,
         enableRetailBarcodePos: true,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: true,
         enableTransporterVehicleDetails: true,
         enableGstCompliance: true,
@@ -277,6 +280,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: true,
         enableRetailBarcodePos: true,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: true,
         enableGstCompliance: true,
@@ -301,6 +305,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: true,
         enableRetailBarcodePos: true,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: true,
         enableGstCompliance: true,
@@ -325,6 +330,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: true,
         enableRetailBarcodePos: true,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: true,
         enableGstCompliance: true,
@@ -349,6 +355,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: false,
         enableRetailBarcodePos: false,
         enableRestaurantKotPos: true,
+        enableHotelRoomBooking: Boolean(current.enableHotelRoomBooking),
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: false,
         enableGstCompliance: true,
@@ -373,6 +380,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: true,
         enableRetailBarcodePos: true,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: true,
         enableGstCompliance: true,
@@ -397,6 +405,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: false,
         enableRetailBarcodePos: false,
         enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: false,
         enableGstCompliance: true,
@@ -506,7 +515,7 @@ export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean 
     case 'pos':
       return Boolean(config.enableBarcodePos);
     case 'restaurant-pos':
-      return true;
+      return Boolean(config.enableRestaurantKotPos || config.enableHotelRoomBooking);
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

@@ -339,7 +339,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     { id: 'GENERAL_RETAIL', labelEn: 'General Retail / Kirana', labelHi: 'किराना / सुपरमार्केट' },
                     { id: 'ELECTRONICS_MOBILE', labelEn: 'Electronics & Mobile', labelHi: 'इलेक्ट्रॉनिक्स व मोबाइल' },
                     { id: 'GARMENTS_FOOTWEAR', labelEn: 'Garments & Footwear', labelHi: 'गारमेंट्स व फुटवियर' },
-                    { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Cafe', labelHi: 'रेस्तरां / कैफे / बेकरी' },
+                    { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Hotel / Cafe', labelHi: 'रेस्तरां / होटल / कैफे' },
                     { id: 'WHOLESALE_DISTRIBUTOR', labelEn: 'Wholesale Distributor', labelHi: 'थोक विक्रेता / डिस्ट्रीब्यूटर' },
                     { id: 'SERVICE_AGENCY', labelEn: 'Service Agency / CA', labelHi: 'सर्विस एजेंसी / CA' },
                     { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },
@@ -421,7 +421,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     <div className="space-y-2.5 text-[11px]">
                       {[
                         { key: 'enableRetailBarcodePos', labelEn: 'Retail Barcode Counter POS', labelHi: 'रिटेल बारकोड काउंटर POS' },
-                        { key: 'enableRestaurantKotPos', labelEn: 'Restaurant KOT POS (Table & Order)', labelHi: 'रेस्तरां KOT POS (टेबल और ऑर्डर)' },
+                        { key: 'enableRestaurantKotPos', labelEn: 'Restaurant & Cafe KOT POS', labelHi: 'रेस्तरां और कैफे KOT POS' },
+                        { key: 'enableHotelRoomBooking', labelEn: 'Hotel Room Booking & Check-In', labelHi: 'होटल रूम बुकिंग व चेक-इन' },
                         { key: 'enableDoctorPatientFields', labelEn: 'Doctor / Patient Prescription Fields', labelHi: 'डॉक्टर / मरीज प्रिस्क्रिप्शन फील्ड्स' },
                         { key: 'enableTransporterVehicleDetails', labelEn: 'Transporter & Vehicle Details (e-Way)', labelHi: 'ट्रांसपोर्टर व वाहन विवरण (ई-वे बिल)' },
                       ].map((item) => {

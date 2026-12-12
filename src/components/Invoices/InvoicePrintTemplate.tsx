@@ -218,6 +218,11 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 {company.pharmacistDetails ? `Pharmacist: ${company.pharmacistDetails}` : ''}
               </p>
             )}
+            {company.fssaiNo && (
+              <p className="text-[10px] font-mono font-bold text-slate-800">
+                FSSAI Lic. No: {company.fssaiNo}
+              </p>
+            )}
             {contactLineCompact && (
               <p className="text-[11px] text-slate-600">
                 {contactLineCompact}
@@ -228,6 +233,13 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
             </div>
             <p className="font-mono font-bold text-slate-900 text-xs">{invoiceNumber}</p>
             <p className="text-[11px] text-slate-700">Date: {invoice.date}</p>
+            {(invoice.posCounterName || invoice.hotelFolio?.roomNumber) && (
+              <p className="text-[10.5px] font-bold text-slate-900">
+                {invoice.hotelFolio?.roomNumber
+                  ? `Room ${invoice.hotelFolio.roomNumber} (${invoice.hotelFolio.roomType})`
+                  : invoice.posCounterName}
+              </p>
+            )}
           </div>
 
           <div className="border-b border-dashed border-slate-400 pb-2">
@@ -252,6 +264,24 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 )}
               </div>
             )}
+            {invoice.hotelFolio && (
+              <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[10px] text-slate-800 space-y-0.5">
+                <p>
+                  <span className="font-semibold">Check-In:</span>{' '}
+                  <span className="font-mono">{invoice.hotelFolio.checkInAt.replace('T', ' ')}</span>
+                </p>
+                <p>
+                  <span className="font-semibold">Check-Out:</span>{' '}
+                  <span className="font-mono">{invoice.hotelFolio.checkOutAt.replace('T', ' ')}</span>
+                </p>
+                <p>
+                  <span className="font-semibold">Stay:</span> {invoice.hotelFolio.nights} Night(s)
+                  {invoice.hotelFolio.idProofNumber
+                    ? ` · ${invoice.hotelFolio.idProofType || 'ID'}: ${invoice.hotelFolio.idProofNumber}`
+                    : ''}
+                </p>
+              </div>
+            )}
           </div>
 
           <table className="w-full text-left border-collapse text-[10px] border-b border-dashed border-slate-400">
@@ -267,7 +297,15 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
               {items.map((item) => (
                 <tr key={item.id}>
                   <td className="py-1 pr-1 font-medium text-slate-900">
-                    <div>{item.itemName}</div>
+                    <div>
+                      {item.foodType && (
+                        <span className="font-bold mr-1">
+                          [{item.foodType === 'NON_VEG' ? 'NV' : item.foodType === 'EGG' ? 'EGG' : 'V'}]
+                        </span>
+                      )}
+                      {item.itemName}
+                      {item.portionLabel ? ` (${item.portionLabel})` : ''}
+                    </div>
                     {(item.variantSize || item.variantColor || item.articleStyleNo || item.fabricMaterial) && (
                       <div className="text-[8.5px] font-semibold text-slate-800 leading-tight">
                         {[
@@ -521,6 +559,18 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                         </span>
                       </>
                     )}
+
+                    {company.fssaiNo && (
+                      <>
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span>
+                          <span className={isModernTheme ? 'text-indigo-300 font-semibold' : 'text-slate-500 font-semibold'}>
+                            FSSAI:{' '}
+                          </span>
+                          <span className="font-mono font-bold">{company.fssaiNo}</span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {contactParts.length > 0 && (
@@ -671,6 +721,55 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
             </div>
           )}
 
+          {/* 2C. Hotel Room Stay & Guest Folio Summary (Hotel Check-Out Invoice) */}
+          {invoice.hotelFolio && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="block text-[9.5px] font-bold uppercase tracking-wider text-indigo-800">
+                  Room &amp; Category
+                </span>
+                <span className="font-extrabold text-slate-900 font-mono">
+                  Room {invoice.hotelFolio.roomNumber} · {invoice.hotelFolio.roomType}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-bold uppercase tracking-wider text-indigo-800">
+                  Guest Name &amp; ID
+                </span>
+                <span className="font-bold text-slate-900 block">{invoice.hotelFolio.guestName}</span>
+                {invoice.hotelFolio.idProofNumber && (
+                  <span className="text-[10px] font-mono text-slate-600">
+                    {invoice.hotelFolio.idProofType}: {invoice.hotelFolio.idProofNumber}
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-bold uppercase tracking-wider text-indigo-800">
+                  Check-In / Check-Out
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-slate-900 block">
+                  In: {invoice.hotelFolio.checkInAt.replace('T', ' ')}
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-slate-900 block">
+                  Out: {invoice.hotelFolio.checkOutAt.replace('T', ' ')}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-bold uppercase tracking-wider text-indigo-800">
+                  Stay Duration &amp; Tariff
+                </span>
+                <span className="font-mono font-extrabold text-slate-900 block">
+                  {invoice.hotelFolio.nights} Night(s) @ {formatCurrency(invoice.hotelFolio.tariffPerNight, currency)}
+                </span>
+                {typeof invoice.hotelFolio.orderCount === 'number' && invoice.hotelFolio.orderCount > 0 && (
+                  <span className="text-[10px] text-indigo-900 font-semibold">
+                    Includes {invoice.hotelFolio.orderCount} Room/KOT Folio Order(s)
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 3. Billed To & Shipped To Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
             {/* Billed To Card */}
@@ -812,7 +911,34 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       </td>
                       <td className="py-2.5 px-2.5">
                         <div className="font-semibold text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
+                          {item.foodType && (
+                            <span
+                              className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                                item.foodType === 'NON_VEG'
+                                  ? 'border-rose-700'
+                                  : item.foodType === 'EGG'
+                                  ? 'border-amber-700'
+                                  : 'border-emerald-700'
+                              }`}
+                              title={item.foodType}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  item.foodType === 'NON_VEG'
+                                    ? 'bg-rose-700'
+                                    : item.foodType === 'EGG'
+                                    ? 'bg-amber-600'
+                                    : 'bg-emerald-700'
+                                }`}
+                              />
+                            </span>
+                          )}
                           <span>{item.itemName}</span>
+                          {item.portionLabel && (
+                            <span className="text-[9.5px] border border-emerald-400 bg-emerald-50 text-emerald-900 px-1.5 py-0.2 rounded font-semibold">
+                              {item.portionLabel}
+                            </span>
+                          )}
                           {item.variantSize && (
                             <span className="text-[9.5px] border border-slate-400 bg-slate-100 text-slate-900 px-1.5 py-0.2 rounded font-mono font-bold">
                               Size: {item.variantSize}
