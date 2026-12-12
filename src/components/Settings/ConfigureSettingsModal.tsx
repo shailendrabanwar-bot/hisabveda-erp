@@ -39,7 +39,9 @@ import {
   AppConfiguration,
   DEFAULT_APP_CONFIG,
   ErpFeaturePreset,
+  IndustryPreset,
   applyErpFeaturePreset,
+  applyIndustryPreset,
   loadAppConfig,
   saveAppConfig,
   playAudioBeep
@@ -314,79 +316,204 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </span>
               </div>
 
-              {/* Quick 1-Click ERP Mode Presets */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('FULL_ERP')}
-                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                    !config.accountingWithoutInventory && config.enableBarcodePos && config.enablePayroll
-                      ? 'hv-pill-indigo shadow-md'
-                      : 'hv-elevated border-[var(--border-primary)] hover:border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-extrabold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-indigo-500" />
-                      <span>{isHindi ? 'पूर्ण ERP मोड' : 'Full Business ERP'}</span>
-                    </span>
-                    {!config.accountingWithoutInventory && config.enableBarcodePos && config.enablePayroll && (
-                      <span className="text-[10px] font-bold hv-pill-indigo border px-1.5 py-0.5 rounded">ACTIVE</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {isHindi
-                      ? 'अकाउंटिंग + इन्वेंटरी + बारकोड POS + GST + पेरोल सभी फीचर्स चालू।'
-                      : 'All features ON: Accounting, Stock Inventory, Barcode POS, GST & Payroll.'}
-                  </p>
-                </button>
+              {/* Business Type / Industry Profile Presets */}
+              <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-subtle)] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h5 className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
+                    <Building className="w-4 h-4 text-cyan-500" />
+                    <span>{isHindi ? 'व्यवसाय प्रकार / इंडस्ट्री प्रोफाइल प्रसेट (Business Type & Industry Profile)' : 'Business Type & Industry Profile Presets'}</span>
+                  </h5>
+                  <span className="text-[10px] font-mono hv-pill-cyan border px-2 py-0.5 rounded font-bold">
+                    {config.industryPreset || 'GENERAL_RETAIL'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {isHindi
+                    ? 'सही इंडस्ट्री प्रसेट चुनने से आपके व्यवसाय की जरूरत के अनुसार सभी मॉड्यूल, इन्वेंट्री फील्ड्स और बिलिंग मोड स्वतः सेट हो जाते हैं।'
+                    : 'Selecting an industry profile automatically configures relevant inventory fields, item tracking, and POS modes tailored to your exact business.'}
+                </p>
 
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('ACCOUNTS_ONLY')}
-                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                    config.accountingWithoutInventory
-                      ? 'hv-pill-amber shadow-md'
-                      : 'hv-elevated border-[var(--border-primary)] hover:border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-extrabold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Calculator className="w-4 h-4 text-amber-500" />
-                      <span>{isHindi ? 'केवल अकाउंटिंग (No Inventory)' : 'Accounts Only (No Inventory)'}</span>
-                    </span>
-                    {config.accountingWithoutInventory && (
-                      <span className="text-[10px] font-bold hv-pill-amber border px-1.5 py-0.5 rounded">ACTIVE</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {isHindi
-                      ? 'सेवा व्यवसाय / CA के लिए: बिना स्टॉक/POS के शुद्ध खाता बही, सर्विस बिल व P&L।'
-                      : 'For Service/Consultancy/CA: hides Stock & POS; service/particular billing only.'}
-                  </p>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
+                  {[
+                    { id: 'MEDICAL_PHARMACY', labelEn: 'Medical / Pharmacy', labelHi: 'मेडिकल / फार्मेसी स्टोर' },
+                    { id: 'GENERAL_RETAIL', labelEn: 'General Retail / Kirana', labelHi: 'किराना / सुपरमार्केट' },
+                    { id: 'ELECTRONICS_MOBILE', labelEn: 'Electronics & Mobile', labelHi: 'इलेक्ट्रॉनिक्स व मोबाइल' },
+                    { id: 'GARMENTS_FOOTWEAR', labelEn: 'Garments & Footwear', labelHi: 'गारमेंट्स व फुटवियर' },
+                    { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Cafe', labelHi: 'रेस्तरां / कैफे / बेकरी' },
+                    { id: 'WHOLESALE_DISTRIBUTOR', labelEn: 'Wholesale Distributor', labelHi: 'थोक विक्रेता / डिस्ट्रीब्यूटर' },
+                    { id: 'SERVICE_AGENCY', labelEn: 'Service Agency / CA', labelHi: 'सर्विस एजेंसी / CA' },
+                    { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },
+                  ].map((p) => {
+                    const isSelected = (config.industryPreset || 'GENERAL_RETAIL') === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          const nextCfg = applyIndustryPreset(config, p.id as IndustryPreset);
+                          setConfig(nextCfg);
+                          if (config.soundEffects) playAudioBeep('click');
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between ${
+                          isSelected
+                            ? 'bg-cyan-600 text-white hv-keep-white border-cyan-500 shadow-md font-bold'
+                            : 'hv-surface border-[var(--border-primary)] hover:border-cyan-500/40 text-[var(--text-secondary)] font-semibold'
+                        }`}
+                      >
+                        <span className="truncate">{isHindi ? p.labelHi : p.labelEn}</span>
+                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 ml-1" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('POS_RETAIL')}
-                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                    !config.accountingWithoutInventory && config.enableBarcodePos && config.posAutoPromptNewBarcode
-                      ? 'hv-pill-cyan shadow-md'
-                      : 'hv-elevated border-[var(--border-primary)] hover:border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-extrabold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <ScanBarcode className="w-4 h-4 text-cyan-500" />
-                      <span>{isHindi ? 'रिटेल बारकोड POS रेडी' : 'Retail Barcode POS Ready'}</span>
-                    </span>
+              {/* Granular Feature Toggles Grouped Under 4 Categories */}
+              <div className="space-y-4 pt-2">
+                <h5 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider border-b border-[var(--border-primary)] pb-1.5 flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>{isHindi ? 'विस्तृत ग्रैनुलर फीचर्स नियंत्रण (Granular Feature Toggles)' : 'Granular Feature & Module Toggles'}</span>
+                </h5>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Category 1: Inventory & Item Fields */}
+                  <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
+                    <h6 className="font-bold text-xs text-indigo-500 flex items-center gap-1.5">
+                      <Package className="w-4 h-4" />
+                      <span>{isHindi ? '1. इन्वेंट्री और आइटम फील्ड्स' : '1. Inventory & Item Fields'}</span>
+                    </h6>
+                    <div className="space-y-2.5 text-[11px]">
+                      {[
+                        { key: 'enableBatchExpiry', labelEn: 'Batch No. & Mfg/Expiry Tracking (FEFO)', labelHi: 'बैच नंबर व निर्माण/एक्सपायरी डेट (FEFO)' },
+                        { key: 'enableSerialImei', labelEn: 'Serial Number / IMEI Tracking', labelHi: 'सीरियल नंबर / IMEI ट्रैकिंग' },
+                        { key: 'enableSizeColorVariants', labelEn: 'Size & Color Variants / Attributes', labelHi: 'साइज व कलर वेरिएंट / एट्रीब्यूट' },
+                        { key: 'enableMrpAndWholesale', labelEn: 'MRP & Wholesale Price Tiers', labelHi: 'MRP व थोक मूल्य टियर' },
+                        { key: 'enableMultiGodown', labelEn: 'Multi-Godown / Warehouse Rack Racks', labelHi: 'मल्टी-गोडाउन / गोदाम और रैक स्थान' },
+                        { key: 'enableBarcodePrinting', labelEn: 'Barcode & Sticker Printing Module', labelHi: 'बारकोड व स्टिकर प्रिंटिंग मॉड्यूल' },
+                      ].map((item) => {
+                        const val = Boolean((config as any)[item.key]);
+                        return (
+                          <div key={item.key} className="flex items-center justify-between p-2 rounded-xl hv-surface border border-[var(--border-subtle)]">
+                            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? item.labelHi : item.labelEn}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggle(item.key as any)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                                val ? 'bg-indigo-600' : 'hv-progress-track'
+                              }`}
+                            >
+                              <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                val ? 'translate-x-4' : 'translate-x-0'
+                              }`} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {isHindi
-                      ? 'फास्ट काउंटर POS + अनजान बारकोड स्कैन पर नया आइटम व स्टॉक तुरंत जोड़ें।'
-                      : 'Counter POS ON + auto-popup to register & add stock for new scanned barcodes.'}
-                  </p>
-                </button>
+
+                  {/* Category 2: Billing & POS Modes */}
+                  <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
+                    <h6 className="font-bold text-xs text-cyan-500 flex items-center gap-1.5">
+                      <ScanBarcode className="w-4 h-4" />
+                      <span>{isHindi ? '2. बिलिंग और POS मोड' : '2. Billing & POS Modes'}</span>
+                    </h6>
+                    <div className="space-y-2.5 text-[11px]">
+                      {[
+                        { key: 'enableRetailBarcodePos', labelEn: 'Retail Barcode Counter POS', labelHi: 'रिटेल बारकोड काउंटर POS' },
+                        { key: 'enableRestaurantKotPos', labelEn: 'Restaurant KOT POS (Table & Order)', labelHi: 'रेस्तरां KOT POS (टेबल और ऑर्डर)' },
+                        { key: 'enableDoctorPatientFields', labelEn: 'Doctor / Patient Prescription Fields', labelHi: 'डॉक्टर / मरीज प्रिस्क्रिप्शन फील्ड्स' },
+                        { key: 'enableTransporterVehicleDetails', labelEn: 'Transporter & Vehicle Details (e-Way)', labelHi: 'ट्रांसपोर्टर व वाहन विवरण (ई-वे बिल)' },
+                      ].map((item) => {
+                        const val = Boolean((config as any)[item.key]);
+                        return (
+                          <div key={item.key} className="flex items-center justify-between p-2 rounded-xl hv-surface border border-[var(--border-subtle)]">
+                            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? item.labelHi : item.labelEn}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggle(item.key as any)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                                val ? 'bg-cyan-600' : 'hv-progress-track'
+                              }`}
+                            >
+                              <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                val ? 'translate-x-4' : 'translate-x-0'
+                              }`} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Category 3: Tax & Accounting */}
+                  <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
+                    <h6 className="font-bold text-xs text-emerald-500 flex items-center gap-1.5">
+                      <FileCheck2 className="w-4 h-4" />
+                      <span>{isHindi ? '3. टैक्स और अकाउंटिंग' : '3. Tax & Accounting'}</span>
+                    </h6>
+                    <div className="space-y-2.5 text-[11px]">
+                      {[
+                        { key: 'enableGstCompliance', labelEn: 'GST Compliance (GSTR-1 / 3B / 9)', labelHi: 'GST अनुपालन (GSTR-1 / 3B / 9)' },
+                        { key: 'enableEwayBillEinvoice', labelEn: 'E-Way Bill & E-Invoice Integration', labelHi: 'ई-वे बिल और ई-इनवॉइस एकीकरण' },
+                        { key: 'enableTdsTcsAutomation', labelEn: 'TDS & TCS Tax Automation', labelHi: 'TDS और TCS टैक्स ऑटोमेशन' },
+                        { key: 'enableBudgetingCostCenters', labelEn: 'Budgeting & Cost Centers', labelHi: 'बजट व कॉस्ट सेंटर' },
+                        { key: 'enableRecurringInvoices', labelEn: 'Recurring Invoices / Subscription', labelHi: 'बार-बार आने वाले इनवॉइस / सब्सक्रिप्शन' },
+                      ].map((item) => {
+                        const val = Boolean((config as any)[item.key]);
+                        return (
+                          <div key={item.key} className="flex items-center justify-between p-2 rounded-xl hv-surface border border-[var(--border-subtle)]">
+                            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? item.labelHi : item.labelEn}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggle(item.key as any)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                                val ? 'bg-emerald-600' : 'hv-progress-track'
+                              }`}
+                            >
+                              <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                val ? 'translate-x-4' : 'translate-x-0'
+                              }`} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Category 4: HR & Extra Modules */}
+                  <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
+                    <h6 className="font-bold text-xs text-purple-500 flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      <span>{isHindi ? '4. HR, पोर्टल और एआई टूल्स' : '4. HR, Portal & AI Modules'}</span>
+                    </h6>
+                    <div className="space-y-2.5 text-[11px]">
+                      {[
+                        { key: 'enablePayrollAttendance', labelEn: 'Payroll, Salary Slips & Attendance', labelHi: 'पेरोल, वेतन पर्ची और अटेंडेंस' },
+                        { key: 'enableCustomerPortalModule', labelEn: 'Customer Portal & Ledger Link', labelHi: 'कस्टमर पोर्टल और लेजर लिंक' },
+                        { key: 'enableAiComplianceCopilotModule', labelEn: 'AI Compliance Copilot & Tax Advisor', labelHi: 'एआई कम्प्लायंस कोपायलट व टैक्स एडवाइजर' },
+                      ].map((item) => {
+                        const val = Boolean((config as any)[item.key]);
+                        return (
+                          <div key={item.key} className="flex items-center justify-between p-2 rounded-xl hv-surface border border-[var(--border-subtle)]">
+                            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? item.labelHi : item.labelEn}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggle(item.key as any)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                                val ? 'bg-purple-600' : 'hv-progress-track'
+                              }`}
+                            >
+                              <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                val ? 'translate-x-4' : 'translate-x-0'
+                              }`} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Primary Mode Switch: Accounting Without Inventory */}
@@ -427,219 +554,6 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     config.accountingWithoutInventory ? 'translate-x-5' : 'translate-x-0'
                   }`} />
                 </button>
-              </div>
-
-              {/* Individual Module Feature Switches */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {/* 1. Barcode POS Billing Menu */}
-                <div className={`hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 transition ${
-                  config.accountingWithoutInventory ? 'opacity-60' : 'hover:border-cyan-500/40'
-                }`}>
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <ScanBarcode className="w-4 h-4 text-cyan-500 shrink-0" />
-                      <span>{isHindi ? 'बारकोड POS बिलिंग मेनू' : 'Barcode POS Billing Menu'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {config.accountingWithoutInventory
-                        ? (isHindi ? 'Accounts-Only मोड चालू होने के कारण स्वतः बंद है।' : 'Automatically hidden while Accounts-Only mode is active.')
-                        : (isHindi ? 'साइडबार व हेडर में तेज़ बारकोड काउंटर POS टर्मिनल दिखाएं/छुपाएं।' : 'Show/hide High-Speed Barcode Counter POS terminal across navigation.')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={config.accountingWithoutInventory}
-                    onClick={() => handleToggle('enableBarcodePos')}
-                    aria-label="Toggle Barcode POS Billing Menu"
-                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.accountingWithoutInventory ? 'cursor-not-allowed' : 'cursor-pointer'
-                    } ${!config.accountingWithoutInventory && config.enableBarcodePos ? 'bg-cyan-600' : 'hv-progress-track'}`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      !config.accountingWithoutInventory && config.enableBarcodePos ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 2. Auto-Popup Scan-to-Add Unknown Barcode */}
-                <div className={`hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 transition ${
-                  config.accountingWithoutInventory || !config.enableBarcodePos ? 'opacity-60' : 'hover:border-cyan-500/40'
-                }`}>
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Barcode className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <span>{isHindi ? 'POS: नए बारकोड स्कैन पर तुरंत आइटम/स्टॉक जोड़ें' : 'POS: Scan Unknown Barcode to Add Item & Stock'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi
-                        ? 'बिलिंग के दौरान नया बारकोड स्कैन होने पर नाम, HSN, विवरण व स्टॉक जोड़ने का पॉप-अप स्वतः खोलें।'
-                        : 'Auto-open quick item & stock registration (Name, HSN, Description, Qty) when an unknown barcode is scanned.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={config.accountingWithoutInventory || !config.enableBarcodePos}
-                    onClick={() => handleToggle('posAutoPromptNewBarcode')}
-                    aria-label="Toggle POS Auto-Prompt New Barcode"
-                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.accountingWithoutInventory || !config.enableBarcodePos ? 'cursor-not-allowed' : 'cursor-pointer'
-                    } ${config.posAutoPromptNewBarcode ? 'bg-emerald-600' : 'hv-progress-track'}`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.posAutoPromptNewBarcode ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 3. Purchases & Purchase Orders */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <ShoppingBag className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>{isHindi ? 'खरीद एवं परचेज ऑर्डर (Purchases & PO)' : 'Purchases & Purchase Orders'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'विक्रेता परचेज बिल, PO और इनपुट टैक्स क्रेडिट मॉड्यूल चालू/बंद करें।' : 'Enable or hide Vendor Purchase Bills and PO module.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enablePurchases')}
-                    aria-label="Toggle Purchases Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enablePurchases ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enablePurchases ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 4. Bank Reconciliation */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4 text-teal-500 shrink-0" />
-                      <span>{isHindi ? 'बैंक समाधान (Bank Reconciliation)' : 'Bank Reconciliation'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'बैंक स्टेटमेंट मिलान व ऑटो-वाउचर मिलान मेनू ऑन/ऑफ करें।' : 'Enable or hide Bank Statement Matching & Auto-Reconciliation.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enableBankReconciliation')}
-                    aria-label="Toggle Bank Reconciliation Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enableBankReconciliation ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enableBankReconciliation ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 5. Tax & GST Compliance */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <FileCheck2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <span>{isHindi ? 'GST एवं टैक्स अनुपालन (GSTR-1/3B)' : 'Tax & GST Compliance'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'GSTR-1, GSTR-3B, 2A/2B मिलान व टैक्स रिटर्न मॉड्यूल।' : 'Enable or hide GSTR-1, GSTR-3B, and statutory GST returns.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enableTaxCompliance')}
-                    aria-label="Toggle Tax & GST Compliance Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enableTaxCompliance ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enableTaxCompliance ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 6. Payroll & Salary Slips */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-purple-500 shrink-0" />
-                      <span>{isHindi ? 'पेरोल एवं वेतन पर्ची (Payroll)' : 'Payroll & Salary Slips'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'कर्मचारी वेतन, PF/ESI व सैलरी स्लिप मॉड्यूल चालू/बंद करें।' : 'Enable or hide Employee Payroll & Salary Slips management.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enablePayroll')}
-                    aria-label="Toggle Payroll Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enablePayroll ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enablePayroll ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 7. Budgeting & Expense Control */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <PiggyBank className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>{isHindi ? 'बजट एवं खर्च नियंत्रण (Budgeting)' : 'Budgeting & Expense Limits'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'मासिक व वार्षिक बजट सीमा अलर्ट मॉड्यूल ऑन/ऑफ करें।' : 'Enable or hide Department Budgets & Expense Variance tracking.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enableBudgeting')}
-                    aria-label="Toggle Budgeting Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enableBudgeting ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enableBudgeting ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                {/* 8. Audit Log & History */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <span>{isHindi ? 'ऑडिट लॉग एवं इतिहास (Audit Log)' : 'Audit Log & History'}</span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi ? 'साइडबार से ऑडिट लॉग व्यू मेनू दिखाएं या छुपाएं (MCA लॉग पीछे सक्रिय रहेगा)।' : 'Show or hide Audit Log tab in sidebar (MCA audit recording continues safely).'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle('enableAuditLog')}
-                    aria-label="Toggle Audit Log Module"
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      config.enableAuditLog ? 'bg-emerald-600' : 'hv-progress-track'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      config.enableAuditLog ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
               </div>
 
               <div className="hv-pill-indigo border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

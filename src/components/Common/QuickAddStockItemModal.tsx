@@ -54,6 +54,18 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const [barcode, setBarcode] = useState<string>(initialBarcode);
   const [mrp, setMrp] = useState<number>(0);
   const [trackBatchExpiry, setTrackBatchExpiry] = useState<boolean>(false);
+  const [barcodeErrorToast, setBarcodeErrorToast] = useState<boolean>(false);
+
+  const handleAutoGenerateBarcode = () => {
+    const clean = (name || '').trim();
+    if (!clean || clean.length < 2) {
+      setBarcodeErrorToast(true);
+      setTimeout(() => setBarcodeErrorToast(false), 3000);
+      return;
+    }
+    setBarcodeErrorToast(false);
+    setBarcode(generateEan13Barcode(`${clean}::${Date.now()}`));
+  };
 
   // Custom Unit States
   const [customUnits, setCustomUnits] = useState<string[]>(() => getCustomUnits());
@@ -372,13 +384,18 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setBarcode(generateEan13Barcode(name || code || Date.now()))}
+                  onClick={handleAutoGenerateBarcode}
                   className="text-[11px] hv-pill-cyan border font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition hover:opacity-90"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>{isHindi ? 'ऑटो बारकोड बनाएं' : 'Auto-Generate Barcode'}</span>
                 </button>
               </div>
+              {barcodeErrorToast && (
+                <div className="mb-2 text-rose-500 bg-rose-500/10 border border-rose-500/30 px-3 py-1.5 rounded-xl font-bold text-[11px] animate-fadeIn">
+                  {isHindi ? '⚠️ कृपया बारकोड जनरेट करने से पहले कम से कम 2 अक्षरों का आइटम नाम दर्ज करें।' : '⚠️ Please enter Item Name (at least 2 characters) before generating a barcode.'}
+                </div>
+              )}
               <input
                 type="text"
                 value={barcode}

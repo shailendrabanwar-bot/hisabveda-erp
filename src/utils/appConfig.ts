@@ -83,6 +83,27 @@ export interface AppConfiguration {
   enableAuditLog: boolean;
   posAutoPromptNewBarcode: boolean; // Open Quick Item + Stock dialog automatically when an unknown barcode is scanned in POS
 
+  // Industry Profile & Granular Feature Toggles
+  industryPreset: IndustryPreset;
+  enableBatchExpiry: boolean;
+  enableSerialImei: boolean;
+  enableSizeColorVariants: boolean;
+  enableMrpAndWholesale: boolean;
+  enableMultiGodown: boolean;
+  enableBarcodePrinting: boolean;
+  enableRetailBarcodePos: boolean;
+  enableRestaurantKotPos: boolean;
+  enableDoctorPatientFields: boolean;
+  enableTransporterVehicleDetails: boolean;
+  enableGstCompliance: boolean;
+  enableEwayBillEinvoice: boolean;
+  enableTdsTcsAutomation: boolean;
+  enableBudgetingCostCenters: boolean;
+  enableRecurringInvoices: boolean;
+  enablePayrollAttendance: boolean;
+  enableCustomerPortalModule: boolean;
+  enableAiComplianceCopilotModule: boolean;
+
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
   windowsExeVersion: string;
@@ -90,6 +111,16 @@ export interface AppConfiguration {
   // Admin Webhook Notification on First-Time User Signup / Google Sign-In
   signupAlertWebhookUrl?: string;
 }
+
+export type IndustryPreset =
+  | 'MEDICAL_PHARMACY'
+  | 'GENERAL_RETAIL'
+  | 'ELECTRONICS_MOBILE'
+  | 'GARMENTS_FOOTWEAR'
+  | 'RESTAURANT_CAFE'
+  | 'WHOLESALE_DISTRIBUTOR'
+  | 'SERVICE_AGENCY'
+  | 'CUSTOM';
 
 export const DEFAULT_WINDOWS_INSTALLER_URL = GITHUB_RELEASES_LATEST_PAGE_URL;
 
@@ -178,9 +209,210 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableAuditLog: true,
   posAutoPromptNewBarcode: true,
 
+  // Industry Profile & Granular Defaults
+  industryPreset: 'GENERAL_RETAIL',
+  enableBatchExpiry: true,
+  enableSerialImei: false,
+  enableSizeColorVariants: false,
+  enableMrpAndWholesale: true,
+  enableMultiGodown: true,
+  enableBarcodePrinting: true,
+  enableRetailBarcodePos: true,
+  enableRestaurantKotPos: false,
+  enableDoctorPatientFields: false,
+  enableTransporterVehicleDetails: true,
+  enableGstCompliance: true,
+  enableEwayBillEinvoice: true,
+  enableTdsTcsAutomation: true,
+  enableBudgetingCostCenters: true,
+  enableRecurringInvoices: false,
+  enablePayrollAttendance: true,
+  enableCustomerPortalModule: true,
+  enableAiComplianceCopilotModule: true,
+
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
   signupAlertWebhookUrl: '',
+};
+
+export function applyIndustryPreset(
+  current: AppConfiguration,
+  preset: IndustryPreset
+): AppConfiguration {
+  const base = { ...current, industryPreset: preset };
+  switch (preset) {
+    case 'MEDICAL_PHARMACY':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: true,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: true,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: true,
+      };
+    case 'GENERAL_RETAIL':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: true,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: true,
+      };
+    case 'ELECTRONICS_MOBILE':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: false,
+        enableSerialImei: true,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
+      };
+    case 'GARMENTS_FOOTWEAR':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: true,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
+      };
+    case 'RESTAURANT_CAFE':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: true,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: false,
+        enableBarcodePrinting: false,
+        enableRetailBarcodePos: false,
+        enableRestaurantKotPos: true,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: false,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: false,
+        enableTdsTcsAutomation: false,
+        enableBudgetingCostCenters: false,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: true,
+      };
+    case 'WHOLESALE_DISTRIBUTOR':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: true,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: true,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: true,
+      };
+    case 'SERVICE_AGENCY':
+      return {
+        ...base,
+        accountingWithoutInventory: true,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: false,
+        enableBarcodePrinting: false,
+        enableRetailBarcodePos: false,
+        enableRestaurantKotPos: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: false,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: false,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: true,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
+      };
+    case 'CUSTOM':
+    default:
+      return base;
+  }
 };
 
 const CONFIG_STORAGE_KEY = 'sna_app_configuration_v1';
