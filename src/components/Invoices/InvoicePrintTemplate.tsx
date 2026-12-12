@@ -91,10 +91,30 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
     Boolean(printConfig.enableBatchExpiry) ||
     Boolean(taxProfile.batchGodownEnabled) ||
     items.some((it) => Boolean(it.batchNumber || it.mfgDate || it.expiryDate || it.packSize || it.mrp));
+  const hasJewelleryColumns =
+    printConfig.industryPreset === 'JEWELLERY_SHOWROOM' ||
+    Boolean(printConfig.enableJewelleryFields) ||
+    Boolean(invoice.oldGoldExchange?.enabled) ||
+    items.some((it) =>
+      Boolean(
+        it.metalType ||
+          it.purity ||
+          it.huidNumber ||
+          (Number(it.grossWeightGrams) || 0) > 0 ||
+          (Number(it.netWeightGrams) || 0) > 0 ||
+          (Number(it.makingChargesAmount) || 0) > 0
+      )
+    );
+  const oldGoldExchangeValue =
+    invoice.oldGoldExchange?.enabled && (Number(invoice.oldGoldExchange.exchangeValue) || 0) > 0
+      ? r2(Number(invoice.oldGoldExchange.exchangeValue) || 0)
+      : 0;
+  const totalNetWeightGrams = items.reduce((sum, it) => sum + (Number(it.netWeightGrams) || 0), 0);
+  const totalMakingCharges = r2(items.reduce((sum, it) => sum + (Number(it.makingChargesAmount) || 0), 0));
   const hasPatientPrescription = Boolean(
     invoice.patientName || invoice.patientAgeGender || invoice.doctorName
   );
-  const showHsnCol = (printConfig.showHsnTaxBreakdown || hasPharmacyColumns) && !printHeader.hideTaxColumns;
+  const showHsnCol = (printConfig.showHsnTaxBreakdown || hasPharmacyColumns || hasJewelleryColumns) && !printHeader.hideTaxColumns;
   const showFullTaxBreakdownCols = printConfig.showHsnTaxBreakdown && !printHeader.hideTaxColumns;
   const showPharmacyGstPctOnly = !showFullTaxBreakdownCols && hasPharmacyColumns && !printHeader.hideTaxColumns;
   const hasLineDiscounts = items.some((it) => (Number(it.discountPercent) || 0) > 0);
@@ -345,6 +365,19 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                           .join(' · ')}
                       </div>
                     )}
+                    {(item.metalType || item.purity || item.huidNumber || (Number(item.grossWeightGrams) || 0) > 0 || (Number(item.netWeightGrams) || 0) > 0) && (
+                      <div className="text-[8.5px] font-mono text-slate-800 leading-tight">
+                        {[
+                          [item.metalType, item.purity].filter(Boolean).join(' '),
+                          item.huidNumber ? `HUID:${item.huidNumber}` : '',
+                          (Number(item.grossWeightGrams) || 0) > 0 ? `G.Wt:${Number(item.grossWeightGrams).toFixed(3)}g` : '',
+                          (Number(item.netWeightGrams) || 0) > 0 ? `N.Wt:${Number(item.netWeightGrams).toFixed(3)}g` : '',
+                          (Number(item.makingChargesAmount) || 0) > 0 ? `Mkg:${formatCurrency(item.makingChargesAmount || 0, currency)}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
                     {item.description && (
                       <div className="text-[9px] text-slate-500">{item.description}</div>
                     )}
@@ -376,6 +409,14 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
               <div className="flex justify-between">
                 <span className="text-slate-600">{invoice.isInterState ? 'IGST:' : 'CGST + SGST:'}</span>
                 <span className="font-mono">{formatCurrency(totalTaxAmount, currency)}</span>
+              </div>
+            )}
+            {oldGoldExchangeValue > 0 && (
+              <div className="flex justify-between text-amber-800 font-semibold">
+                <span>
+                  Less: Old {invoice.oldGoldExchange?.metalType || 'Gold'} ({(Number(invoice.oldGoldExchange?.weightGrams) || 0).toFixed(3)}g):
+                </span>
+                <span className="font-mono">-{formatCurrency(oldGoldExchangeValue, currency)}</span>
               </div>
             )}
             {Math.abs(roundOffAmount) > 0.001 && (
@@ -875,6 +916,15 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                         <th className="py-2.5 px-2 text-center">Exp. Date</th>
                       </>
                     )}
+                    {hasJewelleryColumns && (
+                      <>
+                        <th className="py-2.5 px-2 text-center">Purity</th>
+                        <th className="py-2.5 px-2 text-center">HUID</th>
+                        <th className="py-2.5 px-2 text-right">Gross Wt</th>
+                        <th className="py-2.5 px-2 text-right">Net Wt</th>
+                        <th className="py-2.5 px-2 text-right">Making</th>
+                      </>
+                    )}
                     {showHsnCol && (
                       <th className="py-2.5 px-2 text-center">HSN</th>
                     )}
@@ -988,6 +1038,14 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                             {item.warrantyExpiryDate ? ` • Valid till ${item.warrantyExpiryDate}` : ''}
                           </div>
                         )}
+                        {((Number(item.metalRatePerGram) || 0) > 0 || (Number(item.stoneWeightGrams) || 0) > 0) && (
+                          <div className="text-[10px] font-mono text-slate-600 mt-0.5 leading-snug">
+                            {[
+                              (Number(item.metalRatePerGram) || 0) > 0 ? `Rate: ${formatCurrency(item.metalRatePerGram || 0, currency)}/g` : '',
+                              (Number(item.stoneWeightGrams) || 0) > 0 ? `Less Wt: ${Number(item.stoneWeightGrams).toFixed(3)}g` : '',
+                            ].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
                         {item.description && (
                           <div className="text-[10.5px] text-slate-600 whitespace-pre-line mt-0.5 leading-snug">
                             {item.description}
@@ -1007,6 +1065,25 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                           </td>
                           <td className="py-2.5 px-2 text-center font-mono text-[11px] text-rose-700 font-semibold whitespace-nowrap">
                             {item.expiryDate ? item.expiryDate.slice(0, 7) : '-'}
+                          </td>
+                        </>
+                      )}
+                      {hasJewelleryColumns && (
+                        <>
+                          <td className="py-2.5 px-2 text-center text-[11px] font-semibold text-slate-800 whitespace-nowrap">
+                            {[item.metalType, item.purity].filter(Boolean).join(' ') || '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-800 whitespace-nowrap uppercase">
+                            {item.huidNumber || '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {(Number(item.grossWeightGrams) || 0) > 0 ? `${Number(item.grossWeightGrams).toFixed(3)}g` : '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
+                            {(Number(item.netWeightGrams) || 0) > 0 ? `${Number(item.netWeightGrams).toFixed(3)}g` : '-'}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {(Number(item.makingChargesAmount) || 0) > 0 ? formatCurrency(item.makingChargesAmount || 0, currency) : '-'}
                           </td>
                         </>
                       )}
@@ -1070,6 +1147,19 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                         <td className="py-2 px-2"></td>
                       </>
                     )}
+                    {hasJewelleryColumns && (
+                      <>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-slate-800">
+                          {totalNetWeightGrams > 0 ? `${totalNetWeightGrams.toFixed(3)}g` : ''}
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-slate-800">
+                          {totalMakingCharges > 0 ? formatCurrency(totalMakingCharges, currency) : ''}
+                        </td>
+                      </>
+                    )}
                     {showHsnCol && <td className="py-2 px-2"></td>}
                     {hasPharmacyColumns && <td className="py-2 px-2"></td>}
                     <td className="py-2 px-2 text-center font-mono whitespace-nowrap text-indigo-950">
@@ -1093,7 +1183,9 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       <td className="py-2 px-2"></td>
                     ) : null}
                     <td className="py-2 px-2.5 text-right font-mono text-indigo-950">
-                      {formatCurrency(grandTotal, currency)}
+                      {oldGoldExchangeValue > 0
+                        ? formatCurrency(r2(netSubtotal + totalTaxAmount), currency)
+                        : formatCurrency(grandTotal, currency)}
                     </td>
                   </tr>
                 </tfoot>
@@ -1306,6 +1398,24 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                       <span className="text-slate-600">GST Cess</span>
                       <span className="font-mono font-semibold text-slate-900">
                         {formatCurrency(invoice.cessAmount || 0, currency)}
+                      </span>
+                    </div>
+                  )}
+
+                  {oldGoldExchangeValue > 0 && (
+                    <div className="flex justify-between py-1 border-b border-slate-100 text-amber-800 font-semibold">
+                      <span>
+                        Less: Old {invoice.oldGoldExchange?.metalType || 'Gold'} Exchange
+                        {(Number(invoice.oldGoldExchange?.weightGrams) || 0) > 0
+                          ? ` (${Number(invoice.oldGoldExchange?.weightGrams).toFixed(3)}g${
+                              Number(invoice.oldGoldExchange?.purityPercent) > 0
+                                ? ` @ ${Number(invoice.oldGoldExchange?.purityPercent)}%`
+                                : ''
+                            })`
+                          : ''}
+                      </span>
+                      <span className="font-mono font-bold">
+                        -{formatCurrency(oldGoldExchangeValue, currency)}
                       </span>
                     </div>
                   )}

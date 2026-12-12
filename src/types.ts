@@ -87,6 +87,27 @@ export interface ItemMaster {
     regular?: number;
     large?: number;
   };
+  metalType?: JewelleryMetalType;
+  purity?: string;
+  grossWeightGrams?: number;
+  stoneWeightGrams?: number;
+  netWeightGrams?: number;
+  huidNumber?: string;
+  defaultMakingCharge?: number;
+  defaultMakingChargeType?: MakingChargeType;
+}
+
+export type JewelleryMetalType = 'Gold' | 'Silver' | 'Diamond' | 'Platinum';
+export type MakingChargeType = 'PER_GRAM' | 'PERCENT';
+
+export interface OldGoldExchangeDetails {
+  enabled: boolean;
+  metalType: JewelleryMetalType | string;
+  weightGrams: number;
+  purityPercent: number;
+  ratePerGram?: number;
+  exchangeValue: number;
+  notes?: string;
 }
 
 export interface SerialImeiEntry {
@@ -286,6 +307,16 @@ export interface InvoiceItem {
   fabricMaterial?: string;
   portionLabel?: string;
   foodType?: 'VEG' | 'NON_VEG' | 'EGG';
+  metalType?: JewelleryMetalType;
+  purity?: string;
+  grossWeightGrams?: number;
+  stoneWeightGrams?: number;
+  netWeightGrams?: number;
+  huidNumber?: string;
+  metalRatePerGram?: number;
+  makingChargeType?: MakingChargeType;
+  makingChargeValue?: number;
+  makingChargesAmount?: number;
 }
 
 export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';
@@ -390,6 +421,14 @@ export interface SalesInvoice {
   transporterId?: string;
   externalGuid?: string;
   hotelFolio?: HotelFolioMetadata;
+  oldGoldExchange?: OldGoldExchangeDetails;
+  jewelleryRates?: {
+    gold24k?: number;
+    gold22k?: number;
+    gold18k?: number;
+    silver?: number;
+    platinum?: number;
+  };
 }
 
 export type FoodDietaryType = 'VEG' | 'NON_VEG' | 'EGG';

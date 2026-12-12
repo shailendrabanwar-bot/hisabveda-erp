@@ -88,6 +88,7 @@ export interface AppConfiguration {
   enableBatchExpiry: boolean;
   enableSerialImei: boolean;
   enableSizeColorVariants: boolean;
+  enableJewelleryFields: boolean;
   enableMrpAndWholesale: boolean;
   enableMultiGodown: boolean;
   enableBarcodePrinting: boolean;
@@ -118,6 +119,7 @@ export type IndustryPreset =
   | 'GENERAL_RETAIL'
   | 'ELECTRONICS_MOBILE'
   | 'GARMENTS_FOOTWEAR'
+  | 'JEWELLERY_SHOWROOM'
   | 'RESTAURANT_CAFE'
   | 'WHOLESALE_DISTRIBUTOR'
   | 'SERVICE_AGENCY'
@@ -215,6 +217,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableBatchExpiry: true,
   enableSerialImei: false,
   enableSizeColorVariants: false,
+  enableJewelleryFields: false,
   enableMrpAndWholesale: true,
   enableMultiGodown: true,
   enableBarcodePrinting: true,
@@ -250,6 +253,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: true,
         enableMultiGodown: true,
         enableBarcodePrinting: true,
@@ -275,6 +279,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: true,
         enableMultiGodown: true,
         enableBarcodePrinting: true,
@@ -300,6 +305,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: false,
         enableSerialImei: true,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: true,
         enableMultiGodown: true,
         enableBarcodePrinting: true,
@@ -325,6 +331,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: true,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: true,
         enableMultiGodown: true,
         enableBarcodePrinting: true,
@@ -343,6 +350,33 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
       };
+    case 'JEWELLERY_SHOWROOM':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableJewelleryFields: true,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
+        defaultUnit: 'GMS',
+      };
     case 'RESTAURANT_CAFE':
       return {
         ...base,
@@ -350,6 +384,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: false,
         enableMultiGodown: false,
         enableBarcodePrinting: false,
@@ -375,6 +410,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: true,
         enableMultiGodown: true,
         enableBarcodePrinting: true,
@@ -400,6 +436,7 @@ export function applyIndustryPreset(
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
+        enableJewelleryFields: false,
         enableMrpAndWholesale: false,
         enableMultiGodown: false,
         enableBarcodePrinting: false,

@@ -71,6 +71,11 @@ export interface BarcodeLabelTarget {
   variantSize?: string;
   variantColor?: string;
   fabricMaterial?: string;
+  metalType?: string;
+  purity?: string;
+  grossWeightGrams?: number;
+  netWeightGrams?: number;
+  huidNumber?: string;
 }
 
 interface BarcodePrintModalProps {
@@ -120,6 +125,9 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
   const isAnyGarmentTag = activeBatchList.some(
     (t) => Boolean(t.variantSize || t.variantColor || t.articleStyleNo || t.fabricMaterial)
   );
+  const isAnyJewelleryTag = activeBatchList.some(
+    (t) => Boolean(t.metalType || t.purity || t.huidNumber || (t.netWeightGrams && t.netWeightGrams > 0) || (t.grossWeightGrams && t.grossWeightGrams > 0))
+  );
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(effectiveCode).catch(() => {});
@@ -154,14 +162,16 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">
-                {isAnyGarmentTag
+                {isAnyJewelleryTag
+                  ? (isHindi ? 'ज्वेलरी HUID व वजन हैंग-टैग प्रिंट' : 'Print Jewellery HUID & Barcode Hang-Tags')
+                  : isAnyGarmentTag
                   ? (isHindi ? 'गारमेंट हैंग-टैग एवं बारकोड स्टिकर प्रिंट' : 'Print Garment Hang-Tag & Barcode Stickers')
                   : (isHindi ? 'बारकोड स्टिकर लेबल प्रिंट (Print Barcode Stickers)' : 'Print Barcode Stickers')}
               </h3>
               <p className="text-[11px] text-slate-400 font-mono">
                 {hasBatch
                   ? `${activeBatchList.length} Variants × ${copies} copies = ${stickers.length} Tags`
-                  : `${target.itemName}${target.variantSize ? ` • Size: ${target.variantSize}` : ''}${target.variantColor ? ` • Color: ${target.variantColor}` : ''} • ${effectiveCode}`}
+                  : `${target.itemName}${target.purity ? ` • ${target.purity}` : ''}${target.netWeightGrams ? ` • Net: ${Number(target.netWeightGrams).toFixed(3)}g` : ''}${target.huidNumber ? ` • HUID: ${target.huidNumber}` : ''}${target.variantSize ? ` • Size: ${target.variantSize}` : ''}${target.variantColor ? ` • Color: ${target.variantColor}` : ''} • ${effectiveCode}`}
               </p>
             </div>
           </div>
@@ -240,7 +250,11 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl flex items-center gap-2 transition shadow-lg shadow-emerald-600/20 min-h-[40px] cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>{isAnyGarmentTag ? (isHindi ? 'हैंग-टैग प्रिंट करें' : 'Print Hang-Tags') : (isHindi ? 'स्टिकर प्रिंट करें' : 'Print Stickers')}</span>
+            <span>
+              {isAnyJewelleryTag || isAnyGarmentTag
+                ? (isHindi ? 'हैंग-टैग प्रिंट करें' : 'Print Hang-Tags')
+                : (isHindi ? 'स्टिकर प्रिंट करें' : 'Print Stickers')}
+            </span>
           </button>
         </div>
 
@@ -254,6 +268,9 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             {stickers.map((card, idx) => {
               const cardCode = resolveCode(card);
               const isGarmentTag = Boolean(card.variantSize || card.variantColor || card.articleStyleNo || card.fabricMaterial);
+              const isJewelleryTag = Boolean(
+                card.metalType || card.purity || card.huidNumber || (card.netWeightGrams && card.netWeightGrams > 0) || (card.grossWeightGrams && card.grossWeightGrams > 0)
+              );
               const topBrand = card.brand?.trim() || companyName || 'Hisabveda Store';
               const displayMrp = card.mrp && card.mrp > 0 ? card.mrp : card.price;
               return (
@@ -269,6 +286,25 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                     <div className="text-[11px] font-extrabold text-slate-950 truncate leading-tight">
                       {card.itemName}
                     </div>
+                    {isJewelleryTag && (
+                      <div className="flex items-center justify-center gap-1.5 pt-0.5 text-[9.5px] font-bold text-slate-900 flex-wrap font-mono tabular-nums">
+                        {(card.metalType || card.purity) && (
+                          <span className="border border-slate-900 px-1.5 py-0.2 rounded font-black uppercase">
+                            {[card.metalType, card.purity].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                        {card.netWeightGrams !== undefined && card.netWeightGrams > 0 && (
+                          <span className="text-slate-950 font-black">
+                            N.Wt: {Number(card.netWeightGrams).toFixed(3)}g
+                          </span>
+                        )}
+                        {card.huidNumber && (
+                          <span className="text-slate-800 uppercase font-bold">
+                            HUID: {card.huidNumber}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {isGarmentTag && (card.variantSize || card.variantColor || card.fabricMaterial) && (
                       <div className="flex items-center justify-center gap-1.5 pt-0.5 text-[10px] font-bold text-slate-900 flex-wrap">
                         {card.variantSize && (
@@ -295,20 +331,33 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                   </div>
 
                   <div className="mt-1.5 pt-1 border-t border-slate-200 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                      {displayMrp && displayMrp > 0 ? (
-                        <span className="text-slate-950 font-black text-[11px]">
-                          MRP {currencySymbol}{Number(displayMrp).toFixed(2)}
-                        </span>
-                      ) : (
-                        <span />
-                      )}
-                      {card.price !== undefined && card.price > 0 && (!card.mrp || card.price !== card.mrp) && (
-                        <span className="font-bold text-slate-800 text-[10px]">
-                          Sale {currencySymbol}{Number(card.price).toFixed(2)}
-                        </span>
-                      )}
-                    </div>
+                    {isJewelleryTag && card.grossWeightGrams && card.grossWeightGrams > 0 ? (
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono tabular-nums text-slate-800">
+                        <span className="font-bold">G.Wt: {Number(card.grossWeightGrams).toFixed(3)}g</span>
+                        {displayMrp && displayMrp > 0 ? (
+                          <span className="font-black text-slate-950">
+                            {currencySymbol}{Number(displayMrp).toFixed(2)}
+                          </span>
+                        ) : (
+                          <span className="font-bold">{card.huidNumber ? `HUID:${card.huidNumber}` : ''}</span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                        {displayMrp && displayMrp > 0 ? (
+                          <span className="text-slate-950 font-black text-[11px]">
+                            MRP {currencySymbol}{Number(displayMrp).toFixed(2)}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {card.price !== undefined && card.price > 0 && (!card.mrp || card.price !== card.mrp) && (
+                          <span className="font-bold text-slate-800 text-[10px]">
+                            Sale {currencySymbol}{Number(card.price).toFixed(2)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {(card.batchNumber || card.expiryDate || card.itemCode || card.unit) && (
                       <div className="flex items-center justify-between text-[9px] font-mono text-slate-600 gap-1">
                         <span className="truncate">

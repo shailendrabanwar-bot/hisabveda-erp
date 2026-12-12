@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check } from 'lucide-react';
-import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry } from '../../types';
+import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem } from 'lucide-react';
+import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -41,6 +41,17 @@ import {
   getItemPriceForTier,
   resolveNegativeStockPolicy,
 } from '../../utils/erpSmartHelpers';
+import {
+  JEWELLERY_METAL_TYPES,
+  JEWELLERY_PURITY_PRESETS,
+  JewelleryRateBoard,
+  computeNetWeightGrams,
+  computeJewelleryLinePricing,
+  resolveRateFromBoard,
+  sanitizeHuidNumber,
+  roundMoney,
+  hasJewelleryItemSpecs,
+} from '../../utils/jewelleryHelpers';
 
 interface InvoiceFormModalProps {
   data: AppData;
@@ -115,6 +126,22 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     Boolean(editingInvoice?.patientName || editingInvoice?.doctorName || editingInvoice?.patientAgeGender);
   const batchGodownActive = taxProfile.batchGodownEnabled || Boolean(appConfig.maintainBatches) || Boolean(appConfig.enableBatchExpiry) || isMedicalMode;
   const serialImeiActive = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
+  const [jewelleryRates, setJewelleryRates] = useState<JewelleryRateBoard>(() => ({
+    gold24k: Number(editingInvoice?.jewelleryRates?.gold24k) || 0,
+    gold22k: Number(editingInvoice?.jewelleryRates?.gold22k) || 0,
+    gold18k: Number(editingInvoice?.jewelleryRates?.gold18k) || 0,
+    silver: Number(editingInvoice?.jewelleryRates?.silver) || 0,
+    platinum: Number(editingInvoice?.jewelleryRates?.platinum) || 0,
+  }));
+  const [oldGoldExchange, setOldGoldExchange] = useState<OldGoldExchangeDetails>(() => ({
+    enabled: Boolean(editingInvoice?.oldGoldExchange?.enabled),
+    metalType: editingInvoice?.oldGoldExchange?.metalType || 'Gold',
+    weightGrams: Number(editingInvoice?.oldGoldExchange?.weightGrams) || 0,
+    purityPercent: Number(editingInvoice?.oldGoldExchange?.purityPercent) || 91.6,
+    ratePerGram: Number(editingInvoice?.oldGoldExchange?.ratePerGram) || 0,
+    exchangeValue: Number(editingInvoice?.oldGoldExchange?.exchangeValue) || 0,
+    notes: editingInvoice?.oldGoldExchange?.notes || '',
+  }));
   const editingInvoiceSerialIds = React.useMemo(() => {
     const ids = new Set<string>();
     (editingInvoice?.items || []).forEach((it) => {
@@ -232,8 +259,22 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     if (onAddItem) {
       onAddItem(newItem);
     }
-    const rate = getItemPriceForTier(newItem, priceTier);
-    const tRate = forceZeroTaxByCompany ? 0 : (newItem.taxRate || newItem.gstRate || 0);
+    const boardRate = resolveRateFromBoard(jewelleryRates, newItem.metalType, newItem.purity);
+    const netWt = newItem.netWeightGrams ?? computeNetWeightGrams(newItem.grossWeightGrams, newItem.stoneWeightGrams);
+    const makingType: MakingChargeType = newItem.defaultMakingChargeType || 'PER_GRAM';
+    const makingVal = Number(newItem.defaultMakingCharge) || 0;
+    const jewelleryPricing = computeJewelleryLinePricing({
+      grossWeightGrams: newItem.grossWeightGrams,
+      stoneWeightGrams: newItem.stoneWeightGrams,
+      netWeightGrams: netWt,
+      metalRatePerGram: boardRate,
+      makingChargeType: makingType,
+      makingChargeValue: makingVal,
+    });
+    const useJewelleryRate = netWt > 0 && (boardRate > 0 || makingVal > 0);
+    const rate = useJewelleryRate ? jewelleryPricing.lineUnitRate : getItemPriceForTier(newItem, priceTier);
+    const rawMasterTax = Number(newItem.taxRate ?? newItem.gstRate) || 0;
+    const tRate = forceZeroTaxByCompany ? 0 : (rawMasterTax > 0 ? rawMasterTax : (hasJewelleryItemSpecs(newItem) ? 3 : 0));
     const cRate = showCessCol ? (newItem.cessRate || 0) : 0;
     const lineSubtotal = 1 * rate;
     const tax = (lineSubtotal * tRate) / 100;
@@ -251,7 +292,17 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       taxAmount: tax,
       cessPercent: cRate,
       cessAmount: cess,
-      totalAmount: lineSubtotal + tax + cess
+      totalAmount: lineSubtotal + tax + cess,
+      metalType: newItem.metalType,
+      purity: newItem.purity,
+      grossWeightGrams: newItem.grossWeightGrams,
+      stoneWeightGrams: newItem.stoneWeightGrams,
+      netWeightGrams: netWt > 0 ? netWt : undefined,
+      huidNumber: newItem.huidNumber,
+      metalRatePerGram: boardRate > 0 ? boardRate : undefined,
+      makingChargeType: newItem.defaultMakingChargeType || (newItem.metalType ? 'PER_GRAM' : undefined),
+      makingChargeValue: makingVal > 0 ? makingVal : undefined,
+      makingChargesAmount: jewelleryPricing.makingChargesAmount > 0 ? jewelleryPricing.makingChargesAmount : undefined,
     };
     setItems(prev => [...prev, itemToAdd]);
   };
@@ -277,6 +328,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       }
     ];
   });
+
+  const isJewelleryMode =
+    appConfig.industryPreset === 'JEWELLERY_SHOWROOM' ||
+    Boolean(appConfig.enableJewelleryFields) ||
+    Boolean(oldGoldExchange.enabled) ||
+    items.some((it) => hasJewelleryItemSpecs(it));
 
 
   // Determine inter-state using Company & Party GSTIN state codes, Place of Supply, and normalized state names
@@ -333,8 +390,22 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     setItems(prev => prev.map(line => {
       if (line.id !== lineId) return line;
       const qty = line.quantity;
-      const rate = getItemPriceForTier(master, priceTier, firstBatch);
-      const taxRate = forceZeroTaxByCompany ? 0 : (master.taxRate || 0);
+      const boardRate = resolveRateFromBoard(jewelleryRates, master.metalType, master.purity);
+      const netWt = master.netWeightGrams ?? computeNetWeightGrams(master.grossWeightGrams, master.stoneWeightGrams);
+      const makingType: MakingChargeType = master.defaultMakingChargeType || 'PER_GRAM';
+      const makingVal = Number(master.defaultMakingCharge) || 0;
+      const jewelleryPricing = computeJewelleryLinePricing({
+        grossWeightGrams: master.grossWeightGrams,
+        stoneWeightGrams: master.stoneWeightGrams,
+        netWeightGrams: netWt,
+        metalRatePerGram: boardRate,
+        makingChargeType: makingType,
+        makingChargeValue: makingVal,
+      });
+      const useJewelleryRate = netWt > 0 && (boardRate > 0 || makingVal > 0);
+      const rate = useJewelleryRate ? jewelleryPricing.lineUnitRate : getItemPriceForTier(master, priceTier, firstBatch);
+      const rawMasterTax = Number(master.taxRate ?? master.gstRate) || 0;
+      const taxRate = forceZeroTaxByCompany ? 0 : (rawMasterTax > 0 ? rawMasterTax : ((isJewelleryMode && hasJewelleryItemSpecs(master)) ? 3 : 0));
       const cessPercent = showCessCol ? (master.cessRate || 0) : 0;
       const sub = qty * rate * (1 - line.discountPercent / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -375,6 +446,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         variantSize: master.variantSize,
         variantColor: master.variantColor,
         fabricMaterial: master.fabricMaterial,
+        metalType: master.metalType || (isJewelleryMode ? 'Gold' : undefined),
+        purity: master.purity,
+        grossWeightGrams: master.grossWeightGrams,
+        stoneWeightGrams: master.stoneWeightGrams,
+        netWeightGrams: netWt > 0 ? netWt : undefined,
+        huidNumber: master.huidNumber,
+        metalRatePerGram: boardRate > 0 ? boardRate : undefined,
+        makingChargeType: master.defaultMakingChargeType || (master.metalType ? 'PER_GRAM' : undefined),
+        makingChargeValue: makingVal > 0 ? makingVal : undefined,
+        makingChargesAmount: jewelleryPricing.makingChargesAmount > 0 ? jewelleryPricing.makingChargesAmount : undefined,
       };
     }));
   };
@@ -450,10 +531,40 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   };
 
   const handleLineChange = (lineId: string, field: keyof InvoiceItem, value: any) => {
+    const jewelleryFieldKeys: Array<keyof InvoiceItem> = [
+      'metalType',
+      'purity',
+      'huidNumber',
+      'grossWeightGrams',
+      'stoneWeightGrams',
+      'netWeightGrams',
+      'metalRatePerGram',
+      'makingChargeType',
+      'makingChargeValue',
+    ];
+
     setItems(prev => prev.map(line => {
       if (line.id !== lineId) return line;
 
-      const updated = { ...line, [field]: value };
+      const updated: InvoiceItem = {
+        ...line,
+        [field]: field === 'huidNumber' ? sanitizeHuidNumber(String(value)) : value,
+      };
+
+      if (jewelleryFieldKeys.includes(field)) {
+        if (field === 'grossWeightGrams' || field === 'stoneWeightGrams') {
+          updated.netWeightGrams = computeNetWeightGrams(updated.grossWeightGrams, updated.stoneWeightGrams);
+        }
+        if ((field === 'metalType' || field === 'purity') && !(Number(updated.metalRatePerGram) > 0)) {
+          const boardRate = resolveRateFromBoard(jewelleryRates, updated.metalType, updated.purity);
+          if (boardRate > 0) updated.metalRatePerGram = boardRate;
+        }
+        const pricing = computeJewelleryLinePricing(updated);
+        updated.makingChargesAmount = pricing.makingChargesAmount > 0 ? pricing.makingChargesAmount : 0;
+        if (pricing.netWeightGrams > 0 && ((Number(updated.metalRatePerGram) || 0) > 0 || (Number(updated.makingChargeValue) || 0) > 0)) {
+          updated.rate = pricing.lineUnitRate;
+        }
+      }
 
       const qty = Number(updated.quantity) || 0;
       const rate = Number(updated.rate) || 0;
@@ -478,6 +589,34 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         cessPercent,
         cessAmount,
         totalAmount
+      };
+    }));
+  };
+
+  const handleApplyJewelleryRatesBoard = (overrideBoard?: JewelleryRateBoard) => {
+    const board = overrideBoard || jewelleryRates;
+    setItems(prev => prev.map(line => {
+      if (!hasJewelleryItemSpecs(line)) return line;
+      const resolvedRate = resolveRateFromBoard(board, line.metalType, line.purity);
+      if (resolvedRate <= 0) return line;
+      const updated: InvoiceItem = { ...line, metalRatePerGram: resolvedRate };
+      const pricing = computeJewelleryLinePricing(updated);
+      updated.makingChargesAmount = pricing.makingChargesAmount > 0 ? pricing.makingChargesAmount : 0;
+      if (pricing.netWeightGrams > 0) {
+        updated.rate = pricing.lineUnitRate;
+      }
+      const qty = Number(updated.quantity) || 0;
+      const disc = Number(updated.discountPercent) || 0;
+      const taxRate = forceZeroTaxByCompany ? 0 : (Number(updated.taxRate) || 0);
+      const cessPercent = showCessCol ? (Number(updated.cessPercent) || 0) : 0;
+      const sub = qty * updated.rate * (1 - disc / 100);
+      const taxAmount = (sub * taxRate) / 100;
+      const cessAmount = (sub * cessPercent) / 100;
+      return {
+        ...updated,
+        taxAmount,
+        cessAmount,
+        totalAmount: sub + taxAmount + cessAmount,
       };
     }));
   };
@@ -519,7 +658,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const sgstAmount = isInterState ? 0 : Math.round((totalTax - cgstAmount) * 100) / 100;
   const igstAmount = isInterState ? totalTax : 0;
 
-  const rawTotal = Math.round(((subtotal - totalDiscount) + cgstAmount + sgstAmount + igstAmount + cessAmount) * 100) / 100;
+  const rawBeforeExchange = Math.round(((subtotal - totalDiscount) + cgstAmount + sgstAmount + igstAmount + cessAmount) * 100) / 100;
+  const oldGoldDeduction = oldGoldExchange.enabled
+    ? roundMoney(Math.max(0, Number(oldGoldExchange.exchangeValue) || 0))
+    : 0;
+  const rawTotal = Math.round(Math.max(0, rawBeforeExchange - oldGoldDeduction) * 100) / 100;
   const grandTotal = appConfig.autoRoundOff
     ? Math.round(rawTotal)
     : rawTotal;
@@ -637,6 +780,14 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       }
       return;
     }
+    if (oldGoldExchange.enabled && oldGoldDeduction >= rawBeforeExchange) {
+      setValidationError(
+        isHindi
+          ? 'पुराने सोने/चांदी के एक्सचेंज की कटौती राशि कुल बिल राशि से कम होनी चाहिए।'
+          : 'Old Gold / Silver Exchange deduction must be less than the Gross Invoice Total.'
+      );
+      return;
+    }
     if (grandTotal <= 0) {
       setValidationError(isHindi ? 'इनवॉइस की कुल देय राशि ₹0 से अधिक होनी चाहिए।' : 'Grand Total must be greater than zero.');
       return;
@@ -725,6 +876,24 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       ? (paymentAccountId || (isBankPaymentMode(finalPaymentMode) ? (bankLedgers[0]?.id || 'acc_bank') : (cashLedgers[0]?.id || 'acc_cash')))
       : undefined;
 
+    const preservedExtraLines = (editingInvoice?.extraLedgerLines || []).filter(
+      (l) => l.accountId !== 'acc_old_gold_exchange'
+    );
+    const nextExtraLedgerLines =
+      oldGoldExchange.enabled && oldGoldDeduction > 0
+        ? [
+            ...preservedExtraLines,
+            {
+              accountId: 'acc_old_gold_exchange',
+              accountName: 'Old Gold / Silver Exchange (Trade-In)',
+              debit: oldGoldDeduction,
+              credit: 0,
+            },
+          ]
+        : preservedExtraLines.length > 0
+        ? preservedExtraLines
+        : undefined;
+
     const newInvoice: SalesInvoice = {
       id: editingInvoice ? editingInvoice.id : 'inv_' + Date.now(),
       invoiceNumber: invoiceNumber.trim(),
@@ -783,6 +952,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       patientName: patientName.trim() || undefined,
       patientAgeGender: patientAgeGender.trim() || undefined,
       doctorName: doctorName.trim() || undefined,
+      oldGoldExchange:
+        oldGoldExchange.enabled && oldGoldDeduction > 0
+          ? {
+              ...oldGoldExchange,
+              enabled: true,
+              exchangeValue: oldGoldDeduction,
+            }
+          : undefined,
+      jewelleryRates: isJewelleryMode ? jewelleryRates : undefined,
+      extraLedgerLines: nextExtraLedgerLines,
     };
 
     onSaveInvoice(newInvoice);
@@ -1376,6 +1555,57 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </div>
             </div>
 
+            {isJewelleryMode && !accountsOnly && (
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-amber-500 font-bold text-xs">
+                    <Gem className="w-4 h-4" />
+                    <span>
+                      {isHindi ? 'आज का धातु भाव प्रति ग्राम (Today’s Metal Rate Board)' : 'Today’s Metal Rate Board (per gram)'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyJewelleryRatesBoard()}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white hv-keep-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    {isHindi ? 'सभी आइटम पर लागू करें' : 'Apply Rates to Items'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(
+                    [
+                      { key: 'gold24k', label: 'Gold 24K / g' },
+                      { key: 'gold22k', label: 'Gold 22K (916) / g' },
+                      { key: 'gold18k', label: 'Gold 18K / g' },
+                      { key: 'silver', label: 'Silver 999 / g' },
+                      { key: 'platinum', label: 'Platinum / g' },
+                    ] as const
+                  ).map((rk) => (
+                    <div key={rk.key}>
+                      <label className="block text-[10px] text-[var(--text-secondary)] font-semibold mb-0.5">
+                        {rk.label}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={jewelleryRates[rk.key] || ''}
+                        onChange={(e) =>
+                          setJewelleryRates((prev) => ({
+                            ...prev,
+                            [rk.key]: Math.max(0, parseFloat(e.target.value) || 0),
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-xs font-mono tabular-nums font-bold focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs text-[var(--text-primary)]">
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase font-semibold text-[11px] border-b border-[var(--border-primary)]">
@@ -1582,6 +1812,126 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                                 </div>
                               );
                             })()}
+                            {(isJewelleryMode || hasJewelleryItemSpecs(line)) && (
+                              <div className="p-2 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-1.5 text-[11px]">
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <select
+                                    value={line.metalType || ''}
+                                    onChange={(e) => handleLineChange(line.id, 'metalType', e.target.value as JewelleryMetalType | '')}
+                                    className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-semibold"
+                                    title="Metal Type"
+                                  >
+                                    <option value="">Metal</option>
+                                    {JEWELLERY_METAL_TYPES.map((m) => (
+                                      <option key={m} value={m}>{m}</option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    list={`inv-purity-${line.id}`}
+                                    value={line.purity || ''}
+                                    onChange={(e) => handleLineChange(line.id, 'purity', e.target.value)}
+                                    placeholder="Purity (22K)"
+                                    className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-semibold"
+                                    title="Purity / Karat"
+                                  />
+                                  <datalist id={`inv-purity-${line.id}`}>
+                                    {JEWELLERY_PURITY_PRESETS.map((p) => (
+                                      <option key={p} value={p} />
+                                    ))}
+                                  </datalist>
+                                  <input
+                                    type="text"
+                                    maxLength={6}
+                                    value={line.huidNumber || ''}
+                                    onChange={(e) => handleLineChange(line.id, 'huidNumber', e.target.value)}
+                                    placeholder="HUID (6-ch)"
+                                    className="hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-mono uppercase tracking-wider"
+                                    title="HUID / Hallmark Number"
+                                  />
+                                </div>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <div>
+                                    <span className="block text-[9px] text-[var(--text-muted)]">Gross Wt (g)</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.001"
+                                      value={line.grossWeightGrams || ''}
+                                      onChange={(e) => handleLineChange(line.id, 'grossWeightGrams', Math.max(0, parseFloat(e.target.value) || 0))}
+                                      placeholder="0.000"
+                                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <span className="block text-[9px] text-[var(--text-muted)]">Stone/Less (g)</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.001"
+                                      value={line.stoneWeightGrams || ''}
+                                      onChange={(e) => handleLineChange(line.id, 'stoneWeightGrams', Math.max(0, parseFloat(e.target.value) || 0))}
+                                      placeholder="0.000"
+                                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <span className="block text-[9px] text-amber-600 dark:text-amber-400 font-semibold">Net Wt (g)</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.001"
+                                      value={line.netWeightGrams || ''}
+                                      onChange={(e) => handleLineChange(line.id, 'netWeightGrams', Math.max(0, parseFloat(e.target.value) || 0))}
+                                      placeholder="0.000"
+                                      className="w-full hv-input border border-amber-500/40 rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <div>
+                                    <span className="block text-[9px] text-[var(--text-muted)]">Metal Rate / g</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      value={line.metalRatePerGram || ''}
+                                      onChange={(e) => handleLineChange(line.id, 'metalRatePerGram', Math.max(0, parseFloat(e.target.value) || 0))}
+                                      placeholder="0.00"
+                                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <span className="block text-[9px] text-[var(--text-muted)]">Making Charges</span>
+                                    <div className="flex gap-1">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        value={line.makingChargeValue || ''}
+                                        onChange={(e) => handleLineChange(line.id, 'makingChargeValue', Math.max(0, parseFloat(e.target.value) || 0))}
+                                        placeholder="0"
+                                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                                      />
+                                      <select
+                                        value={line.makingChargeType || 'PER_GRAM'}
+                                        onChange={(e) => handleLineChange(line.id, 'makingChargeType', e.target.value as MakingChargeType)}
+                                        className="hv-input border border-[var(--border-subtle)] rounded-lg px-1 text-[10px] font-bold"
+                                      >
+                                        <option value="PER_GRAM">/g</option>
+                                        <option value="PERCENT">%</option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                </div>
+                                {(Number(line.netWeightGrams) > 0 || Number(line.makingChargesAmount) > 0) && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+                                    <span>Metal: {formatCurrency(roundMoney((Number(line.netWeightGrams) || 0) * (Number(line.metalRatePerGram) || 0)), currency)}</span>
+                                    <span>Making: {formatCurrency(Number(line.makingChargesAmount) || 0, currency)}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </>
                         )}
                         <input
@@ -1668,6 +2018,8 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                               className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center"
                             >
                               <option value="0">0%</option>
+                              <option value="0.25">0.25%</option>
+                              <option value="3">3%</option>
                               <option value="5">5%</option>
                               <option value="12">12%</option>
                               <option value="18">18%</option>
@@ -1884,7 +2236,149 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2 text-xs text-[var(--text-secondary)] hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
+              <div className="space-y-2 text-xs text-[var(--text-secondary)] hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
+              {isJewelleryMode && (
+                <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2 mb-2">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer font-bold text-amber-600 dark:text-amber-400">
+                    <span className="flex items-center gap-1.5">
+                      <Gem className="w-3.5 h-3.5" />
+                      <span>
+                        {isHindi
+                          ? 'पुराना सोना / चांदी एक्सचेंज (Old Gold Trade-In)'
+                          : 'Old Gold / Silver Exchange (Trade-In)'}
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={oldGoldExchange.enabled}
+                      onChange={(e) =>
+                        setOldGoldExchange((prev) => ({
+                          ...prev,
+                          enabled: e.target.checked,
+                        }))
+                      }
+                      className="w-4 h-4 accent-amber-500 rounded"
+                    />
+                  </label>
+                  {oldGoldExchange.enabled && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)] mb-0.5">Old Metal</span>
+                        <select
+                          value={oldGoldExchange.metalType}
+                          onChange={(e) =>
+                            setOldGoldExchange((prev) => ({
+                              ...prev,
+                              metalType: e.target.value as JewelleryMetalType,
+                            }))
+                          }
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px]"
+                        >
+                          {JEWELLERY_METAL_TYPES.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)] mb-0.5">Weight (g)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.001"
+                          value={oldGoldExchange.weightGrams || ''}
+                          onChange={(e) => {
+                            const weightGrams = Math.max(0, parseFloat(e.target.value) || 0);
+                            setOldGoldExchange((prev) => {
+                              const suggested =
+                                weightGrams > 0 && (prev.ratePerGram || 0) > 0
+                                  ? roundMoney(weightGrams * (prev.ratePerGram || 0) * ((prev.purityPercent || 100) / 100))
+                                  : prev.exchangeValue;
+                              return { ...prev, weightGrams, exchangeValue: suggested };
+                            });
+                          }}
+                          placeholder="0.000"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)] mb-0.5">Purity %</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.1"
+                          value={oldGoldExchange.purityPercent || ''}
+                          onChange={(e) => {
+                            const purityPercent = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                            setOldGoldExchange((prev) => {
+                              const suggested =
+                                (prev.weightGrams || 0) > 0 && (prev.ratePerGram || 0) > 0
+                                  ? roundMoney((prev.weightGrams || 0) * (prev.ratePerGram || 0) * (purityPercent / 100))
+                                  : prev.exchangeValue;
+                              return { ...prev, purityPercent, exchangeValue: suggested };
+                            });
+                          }}
+                          placeholder="91.6"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)] mb-0.5">Rate / g</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={oldGoldExchange.ratePerGram || ''}
+                          onChange={(e) => {
+                            const ratePerGram = Math.max(0, parseFloat(e.target.value) || 0);
+                            setOldGoldExchange((prev) => {
+                              const suggested =
+                                (prev.weightGrams || 0) > 0 && ratePerGram > 0
+                                  ? roundMoney((prev.weightGrams || 0) * ratePerGram * ((prev.purityPercent || 100) / 100))
+                                  : prev.exchangeValue;
+                              return { ...prev, ratePerGram, exchangeValue: suggested };
+                            });
+                          }}
+                          placeholder="0.00"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-mono tabular-nums"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <span className="block text-[10px] text-[var(--text-muted)] mb-0.5">Description / Old Item Note</span>
+                        <input
+                          type="text"
+                          value={oldGoldExchange.notes || ''}
+                          onChange={(e) =>
+                            setOldGoldExchange((prev) => ({ ...prev, notes: e.target.value }))
+                          }
+                          placeholder="e.g. Old 22K Bangles (Melted & Tested)"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px]"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <span className="block text-[10px] text-amber-600 dark:text-amber-400 font-bold mb-0.5">
+                          Exchange Deduction Value ({currency})
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={oldGoldExchange.exchangeValue || ''}
+                          onChange={(e) =>
+                            setOldGoldExchange((prev) => ({
+                              ...prev,
+                              exchangeValue: Math.max(0, parseFloat(e.target.value) || 0),
+                            }))
+                          }
+                          placeholder="0.00"
+                          className="w-full hv-input border border-amber-500/40 rounded-lg px-2 py-1 text-[11px] font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-between">
                 <span>Subtotal (सकल राशि):</span>
                 <span className="font-mono font-semibold text-[var(--text-primary)]">{formatCurrency(subtotal, currency)}</span>
@@ -1918,6 +2412,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 <div className="flex justify-between text-amber-500">
                   <span>Cess Total:</span>
                   <span className="font-mono font-semibold">{formatCurrency(cessAmount, currency)}</span>
+                </div>
+              )}
+              {oldGoldExchange.enabled && oldGoldDeduction > 0 && (
+                <div className="flex justify-between text-amber-600 dark:text-amber-400 font-semibold">
+                  <span>
+                    {isHindi
+                      ? `घटाया गया पुराना ${oldGoldExchange.metalType} (${(oldGoldExchange.weightGrams || 0).toFixed(3)}g):`
+                      : `Less: Old ${oldGoldExchange.metalType} Exchange (${(oldGoldExchange.weightGrams || 0).toFixed(3)}g):`}
+                  </span>
+                  <span className="font-mono tabular-nums font-bold">-{formatCurrency(oldGoldDeduction, currency)}</span>
                 </div>
               )}
               {Math.abs(roundOff) > 0.001 && (

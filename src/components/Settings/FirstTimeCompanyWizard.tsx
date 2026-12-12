@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileCode2,
+  Gem,
   MapPin,
   Phone,
   ShieldCheck,
@@ -75,6 +76,10 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const [businessType, setBusinessType] = useState<BusinessType>(
     data.company?.businessType || 'GENERAL'
   );
+  const [selectedIndustryPreset, setSelectedIndustryPreset] = useState<'GENERAL_RETAIL' | 'JEWELLERY_SHOWROOM' | 'RESTAURANT_CAFE'>(() => {
+    if (data.company?.businessType === 'RESTAURANT') return 'RESTAURANT_CAFE';
+    return loadAppConfig().industryPreset === 'JEWELLERY_SHOWROOM' ? 'JEWELLERY_SHOWROOM' : 'GENERAL_RETAIL';
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [showTallyModal, setShowTallyModal] = useState(false);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
@@ -193,6 +198,12 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
         ...nextCfg,
         enableRestaurantKotPos: enableRestaurantKot,
         enableHotelRoomBooking: enableHotelRooms,
+      });
+    } else if (selectedIndustryPreset === 'JEWELLERY_SHOWROOM') {
+      const nextCfg = applyIndustryPreset(currentCfg, 'JEWELLERY_SHOWROOM');
+      saveAppConfig({
+        ...nextCfg,
+        enableJewelleryFields: true,
       });
     } else if (enableHotelRooms || enableRestaurantKot) {
       saveAppConfig({
@@ -470,12 +481,15 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                   <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1.5">
                     {isHindi ? 'व्यवसाय का प्रकार' : 'Business Mode'}
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => setBusinessType('GENERAL')}
+                      onClick={() => {
+                        setBusinessType('GENERAL');
+                        setSelectedIndustryPreset('GENERAL_RETAIL');
+                      }}
                       className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
-                        businessType === 'GENERAL'
+                        businessType === 'GENERAL' && selectedIndustryPreset !== 'JEWELLERY_SHOWROOM'
                           ? 'border-indigo-500 bg-indigo-500/10'
                           : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
                       }`}
@@ -490,7 +504,27 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setBusinessType('GENERAL');
+                        setSelectedIndustryPreset('JEWELLERY_SHOWROOM');
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                        businessType === 'GENERAL' && selectedIndustryPreset === 'JEWELLERY_SHOWROOM'
+                          ? 'border-amber-500 bg-amber-500/10'
+                          : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
+                      }`}
+                    >
+                      <Gem className="w-4 h-4 text-amber-500 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Jewellery & Gold/Silver</div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate">HUID, Gross/Net Wt, 3% GST</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
                         setBusinessType('RESTAURANT');
+                        setSelectedIndustryPreset('RESTAURANT_CAFE');
                         setEnableRestaurantKot(true);
                       }}
                       className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${

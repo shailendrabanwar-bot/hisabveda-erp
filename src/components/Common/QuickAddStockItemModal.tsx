@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X, PackagePlus, PlusCircle, Sparkles, ScanBarcode, Warehouse } from 'lucide-react';
-import { ItemMaster, Currency, FoodDietaryType, MenuPortionOption } from '../../types';
+import { X, PackagePlus, PlusCircle, Sparkles, ScanBarcode, Warehouse, Gem } from 'lucide-react';
+import { ItemMaster, Currency, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType } from '../../types';
 import { STANDARD_UNITS, getCustomUnits, saveCustomUnit } from '../../data/hsnDirectory';
 import { generateEan13Barcode } from '../../utils/inventoryBatches';
 import {
@@ -9,6 +9,12 @@ import {
   buildVariantSkuCode,
   generateVariantBarcode,
 } from '../../utils/garmentVariants';
+import {
+  JEWELLERY_METAL_TYPES,
+  JEWELLERY_PURITY_PRESETS,
+  computeNetWeightGrams,
+  sanitizeHuidNumber,
+} from '../../utils/jewelleryHelpers';
 import { getCurrencySymbol } from '../../utils/companyProfile';
 import { loadAppConfig } from '../../utils/appConfig';
 import { BarcodeSvg } from './BarcodeSvg';
@@ -64,6 +70,7 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const appConfig = loadAppConfig();
   const isElectronicsMode = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
   const isGarmentsMode = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
+  const isJewelleryMode = appConfig.industryPreset === 'JEWELLERY_SHOWROOM' || Boolean(appConfig.enableJewelleryFields);
   const isHospitalityMode =
     appConfig.industryPreset === 'RESTAURANT_CAFE' ||
     Boolean(appConfig.enableRestaurantKotPos) ||
@@ -82,6 +89,13 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const [portionFull, setPortionFull] = useState<string>('');
   const [portionRegular, setPortionRegular] = useState<string>('');
   const [portionLarge, setPortionLarge] = useState<string>('');
+  const [metalType, setMetalType] = useState<JewelleryMetalType | ''>(isJewelleryMode ? 'Gold' : '');
+  const [purity, setPurity] = useState<string>(isJewelleryMode ? '22K (916)' : '');
+  const [grossWeightGrams, setGrossWeightGrams] = useState<string>('');
+  const [stoneWeightGrams, setStoneWeightGrams] = useState<string>('');
+  const [huidNumber, setHuidNumber] = useState<string>('');
+  const [defaultMakingCharge, setDefaultMakingCharge] = useState<string>('');
+  const [defaultMakingChargeType, setDefaultMakingChargeType] = useState<MakingChargeType>('PER_GRAM');
   const [barcodeErrorToast, setBarcodeErrorToast] = useState<boolean>(false);
 
   const handleAutoGenerateBarcode = () => {
@@ -146,14 +160,17 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       ...(Number(portionRegular) > 0 ? { regular: Number(portionRegular) } : {}),
       ...(Number(portionLarge) > 0 ? { large: Number(portionLarge) } : {}),
     };
+    const grossWt = Math.max(0, Number(grossWeightGrams) || 0);
+    const stoneWt = Math.max(0, Number(stoneWeightGrams) || 0);
+    const netWt = grossWt > 0 ? computeNetWeightGrams(grossWt, stoneWt) : 0;
     const newItem: ItemMaster = {
       id,
       name: name.trim(),
       description: description.trim() || name.trim(),
       code: code.trim() || ('ITM-' + Date.now()),
-      hsnSacCode: hsnSacCode.trim(),
-      category: category || (isHospitalityMode ? 'Restaurant Menu' : 'General Goods'),
-      unit: unit || 'PCS',
+      hsnSacCode: hsnSacCode.trim() || (isJewelleryMode ? '7113' : ''),
+      category: category || (isJewelleryMode ? 'Jewellery & Ornaments' : isHospitalityMode ? 'Restaurant Menu' : 'General Goods'),
+      unit: unit || (isJewelleryMode ? 'GMS' : 'PCS'),
       salesPrice: Number(sellingPrice) || 0,
       sellingPrice: Number(sellingPrice) || 0,
       wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
@@ -172,6 +189,14 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       foodType: foodType || undefined,
       defaultPortion: defaultPortion || undefined,
       portionPrices: Object.keys(portionPricesObj).length > 0 ? portionPricesObj : undefined,
+      metalType: metalType || undefined,
+      purity: purity.trim() || undefined,
+      grossWeightGrams: grossWt > 0 ? grossWt : undefined,
+      stoneWeightGrams: stoneWt > 0 ? stoneWt : undefined,
+      netWeightGrams: netWt > 0 ? netWt : undefined,
+      huidNumber: sanitizeHuidNumber(huidNumber) || undefined,
+      defaultMakingCharge: Number(defaultMakingCharge) > 0 ? Number(defaultMakingCharge) : undefined,
+      defaultMakingChargeType: Number(defaultMakingCharge) > 0 ? defaultMakingChargeType : undefined,
       taxRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       gstRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       cessRate: gstEnabled && cessEnabled ? (Number(cessRate) || 0) : 0,
@@ -353,6 +378,7 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                   className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-bold focus:border-emerald-500 outline-none"
                 >
                   <option value={0}>0% (Exempt)</option>
+                  <option value={3}>3% GST (Jewellery)</option>
                   <option value={5}>5% GST</option>
                   <option value={12}>12% GST</option>
                   <option value={18}>18% GST</option>
@@ -694,6 +720,114 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                       placeholder={`Large (${currencySymbol})`}
                       className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
                     />
+                  </div>
+                </div>
+              )}
+              {(isJewelleryMode || Boolean(metalType || purity || huidNumber || grossWeightGrams)) && (
+                <div className="p-3 rounded-xl hv-pill-amber border space-y-2.5">
+                  <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Gem className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'ज्वेलरी व हॉलमार्क विवरण (Metal, Purity, Weight & HUID)'
+                        : 'Jewellery Weight, Purity & HUID Specifications'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Metal Type</span>
+                      <select
+                        value={metalType}
+                        onChange={(e) => setMetalType((e.target.value as JewelleryMetalType) || '')}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-semibold"
+                      >
+                        <option value="">-- Select --</option>
+                        {JEWELLERY_METAL_TYPES.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Purity</span>
+                      <select
+                        value={purity}
+                        onChange={(e) => setPurity(e.target.value)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-semibold"
+                      >
+                        <option value="">-- Select --</option>
+                        {JEWELLERY_PURITY_PRESETS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">HUID (6-Char)</span>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={huidNumber}
+                        onChange={(e) => setHuidNumber(sanitizeHuidNumber(e.target.value))}
+                        placeholder="e.g. H89K2L"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono uppercase font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Gross Wt (g)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.001"
+                        value={grossWeightGrams}
+                        onChange={(e) => setGrossWeightGrams(e.target.value)}
+                        placeholder="0.000"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Stone/Less (g)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.001"
+                        value={stoneWeightGrams}
+                        onChange={(e) => setStoneWeightGrams(e.target.value)}
+                        placeholder="0.000"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Net Wt (g)</span>
+                      <div className="hv-elevated border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono font-bold tabular-nums text-amber-500">
+                        {computeNetWeightGrams(Number(grossWeightGrams) || 0, Number(stoneWeightGrams) || 0).toFixed(3)} g
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Default Making Charge</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={defaultMakingCharge}
+                        onChange={(e) => setDefaultMakingCharge(e.target.value)}
+                        placeholder="e.g. 550 or 10%"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-semibold text-[var(--text-secondary)] mb-1">Making Type</span>
+                      <select
+                        value={defaultMakingChargeType}
+                        onChange={(e) => setDefaultMakingChargeType(e.target.value as MakingChargeType)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-semibold"
+                      >
+                        <option value="PER_GRAM">Per Gram ({currencySymbol}/g)</option>
+                        <option value="PERCENT">Percentage (%)</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               )}
