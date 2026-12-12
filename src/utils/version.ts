@@ -4,7 +4,7 @@ declare const __HISABVEDA_BUILD_TIMESTAMP__: string | undefined;
 export const APP_VERSION =
   typeof __HISABVEDA_PKG_VERSION__ !== 'undefined' && String(__HISABVEDA_PKG_VERSION__).trim()
     ? String(__HISABVEDA_PKG_VERSION__).trim()
-    : '2.4.24';
+    : '2.5.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_ID =
   typeof __HISABVEDA_BUILD_TIMESTAMP__ !== 'undefined' && String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
@@ -14,6 +14,10 @@ export const APP_BUILD_ID =
 export const GITHUB_RELEASES_REPO = 'shailendrabanwar-bot/hisabveda-erp';
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_RELEASES_REPO}/releases/latest`;
 export const GITHUB_RELEASES_LATEST_PAGE_URL = `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`;
+export const WINDOWS_SETUP_EXE_NAME = `HisabVeda-ERP-Setup-${APP_VERSION}.exe`;
+export const WINDOWS_SETUP_ZIP_NAME = `HisabVeda-ERP-v${APP_VERSION}-Windows-Setup.zip`;
+export const WINDOWS_SETUP_ZIP_DOWNLOAD_URL = `https://github.com/${GITHUB_RELEASES_REPO}/releases/download/v${APP_VERSION}/${WINDOWS_SETUP_ZIP_NAME}`;
+export const WINDOWS_ZIP_INSTALL_STEPS = 'Download ZIP → Right-click & Extract All → Run HisabVeda Setup.exe';
 
 export function normalizeVersionTag(raw?: string | null): string {
   const clean = String(raw || '')

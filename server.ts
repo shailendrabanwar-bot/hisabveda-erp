@@ -148,7 +148,7 @@ async function startServer() {
         // fallback below
       }
     }
-    let pkgVersion = '2.4.7';
+    let pkgVersion = '2.5.0';
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
       if (pkg?.version) pkgVersion = String(pkg.version).trim();

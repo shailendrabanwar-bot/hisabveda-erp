@@ -7,7 +7,7 @@ cd /d "%~dp0"
 if exist "..\package.json" cd ..
 
 echo =========================================================================
-echo              HISABVEDA ERP SOFTWARE v2.4.7 - WINDOWS SETUP
+echo              HISABVEDA ERP SOFTWARE v2.5.0 - WINDOWS SETUP
 echo =========================================================================
 echo.
 
@@ -125,8 +125,12 @@ if %errorlevel% neq 0 (
 )
 
 echo.
+echo  [+] Compressing Windows Installer into clean distribution ZIP archive...
+powershell -NoProfile -Command "Get-ChildItem -Path 'dist-electron' -Filter 'HisabVeda-ERP-Setup-*.exe' | ForEach-Object { Compress-Archive -Path $_.FullName -DestinationPath 'dist-electron/HisabVeda-ERP-v2.5.0-Windows-Setup.zip' -Force; Write-Host ('Created: ' + 'dist-electron/HisabVeda-ERP-v2.5.0-Windows-Setup.zip') }"
+
+echo.
 echo =========================================================================
-echo   SUCCESS! Windows Executable setup created in dist-electron/
+echo   SUCCESS! Windows Executable & ZIP Setup created in dist-electron/
 echo =========================================================================
 echo.
 if exist "dist-electron" explorer dist-electron

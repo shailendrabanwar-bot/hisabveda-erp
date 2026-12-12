@@ -102,6 +102,24 @@ jobs:
           }
           Get-ChildItem -Path "dist-electron"
 
+      - name: Compress Windows Installer into ZIP archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setupExe = Get-ChildItem -Path "dist-electron" -Filter "HisabVeda-ERP-Setup-*.exe" | Select-Object -First 1
+          if (-not $setupExe) {
+            throw "No HisabVeda-ERP-Setup-*.exe found in dist-electron to compress."
+          }
+          $tag = "${{ steps.meta.outputs.release_tag }}"
+          $zipTagPath = "dist-electron/HisabVeda-ERP-$tag-Windows-Setup.zip"
+          $zipNamedPath = "dist-electron/HisabVeda-ERP-v2.5.0-Windows-Setup.zip"
+          Write-Host "Compressing $($setupExe.FullName) into $zipTagPath..."
+          Compress-Archive -Path $setupExe.FullName -DestinationPath $zipTagPath -Force
+          if ($zipTagPath -ne $zipNamedPath) {
+            Copy-Item -Path $zipTagPath -Destination $zipNamedPath -Force
+          }
+          Get-ChildItem -Path "dist-electron"
+
       - name: Upload Windows Installer build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -109,6 +127,7 @@ jobs:
           path: |
             dist-electron/HisabVeda-ERP-Setup-*.exe
             dist-electron/HisabVeda-ERP-Setup-*.exe.blockmap
+            dist-electron/HisabVeda-ERP-*.zip
             dist-electron/latest.yml
           if-no-files-found: error
 
@@ -125,4 +144,5 @@ jobs:
             dist-electron/HisabVeda-ERP-Setup-*.exe
             dist-electron/HisabVeda-ERP-Setup-*.exe.blockmap
             dist-electron/HisabVeda-ERP-Portable-*.exe
+            dist-electron/HisabVeda-ERP-*.zip
             dist-electron/latest.yml
