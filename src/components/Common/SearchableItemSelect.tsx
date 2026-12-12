@@ -108,7 +108,9 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
     const catMatch = (item.category || '').toLowerCase().includes(cleanSearch);
     const saltMatch = (item.saltComposition || '').toLowerCase().includes(cleanSearch);
     const packMatch = (item.packSize || '').toLowerCase().includes(cleanSearch);
-    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch || saltMatch || packMatch;
+    const brandMatch = (item.brand || '').toLowerCase().includes(cleanSearch);
+    const modelMatch = (item.modelVariant || '').toLowerCase().includes(cleanSearch);
+    return nameMatch || codeMatch || barcodeMatch || hsnMatch || catMatch || saltMatch || packMatch || brandMatch || modelMatch;
   });
 
   const handleOpen = () => {
@@ -315,6 +317,11 @@ export const SearchableItemSelect: React.FC<SearchableItemSelectProps> = ({
                       {item.saltComposition && (
                         <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-medium truncate mt-0.5">
                           Salt: {item.saltComposition}
+                        </div>
+                      )}
+                      {(item.brand || item.modelVariant || (item.warrantyMonths && item.warrantyMonths > 0)) && (
+                        <div className="text-[10px] text-indigo-500 font-medium truncate mt-0.5">
+                          {[item.brand, item.modelVariant, item.warrantyMonths ? `${item.warrantyMonths}M Warranty` : ''].filter(Boolean).join(' • ')}
                         </div>
                       )}
                       

@@ -4,6 +4,7 @@ import { ItemMaster, Currency } from '../../types';
 import { STANDARD_UNITS, getCustomUnits, saveCustomUnit } from '../../data/hsnDirectory';
 import { generateEan13Barcode } from '../../utils/inventoryBatches';
 import { getCurrencySymbol } from '../../utils/companyProfile';
+import { loadAppConfig } from '../../utils/appConfig';
 import { BarcodeSvg } from './BarcodeSvg';
 
 interface QuickAddStockItemModalProps {
@@ -54,6 +55,12 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
   const [barcode, setBarcode] = useState<string>(initialBarcode);
   const [mrp, setMrp] = useState<number>(0);
   const [trackBatchExpiry, setTrackBatchExpiry] = useState<boolean>(false);
+  const appConfig = loadAppConfig();
+  const isElectronicsMode = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
+  const [brand, setBrand] = useState('');
+  const [modelVariant, setModelVariant] = useState('');
+  const [warrantyMonths, setWarrantyMonths] = useState<number>(isElectronicsMode ? 12 : 0);
+  const [trackSerialImei, setTrackSerialImei] = useState<boolean>(isElectronicsMode);
   const [barcodeErrorToast, setBarcodeErrorToast] = useState<boolean>(false);
 
   const handleAutoGenerateBarcode = () => {
@@ -106,6 +113,10 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
       mrp: Number(mrp) || Number(sellingPrice) || 0,
       barcode: finalBarcode,
       trackBatchExpiry,
+      brand: brand.trim() || undefined,
+      modelVariant: modelVariant.trim() || undefined,
+      warrantyMonths: Number(warrantyMonths) > 0 ? Math.floor(Number(warrantyMonths)) : undefined,
+      trackSerialImei: trackSerialImei || undefined,
       taxRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       gstRate: gstEnabled ? (Number(gstRate) || 0) : 0,
       cessRate: gstEnabled && cessEnabled ? (Number(cessRate) || 0) : 0,
@@ -411,7 +422,7 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
               )}
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 space-y-2">
               <label className="flex items-center gap-2 cursor-pointer p-2 rounded-xl hv-elevated border border-[var(--border-primary)] text-[var(--text-secondary)] font-semibold">
                 <input
                   type="checkbox"
@@ -421,6 +432,43 @@ export const QuickAddStockItemModal: React.FC<QuickAddStockItemModalProps> = ({
                 />
                 <span>{isHindi ? 'बैच एवं एक्सपायरी तिथि ट्रैक करें (Batch & Expiry Tracking)' : 'Enable Batch & Expiry Date Tracking (FEFO)'}</span>
               </label>
+              {(isElectronicsMode || trackSerialImei) && (
+                <div className="p-2.5 rounded-xl hv-pill-indigo border space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)] font-bold">
+                    <input
+                      type="checkbox"
+                      checked={trackSerialImei}
+                      onChange={(e) => setTrackSerialImei(e.target.checked)}
+                      className="w-4 h-4 accent-violet-600 rounded"
+                    />
+                    <span>{isHindi ? 'IMEI / सीरियल नंबर ट्रैक करें' : 'Enable Serial / IMEI Tracking & Warranty'}</span>
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      placeholder="Brand"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="text"
+                      value={modelVariant}
+                      onChange={(e) => setModelVariant(e.target.value)}
+                      placeholder="Model / Variant"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={warrantyMonths || ''}
+                      onChange={(e) => setWarrantyMonths(Math.max(0, parseInt(e.target.value || '0', 10)))}
+                      placeholder="Warranty (Mo)"
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

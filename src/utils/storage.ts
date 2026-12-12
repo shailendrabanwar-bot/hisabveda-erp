@@ -828,6 +828,7 @@ export function createSampleDemoData(companyId?: string, existingLicense?: Licen
     auditTrail: cloned.auditLogs || [],
     godowns: ensureGodowns(cloned.godowns),
     itemBatches: cloned.itemBatches || [],
+    serialNumbers: cloned.serialNumbers || [],
     stockTransfers: cloned.stockTransfers || [],
   });
 }
@@ -889,6 +890,7 @@ export function createFreshAppData(
     stockAdjustments: [],
     godowns: [createDefaultMainGodown()],
     itemBatches: [],
+    serialNumbers: [],
     stockTransfers: [],
     bankStatements: [],
     budgets: [],
@@ -1089,6 +1091,7 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       stockAdjustments: Array.isArray(parsed.stockAdjustments) ? parsed.stockAdjustments : baseline.stockAdjustments,
       godowns: ensureGodowns(Array.isArray(parsed.godowns) ? parsed.godowns : baseline.godowns),
       itemBatches: Array.isArray(parsed.itemBatches) ? parsed.itemBatches : (baseline.itemBatches || []),
+      serialNumbers: Array.isArray(parsed.serialNumbers) ? parsed.serialNumbers : (baseline.serialNumbers || []),
       stockTransfers: Array.isArray(parsed.stockTransfers) ? parsed.stockTransfers : (baseline.stockTransfers || []),
       bankStatements: Array.isArray(parsed.bankStatements) ? parsed.bankStatements : baseline.bankStatements,
       budgets: Array.isArray(parsed.budgets) ? parsed.budgets : baseline.budgets,

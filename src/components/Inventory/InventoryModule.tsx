@@ -35,11 +35,15 @@ import {
   Calendar,
   Clock,
   ScanBarcode,
-  MapPin
+  MapPin,
+  Smartphone,
+  ShieldCheck,
+  Check,
+  Copy
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
-import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine } from '../../types';
+import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/companyProfile';
@@ -64,6 +68,14 @@ import {
   getSortedItemBatchesFefo,
   computeBatchStatus,
 } from '../../utils/inventoryBatches';
+import {
+  normalizeSerialToken,
+  getWarrantyStatus,
+  findSerialRecordByCode,
+  searchSerialRecords,
+  validateSerialEntriesNoDuplicates,
+  reconcileOpeningSerialsForItem,
+} from '../../utils/serialImei';
 import { BarcodeSvg, BarcodePrintModal, BarcodeLabelTarget } from '../Common/BarcodeSvg';
 import { findStockSmartMergeClusters, executeStockSmartMerge } from '../../utils/stockDeduplicator';
 import { StockSmartMergeModal } from './StockSmartMergeModal';
@@ -120,11 +132,39 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const appConfig = useMemo(() => loadAppConfig(), []);
   const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
   const showMedicalFields = isMedicalMode || Boolean(appConfig.enableBatchExpiry) || Boolean(taxProfile.batchGodownEnabled);
+  const showSerialImeiFields = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
 
   const godowns = useMemo(() => ensureGodowns(data.godowns), [data.godowns]);
   const batches = useMemo(() => data.itemBatches || [], [data.itemBatches]);
+  const serialRecords = useMemo(() => data.serialNumbers || [], [data.serialNumbers]);
   const transfers = useMemo(() => data.stockTransfers || [], [data.stockTransfers]);
   const batchStats = useMemo(() => getBatchSummaryStats(batches), [batches]);
+
+  const inStockSerialCountByItem = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of serialRecords) {
+      if (s.status === 'IN_STOCK') {
+        map.set(s.itemId, (map.get(s.itemId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [serialRecords]);
+
+  const serialStats = useMemo(() => {
+    let inStock = 0;
+    let sold = 0;
+    let activeWarranty = 0;
+    for (const s of serialRecords) {
+      if (s.status === 'SOLD') {
+        sold++;
+        const ws = getWarrantyStatus(s.warrantyExpiryDate, s.warrantyMonths);
+        if (ws.status === 'ACTIVE' || ws.status === 'EXPIRING_SOON') activeWarranty++;
+      } else {
+        inStock++;
+      }
+    }
+    return { total: serialRecords.length, inStock, sold, activeWarranty };
+  }, [serialRecords]);
 
   const expiryAlertCounts = useMemo(() => {
     let expired = 0;
@@ -158,7 +198,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   );
 
   // Active Sub-tab in Inventory Module
-  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
   const [expiryAlertWindow, setExpiryAlertWindow] = useState<'ALL_ALERTS' | 'EXPIRED' | '30' | '60' | '90'>('ALL_ALERTS');
 
   // Search & Filter States
@@ -181,6 +221,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [quickAdjustItem, setQuickAdjustItem] = useState<ItemMaster | null>(null);
   const [itemFormError, setItemFormError] = useState<string | null>(null);
   const [barcodePrintTarget, setBarcodePrintTarget] = useState<BarcodeLabelTarget | null>(null);
+
+  // One-Click IMEI / Serial Lookup States
+  const [showSerialLookupModal, setShowSerialLookupModal] = useState(false);
+  const [serialLookupQuery, setSerialLookupQuery] = useState('');
+  const [serialLookupStatusFilter, setSerialLookupStatusFilter] = useState<'ALL' | 'IN_STOCK' | 'SOLD'>('ALL');
+  const [selectedSerialRecord, setSelectedSerialRecord] = useState<SerialNumberRecord | null>(null);
+  const [copiedSerialToken, setCopiedSerialToken] = useState<string | null>(null);
 
   // Quick Adjust Form State
   const [adjustNewQty, setAdjustNewQty] = useState<number>(0);
@@ -252,6 +299,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (quickAdjustItem) setQuickAdjustItem(null);
+        else if (showSerialLookupModal) setShowSerialLookupModal(false);
         else if (showAddEditModal) setShowAddEditModal(false);
         else if (deleteConfirmItem) setDeleteConfirmItem(null);
         else if (showItemLedgerModal) setShowItemLedgerModal(null);
@@ -266,7 +314,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       window.removeEventListener('hisabveda:open-period', handleOpenPeriodOrAdjust);
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [quickAdjustItem, showAddEditModal, deleteConfirmItem, showItemLedgerModal, barcodePrintTarget]);
+  }, [quickAdjustItem, showSerialLookupModal, showAddEditModal, deleteConfirmItem, showItemLedgerModal, barcodePrintTarget]);
 
   // Add/Edit Item Form State
   const [code, setCode] = useState('');
@@ -295,6 +343,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [packSize, setPackSize] = useState<string>('');
   const [packUnitsCount, setPackUnitsCount] = useState<number>(1);
   const [drugScheduleTag, setDrugScheduleTag] = useState<'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC'>('NORMAL');
+  const [brand, setBrand] = useState<string>('');
+  const [modelVariant, setModelVariant] = useState<string>('');
+  const [warrantyMonths, setWarrantyMonths] = useState<number>(0);
+  const [trackSerialImei, setTrackSerialImei] = useState<boolean>(false);
+  const [openingSerialEntries, setOpeningSerialEntries] = useState<SerialImeiEntry[]>([]);
+  const [opImei1, setOpImei1] = useState('');
+  const [opImei2, setOpImei2] = useState('');
+  const [opBulkText, setOpBulkText] = useState('');
+  const [showOpBulkBox, setShowOpBulkBox] = useState(false);
+  const [opSerialError, setOpSerialError] = useState<string | null>(null);
+  const opImei1InputRef = React.useRef<HTMLInputElement>(null);
+
   const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
 
   // Batch Tracker States
@@ -470,6 +530,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       const q = search.toLowerCase().trim();
       const matchSearch = !q || 
         item.name.toLowerCase().includes(q) || 
+        (item.brand && item.brand.toLowerCase().includes(q)) ||
+        (item.modelVariant && item.modelVariant.toLowerCase().includes(q)) ||
         (item.saltComposition && item.saltComposition.toLowerCase().includes(q)) ||
         (item.packSize && item.packSize.toLowerCase().includes(q)) ||
         (item.code && item.code.toLowerCase().includes(q)) ||
@@ -550,10 +612,25 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       });
   }, [batches, batchSearch, batchBucketFilter, batchGodownFilter, data.items]);
 
+  // Filtered Serial / IMEI Records for Register & Lookup Modal
+  const filteredSerialRecords = useMemo(() => {
+    const base = searchSerialRecords(serialLookupQuery, serialRecords);
+    const filtered = serialLookupStatusFilter === 'ALL'
+      ? base
+      : base.filter((s) => s.status === serialLookupStatusFilter);
+    return [...filtered].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }, [serialRecords, serialLookupQuery, serialLookupStatusFilter]);
+
+  const exactLookupSerial = useMemo(() => {
+    if (!serialLookupQuery.trim()) return null;
+    return findSerialRecordByCode(serialLookupQuery, serialRecords);
+  }, [serialLookupQuery, serialRecords]);
+
   // Open Create Item Modal
   const openAddModal = () => {
     setItemFormError(null);
     setBarcodeNotice(null);
+    setOpSerialError(null);
     setEditingItem(null);
     setCode('');
     setBarcode('');
@@ -581,6 +658,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setPackSize('');
     setPackUnitsCount(1);
     setDrugScheduleTag('NORMAL');
+    setBrand('');
+    setModelVariant('');
+    setWarrantyMonths(showSerialImeiFields ? 12 : 0);
+    setTrackSerialImei(showSerialImeiFields);
+    setOpeningSerialEntries([]);
+    setOpImei1('');
+    setOpImei2('');
+    setOpBulkText('');
+    setShowOpBulkBox(false);
     setShowAddEditModal(true);
   };
 
@@ -588,6 +674,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const openEditModal = (item: ItemMaster) => {
     setItemFormError(null);
     setBarcodeNotice(null);
+    setOpSerialError(null);
     setEditingItem(item);
     setCode(item.code || '');
     setBarcode(item.barcode || '');
@@ -613,9 +700,114 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setTrackBatchExpiry(Boolean(item.trackBatchExpiry));
     setSaltComposition(item.saltComposition || '');
     setPackSize(item.packSize || '');
-    setPackUnitsCount(item.packUnitsCount && item.packUnitsCount > 0 ? item.packUnitsCount : 1);
+    setPackUnitsCount(item.packUnitsCount && item.packUnitsCount > 1 ? item.packUnitsCount : 1);
     setDrugScheduleTag(item.drugScheduleTag || 'NORMAL');
+    setBrand(item.brand || '');
+    setModelVariant(item.modelVariant || '');
+    setWarrantyMonths(item.warrantyMonths || 0);
+    setTrackSerialImei(Boolean(item.trackSerialImei));
+    const existingOpenSerials: SerialImeiEntry[] = (data.serialNumbers || [])
+      .filter((s) => s.itemId === item.id && s.sourceType === 'OPENING_STOCK' && s.status === 'IN_STOCK')
+      .map((s) => ({
+        id: s.id,
+        imei1: s.imei1,
+        imei2: s.imei2,
+        serialNumber: s.serialNumber,
+        warrantyMonths: s.warrantyMonths,
+      }));
+    setOpeningSerialEntries(existingOpenSerials);
+    setOpImei1('');
+    setOpImei2('');
+    setOpBulkText('');
+    setShowOpBulkBox(false);
     setShowAddEditModal(true);
+  };
+
+  const handleAddOpeningSerial = () => {
+    const clean1 = normalizeSerialToken(opImei1);
+    const clean2 = normalizeSerialToken(opImei2);
+    if (!clean1) {
+      setOpSerialError(isHindi ? 'कृपया IMEI-1 या सीरियल नंबर स्कैन/दर्ज करें।' : 'Please enter or scan IMEI-1 / Serial Number.');
+      return;
+    }
+    const candidate: SerialImeiEntry = {
+      id: `ser_open_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      imei1: clean1,
+      imei2: clean2 || undefined,
+      warrantyMonths: Number(warrantyMonths) > 0 ? Number(warrantyMonths) : undefined,
+    };
+    const nextList = [...openingSerialEntries, candidate];
+    const check = validateSerialEntriesNoDuplicates(nextList, data.serialNumbers, {
+      ignoreItemOpeningId: editingItem?.id,
+    });
+    if (!check.ok) {
+      setOpSerialError(
+        check.reason === 'WITHIN_BATCH'
+          ? (isHindi ? `डुप्लीकेट IMEI/सीरियल: ${check.duplicateToken} पहले ही सूची में जोड़ा गया है।` : `Duplicate IMEI/Serial: ${check.duplicateToken} is already added in this list.`)
+          : (isHindi
+              ? `डुप्लीकेट IMEI/सीरियल: ${check.duplicateToken} पहले से "${check.existingRecord?.itemName || 'इन्वेंटरी'}" में मौजूद है।`
+              : `Duplicate IMEI/Serial: ${check.duplicateToken} already exists on "${check.existingRecord?.itemName || 'inventory'}".`)
+      );
+      return;
+    }
+    setOpSerialError(null);
+    setOpeningSerialEntries(nextList);
+    if (Number(currentStock) < nextList.length) {
+      setCurrentStock(nextList.length);
+      if (!editingItem && Number(openingStock) < nextList.length) {
+        setOpeningStock(nextList.length);
+      }
+    }
+    setOpImei1('');
+    setOpImei2('');
+    setTimeout(() => opImei1InputRef.current?.focus(), 20);
+  };
+
+  const handleParseOpeningBulk = () => {
+    const lines = opBulkText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      setOpSerialError(isHindi ? 'पेस्ट करने के लिए कम से कम एक IMEI/सीरियल दर्ज करें।' : 'Paste at least one IMEI/Serial line.');
+      return;
+    }
+    const parsed: SerialImeiEntry[] = [];
+    for (const line of lines) {
+      const parts = line.split(/[,\t;|/]+/).map((p) => normalizeSerialToken(p)).filter(Boolean);
+      if (parts.length === 0) continue;
+      parsed.push({
+        id: `ser_open_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        imei1: parts[0],
+        imei2: parts[1] || undefined,
+        serialNumber: parts[2] || undefined,
+        warrantyMonths: Number(warrantyMonths) > 0 ? Number(warrantyMonths) : undefined,
+      });
+    }
+    const nextList = [...openingSerialEntries, ...parsed];
+    const check = validateSerialEntriesNoDuplicates(nextList, data.serialNumbers, {
+      ignoreItemOpeningId: editingItem?.id,
+    });
+    if (!check.ok) {
+      setOpSerialError(
+        check.reason === 'WITHIN_BATCH'
+          ? (isHindi ? `डुप्लीकेट IMEI/सीरियल मिला: ${check.duplicateToken}` : `Duplicate IMEI/Serial detected: ${check.duplicateToken}`)
+          : (isHindi
+              ? `IMEI/सीरियल ${check.duplicateToken} पहले से "${check.existingRecord?.itemName || 'इन्वेंटरी'}" में मौजूद है।`
+              : `IMEI/Serial ${check.duplicateToken} already exists on "${check.existingRecord?.itemName || 'inventory'}".`)
+      );
+      return;
+    }
+    setOpSerialError(null);
+    setOpeningSerialEntries(nextList);
+    if (Number(currentStock) < nextList.length) {
+      setCurrentStock(nextList.length);
+      if (!editingItem && Number(openingStock) < nextList.length) {
+        setOpeningStock(nextList.length);
+      }
+    }
+    setOpBulkText('');
+    setShowOpBulkBox(false);
   };
 
   // Save Item (Create or Update)
@@ -625,7 +817,23 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       setItemFormError(isHindi ? 'कृपया आइटम का नाम दर्ज करें।' : 'Please enter item name.');
       return;
     }
+
+    if (trackSerialImei && openingSerialEntries.length > 0) {
+      const dupCheck = validateSerialEntriesNoDuplicates(openingSerialEntries, data.serialNumbers, {
+        ignoreItemOpeningId: editingItem?.id,
+      });
+      if (!dupCheck.ok) {
+        const msg =
+          dupCheck.reason === 'WITHIN_BATCH'
+            ? `Duplicate IMEI/Serial found: ${dupCheck.duplicateToken}`
+            : `IMEI/Serial ${dupCheck.duplicateToken} already exists in inventory (${dupCheck.existingRecord?.itemName || ''}).`;
+        setOpSerialError(msg);
+        setItemFormError(msg);
+        return;
+      }
+    }
     setItemFormError(null);
+    setOpSerialError(null);
 
     const finalCode = code.trim() || editingItem?.code || `ITM-${String(data.items.length + 101).padStart(3, '0')}`;
     const existingBarcodeSet = new Set(
@@ -642,11 +850,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     }
     const finalCategory = customCategoryInput.trim() || category || 'General Goods';
     const targetGodownId = defaultGodownId || resolveDefaultGodownId(godowns);
+    const resolvedLocationName = location.trim() || godowns.find(g => g.id === targetGodownId)?.name || 'Main Godown';
     const nextQty = Number(currentStock) || 0;
-
     const nextPurchasePrice = Number(purchasePrice) || 0;
+    const nextWarrantyMonths = Number(warrantyMonths) > 0 ? Math.floor(Number(warrantyMonths)) : undefined;
 
-    if (editingItem && onUpdateItem) {
+    let savedItem: ItemMaster;
+    if (editingItem) {
       const updatedMap = { ...(editingItem.godownStocks || {}) };
       const oldQty = Number(editingItem.currentStock || 0);
       const oldPurchasePrice = Number(editingItem.purchasePrice || 0);
@@ -658,7 +868,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       } else if (Math.abs(nextQty - oldQty) > 0.0005) {
         updatedMap[targetGodownId] = Math.max(0, Math.round(((Number(updatedMap[targetGodownId]) || 0) + (nextQty - oldQty)) * 1000) / 1000);
       }
-      const updated: ItemMaster = {
+      savedItem = {
         ...editingItem,
         code: finalCode,
         barcode: finalBarcode,
@@ -681,7 +891,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         minStockAlert: Number(minStockLevel) || 5,
         reorderQuantity: Number(reorderQuantity) || 20,
         maxStockLevel: Number(maxStockLevel) || 100,
-        location: location.trim() || godowns.find(g => g.id === targetGodownId)?.name || 'Main Godown',
+        location: resolvedLocationName,
         defaultGodownId: targetGodownId,
         godownStocks: updatedMap,
         trackBatchExpiry,
@@ -689,13 +899,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         packSize: packSize.trim() || undefined,
         packUnitsCount: Number(packUnitsCount) > 1 ? Number(packUnitsCount) : undefined,
         drugScheduleTag: drugScheduleTag !== 'NORMAL' ? drugScheduleTag : undefined,
+        brand: brand.trim() || undefined,
+        modelVariant: modelVariant.trim() || undefined,
+        warrantyMonths: nextWarrantyMonths,
+        trackSerialImei: trackSerialImei || undefined,
         ...(stockOrRateChanged
           ? { closingStockValue: undefined, importedClosingQty: undefined, importedPurchasePrice: undefined }
           : {}),
       };
-      onUpdateItem(updated);
     } else {
-      const newItem: ItemMaster = {
+      savedItem = {
         id: 'itm_' + Date.now(),
         code: finalCode,
         barcode: finalBarcode,
@@ -704,7 +917,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         hsnSacCode: hsnSacCode.trim(),
         unit: unit || 'PCS',
         category: finalCategory,
-        purchasePrice: Number(purchasePrice) || 0,
+        purchasePrice: nextPurchasePrice,
         salesPrice: Number(salesPrice) || 0,
         sellingPrice: Number(salesPrice) || 0,
         wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
@@ -718,7 +931,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         minStockAlert: Number(minStockLevel) || 0,
         reorderQuantity: Number(reorderQuantity) || 0,
         maxStockLevel: Number(maxStockLevel) || 0,
-        location: location.trim() || godowns.find(g => g.id === targetGodownId)?.name || 'Main Godown',
+        location: resolvedLocationName,
         defaultGodownId: targetGodownId,
         godownStocks: { [targetGodownId]: nextQty },
         trackBatchExpiry,
@@ -726,8 +939,37 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         packSize: packSize.trim() || undefined,
         packUnitsCount: Number(packUnitsCount) > 1 ? Number(packUnitsCount) : undefined,
         drugScheduleTag: drugScheduleTag !== 'NORMAL' ? drugScheduleTag : undefined,
+        brand: brand.trim() || undefined,
+        modelVariant: modelVariant.trim() || undefined,
+        warrantyMonths: nextWarrantyMonths,
+        trackSerialImei: trackSerialImei || undefined,
       };
-      onAddItem(newItem);
+    }
+
+    const hadOpeningSerialsBefore = editingItem
+      ? (data.serialNumbers || []).some((s) => s.itemId === editingItem.id && s.sourceType === 'OPENING_STOCK' && s.status === 'IN_STOCK')
+      : false;
+
+    if (onUpdateAppData && (trackSerialImei || openingSerialEntries.length > 0 || hadOpeningSerialsBefore)) {
+      const nextItems = editingItem
+        ? data.items.map((it) => (it.id === savedItem.id ? savedItem : it))
+        : [savedItem, ...data.items];
+      const nextSerials = reconcileOpeningSerialsForItem({
+        serialNumbers: data.serialNumbers || [],
+        item: savedItem,
+        godownId: targetGodownId,
+        godownName: resolvedLocationName,
+        openingEntries: trackSerialImei ? openingSerialEntries : [],
+      });
+      onUpdateAppData({
+        ...data,
+        items: nextItems,
+        serialNumbers: nextSerials,
+      });
+    } else if (editingItem && onUpdateItem) {
+      onUpdateItem(savedItem);
+    } else {
+      onAddItem(savedItem);
     }
 
     setShowAddEditModal(false);
@@ -1198,6 +1440,25 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
         {/* Global Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {(showSerialImeiFields || serialRecords.length > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSerialLookupQuery('');
+                setSelectedSerialRecord(null);
+                setShowSerialLookupModal(true);
+              }}
+              className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg shadow-violet-600/25 flex items-center gap-1.5 text-xs transition cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>{isHindi ? 'IMEI / सीरियल खोजें' : 'IMEI / Serial Lookup'}</span>
+              {serialRecords.length > 0 && (
+                <span className="bg-white/20 text-white hv-keep-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                  {serialStats.inStock}
+                </span>
+              )}
+            </button>
+          )}
           {onOpenBarcodePos && (
             <button
               onClick={onOpenBarcodePos}
@@ -1460,6 +1721,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           )}
         </button>
 
+        {(showSerialImeiFields || serialRecords.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('serials')}
+            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+              activeSubTab === 'serials'
+                ? 'border-violet-500 text-violet-500'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>{isHindi ? 'IMEI / सीरियल एवं वारंटी' : 'IMEI / Serial & Warranty'}</span>
+            <span className="hv-pill-indigo border text-[10px] px-1.5 py-0.5 rounded-full">
+              {serialStats.inStock} / {serialStats.total}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setActiveSubTab('godowns')}
@@ -1510,6 +1789,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={showMedicalFields
                   ? (isHindi ? 'दवा नाम, सॉल्ट/कंपोजिशन, पैक, कोड, HSN या लोकेशन से खोजें...' : 'Search by name, salt/composition, pack, code, HSN...')
+                  : showSerialImeiFields
+                  ? (isHindi ? 'नाम, ब्रांड, मॉडल/वैरिएंट, कोड या HSN से खोजें...' : 'Search by name, brand, model/variant, code, HSN...')
                   : (isHindi ? 'नाम, कोड, एचएसएन या वेयरहाउस लोकेशन से खोजें...' : 'Search by name, code, HSN, location...')}
                 className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-indigo-500"
               />
@@ -1595,6 +1876,38 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           <td className="py-3 px-4">
                             <div className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                               <span>{item.name}</span>
+                              {item.brand && (
+                                <span className="hv-pill-indigo border text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.brand}
+                                </span>
+                              )}
+                              {item.modelVariant && (
+                                <span className="hv-pill-slate border text-[10px] font-semibold px-1.5 py-0.5 rounded">
+                                  {item.modelVariant}
+                                </span>
+                              )}
+                              {item.warrantyMonths && item.warrantyMonths > 0 && (
+                                <span className="hv-pill-emerald border text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  {item.warrantyMonths}M Warranty
+                                </span>
+                              )}
+                              {(item.trackSerialImei || (inStockSerialCountByItem.get(item.id) || 0) > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSerialLookupQuery(item.name);
+                                    setSerialLookupStatusFilter('IN_STOCK');
+                                    setSelectedSerialRecord(null);
+                                    setShowSerialLookupModal(true);
+                                  }}
+                                  className="bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/40 text-violet-500 text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-1 cursor-pointer transition"
+                                  title={isHindi ? 'इस आइटम के IMEI/सीरियल देखें' : 'View IMEI / Serials for this item'}
+                                >
+                                  <Smartphone className="w-3 h-3" />
+                                  <span>{inStockSerialCountByItem.get(item.id) || 0} IMEI</span>
+                                </button>
+                              )}
                               {item.packSize && (
                                 <span className="hv-pill-cyan border text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   {item.packSize}
@@ -1792,6 +2105,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           <div>
                             <div className="font-extrabold text-sm sm:text-base text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
                               <span>{item.name}</span>
+                              {item.brand && (
+                                <span className="hv-pill-indigo border text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                  {item.brand}
+                                </span>
+                              )}
+                              {item.modelVariant && (
+                                <span className="hv-pill-slate border text-[9px] font-semibold px-1.5 py-0.5 rounded">
+                                  {item.modelVariant}
+                                </span>
+                              )}
                               {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
                                 <span className="bg-rose-600 text-white hv-keep-white text-[9px] font-black px-1.5 py-0.5 rounded uppercase">
                                   {item.drugScheduleTag === 'SCHEDULE_H1' ? 'H1' : item.drugScheduleTag === 'NARCOTIC' ? 'NARC' : 'H'}
@@ -1805,6 +2128,25 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             )}
                             <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5 flex-wrap">
                               {item.code && <span className="font-mono text-indigo-500 font-bold">{item.code}</span>}
+                              {item.warrantyMonths && item.warrantyMonths > 0 && (
+                                <span className="hv-pill-emerald border px-1.5 py-0.2 rounded text-[10px] font-bold">
+                                  {item.warrantyMonths}M Warranty
+                                </span>
+                              )}
+                              {(item.trackSerialImei || (inStockSerialCountByItem.get(item.id) || 0) > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSerialLookupQuery(item.name);
+                                    setSerialLookupStatusFilter('IN_STOCK');
+                                    setSelectedSerialRecord(null);
+                                    setShowSerialLookupModal(true);
+                                  }}
+                                  className="bg-violet-600/15 border border-violet-500/40 text-violet-500 px-1.5 py-0.2 rounded text-[10px] font-black"
+                                >
+                                  {inStockSerialCountByItem.get(item.id) || 0} IMEI
+                                </button>
+                              )}
                               {item.packSize && (
                                 <span className="hv-pill-cyan border px-1.5 py-0.2 rounded text-[10px] font-semibold">
                                   {item.packSize}
@@ -3645,6 +3987,167 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
       )}
 
+      {/* VIEW 8: IMEI / Serial & Warranty Lifecycle Register */}
+      {activeSubTab === 'serials' && (
+        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+          <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
+              <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">{isHindi ? 'कुल पंजीकृत IMEI / सीरियल' : 'Total Tracked Units'}</div>
+              <div className="text-xl font-black font-mono text-[var(--text-primary)]">{serialStats.total}</div>
+            </div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
+              <div className="text-[10px] uppercase font-bold text-emerald-500">{isHindi ? 'इन-स्टॉक (बिक्री हेतु)' : 'In Stock (Available)'}</div>
+              <div className="text-xl font-black font-mono text-emerald-500">{serialStats.inStock}</div>
+            </div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
+              <div className="text-[10px] uppercase font-bold text-indigo-500">{isHindi ? 'बिक चुके यूनिट्स (Sold)' : 'Sold Units'}</div>
+              <div className="text-xl font-black font-mono text-indigo-500">{serialStats.sold}</div>
+            </div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
+              <div className="text-[10px] uppercase font-bold text-cyan-500">{isHindi ? 'सक्रिय वारंटी' : 'Active Under Warranty'}</div>
+              <div className="text-xl font-black font-mono text-cyan-500">{serialStats.activeWarranty}</div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 hv-surface p-3 rounded-2xl border border-[var(--border-primary)]">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-violet-500" />
+              <input
+                type="text"
+                value={serialLookupQuery}
+                onChange={(e) => setSerialLookupQuery(e.target.value)}
+                placeholder={isHindi ? 'IMEI-1, IMEI-2, सीरियल, ब्रांड, मॉडल, सप्लायर या ग्राहक का नाम स्कैन/खोजें...' : 'Scan or search IMEI-1, IMEI-2, Serial, Brand, Model, Supplier or Customer...'}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm font-mono focus:outline-none focus:border-violet-500"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              {(['ALL', 'IN_STOCK', 'SOLD'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setSerialLookupStatusFilter(st)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    serialLookupStatusFilter === st
+                      ? 'bg-violet-600 text-white hv-keep-white border-violet-500'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
+                  }`}
+                >
+                  {st === 'ALL' ? (isHindi ? 'सभी' : 'All') : st === 'IN_STOCK' ? 'In Stock' : 'Sold'}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSerialRecord(exactLookupSerial || filteredSerialRecords[0] || null);
+                  setShowSerialLookupModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'लाइफसाइकिल व्यू' : 'Lookup Card'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
+            <div className="flex-1 min-h-0 overflow-auto">
+              <table className="w-full text-left border-collapse text-xs text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 hv-elevated">
+                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-[11px]">
+                    <th className="py-3 px-4">{isHindi ? 'IMEI-1 / IMEI-2 / सीरियल' : 'IMEI / Serial Numbers'}</th>
+                    <th className="py-3 px-3">{isHindi ? 'प्रोडक्ट व मॉडल' : 'Item & Brand / Model'}</th>
+                    <th className="py-3 px-3 text-center">{isHindi ? 'स्थिति' : 'Status'}</th>
+                    <th className="py-3 px-3">{isHindi ? 'खरीद स्रोत (Purchase)' : 'Purchase / Opening'}</th>
+                    <th className="py-3 px-3">{isHindi ? 'बिक्री व ग्राहक (Sale)' : 'Sale & Customer'}</th>
+                    <th className="py-3 px-4">{isHindi ? 'वारंटी स्थिति' : 'Warranty Status'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-primary)]">
+                  {filteredSerialRecords.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                        <Smartphone className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                        <p>{isHindi ? 'कोई IMEI / सीरियल रिकॉर्ड नहीं मिला।' : 'No IMEI / Serial records found matching your query.'}</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSerialRecords.map((rec) => {
+                      const ws = getWarrantyStatus(rec.warrantyExpiryDate, rec.warrantyMonths);
+                      return (
+                        <tr
+                          key={rec.id}
+                          onClick={() => {
+                            setSelectedSerialRecord(rec);
+                            setShowSerialLookupModal(true);
+                          }}
+                          className="hover:bg-[var(--hover-surface)] cursor-pointer transition"
+                        >
+                          <td className="py-3 px-4 font-mono">
+                            <div className="font-black text-[var(--text-primary)]">{rec.imei1}</div>
+                            {rec.imei2 && <div className="text-[10px] text-cyan-500">IMEI-2: {rec.imei2}</div>}
+                            {rec.serialNumber && <div className="text-[10px] text-[var(--text-muted)]">S/N: {rec.serialNumber}</div>}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-[var(--text-primary)]">{rec.itemName}</div>
+                            {(rec.brand || rec.modelVariant) && (
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {[rec.brand, rec.modelVariant].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              rec.status === 'IN_STOCK' ? 'hv-pill-emerald' : 'hv-pill-indigo'
+                            }`}>
+                              {rec.status === 'IN_STOCK' ? 'IN STOCK' : 'SOLD'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            {rec.purchaseBillNumber ? (
+                              <>
+                                <div className="font-bold text-[var(--text-primary)]">{rec.purchaseBillNumber}</div>
+                                <div className="text-[10px] text-[var(--text-muted)]">{rec.supplierName || 'Supplier'} • {rec.purchaseDate || ''}</div>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-muted)]">
+                                {rec.sourceType === 'OPENING_STOCK' ? 'Opening Stock' : 'Manual Entry'} ({rec.purchaseDate || '—'})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {rec.saleInvoiceNumber ? (
+                              <>
+                                <div className="font-bold text-indigo-500">{rec.saleInvoiceNumber}</div>
+                                <div className="text-[10px] text-[var(--text-muted)]">{rec.customerName || 'Walk-in'} • {rec.saleDate || ''}</div>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-emerald-500 font-semibold">Available for Sale</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              ws.status === 'ACTIVE'
+                                ? 'hv-pill-emerald'
+                                : ws.status === 'EXPIRING_SOON'
+                                ? 'hv-pill-amber'
+                                : ws.status === 'EXPIRED'
+                                ? 'hv-pill-rose'
+                                : 'hv-pill-slate'
+                            }`}>
+                              {ws.label}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===================== MODALS ===================== */}
 
       {/* MODAL 1: Add or Edit Item Modal */}
@@ -4118,6 +4621,180 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+              )}
+
+              {(showSerialImeiFields || trackSerialImei || Boolean(brand || modelVariant || warrantyMonths) || openingSerialEntries.length > 0) && (
+                <div className="p-3.5 hv-pill-indigo border rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold flex items-center gap-1.5 text-xs">
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isHindi
+                          ? 'मोबाइल / इलेक्ट्रॉनिक्स: ब्रांड, मॉडल, वारंटी व IMEI / सीरियल नंबर'
+                          : 'Electronics & Mobile: Brand, Model/Variant, Warranty & IMEI/Serial Tracking'}
+                      </span>
+                    </div>
+                    <label className="flex items-center gap-2 text-[var(--text-primary)] cursor-pointer font-bold">
+                      <input
+                        type="checkbox"
+                        checked={trackSerialImei}
+                        onChange={(e) => setTrackSerialImei(e.target.checked)}
+                        className="w-4 h-4 accent-violet-600 rounded"
+                      />
+                      <span>{isHindi ? 'IMEI / सीरियल ट्रैक करें' : 'Enable Serial / IMEI Tracking'}</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'ब्रांड (Brand)' : 'Brand'}
+                      </label>
+                      <input
+                        type="text"
+                        value={brand}
+                        onChange={(e) => setBrand(e.target.value)}
+                        placeholder="e.g. Samsung, Apple, Dell"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'मॉडल / वैरिएंट (Model / Variant)' : 'Model / Variant'}
+                      </label>
+                      <input
+                        type="text"
+                        value={modelVariant}
+                        onChange={(e) => setModelVariant(e.target.value)}
+                        placeholder="e.g. 8GB/128GB Black"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                        {isHindi ? 'वारंटी अवधि (महीनों में)' : 'Warranty Period (Months)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={warrantyMonths || ''}
+                        onChange={(e) => setWarrantyMonths(Math.max(0, parseInt(e.target.value || '0', 10)))}
+                        placeholder="e.g. 12"
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  {trackSerialImei && (
+                    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                          {isHindi ? 'ओपनिंग स्टॉक IMEI / सीरियल स्कैन या दर्ज करें' : 'Opening Stock IMEI / Serial Entry'}{' '}
+                          <span className="font-mono text-violet-500">
+                            ({openingSerialEntries.length} / {Number(currentStock) || 0} units)
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowOpBulkBox((v) => !v)}
+                          className="text-[11px] font-bold text-indigo-500 hover:underline cursor-pointer"
+                        >
+                          {showOpBulkBox
+                            ? (isHindi ? 'सिंगल स्कैन मोड' : 'Close Bulk Paste')
+                            : (isHindi ? '+ बल्क पेस्ट (कई IMEI)' : '+ Bulk Paste Multiple IMEIs')}
+                        </button>
+                      </div>
+
+                      {opSerialError && (
+                        <div className="hv-pill-rose border px-2.5 py-1.5 rounded-lg text-[11px] font-bold">
+                          {opSerialError}
+                        </div>
+                      )}
+
+                      {showOpBulkBox ? (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={3}
+                            value={opBulkText}
+                            onChange={(e) => setOpBulkText(e.target.value)}
+                            placeholder={'Paste one unit per line: IMEI1 or IMEI1, IMEI2\n356789012345671, 356789012345672\n356789012345681'}
+                            className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 font-mono text-[11px]"
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={handleParseOpeningBulk}
+                              className="bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg text-[11px] cursor-pointer"
+                            >
+                              {isHindi ? 'लिस्ट में जोड़ें' : 'Add Parsed IMEIs'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <input
+                            ref={opImei1InputRef}
+                            type="text"
+                            value={opImei1}
+                            onChange={(e) => setOpImei1(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddOpeningSerial();
+                              }
+                            }}
+                            placeholder={isHindi ? 'IMEI-1 / Serial स्कैन करें...' : 'Scan or type IMEI-1 / Serial *'}
+                            className="sm:col-span-5 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-2 font-mono text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={opImei2}
+                            onChange={(e) => setOpImei2(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddOpeningSerial();
+                              }
+                            }}
+                            placeholder={isHindi ? 'IMEI-2 (वैकल्पिक)' : 'IMEI-2 (Optional)'}
+                            className="sm:col-span-5 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-2 font-mono text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddOpeningSerial}
+                            className="sm:col-span-2 bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold rounded-lg px-2.5 py-2 text-xs cursor-pointer"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      )}
+
+                      {openingSerialEntries.length > 0 && (
+                        <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 pt-1">
+                          {openingSerialEntries.map((entry, idx) => (
+                            <span
+                              key={entry.id || idx}
+                              className="inline-flex items-center gap-1.5 hv-pill-slate border px-2 py-1 rounded-lg font-mono text-[11px]"
+                            >
+                              <span className="font-bold text-[var(--text-primary)]">{entry.imei1}</span>
+                              {entry.imei2 && <span className="text-cyan-500">/ {entry.imei2}</span>}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpeningSerialEntries((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="text-rose-500 hover:text-rose-400 font-bold cursor-pointer ml-0.5"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -4872,6 +5549,253 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           onUpdateAppData?.(next);
         }}
       />
+
+      {/* MODAL 11: One-Click IMEI / Serial Lifecycle Lookup Modal */}
+      {showSerialLookupModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn">
+            <div className="hv-elevated px-5 py-4 border-b border-[var(--border-primary)] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-500 flex items-center justify-center">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    {isHindi ? 'IMEI / सीरियल नंबर लाइफसाइकिल एवं वारंटी खोज' : 'One-Click IMEI / Serial Lifecycle & Warranty Lookup'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi ? 'किसी भी IMEI-1, IMEI-2 या सीरियल को स्कैन करें — तुरंत खरीद बिल, बिक्री चालान व वारंटी स्थिति देखें' : 'Scan or type any IMEI-1, IMEI-2, or Serial No. to trace Purchase Bill, Sale Invoice, Customer & Warranty'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSerialLookupModal(false)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 flex-1 min-h-0 overflow-y-auto space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <ScanBarcode className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-violet-500" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={serialLookupQuery}
+                    onChange={(e) => {
+                      setSerialLookupQuery(e.target.value);
+                      const exact = findSerialRecordByCode(e.target.value, serialRecords);
+                      if (exact) setSelectedSerialRecord(exact);
+                    }}
+                    placeholder={isHindi ? 'IMEI-1, IMEI-2 या सीरियल नंबर स्कैन या टाइप करें...' : 'Scan barcode or enter IMEI-1 / IMEI-2 / Serial Number...'}
+                    className="w-full hv-input border-2 border-violet-500/40 focus:border-violet-500 rounded-xl pl-9 pr-9 py-2.5 text-sm font-mono font-bold focus:outline-none"
+                  />
+                  {serialLookupQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSerialLookupQuery('');
+                        setSelectedSerialRecord(null);
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+                <select
+                  value={serialLookupStatusFilter}
+                  onChange={(e) => setSerialLookupStatusFilter(e.target.value as any)}
+                  className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-bold"
+                >
+                  <option value="ALL">All Status ({serialStats.total})</option>
+                  <option value="IN_STOCK">In Stock ({serialStats.inStock})</option>
+                  <option value="SOLD">Sold ({serialStats.sold})</option>
+                </select>
+              </div>
+
+              {(() => {
+                const activeRec = selectedSerialRecord || exactLookupSerial || (filteredSerialRecords.length === 1 ? filteredSerialRecords[0] : null);
+                if (!activeRec) return null;
+                const ws = getWarrantyStatus(activeRec.warrantyExpiryDate, activeRec.warrantyMonths);
+                return (
+                  <div className="p-4 rounded-2xl border-2 border-violet-500/40 bg-violet-500/5 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-violet-500">
+                          {isHindi ? 'चयनित डिवाइस / यूनिट विवरण' : 'Matched Device / Serial Lifecycle'}
+                        </div>
+                        <div className="text-base font-black text-[var(--text-primary)] mt-0.5 flex flex-wrap items-center gap-2">
+                          <span>{activeRec.itemName}</span>
+                          {activeRec.brand && <span className="hv-pill-indigo border text-[10px] px-2 py-0.5 rounded-full">{activeRec.brand}</span>}
+                          {activeRec.modelVariant && <span className="hv-pill-slate border text-[10px] px-2 py-0.5 rounded-full">{activeRec.modelVariant}</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 mt-1.5 font-mono text-xs">
+                          <span className="font-black text-[var(--text-primary)] flex items-center gap-1">
+                            IMEI-1: {activeRec.imei1}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(activeRec.imei1);
+                                setCopiedSerialToken(activeRec.imei1);
+                                setTimeout(() => setCopiedSerialToken(null), 1500);
+                              }}
+                              className="text-[var(--text-muted)] hover:text-indigo-500 cursor-pointer"
+                              title="Copy IMEI-1"
+                            >
+                              {copiedSerialToken === activeRec.imei1 ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                            </button>
+                          </span>
+                          {activeRec.imei2 && <span className="text-cyan-500 font-bold">IMEI-2: {activeRec.imei2}</span>}
+                          {activeRec.serialNumber && <span className="text-[var(--text-secondary)]">S/N: {activeRec.serialNumber}</span>}
+                        </div>
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-xs font-black border ${
+                        activeRec.status === 'IN_STOCK' ? 'hv-pill-emerald' : 'hv-pill-indigo'
+                      }`}>
+                        {activeRec.status === 'IN_STOCK' ? 'IN STOCK' : 'SOLD'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-primary)] space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          {isHindi ? '1. खरीद व स्रोत (Purchase)' : '1. Purchase / Source'}
+                        </div>
+                        {activeRec.purchaseBillNumber ? (
+                          <>
+                            <div className="font-black text-[var(--text-primary)]">{activeRec.purchaseBillNumber}</div>
+                            {activeRec.supplierInvoiceNo && (
+                              <div className="text-[11px] font-mono text-[var(--text-secondary)]">Supplier Inv: {activeRec.supplierInvoiceNo}</div>
+                            )}
+                            <div className="text-[11px] text-[var(--text-secondary)]">Supplier: {activeRec.supplierName || '—'}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              Date: {activeRec.purchaseDate || '—'}
+                              {activeRec.purchaseRate ? ` • Rate: ${formatCurrency(activeRec.purchaseRate, currency)}` : ''}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-bold text-[var(--text-primary)]">
+                              {activeRec.sourceType === 'OPENING_STOCK' ? 'Opening Stock' : 'Manual Entry'}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              Godown: {activeRec.godownName || 'Main Godown'} • Added: {activeRec.purchaseDate || '—'}
+                            </div>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-primary)] space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          {isHindi ? '2. बिक्री व ग्राहक (Sale)' : '2. Sale Invoice & Customer'}
+                        </div>
+                        {activeRec.status === 'SOLD' && activeRec.saleInvoiceNumber ? (
+                          <>
+                            <div className="font-black text-indigo-500">{activeRec.saleInvoiceNumber}</div>
+                            <div className="text-[11px] font-bold text-[var(--text-primary)]">Customer: {activeRec.customerName || 'Walk-in'}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              Sale Date: {activeRec.saleDate || '—'}
+                              {activeRec.saleRate ? ` • Rate: ${formatCurrency(activeRec.saleRate, currency)}` : ''}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[11px] font-bold text-emerald-500 pt-1">
+                            {isHindi ? `स्टॉक में उपलब्ध (${activeRec.godownName || 'Main Godown'})` : `Currently in stock (${activeRec.godownName || 'Main Godown'}) — Ready for sale`}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-primary)] space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          {isHindi ? '3. वारंटी स्थिति (Warranty)' : '3. Warranty Coverage'}
+                        </div>
+                        <div className="font-black text-[var(--text-primary)]">
+                          {activeRec.warrantyMonths && activeRec.warrantyMonths > 0
+                            ? `${activeRec.warrantyMonths} Months`
+                            : 'No Warranty Configured'}
+                        </div>
+                        <div className="pt-0.5">
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                            ws.status === 'ACTIVE'
+                              ? 'hv-pill-emerald'
+                              : ws.status === 'EXPIRING_SOON'
+                              ? 'hv-pill-amber'
+                              : ws.status === 'EXPIRED'
+                              ? 'hv-pill-rose'
+                              : 'hv-pill-slate'
+                          }`}>
+                            {ws.label}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="border border-[var(--border-primary)] rounded-2xl overflow-hidden">
+                <div className="hv-elevated px-3.5 py-2 text-[11px] font-bold text-[var(--text-secondary)] flex items-center justify-between">
+                  <span>{isHindi ? `मिलने वाले यूनिट्स (${filteredSerialRecords.length})` : `Matching Serials (${filteredSerialRecords.length})`}</span>
+                  <span className="text-[var(--text-muted)]">{isHindi ? 'पूरी जानकारी देखने के लिए किसी पंक्ति पर क्लिक करें' : 'Click any row to inspect lifecycle details'}</span>
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                  {filteredSerialRecords.length === 0 ? (
+                    <div className="py-8 text-center text-[var(--text-muted)]">
+                      {isHindi ? 'कोई IMEI/सीरियल रिकॉर्ड नहीं मिला।' : 'No matching IMEI / Serial records found.'}
+                    </div>
+                  ) : (
+                    filteredSerialRecords.slice(0, 60).map((rec) => {
+                      const ws = getWarrantyStatus(rec.warrantyExpiryDate, rec.warrantyMonths);
+                      const isSelected = selectedSerialRecord?.id === rec.id;
+                      return (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          onClick={() => setSelectedSerialRecord(rec)}
+                          className={`w-full text-left px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 transition cursor-pointer ${
+                            isSelected ? 'bg-violet-500/10' : 'hover:bg-[var(--hover-surface)]'
+                          }`}
+                        >
+                          <div>
+                            <div className="font-mono font-bold text-[var(--text-primary)]">
+                              {rec.imei1}
+                              {rec.imei2 && <span className="text-cyan-500 font-normal ml-2">({rec.imei2})</span>}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {rec.itemName} {rec.brand ? `• ${rec.brand}` : ''} {rec.modelVariant ? `• ${rec.modelVariant}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {rec.status === 'SOLD' ? `${rec.saleInvoiceNumber || 'Sold'} (${rec.customerName || ''})` : (rec.purchaseBillNumber || 'Opening Stock')}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              rec.status === 'IN_STOCK' ? 'hv-pill-emerald' : 'hv-pill-indigo'
+                            }`}>
+                              {rec.status === 'IN_STOCK' ? 'IN STOCK' : 'SOLD'}
+                            </span>
+                            {rec.warrantyExpiryDate && (
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                ws.status === 'EXPIRED' ? 'hv-pill-rose' : ws.status === 'EXPIRING_SOON' ? 'hv-pill-amber' : 'hv-pill-emerald'
+                              }`}>
+                                {ws.status === 'EXPIRED' ? 'Expired' : `${rec.warrantyExpiryDate}`}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -71,6 +71,52 @@ export interface ItemMaster {
   packSize?: string;
   packUnitsCount?: number;
   drugScheduleTag?: 'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC';
+  brand?: string;
+  modelVariant?: string;
+  warrantyMonths?: number;
+  trackSerialImei?: boolean;
+}
+
+export interface SerialImeiEntry {
+  id: string;
+  imei1: string;
+  imei2?: string;
+  serialNumber?: string;
+  warrantyMonths?: number;
+  warrantyExpiryDate?: string;
+}
+
+export interface SerialNumberRecord {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemCode?: string;
+  brand?: string;
+  modelVariant?: string;
+  imei1: string;
+  imei2?: string;
+  serialNumber?: string;
+  godownId: string;
+  godownName?: string;
+  status: 'IN_STOCK' | 'SOLD' | 'RETURNED';
+  sourceType: 'PURCHASE_BILL' | 'OPENING_STOCK' | 'MANUAL';
+  purchaseBillId?: string;
+  purchaseBillNumber?: string;
+  supplierInvoiceNo?: string;
+  supplierId?: string;
+  supplierName?: string;
+  purchaseDate?: string;
+  purchaseRate?: number;
+  saleInvoiceId?: string;
+  saleInvoiceNumber?: string;
+  customerId?: string;
+  customerName?: string;
+  saleDate?: string;
+  saleRate?: number;
+  warrantyMonths?: number;
+  warrantyExpiryDate?: string;
+  notes?: string;
+  createdAt?: string;
 }
 
 export type GodownType = 'MAIN_WAREHOUSE' | 'RETAIL_SHOP' | 'POS_COUNTER' | 'COLD_STORAGE' | 'BRANCH';
@@ -217,6 +263,11 @@ export interface InvoiceItem {
   drugScheduleTag?: 'NORMAL' | 'SCHEDULE_H' | 'SCHEDULE_H1' | 'NARCOTIC';
   billingMode?: 'PACK' | 'LOOSE';
   stockDeductionQty?: number;
+  brand?: string;
+  modelVariant?: string;
+  warrantyMonths?: number;
+  warrantyExpiryDate?: string;
+  serialEntries?: SerialImeiEntry[];
 }
 
 export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';
@@ -944,6 +995,7 @@ export interface AppData {
   stockAdjustments?: StockAdjustmentRecord[];
   godowns?: Godown[];
   itemBatches?: ItemBatch[];
+  serialNumbers?: SerialNumberRecord[];
   stockTransfers?: StockTransfer[];
   bankStatements: BankStatementLine[];
   auditLogs: AuditLog[];

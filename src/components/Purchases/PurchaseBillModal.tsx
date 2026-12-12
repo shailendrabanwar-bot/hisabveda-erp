@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ShoppingBag, Plus, Trash2, X, Calculator, ArrowRight, FileCheck, CheckCircle2, UserPlus, PackagePlus, Sparkles, FileText, AlertCircle, Warehouse } from 'lucide-react';
-import { AppData, PurchaseInvoice, InvoiceItem, PartyMaster, ItemMaster, PurchaseOrder, UserRole } from '../../types';
+import { ShoppingBag, Plus, Trash2, X, Calculator, ArrowRight, FileCheck, CheckCircle2, UserPlus, PackagePlus, Sparkles, FileText, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck } from 'lucide-react';
+import { AppData, PurchaseInvoice, InvoiceItem, PartyMaster, ItemMaster, PurchaseOrder, UserRole, SerialImeiEntry, SerialNumberRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -12,6 +12,7 @@ import {
 import { loadAppConfig } from '../../utils/appConfig';
 import { getFinancialYearRange, isDateInFinancialYear, isOptionalGstinValid } from '../../utils/fiscalYear';
 import { ensureGodowns, resolveDefaultGodownId } from '../../utils/inventoryBatches';
+import { normalizeSerialToken, validateSerialEntriesNoDuplicates } from '../../utils/serialImei';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
@@ -99,6 +100,7 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
   const appConfig = loadAppConfig();
   const accountsOnly = Boolean(appConfig.accountingWithoutInventory);
   const batchGodownActive = taxProfile.batchGodownEnabled || Boolean(appConfig.maintainBatches);
+  const serialImeiActive = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
   const cashLedgers = getCashLedgers(data);
   const bankLedgers = getBankLedgers(data);
   const godowns = ensureGodowns(data.godowns);
@@ -128,6 +130,15 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
     }
     return null;
   });
+
+  // Bulk IMEI / Serial Number Entry Modal States
+  const [serialModalIdx, setSerialModalIdx] = useState<number | null>(null);
+  const [srImei1, setSrImei1] = useState('');
+  const [srImei2, setSrImei2] = useState('');
+  const [srBulkText, setSrBulkText] = useState('');
+  const [srShowBulk, setSrShowBulk] = useState(false);
+  const [srError, setSrError] = useState<string | null>(null);
+  const srImei1Ref = React.useRef<HTMLInputElement>(null);
 
   // Quick Add Modal States
   const [showQuickPartyModal, setShowQuickPartyModal] = useState(false);
@@ -163,7 +174,10 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
       taxAmount: Math.round(tax * 100) / 100,
       cessPercent: cRate > 0 ? cRate : undefined,
       cessAmount: cessAmt > 0 ? Math.round(cessAmt * 100) / 100 : undefined,
-      totalAmount: Math.round((lineSubtotal + tax + cessAmt) * 100) / 100
+      totalAmount: Math.round((lineSubtotal + tax + cessAmt) * 100) / 100,
+      brand: newItem.brand,
+      modelVariant: newItem.modelVariant,
+      warrantyMonths: newItem.warrantyMonths,
     };
     setItems(prev => [...prev, itemToAdd]);
   };
@@ -224,6 +238,10 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
         item.rate = master.purchasePrice || master.salesPrice || 100;
         item.taxRate = gstActive ? (master.taxRate ?? master.gstRate ?? 0) : 0;
         item.cessPercent = showCess ? (Number(master.cessRate) || 0) : 0;
+        item.brand = master.brand;
+        item.modelVariant = master.modelVariant;
+        item.warrantyMonths = master.warrantyMonths;
+        item.serialEntries = undefined;
       }
     } else if (field === 'itemName') {
       item.itemName = value;
@@ -232,6 +250,9 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
         item.itemId = matchingMaster.id;
         if (matchingMaster.hsnSacCode && !item.hsnSacCode) item.hsnSacCode = matchingMaster.hsnSacCode;
         if (matchingMaster.unit && !item.unit) item.unit = matchingMaster.unit;
+        item.brand = matchingMaster.brand;
+        item.modelVariant = matchingMaster.modelVariant;
+        item.warrantyMonths = matchingMaster.warrantyMonths;
       } else {
         // Generate a new unique itemId for this new stock item
         item.itemId = 'itm_custom_' + Date.now() + '_' + index;
@@ -282,6 +303,114 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
   const removeItemRow = (index: number) => {
     if (items.length === 1) return;
     setItems(items.filter((_, i) => i !== index));
+  };
+
+  // Helper: Validate candidate IMEI entries for a row against data.serialNumbers AND other bill rows
+  const validateCandidateSerialsForRow = (lineIdx: number, candidateEntries: SerialImeiEntry[]) => {
+    const otherRowRecords: SerialNumberRecord[] = items.flatMap((row, rIdx) =>
+      rIdx === lineIdx
+        ? []
+        : (row.serialEntries || []).map((se, sIdx) => ({
+            id: se.id || `tmp_row_${rIdx}_${sIdx}`,
+            itemId: row.itemId,
+            itemName: row.itemName || `Row #${rIdx + 1}`,
+            imei1: se.imei1,
+            imei2: se.imei2,
+            serialNumber: se.serialNumber,
+            status: 'IN_STOCK' as const,
+            sourceType: 'PURCHASE_BILL' as const,
+          }))
+    );
+    return validateSerialEntriesNoDuplicates(
+      candidateEntries,
+      [...(data.serialNumbers || []), ...otherRowRecords],
+      { ignorePurchaseBillId: editingBill?.id }
+    );
+  };
+
+  const openSerialModalForRow = (idx: number) => {
+    setSerialModalIdx(idx);
+    setSrImei1('');
+    setSrImei2('');
+    setSrBulkText('');
+    setSrShowBulk(false);
+    setSrError(null);
+    setTimeout(() => srImei1Ref.current?.focus(), 40);
+  };
+
+  const handleAddSerialToRow = () => {
+    if (serialModalIdx === null) return;
+    const row = items[serialModalIdx];
+    if (!row) return;
+    const clean1 = normalizeSerialToken(srImei1);
+    const clean2 = normalizeSerialToken(srImei2);
+    if (!clean1) {
+      setSrError(isHindi ? 'कृपया IMEI-1 या सीरियल नंबर स्कैन/दर्ज करें।' : 'Please enter or scan IMEI-1 / Serial Number.');
+      return;
+    }
+    const existing = row.serialEntries || [];
+    const candidate: SerialImeiEntry = {
+      id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      imei1: clean1,
+      imei2: clean2 || undefined,
+      warrantyMonths: row.warrantyMonths,
+    };
+    const nextEntries = [...existing, candidate];
+    const check = validateCandidateSerialsForRow(serialModalIdx, nextEntries);
+    if (!check.ok) {
+      setSrError(
+        check.reason === 'WITHIN_BATCH'
+          ? (isHindi ? `डुप्लीकेट IMEI/सीरियल: ${check.duplicateToken} इस आइटम में पहले से जुड़ा है।` : `Duplicate IMEI/Serial: ${check.duplicateToken} is already entered for this item.`)
+          : (isHindi
+              ? `डुप्लीकेट IMEI/सीरियल: ${check.duplicateToken} पहले से "${check.existingRecord?.itemName || 'रिकॉर्ड'}" में मौजूद है।`
+              : `Duplicate IMEI/Serial: ${check.duplicateToken} already exists on "${check.existingRecord?.itemName || 'inventory'}".`)
+      );
+      return;
+    }
+    setSrError(null);
+    updateItemRow(serialModalIdx, 'serialEntries', nextEntries);
+    setSrImei1('');
+    setSrImei2('');
+    setTimeout(() => srImei1Ref.current?.focus(), 20);
+  };
+
+  const handleBulkPasteSerialsToRow = () => {
+    if (serialModalIdx === null) return;
+    const row = items[serialModalIdx];
+    if (!row) return;
+    const lines = srBulkText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      setSrError(isHindi ? 'कम से कम एक IMEI/सीरियल पेस्ट करें।' : 'Paste at least one IMEI/Serial line.');
+      return;
+    }
+    const parsed: SerialImeiEntry[] = [];
+    for (const line of lines) {
+      const parts = line.split(/[,\t;|/]+/).map((p) => normalizeSerialToken(p)).filter(Boolean);
+      if (parts.length === 0) continue;
+      parsed.push({
+        id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        imei1: parts[0],
+        imei2: parts[1] || undefined,
+        serialNumber: parts[2] || undefined,
+        warrantyMonths: row.warrantyMonths,
+      });
+    }
+    const nextEntries = [...(row.serialEntries || []), ...parsed];
+    const check = validateCandidateSerialsForRow(serialModalIdx, nextEntries);
+    if (!check.ok) {
+      setSrError(
+        check.reason === 'WITHIN_BATCH'
+          ? (isHindi ? `डुप्लीकेट IMEI/सीरियल: ${check.duplicateToken}` : `Duplicate IMEI/Serial detected: ${check.duplicateToken}`)
+          : (isHindi
+              ? `IMEI/सीरियल ${check.duplicateToken} पहले से "${check.existingRecord?.itemName || 'इन्वेंटरी'}" में मौजूद है।`
+              : `IMEI/Serial ${check.duplicateToken} already exists on "${check.existingRecord?.itemName || 'inventory'}".`)
+      );
+      return;
+    }
+    setSrError(null);
+    updateItemRow(serialModalIdx, 'serialEntries', nextEntries);
+    setSrBulkText('');
+    setSrShowBulk(false);
   };
 
   // Grand Totals (strict 2-decimal double entry balance)
@@ -371,6 +500,38 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
       return;
     }
 
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      const master = data.items.find(m => m.id === it.itemId);
+      const entries = it.serialEntries || [];
+      if (entries.length > 0) {
+        const dup = validateCandidateSerialsForRow(idx, entries);
+        if (!dup.ok) {
+          setValidationError(
+            dup.reason === 'WITHIN_BATCH'
+              ? `Duplicate IMEI/Serial "${dup.duplicateToken}" on "${it.itemName}".`
+              : `IMEI/Serial "${dup.duplicateToken}" already exists in inventory (${dup.existingRecord?.itemName || ''}).`
+          );
+          return;
+        }
+        if (Math.abs(entries.length - Number(it.quantity)) > 0.0001) {
+          setValidationError(
+            isHindi
+              ? `"${it.itemName}" के लिए दर्ज IMEI की संख्या (${entries.length}) और खरीदी गई मात्रा (${it.quantity}) बराबर होनी चाहिए।`
+              : `IMEI count (${entries.length}) for "${it.itemName}" must match purchased quantity (${it.quantity}).`
+          );
+          return;
+        }
+      } else if (master?.trackSerialImei && !accountsOnly) {
+        setValidationError(
+          isHindi
+            ? `"${it.itemName}" पर IMEI/सीरियल ट्रैकिंग सक्रिय है — कृपया सभी ${it.quantity} यूनिट्स के IMEI/सीरियल दर्ज करें।`
+            : `"${it.itemName}" requires IMEI / Serial entry for all ${it.quantity} purchased unit(s).`
+        );
+        return;
+      }
+    }
+
     let computedStatus = status;
     if (amountPaid >= grandTotal && grandTotal > 0) {
       computedStatus = 'PAID';
@@ -380,14 +541,20 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
       computedStatus = 'UNPAID';
     }
 
-    const sanitizedItems = items.map(it => ({
-      ...it,
-      taxRate: gstActive ? (Number(it.taxRate) || 0) : 0,
-      taxAmount: gstActive ? (Number(it.taxAmount) || 0) : 0,
-      cessPercent: showCess ? it.cessPercent : undefined,
-      cessAmount: showCess ? it.cessAmount : undefined,
-      godownId: it.godownId || godownId,
-    }));
+    const sanitizedItems = items.map(it => {
+      const master = data.items.find(m => m.id === it.itemId);
+      return {
+        ...it,
+        taxRate: gstActive ? (Number(it.taxRate) || 0) : 0,
+        taxAmount: gstActive ? (Number(it.taxAmount) || 0) : 0,
+        cessPercent: showCess ? it.cessPercent : undefined,
+        cessAmount: showCess ? it.cessAmount : undefined,
+        godownId: it.godownId || godownId,
+        brand: it.brand ?? master?.brand,
+        modelVariant: it.modelVariant ?? master?.modelVariant,
+        warrantyMonths: it.warrantyMonths ?? master?.warrantyMonths,
+      };
+    });
 
     const finalPaymentMode = amountPaid > 0
       ? (paymentMode && paymentMode !== 'CREDIT' ? paymentMode : 'CASH')
@@ -701,7 +868,7 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
                 <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
                   {items.map((item, idx) => (
                     <tr key={item.id || idx} className="hover:bg-[var(--hover-surface)] transition">
-                      <td className="p-2 min-w-[200px]">
+                      <td className="p-2 min-w-[200px] space-y-1.5">
                         {accountsOnly ? (
                           <input
                             type="text"
@@ -711,18 +878,57 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
                             className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-2 text-xs font-medium focus:border-amber-500 focus:outline-none"
                           />
                         ) : (
-                          <SearchableItemSelect
-                            items={data.items}
-                            selectedItemId={item.itemId}
-                            selectedItemName={item.itemName}
-                            onSelectItem={(selectedMaster) => {
-                              updateItemRow(idx, 'itemId', selectedMaster.id);
-                            }}
-                            currency={currency}
-                            priceType="purchase"
-                            isHindi={isHindi}
-                            onAddNewItem={() => setShowQuickItemModal(true)}
-                          />
+                          <>
+                            <SearchableItemSelect
+                              items={data.items}
+                              selectedItemId={item.itemId}
+                              selectedItemName={item.itemName}
+                              onSelectItem={(selectedMaster) => {
+                                updateItemRow(idx, 'itemId', selectedMaster.id);
+                              }}
+                              currency={currency}
+                              priceType="purchase"
+                              isHindi={isHindi}
+                              onAddNewItem={() => setShowQuickItemModal(true)}
+                            />
+                            {(() => {
+                              const master = data.items.find(m => m.id === item.itemId);
+                              const showSerialBtn = Boolean(
+                                item.itemId &&
+                                  (serialImeiActive || master?.trackSerialImei || (item.serialEntries && item.serialEntries.length > 0))
+                              );
+                              if (!showSerialBtn) return null;
+                              const enteredCount = item.serialEntries?.length || 0;
+                              const targetQty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+                              const isComplete = enteredCount > 0 && enteredCount === targetQty;
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openSerialModalForRow(idx)}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                      isComplete
+                                        ? 'hv-pill-emerald'
+                                        : enteredCount > 0
+                                        ? 'hv-pill-amber'
+                                        : 'bg-violet-600/15 hover:bg-violet-600/25 border-violet-500/40 text-violet-500'
+                                    }`}
+                                  >
+                                    <Smartphone className="w-3 h-3" />
+                                    <span>
+                                      {isHindi ? 'IMEI / सीरियल' : 'IMEI / Serials'} ({enteredCount}/{targetQty})
+                                    </span>
+                                  </button>
+                                  {(item.warrantyMonths ?? master?.warrantyMonths) ? (
+                                    <span className="text-[10px] font-bold text-emerald-500 flex items-center gap-0.5">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      {item.warrantyMonths ?? master?.warrantyMonths}M Warranty
+                                    </span>
+                                  ) : null}
+                                </div>
+                              );
+                            })()}
+                          </>
                         )}
                       </td>
                       {gstActive && (
@@ -1072,6 +1278,192 @@ export const PurchaseBillModal: React.FC<PurchaseBillModalProps> = ({
             onClose={() => setShowQuickItemModal(false)}
           />
         )}
+
+        {/* Bulk IMEI / Serial Number Entry Modal */}
+        {serialModalIdx !== null && items[serialModalIdx] && (() => {
+          const activeRow = items[serialModalIdx];
+          const entries = activeRow.serialEntries || [];
+          const targetQty = Math.max(0, Math.floor(Number(activeRow.quantity) || 0));
+          return (
+            <div className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+              <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+                <div className="hv-elevated px-5 py-3.5 border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-500 flex items-center justify-center">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                        {isHindi ? 'परचेज IMEI / सीरियल नंबर एंट्री' : 'Bulk IMEI / Serial Number Entry'}
+                      </h4>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {activeRow.itemName} • {isHindi ? 'मात्रा:' : 'Qty:'} <span className="font-mono font-bold">{targetQty}</span> • {isHindi ? 'दर्ज:' : 'Entered:'}{' '}
+                        <span className={`font-mono font-black ${entries.length === targetQty ? 'text-emerald-500' : 'text-amber-500'}`}>
+                          {entries.length} / {targetQty}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSerialModalIdx(null)}
+                    className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-4 space-y-3 overflow-y-auto text-xs flex-1 min-h-0">
+                  {srError && (
+                    <div className="hv-pill-rose border px-3 py-2 rounded-xl font-bold flex items-center justify-between gap-2">
+                      <span>{srError}</span>
+                      <button type="button" onClick={() => setSrError(null)} className="cursor-pointer">✕</button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi ? 'बारकोड स्कैनर से IMEI-1 स्कैन करें और Enter दबाएं' : 'Scan IMEI-1 / Serial with barcode scanner & press Enter'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {entries.length > 0 && entries.length !== targetQty && (
+                        <button
+                          type="button"
+                          onClick={() => updateItemRow(serialModalIdx, 'quantity', entries.length)}
+                          className="hv-pill-indigo border px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer"
+                        >
+                          {isHindi ? `मात्रा = ${entries.length} सेट करें` : `Sync Bill Qty to ${entries.length}`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSrShowBulk((v) => !v)}
+                        className="text-indigo-500 font-bold hover:underline cursor-pointer text-[11px]"
+                      >
+                        {srShowBulk
+                          ? (isHindi ? 'सिंगल स्कैन मोड' : 'Back to Scanner Input')
+                          : (isHindi ? '+ बल्क पेस्ट (कई IMEI)' : '+ Bulk Paste List')}
+                      </button>
+                    </div>
+                  </div>
+
+                  {srShowBulk ? (
+                    <div className="space-y-2 hv-elevated p-3 rounded-xl border border-[var(--border-primary)]">
+                      <textarea
+                        rows={4}
+                        value={srBulkText}
+                        onChange={(e) => setSrBulkText(e.target.value)}
+                        placeholder={'Paste one unit per line (IMEI1 or IMEI1, IMEI2):\n356789012345671, 356789012345672\n356789012345681'}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono text-xs"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleBulkPasteSerialsToRow}
+                          className="bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold px-4 py-2 rounded-xl cursor-pointer"
+                        >
+                          {isHindi ? 'सभी IMEI जोड़ें' : 'Add Parsed IMEIs'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 hv-elevated p-3 rounded-xl border border-[var(--border-primary)]">
+                      <div className="sm:col-span-5 relative">
+                        <ScanBarcode className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-violet-500" />
+                        <input
+                          ref={srImei1Ref}
+                          type="text"
+                          value={srImei1}
+                          onChange={(e) => setSrImei1(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddSerialToRow();
+                            }
+                          }}
+                          placeholder="IMEI-1 / Serial *"
+                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-2.5 py-2 font-mono font-bold"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={srImei2}
+                        onChange={(e) => setSrImei2(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddSerialToRow();
+                          }
+                        }}
+                        placeholder="IMEI-2 (Optional)"
+                        className="sm:col-span-5 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-2 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddSerialToRow}
+                        className="sm:col-span-2 bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold rounded-lg px-3 py-2 cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="border border-[var(--border-primary)] rounded-xl overflow-hidden">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="hv-elevated text-[10px] uppercase text-[var(--text-muted)] border-b border-[var(--border-primary)]">
+                        <tr>
+                          <th className="p-2 w-10 text-center">#</th>
+                          <th className="p-2">IMEI-1 / Serial</th>
+                          <th className="p-2">IMEI-2</th>
+                          <th className="p-2 w-12 text-center">Del</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)]">
+                        {entries.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="py-6 text-center text-[var(--text-muted)]">
+                              {isHindi ? 'अभी तक कोई IMEI/सीरियल दर्ज नहीं हुआ है।' : 'No IMEI / Serial numbers added yet.'}
+                            </td>
+                          </tr>
+                        ) : (
+                          entries.map((entry, eIdx) => (
+                            <tr key={entry.id || eIdx} className="hover:bg-[var(--hover-surface)]">
+                              <td className="p-2 text-center font-mono text-[var(--text-muted)]">{eIdx + 1}</td>
+                              <td className="p-2 font-mono font-bold text-[var(--text-primary)]">{entry.imei1}</td>
+                              <td className="p-2 font-mono text-cyan-500">{entry.imei2 || '—'}</td>
+                              <td className="p-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const filtered = entries.filter((_, k) => k !== eIdx);
+                                    updateItemRow(serialModalIdx, 'serialEntries', filtered);
+                                  }}
+                                  className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="px-5 py-3 hv-elevated border-t border-[var(--border-primary)] flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSerialModalIdx(null)}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs cursor-pointer"
+                  >
+                    {isHindi ? 'पूर्ण (Done)' : 'Done'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

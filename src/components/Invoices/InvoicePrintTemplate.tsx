@@ -268,6 +268,22 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                 <tr key={item.id}>
                   <td className="py-1 pr-1 font-medium text-slate-900">
                     <div>{item.itemName}</div>
+                    {(item.brand || item.modelVariant) && (
+                      <div className="text-[8.5px] text-slate-600">
+                        {[item.brand, item.modelVariant].filter(Boolean).join(' • ')}
+                      </div>
+                    )}
+                    {item.serialEntries && item.serialEntries.length > 0 && (
+                      <div className="text-[8.5px] font-mono text-slate-800 leading-tight mt-0.5">
+                        IMEI/SN: {item.serialEntries.map(se => se.imei2 ? `${se.imei1}/${se.imei2}` : se.imei1).join(', ')}
+                      </div>
+                    )}
+                    {((item.warrantyMonths && item.warrantyMonths > 0) || item.warrantyExpiryDate) && (
+                      <div className="text-[8.5px] font-semibold text-slate-700 leading-tight">
+                        Warranty: {item.warrantyMonths ? `${item.warrantyMonths}M` : ''}
+                        {item.warrantyExpiryDate ? ` (Till ${item.warrantyExpiryDate})` : ''}
+                      </div>
+                    )}
                     {(item.packSize || item.batchNumber || item.mfgDate || item.expiryDate || item.mrp) && (
                       <div className="text-[8.5px] font-mono text-slate-600">
                         {[
@@ -797,9 +813,28 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
                             </span>
                           )}
                         </div>
+                        {(item.brand || item.modelVariant) && (
+                          <div className="text-[10px] text-slate-600 font-medium mt-0.5 leading-snug">
+                            {[item.brand, item.modelVariant].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
                         {item.saltComposition && (
                           <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
                             {item.saltComposition}
+                          </div>
+                        )}
+                        {item.serialEntries && item.serialEntries.length > 0 && (
+                          <div className="mt-1 text-[10px] font-mono text-slate-800 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 leading-snug">
+                            <span className="font-bold">IMEI / S.No:</span>{' '}
+                            {item.serialEntries
+                              .map((se) => (se.imei2 ? `${se.imei1} (IMEI2: ${se.imei2})` : se.imei1))
+                              .join(', ')}
+                          </div>
+                        )}
+                        {((item.warrantyMonths && item.warrantyMonths > 0) || item.warrantyExpiryDate) && (
+                          <div className="text-[10px] font-semibold text-emerald-800 mt-0.5 leading-snug">
+                            Warranty: {item.warrantyMonths ? `${item.warrantyMonths} Months` : 'Covered'}
+                            {item.warrantyExpiryDate ? ` • Valid till ${item.warrantyExpiryDate}` : ''}
                           </div>
                         )}
                         {item.description && (

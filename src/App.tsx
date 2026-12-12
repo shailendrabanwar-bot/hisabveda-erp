@@ -18,6 +18,10 @@ import {
   computeBatchStatus,
 } from './utils/inventoryBatches';
 import {
+  applyPurchaseBillSerialChanges,
+  applySalesInvoiceSerialChanges,
+} from './utils/serialImei';
+import {
   loadAppData,
   saveAppData,
   logAuditAction,
@@ -2447,6 +2451,15 @@ export default function App() {
           nextInvoice: inv,
         });
 
+    const updatedSerialNumbers = currentConfig.accountingWithoutInventory
+      ? (data.serialNumbers || [])
+      : applySalesInvoiceSerialChanges({
+          serialNumbers: data.serialNumbers || [],
+          items: stockBatchResult.items,
+          previousInvoice: oldInv,
+          nextInvoice: inv,
+        });
+
     const updatedData = logAuditAction(
       {
         ...data,
@@ -2454,6 +2467,7 @@ export default function App() {
         invoices: updatedInvoices,
         items: stockBatchResult.items,
         itemBatches: stockBatchResult.itemBatches,
+        serialNumbers: updatedSerialNumbers,
       },
       isExisting ? 'Sales Invoice Updated' : (options?.fromPos ? 'POS Bill Completed' : 'Sales Invoice Created'),
       `Invoice ${inv.invoiceNumber} ${isExisting ? 'updated' : 'created'} for ${inv.partyName} (Total: ${inv.grandTotal}) by ${activeUser.name} [${currentConfig.accountingWithoutInventory ? 'Accounts-Only Mode' : 'Stock & Batch Adjusted'}]`
@@ -2527,6 +2541,7 @@ export default function App() {
       let normalizedBill: PurchaseInvoice = bill;
       let updatedItems = prev.items;
       let updatedBatches = prev.itemBatches || [];
+      let updatedSerials = prev.serialNumbers || [];
 
       if (!currentConfig.accountingWithoutInventory) {
         // 1. Ensure/Auto-Create ItemMaster records first with normalized itemIds (0 initial stock for newly created items so applyPurchaseBillStockAndBatchChanges adds qty once)
@@ -2552,6 +2567,10 @@ export default function App() {
               taxRate: line.taxRate !== undefined ? line.taxRate : existing.taxRate,
               gstRate: line.taxRate !== undefined ? line.taxRate : existing.gstRate,
               trackBatchExpiry: existing.trackBatchExpiry || Boolean(line.batchNumber || line.expiryDate),
+              brand: line.brand || existing.brand,
+              modelVariant: line.modelVariant || existing.modelVariant,
+              warrantyMonths: line.warrantyMonths !== undefined ? line.warrantyMonths : existing.warrantyMonths,
+              trackSerialImei: existing.trackSerialImei || Boolean(line.serialEntries && line.serialEntries.length > 0),
               ...(rateChanged
                 ? {
                     closingStockValue: undefined,
@@ -2585,6 +2604,10 @@ export default function App() {
               defaultGodownId: destGodownId,
               godownStocks: { [destGodownId]: 0 },
               trackBatchExpiry: Boolean(line.batchNumber || line.expiryDate),
+              brand: line.brand,
+              modelVariant: line.modelVariant,
+              warrantyMonths: line.warrantyMonths,
+              trackSerialImei: Boolean(line.serialEntries && line.serialEntries.length > 0),
             };
             catalogItems.push(newItem);
             return { ...line, itemId: newItemId, godownId: line.godownId || destGodownId };
@@ -2606,6 +2629,13 @@ export default function App() {
         });
         updatedItems = stockBatchRes.items;
         updatedBatches = stockBatchRes.itemBatches;
+        updatedSerials = applyPurchaseBillSerialChanges({
+          serialNumbers: prev.serialNumbers || [],
+          items: updatedItems,
+          godowns: godownsList,
+          previousBill: oldBill,
+          nextBill: normalizedBill,
+        });
       }
 
       updatedBills = isExisting
@@ -2647,6 +2677,7 @@ export default function App() {
           purchaseInvoices: updatedBills,
           items: updatedItems,
           itemBatches: updatedBatches,
+          serialNumbers: updatedSerials,
           parties: updatedParties
         },
         isExisting ? 'Purchase Bill Updated' : 'Purchase Bill Recorded',
@@ -2725,6 +2756,7 @@ export default function App() {
         payrolls: data.payrolls || [],
         godowns: data.godowns || [],
         itemBatches: data.itemBatches || [],
+        serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
       }
     };
@@ -2751,6 +2783,7 @@ export default function App() {
       payrolls: targetStore.payrolls || [],
       godowns: targetStore.godowns,
       itemBatches: targetStore.itemBatches || [],
+      serialNumbers: targetStore.serialNumbers || [],
       stockTransfers: targetStore.stockTransfers || [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
@@ -2771,6 +2804,7 @@ export default function App() {
       payrolls: [],
       godowns: undefined,
       itemBatches: [],
+      serialNumbers: [],
       stockTransfers: [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
@@ -2832,6 +2866,7 @@ export default function App() {
         payrolls: data.payrolls || [],
         godowns: data.godowns || [],
         itemBatches: data.itemBatches || [],
+        serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
       }
     };
@@ -2886,6 +2921,7 @@ export default function App() {
       payrolls: [], // BLANK PAYROLLS
       godowns: undefined,
       itemBatches: [],
+      serialNumbers: [],
       stockTransfers: [],
       companiesList: updatedList,
       companiesStores: {
@@ -2905,6 +2941,7 @@ export default function App() {
           payrolls: [],
           godowns: [],
           itemBatches: [],
+          serialNumbers: [],
           stockTransfers: [],
         }
       }
@@ -2980,6 +3017,7 @@ export default function App() {
           payrolls: nextStore?.payrolls || [],
           godowns: nextStore?.godowns,
           itemBatches: nextStore?.itemBatches || [],
+          serialNumbers: nextStore?.serialNumbers || [],
           stockTransfers: nextStore?.stockTransfers || [],
           companiesList: updatedList,
           companiesStores: stores
@@ -3034,6 +3072,7 @@ export default function App() {
         payrolls: data.payrolls || [],
         godowns: data.godowns || [],
         itemBatches: data.itemBatches || [],
+        serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
       }
     };
@@ -3051,6 +3090,7 @@ export default function App() {
       items: data.items, // Keep stock items
       godowns: data.godowns,
       itemBatches: data.itemBatches || [],
+      serialNumbers: data.serialNumbers || [],
       stockTransfers: data.stockTransfers || [],
       employees: data.employees || [], // Keep employees
       invoices: [], // Reset vouchers for new FY
@@ -3079,6 +3119,7 @@ export default function App() {
           payrolls: [],
           godowns: data.godowns || [],
           itemBatches: data.itemBatches || [],
+          serialNumbers: data.serialNumbers || [],
           stockTransfers: data.stockTransfers || [],
         }
       }
@@ -3234,8 +3275,21 @@ export default function App() {
         nextInvoice: null,
       });
 
+      const updatedSerials = applySalesInvoiceSerialChanges({
+        serialNumbers: prev.serialNumbers || [],
+        items: res.items,
+        previousInvoice: inv || null,
+        nextInvoice: null,
+      });
+
       const updatedData = logAuditAction(
-        { ...prev, invoices: updatedInvoices, items: res.items, itemBatches: res.itemBatches },
+        {
+          ...prev,
+          invoices: updatedInvoices,
+          items: res.items,
+          itemBatches: res.itemBatches,
+          serialNumbers: updatedSerials,
+        },
         'Sales Invoice Deleted',
         `Deleted invoice ${inv?.invoiceNumber || invId} for ${inv?.partyName || 'Unknown Party'} [Stock & Batch Restored]`
       );
@@ -3264,6 +3318,7 @@ export default function App() {
 
       let curItems = prev.items;
       let curBatches = prev.itemBatches || [];
+      let curSerials = prev.serialNumbers || [];
       deletedInvoices.forEach(inv => {
         const res = applySalesInvoiceStockAndBatchChanges({
           items: curItems,
@@ -3274,10 +3329,22 @@ export default function App() {
         });
         curItems = res.items;
         curBatches = res.itemBatches;
+        curSerials = applySalesInvoiceSerialChanges({
+          serialNumbers: curSerials,
+          items: curItems,
+          previousInvoice: inv,
+          nextInvoice: null,
+        });
       });
 
       const updatedData = logAuditAction(
-        { ...prev, invoices: updatedInvoices, items: curItems, itemBatches: curBatches },
+        {
+          ...prev,
+          invoices: updatedInvoices,
+          items: curItems,
+          itemBatches: curBatches,
+          serialNumbers: curSerials,
+        },
         'Sales Invoices Deleted',
         `Deleted ${invIds.length} sales invoices in bulk [Stock & Batch Restored]`
       );
@@ -3572,8 +3639,16 @@ export default function App() {
         nextBill: null,
       });
 
+      const nextSerials = applyPurchaseBillSerialChanges({
+        serialNumbers: prev.serialNumbers || [],
+        items: res.items,
+        godowns: prev.godowns,
+        previousBill: bill || null,
+        nextBill: null,
+      });
+
       const updatedData = logAuditAction(
-        { ...prev, purchaseInvoices: updatedBills, items: res.items, itemBatches: res.itemBatches },
+        { ...prev, purchaseInvoices: updatedBills, items: res.items, itemBatches: res.itemBatches, serialNumbers: nextSerials },
         'Purchase Bill Deleted',
         `Deleted purchase bill ${bill?.billNumber || billId} [Stock & Batch Deducted: ${bill?.items?.length || 0} items]`
       );
@@ -3601,6 +3676,7 @@ export default function App() {
 
       let curItems = prev.items;
       let curBatches = prev.itemBatches || [];
+      let curSerials = prev.serialNumbers || [];
       deletedBills.forEach(bill => {
         const res = applyPurchaseBillStockAndBatchChanges({
           items: curItems,
@@ -3611,10 +3687,17 @@ export default function App() {
         });
         curItems = res.items;
         curBatches = res.itemBatches;
+        curSerials = applyPurchaseBillSerialChanges({
+          serialNumbers: curSerials,
+          items: curItems,
+          godowns: prev.godowns,
+          previousBill: bill,
+          nextBill: null,
+        });
       });
 
       const updatedData = logAuditAction(
-        { ...prev, purchaseInvoices: updatedBills, items: curItems, itemBatches: curBatches },
+        { ...prev, purchaseInvoices: updatedBills, items: curItems, itemBatches: curBatches, serialNumbers: curSerials },
         'Purchase Bills Deleted',
         `Deleted ${billIds.length} purchase bills in bulk [Stock Deducted]`
       );

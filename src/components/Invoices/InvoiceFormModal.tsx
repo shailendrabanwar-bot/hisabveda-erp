@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse } from 'lucide-react';
-import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus } from '../../types';
+import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check } from 'lucide-react';
+import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -20,6 +20,13 @@ import {
   getItemStockInGodown,
   getExpiryStatus,
 } from '../../utils/inventoryBatches';
+import {
+  getAvailableSerialsForItem,
+  findSerialRecordByCode,
+  extractSerialTokens,
+  computeWarrantyExpiryDate,
+  normalizeSerialToken,
+} from '../../utils/serialImei';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
@@ -107,6 +114,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     appConfig.industryPreset === 'MEDICAL_PHARMACY' ||
     Boolean(editingInvoice?.patientName || editingInvoice?.doctorName || editingInvoice?.patientAgeGender);
   const batchGodownActive = taxProfile.batchGodownEnabled || Boolean(appConfig.maintainBatches) || Boolean(appConfig.enableBatchExpiry) || isMedicalMode;
+  const serialImeiActive = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
+  const editingInvoiceSerialIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    (editingInvoice?.items || []).forEach((it) => {
+      (it.serialEntries || []).forEach((se) => {
+        if (se.id) ids.add(se.id);
+      });
+    });
+    return ids;
+  }, [editingInvoice]);
+
+  // In-Stock IMEI Picker Modal states
+  const [serialPickerLineId, setSerialPickerLineId] = useState<string | null>(null);
+  const [serialPickerSearch, setSerialPickerSearch] = useState('');
+  const [serialPickerError, setSerialPickerError] = useState<string | null>(null);
+  const [serialPickerSelection, setSerialPickerSelection] = useState<SerialImeiEntry[]>([]);
+
   const showCessCol = taxProfile.isRegularGst && taxProfile.cessEnabled && !forceZeroTaxByCompany && invoiceType !== 'NIL_RATED' && invoiceType !== 'EXEMPT';
   const cashLedgers = getCashLedgers(data);
   const bankLedgers = getBankLedgers(data);
@@ -342,6 +366,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         drugScheduleTag: master.drugScheduleTag,
         billingMode: 'PACK',
         stockDeductionQty: Number(qty) || 0,
+        brand: master.brand,
+        modelVariant: master.modelVariant,
+        warrantyMonths: master.warrantyMonths,
+        warrantyExpiryDate: computeWarrantyExpiryDate(date, master.warrantyMonths),
+        serialEntries: [],
       };
     }));
   };
@@ -613,17 +642,69 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       return;
     }
 
+    // Ensure no duplicate IMEI / Serial selected across rows on this invoice
+    const usedTokensOnInvoice = new Set<string>();
+    for (const it of items) {
+      for (const se of it.serialEntries || []) {
+        for (const tok of extractSerialTokens(se)) {
+          if (usedTokensOnInvoice.has(tok)) {
+            setValidationError(
+              isHindi
+                ? `डुप्लीकेट IMEI/सीरियल: ${tok} इस इनवॉइस में एक से अधिक बार चुना गया है।`
+                : `Duplicate IMEI / Serial "${tok}" is selected more than once on this invoice.`
+            );
+            return;
+          }
+          usedTokensOnInvoice.add(tok);
+        }
+      }
+    }
+
     const baseSanitized = isZeroTaxInvoice
       ? items.map(it => {
           const lineSub = (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100);
-          return { ...it, godownId: it.godownId || godownId, taxRate: 0, taxAmount: 0, cessPercent: 0, cessAmount: 0, totalAmount: Math.round(lineSub * 100) / 100 };
+          const master = data.items.find(m => m.id === it.itemId);
+          const wMonths = it.warrantyMonths ?? master?.warrantyMonths;
+          const wExp = computeWarrantyExpiryDate(date, wMonths);
+          return {
+            ...it,
+            godownId: it.godownId || godownId,
+            taxRate: 0,
+            taxAmount: 0,
+            cessPercent: 0,
+            cessAmount: 0,
+            totalAmount: Math.round(lineSub * 100) / 100,
+            brand: it.brand ?? master?.brand,
+            modelVariant: it.modelVariant ?? master?.modelVariant,
+            warrantyMonths: wMonths,
+            warrantyExpiryDate: wExp,
+            serialEntries: (it.serialEntries || []).map(se => ({
+              ...se,
+              warrantyMonths: se.warrantyMonths ?? wMonths,
+              warrantyExpiryDate: computeWarrantyExpiryDate(date, se.warrantyMonths ?? wMonths),
+            })),
+          };
         })
-      : items.map(it => ({
-          ...it,
-          godownId: it.godownId || godownId,
-          cessPercent: showCessCol ? (Number(it.cessPercent) || 0) : 0,
-          cessAmount: showCessCol ? (Number(it.cessAmount) || 0) : 0,
-        }));
+      : items.map(it => {
+          const master = data.items.find(m => m.id === it.itemId);
+          const wMonths = it.warrantyMonths ?? master?.warrantyMonths;
+          const wExp = computeWarrantyExpiryDate(date, wMonths);
+          return {
+            ...it,
+            godownId: it.godownId || godownId,
+            cessPercent: showCessCol ? (Number(it.cessPercent) || 0) : 0,
+            cessAmount: showCessCol ? (Number(it.cessAmount) || 0) : 0,
+            brand: it.brand ?? master?.brand,
+            modelVariant: it.modelVariant ?? master?.modelVariant,
+            warrantyMonths: wMonths,
+            warrantyExpiryDate: wExp,
+            serialEntries: (it.serialEntries || []).map(se => ({
+              ...se,
+              warrantyMonths: se.warrantyMonths ?? wMonths,
+              warrantyExpiryDate: computeWarrantyExpiryDate(date, se.warrantyMonths ?? wMonths),
+            })),
+          };
+        });
 
     const finalPaymentMode = amountPaid > 0
       ? (paymentMode && paymentMode !== 'CREDIT' ? paymentMode : 'CASH')
@@ -1412,6 +1493,59 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                                 </div>
                               );
                             })()}
+                            {(() => {
+                              const master = data.items.find(m => m.id === line.itemId);
+                              const availSerials = line.itemId
+                                ? getAvailableSerialsForItem(data.serialNumbers, line.itemId, undefined, { includeIds: editingInvoiceSerialIds })
+                                : [];
+                              const selectedSerials = line.serialEntries || [];
+                              const shouldShowImeiBox = Boolean(
+                                line.itemId &&
+                                  (serialImeiActive || master?.trackSerialImei || availSerials.length > 0 || selectedSerials.length > 0)
+                              );
+                              if (!shouldShowImeiBox) return null;
+                              const effWarranty = line.warrantyMonths ?? master?.warrantyMonths ?? 0;
+                              return (
+                                <div className="space-y-1 pt-0.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSerialPickerLineId(line.id);
+                                        setSerialPickerSearch('');
+                                        setSerialPickerError(null);
+                                        setSerialPickerSelection(line.serialEntries || []);
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                        selectedSerials.length > 0
+                                          ? 'hv-pill-emerald'
+                                          : 'bg-violet-600/15 hover:bg-violet-600/25 border-violet-500/40 text-violet-500'
+                                      }`}
+                                    >
+                                      <Smartphone className="w-3 h-3" />
+                                      <span>
+                                        {isHindi ? 'IMEI / सीरियल चुनें' : 'Select IMEI / Serial'} ({selectedSerials.length}/{availSerials.length} avail)
+                                      </span>
+                                    </button>
+                                    {effWarranty > 0 && (
+                                      <span className="text-[10px] font-bold text-emerald-500 flex items-center gap-0.5">
+                                        <ShieldCheck className="w-3 h-3" />
+                                        {effWarranty}M Warranty
+                                      </span>
+                                    )}
+                                  </div>
+                                  {selectedSerials.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {selectedSerials.map((se, sIdx) => (
+                                        <span key={se.id || sIdx} className="font-mono text-[10px] hv-pill-slate border px-1.5 py-0.5 rounded">
+                                          {se.imei1}{se.imei2 ? ` / ${se.imei2}` : ''}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </>
                         )}
                         <input
@@ -1880,6 +2014,263 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             onClose={() => setShowQuickItemModal(false)}
           />
         )}
+
+        {/* In-Stock IMEI / Serial Picker Modal */}
+        {serialPickerLineId && (() => {
+          const activeLine = items.find(l => l.id === serialPickerLineId);
+          if (!activeLine) return null;
+          const master = data.items.find(m => m.id === activeLine.itemId);
+          const otherLineUsedTokens = new Set<string>();
+          items.forEach(l => {
+            if (l.id === activeLine.id) return;
+            (l.serialEntries || []).forEach(se => {
+              extractSerialTokens(se).forEach(t => otherLineUsedTokens.add(t));
+            });
+          });
+          const availSerials = getAvailableSerialsForItem(data.serialNumbers, activeLine.itemId, undefined, {
+            includeIds: editingInvoiceSerialIds,
+          }).filter(s => !extractSerialTokens(s).some(t => otherLineUsedTokens.has(t)));
+
+          const q = serialPickerSearch.trim().toLowerCase();
+          const qNorm = normalizeSerialToken(serialPickerSearch);
+          const visibleSerials = q
+            ? availSerials.filter(s =>
+                extractSerialTokens(s).some(t => t.includes(qNorm)) ||
+                (s.godownName || '').toLowerCase().includes(q) ||
+                (s.purchaseBillNumber || '').toLowerCase().includes(q)
+              )
+            : availSerials;
+
+          const selectedSet = new Set(serialPickerSelection.flatMap(se => extractSerialTokens(se)));
+          const toggleSerial = (rec: typeof availSerials[number]) => {
+            const exists = serialPickerSelection.some(
+              se => (se.id && se.id === rec.id) || extractSerialTokens(se).some(t => extractSerialTokens(rec).includes(t))
+            );
+            if (exists) {
+              setSerialPickerSelection(prev =>
+                prev.filter(
+                  se => !(se.id && se.id === rec.id) && !extractSerialTokens(se).some(t => extractSerialTokens(rec).includes(t))
+                )
+              );
+            } else {
+              const wMonths = rec.warrantyMonths ?? activeLine.warrantyMonths ?? master?.warrantyMonths;
+              setSerialPickerSelection(prev => [
+                ...prev,
+                {
+                  id: rec.id,
+                  imei1: rec.imei1,
+                  imei2: rec.imei2,
+                  serialNumber: rec.serialNumber,
+                  warrantyMonths: wMonths,
+                  warrantyExpiryDate: computeWarrantyExpiryDate(date, wMonths),
+                },
+              ]);
+            }
+          };
+
+          const handleScanEnter = () => {
+            const clean = normalizeSerialToken(serialPickerSearch);
+            if (!clean) return;
+            if (otherLineUsedTokens.has(clean)) {
+              setSerialPickerError(isHindi ? `IMEI ${clean} इसी इनवॉइस की दूसरी पंक्ति में पहले ही चुना जा चुका है।` : `IMEI ${clean} is already selected on another row of this invoice.`);
+              return;
+            }
+            const globalMatch = findSerialRecordByCode(clean, data.serialNumbers);
+            if (globalMatch && globalMatch.status === 'SOLD' && !editingInvoiceSerialIds.has(globalMatch.id)) {
+              setSerialPickerError(
+                isHindi
+                  ? `बिक्री अवरुद्ध: IMEI ${clean} पहले ही बिल #${globalMatch.saleInvoiceNumber} (${globalMatch.customerName}) को बेचा जा चुका है!`
+                  : `Blocked: IMEI ${clean} was ALREADY SOLD on Invoice #${globalMatch.saleInvoiceNumber} (${globalMatch.customerName})!`
+              );
+              return;
+            }
+            const matchAvail = availSerials.find(s => extractSerialTokens(s).includes(clean));
+            if (!matchAvail) {
+              setSerialPickerError(
+                isHindi
+                  ? `IMEI ${clean} इस प्रोडक्ट के उपलब्ध इन-स्टॉक रिकॉर्ड में नहीं मिला।`
+                  : `IMEI ${clean} was not found in available IN-STOCK units for "${activeLine.itemName}".`
+              );
+              return;
+            }
+            setSerialPickerError(null);
+            if (!extractSerialTokens(matchAvail).some(t => selectedSet.has(t))) {
+              toggleSerial(matchAvail);
+            }
+            setSerialPickerSearch('');
+          };
+
+          const effWarranty = activeLine.warrantyMonths ?? master?.warrantyMonths ?? 0;
+          const previewExpiry = computeWarrantyExpiryDate(date, effWarranty);
+
+          return (
+            <div className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+              <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+                <div className="hv-elevated px-5 py-3.5 border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-500 flex items-center justify-center">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                        {isHindi ? 'इन-स्टॉक IMEI / सीरियल नंबर चुनें' : 'Select In-Stock IMEI / Serial Numbers'}
+                      </h4>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {activeLine.itemName} • {availSerials.length} {isHindi ? 'उपलब्ध' : 'In Stock'}
+                        {effWarranty > 0 && ` • Warranty: ${effWarranty}M${previewExpiry ? ` (till ${previewExpiry})` : ''}`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSerialPickerLineId(null)}
+                    className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-4 space-y-3 overflow-y-auto text-xs flex-1 min-h-0">
+                  {serialPickerError && (
+                    <div className="hv-pill-rose border px-3 py-2 rounded-xl font-bold flex items-center justify-between gap-2">
+                      <span>{serialPickerError}</span>
+                      <button type="button" onClick={() => setSerialPickerError(null)} className="cursor-pointer">✕</button>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <ScanBarcode className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-violet-500" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={serialPickerSearch}
+                        onChange={(e) => {
+                          setSerialPickerSearch(e.target.value);
+                          setSerialPickerError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleScanEnter();
+                          }
+                        }}
+                        placeholder={isHindi ? 'IMEI-1 / IMEI-2 स्कैन करके Enter दबाएं...' : 'Scan IMEI-1 / IMEI-2 & press Enter to select...'}
+                        className="w-full hv-input border border-violet-500/40 rounded-xl pl-9 pr-3 py-2 font-mono font-bold"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleScanEnter}
+                      className="bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold px-3.5 py-2 rounded-xl cursor-pointer"
+                    >
+                      {isHindi ? 'जोड़ें' : 'Select'}
+                    </button>
+                  </div>
+
+                  <div className="border border-[var(--border-primary)] rounded-xl overflow-hidden max-h-64 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                    {visibleSerials.length === 0 ? (
+                      <div className="py-8 text-center text-[var(--text-muted)]">
+                        {isHindi ? 'इस आइटम के लिए कोई इन-स्टॉक IMEI/सीरियल उपलब्ध नहीं है।' : 'No IN-STOCK IMEI / Serial numbers available for this item.'}
+                      </div>
+                    ) : (
+                      visibleSerials.map((rec) => {
+                        const isChecked = serialPickerSelection.some(
+                          se => (se.id && se.id === rec.id) || extractSerialTokens(se).some(t => extractSerialTokens(rec).includes(t))
+                        );
+                        return (
+                          <button
+                            key={rec.id}
+                            type="button"
+                            onClick={() => toggleSerial(rec)}
+                            className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                              isChecked ? 'bg-violet-500/15' : 'hover:bg-[var(--hover-surface)]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                                isChecked ? 'bg-violet-600 border-violet-600 text-white' : 'border-[var(--border-subtle)]'
+                              }`}>
+                                {isChecked && <Check className="w-3 h-3" />}
+                              </div>
+                              <div>
+                                <div className="font-mono font-bold text-[var(--text-primary)]">
+                                  {rec.imei1}
+                                  {rec.imei2 && <span className="text-cyan-500 font-normal ml-2">IMEI-2: {rec.imei2}</span>}
+                                </div>
+                                <div className="text-[10px] text-[var(--text-muted)]">
+                                  {rec.purchaseBillNumber ? `Bill: ${rec.purchaseBillNumber}` : 'Opening Stock'}
+                                  {rec.godownName ? ` • ${rec.godownName}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full">
+                              IN STOCK
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <div className="px-5 py-3 hv-elevated border-t border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-xs font-bold text-[var(--text-secondary)]">
+                    {isHindi ? 'चयनित:' : 'Selected:'}{' '}
+                    <span className="font-mono text-violet-500">{serialPickerSelection.length}</span>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSerialPickerLineId(null)}
+                      className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold text-xs cursor-pointer"
+                    >
+                      {isHindi ? 'रद्द करें' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItems(prev =>
+                          prev.map(l => {
+                            if (l.id !== activeLine.id) return l;
+                            const nextQty = serialPickerSelection.length > 0 ? serialPickerSelection.length : l.quantity;
+                            const rate = Number(l.rate) || 0;
+                            const disc = Number(l.discountPercent) || 0;
+                            const taxRate = forceZeroTaxByCompany ? 0 : (Number(l.taxRate) || 0);
+                            const cessPercent = showCessCol ? (Number(l.cessPercent) || 0) : 0;
+                            const packCount = l.packUnitsCount || 1;
+                            const stockDeductionQty = l.billingMode === 'LOOSE' && packCount > 1
+                              ? Math.round((nextQty / packCount) * 10000) / 10000
+                              : nextQty;
+                            const sub = nextQty * rate * (1 - disc / 100);
+                            const taxAmount = (sub * taxRate) / 100;
+                            const cessAmount = (sub * cessPercent) / 100;
+                            const wMonths = l.warrantyMonths ?? master?.warrantyMonths;
+                            return {
+                              ...l,
+                              quantity: nextQty,
+                              stockDeductionQty,
+                              taxAmount,
+                              cessAmount,
+                              totalAmount: sub + taxAmount + cessAmount,
+                              warrantyMonths: wMonths,
+                              warrantyExpiryDate: computeWarrantyExpiryDate(date, wMonths),
+                              serialEntries: serialPickerSelection,
+                            };
+                          })
+                        );
+                        setSerialPickerLineId(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold text-xs cursor-pointer"
+                    >
+                      {isHindi ? `चयन लागू करें (${serialPickerSelection.length})` : `Apply Selection (${serialPickerSelection.length})`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

@@ -28,6 +28,8 @@ import {
   SwitchCamera,
   ExternalLink,
   ImagePlus,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { QRCodeSVG } from 'qrcode.react';
@@ -39,6 +41,8 @@ import {
   PartyMaster,
   SalesInvoice,
   UserRole,
+  SerialImeiEntry,
+  SerialNumberRecord,
 } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { generateNextNumber, getCashLedgers, getBankLedgers } from '../../utils/accounting';
@@ -53,6 +57,13 @@ import {
   resolvePosGodownId,
   resolveUniqueItemBarcode,
 } from '../../utils/inventoryBatches';
+import {
+  getAvailableSerialsForItem,
+  findSerialRecordByCode,
+  extractSerialTokens,
+  computeWarrantyExpiryDate,
+  normalizeSerialToken,
+} from '../../utils/serialImei';
 import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
@@ -87,6 +98,11 @@ interface PosCartLine {
   mfgDate?: string;
   godownId: string;
   godownName: string;
+  brand?: string;
+  modelVariant?: string;
+  warrantyMonths?: number;
+  warrantyExpiryDate?: string;
+  serialEntries?: SerialImeiEntry[];
 }
 
 interface ParkedPosBill {
@@ -128,9 +144,16 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const showCess = taxProfile.isRegularGst && taxProfile.cessEnabled;
   const [posAppConfig, setPosAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const batchGodownActive = taxProfile.batchGodownEnabled || posAppConfig.maintainBatches;
+  const serialImeiActive = posAppConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(posAppConfig.enableSerialImei);
   const negativeStockPolicy = resolveNegativeStockPolicy(data.company, posAppConfig);
   const accountsOnly = Boolean(posAppConfig.accountingWithoutInventory);
   const todayIso = new Date().toISOString().split('T')[0];
+
+  // POS IMEI Picker Modal States
+  const [posSerialLineId, setPosSerialLineId] = useState<string | null>(null);
+  const [posSerialSearch, setPosSerialSearch] = useState('');
+  const [posSerialError, setPosSerialError] = useState<string | null>(null);
+  const [posSerialSelection, setPosSerialSelection] = useState<SerialImeiEntry[]>([]);
 
   const godowns = useMemo(() => ensureGodowns(data.godowns).filter((g) => g.isActive), [data.godowns]);
   const [selectedGodownId, setSelectedGodownId] = useState<string>(() => resolvePosGodownId(data.godowns));
@@ -324,12 +347,30 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     [computeCartRate, data.itemBatches, data.items, fefoByItemId]
   );
 
-  // Add item (with optional specific batch) to POS cart
+  // Add item (with optional specific batch or scanned serial/IMEI) to POS cart
   const addItemToCart = useCallback(
-    (item: ItemMaster, explicitBatch?: ItemBatch) => {
+    (item: ItemMaster, explicitBatch?: ItemBatch, explicitSerial?: SerialNumberRecord) => {
       if (!perms.canCreateEditTransactions) {
         showBanner('err', isHindi ? 'बिलिंग की अनुमति नहीं है।' : 'Role lacks billing permission.');
         return;
+      }
+
+      if (explicitSerial) {
+        const expTokens = extractSerialTokens(explicitSerial);
+        const alreadyInCart = cart.some((l) =>
+          (l.serialEntries || []).some(
+            (se) => (se.id && se.id === explicitSerial.id) || extractSerialTokens(se).some((t) => expTokens.includes(t))
+          )
+        );
+        if (alreadyInCart) {
+          showBanner(
+            'warn',
+            isHindi
+              ? `IMEI ${explicitSerial.imei1} पहले ही कार्ट में जोड़ा जा चुका है।`
+              : `IMEI ${explicitSerial.imei1} is already in the cart.`
+          );
+          return;
+        }
       }
 
       const godownId = activeGodown?.id || 'gdw_main';
@@ -371,6 +412,18 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       const taxRate = forceZeroTax ? 0 : Number(item.taxRate ?? item.gstRate ?? 18);
       const cessPercent = showCess ? Number(item.cessRate || 0) : 0;
       const baseRate = computeCartRate(item, priceTier, chosenBatch);
+      const effWarrantyMonths = explicitSerial?.warrantyMonths ?? item.warrantyMonths;
+      const effWarrantyExpiry = computeWarrantyExpiryDate(todayIso, effWarrantyMonths);
+      const serialEntryToAttach: SerialImeiEntry | undefined = explicitSerial
+        ? {
+            id: explicitSerial.id,
+            imei1: explicitSerial.imei1,
+            imei2: explicitSerial.imei2,
+            serialNumber: explicitSerial.serialNumber,
+            warrantyMonths: effWarrantyMonths,
+            warrantyExpiryDate: effWarrantyExpiry,
+          }
+        : undefined;
 
       setConfirmNegativeStockPos(false);
       setCart((prev) => {
@@ -379,7 +432,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         );
         if (matchIdx >= 0) {
           const existing = prev[matchIdx];
-          const nextQty = existing.quantity + 1;
+          const nextSerials = serialEntryToAttach
+            ? [...(existing.serialEntries || []), serialEntryToAttach]
+            : existing.serialEntries;
+          const nextQty = serialEntryToAttach
+            ? Math.max(existing.quantity + 1, nextSerials?.length || 1)
+            : existing.quantity + 1;
           if (chosenBatch && nextQty > chosenBatch.availableQty) {
             showBanner(
               'warn',
@@ -389,7 +447,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             );
           }
           const copy = [...prev];
-          copy[matchIdx] = { ...existing, quantity: nextQty };
+          copy[matchIdx] = {
+            ...existing,
+            quantity: nextQty,
+            serialEntries: nextSerials,
+            warrantyMonths: existing.warrantyMonths ?? effWarrantyMonths,
+            warrantyExpiryDate: existing.warrantyExpiryDate ?? effWarrantyExpiry,
+          };
           return copy;
         }
 
@@ -412,6 +476,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           mfgDate: chosenBatch?.mfgDate,
           godownId,
           godownName,
+          brand: item.brand,
+          modelVariant: item.modelVariant,
+          warrantyMonths: effWarrantyMonths,
+          warrantyExpiryDate: effWarrantyExpiry,
+          serialEntries: serialEntryToAttach ? [serialEntryToAttach] : undefined,
         };
         return [...prev, newLine];
       });
@@ -432,7 +501,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       } else {
         showBanner(
           'ok',
-          `${isHindi ? 'जोड़ा गया:' : 'Added:'} ${item.name}${chosenBatch ? ` [${chosenBatch.batchNumber}]` : ''}`
+          `${isHindi ? 'जोड़ा गया:' : 'Added:'} ${item.name}${explicitSerial ? ` [IMEI: ${explicitSerial.imei1}]` : chosenBatch ? ` [${chosenBatch.batchNumber}]` : ''}`
         );
       }
     },
@@ -465,11 +534,36 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     [autoPromptNewBarcode, isHindi, onAddItem, perms.canCreateEditMasters, showBanner]
   );
 
-  // Handle Barcode / SKU Scan Submit (Enter key)
+  // Handle Barcode / SKU / IMEI Scan Submit (Enter key)
   const handleScanSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const query = scanInput.trim();
     if (!query) return;
+
+    // 1. Check exact IMEI / Serial Number match first
+    const matchedSerial = findSerialRecordByCode(query, data.serialNumbers);
+    if (matchedSerial) {
+      if (matchedSerial.status === 'SOLD') {
+        showBanner(
+          'err',
+          isHindi
+            ? `बिक्री अवरुद्ध: IMEI ${matchedSerial.imei1} पहले ही बिल #${matchedSerial.saleInvoiceNumber} (${matchedSerial.customerName}) को बेचा जा चुका है!`
+            : `Blocked: IMEI ${matchedSerial.imei1} was ALREADY SOLD on Invoice #${matchedSerial.saleInvoiceNumber} (${matchedSerial.customerName})!`
+        );
+        setScanInput('');
+        focusScanInput();
+        return;
+      }
+      const serialItem = (data.items || []).find((it) => it.id === matchedSerial.itemId);
+      if (serialItem) {
+        setUnmatchedCode('');
+        addItemToCart(serialItem, undefined, matchedSerial);
+        setScanInput('');
+        setCatalogSearch('');
+        focusScanInput();
+        return;
+      }
+    }
 
     const match = findItemOrBatchByScan(
       query,
@@ -682,6 +776,25 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         return;
       }
 
+      // Guard against duplicate IMEI across cart lines
+      const usedCartTokens = new Set<string>();
+      for (const line of cart) {
+        for (const se of line.serialEntries || []) {
+          for (const tok of extractSerialTokens(se)) {
+            if (usedCartTokens.has(tok)) {
+              showBanner(
+                'err',
+                isHindi
+                  ? `डुप्लीकेट IMEI/सीरियल: ${tok} कार्ट में एक से अधिक बार चुना गया है।`
+                  : `Duplicate IMEI / Serial "${tok}" in cart.`
+              );
+              return;
+            }
+            usedCartTokens.add(tok);
+          }
+        }
+      }
+
       const invoiceItems: InvoiceItem[] = cart.map((line) => {
         const gross = line.quantity * line.rate;
         const discAmt = (gross * line.discountPercent) / 100;
@@ -690,6 +803,9 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         const effCessRate = showCess ? (Number(line.cessPercent) || 0) : 0;
         const taxAmt = (taxable * effTaxRate) / 100;
         const cessAmt = (taxable * effCessRate) / 100;
+        const master = (data.items || []).find((m) => m.id === line.itemId);
+        const wMonths = line.warrantyMonths ?? master?.warrantyMonths;
+        const wExp = computeWarrantyExpiryDate(todayIso, wMonths);
         return {
           id: line.id,
           itemId: line.itemId,
@@ -712,6 +828,15 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           mrp: line.mrp,
           godownId: activeGodown?.id,
           godownName: activeGodown?.name,
+          brand: line.brand ?? master?.brand,
+          modelVariant: line.modelVariant ?? master?.modelVariant,
+          warrantyMonths: wMonths,
+          warrantyExpiryDate: wExp,
+          serialEntries: (line.serialEntries || []).map((se) => ({
+            ...se,
+            warrantyMonths: se.warrantyMonths ?? wMonths,
+            warrantyExpiryDate: computeWarrantyExpiryDate(todayIso, se.warrantyMonths ?? wMonths),
+          })),
         };
       });
 
@@ -872,6 +997,31 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     (rawCode: string) => {
       const rawVal = String(rawCode || '').trim();
       if (!rawVal) return;
+
+      // Check IMEI / Serial match first
+      const matchedSerial = findSerialRecordByCode(rawVal, data.serialNumbers);
+      if (matchedSerial) {
+        if (matchedSerial.status === 'SOLD') {
+          showBanner(
+            'err',
+            isHindi
+              ? `बिक्री अवरुद्ध: IMEI ${matchedSerial.imei1} पहले ही बिल #${matchedSerial.saleInvoiceNumber} (${matchedSerial.customerName}) को बेचा जा चुका है!`
+              : `Blocked: IMEI ${matchedSerial.imei1} was ALREADY SOLD on Invoice #${matchedSerial.saleInvoiceNumber} (${matchedSerial.customerName})!`
+          );
+          setShowCameraModal(false);
+          focusScanInput();
+          return;
+        }
+        const serialItem = (data.items || []).find((it) => it.id === matchedSerial.itemId);
+        if (serialItem) {
+          setUnmatchedCode('');
+          addItemToCart(serialItem, undefined, matchedSerial);
+          setShowCameraModal(false);
+          focusScanInput();
+          return;
+        }
+      }
+
       const match = findItemOrBatchByScan(
         rawVal,
         data.items || [],
@@ -890,7 +1040,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         openQuickAddForBarcode(rawVal);
       }
     },
-    [activeGodown?.id, addItemToCart, data.itemBatches, data.items, focusScanInput, openQuickAddForBarcode, todayIso]
+    [activeGodown?.id, addItemToCart, data.itemBatches, data.items, data.serialNumbers, focusScanInput, isHindi, openQuickAddForBarcode, showBanner, todayIso]
   );
 
   const handleDecodedBarcodeRef = useRef(handleDecodedBarcode);
@@ -1893,6 +2043,57 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                           </select>
                         </div>
                       )}
+
+                      {/* In-Stock IMEI / Serial Picker */}
+                      {(() => {
+                        const master = (data.items || []).find((m) => m.id === line.itemId);
+                        const availSerials = getAvailableSerialsForItem(data.serialNumbers, line.itemId);
+                        const selSerials = line.serialEntries || [];
+                        if (!serialImeiActive && !master?.trackSerialImei && availSerials.length === 0 && selSerials.length === 0) {
+                          return null;
+                        }
+                        const effWarranty = line.warrantyMonths ?? master?.warrantyMonths ?? 0;
+                        return (
+                          <div className="space-y-1 pt-0.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPosSerialLineId(line.id);
+                                  setPosSerialSearch('');
+                                  setPosSerialError(null);
+                                  setPosSerialSelection(line.serialEntries || []);
+                                }}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                                  selSerials.length > 0
+                                    ? 'hv-pill-emerald'
+                                    : 'bg-violet-600/15 hover:bg-violet-600/25 border-violet-500/40 text-violet-500'
+                                }`}
+                              >
+                                <Smartphone className="w-3 h-3" />
+                                <span>
+                                  {isHindi ? 'IMEI / सीरियल चुनें' : 'IMEI / Serial'} ({selSerials.length}/{availSerials.length} avail)
+                                </span>
+                              </button>
+                              {effWarranty > 0 && (
+                                <span className="text-[10px] font-bold text-emerald-500 flex items-center gap-0.5">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  {effWarranty}M Warranty
+                                </span>
+                              )}
+                            </div>
+                            {selSerials.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {selSerials.map((se, idx) => (
+                                  <span key={se.id || idx} className="font-mono text-[10px] hv-pill-slate border px-1.5 py-0.5 rounded">
+                                    {se.imei1}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -2331,6 +2532,193 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* POS In-Stock IMEI / Serial Picker Modal */}
+      {posSerialLineId && (() => {
+        const activeLine = cart.find((l) => l.id === posSerialLineId);
+        if (!activeLine) return null;
+        const master = (data.items || []).find((m) => m.id === activeLine.itemId);
+        const otherLineTokens = new Set<string>();
+        cart.forEach((l) => {
+          if (l.id === activeLine.id) return;
+          (l.serialEntries || []).forEach((se) => extractSerialTokens(se).forEach((t) => otherLineTokens.add(t)));
+        });
+        const availSerials = getAvailableSerialsForItem(data.serialNumbers, activeLine.itemId).filter(
+          (s) => !extractSerialTokens(s).some((t) => otherLineTokens.has(t))
+        );
+        const q = posSerialSearch.trim().toLowerCase();
+        const qNorm = normalizeSerialToken(posSerialSearch);
+        const visibleSerials = q
+          ? availSerials.filter(
+              (s) =>
+                extractSerialTokens(s).some((t) => t.includes(qNorm)) ||
+                (s.godownName || '').toLowerCase().includes(q)
+            )
+          : availSerials;
+        const selTokens = new Set(posSerialSelection.flatMap((se) => extractSerialTokens(se)));
+        const toggleRec = (rec: SerialNumberRecord) => {
+          const isPresent = posSerialSelection.some(
+            (se) => (se.id && se.id === rec.id) || extractSerialTokens(se).some((t) => extractSerialTokens(rec).includes(t))
+          );
+          if (isPresent) {
+            setPosSerialSelection((prev) =>
+              prev.filter(
+                (se) => !(se.id && se.id === rec.id) && !extractSerialTokens(se).some((t) => extractSerialTokens(rec).includes(t))
+              )
+            );
+          } else {
+            const wMonths = rec.warrantyMonths ?? activeLine.warrantyMonths ?? master?.warrantyMonths;
+            setPosSerialSelection((prev) => [
+              ...prev,
+              {
+                id: rec.id,
+                imei1: rec.imei1,
+                imei2: rec.imei2,
+                serialNumber: rec.serialNumber,
+                warrantyMonths: wMonths,
+                warrantyExpiryDate: computeWarrantyExpiryDate(todayIso, wMonths),
+              },
+            ]);
+          }
+        };
+
+        const handlePosScanEnter = () => {
+          const clean = normalizeSerialToken(posSerialSearch);
+          if (!clean) return;
+          if (otherLineTokens.has(clean)) {
+            setPosSerialError(`IMEI ${clean} is already used in another cart row.`);
+            return;
+          }
+          const globalMatch = findSerialRecordByCode(clean, data.serialNumbers);
+          if (globalMatch && globalMatch.status === 'SOLD') {
+            setPosSerialError(`Blocked: IMEI ${clean} was ALREADY SOLD on Invoice #${globalMatch.saleInvoiceNumber}!`);
+            return;
+          }
+          const matchAvail = availSerials.find((s) => extractSerialTokens(s).includes(clean));
+          if (!matchAvail) {
+            setPosSerialError(`IMEI ${clean} is not in available IN-STOCK units for "${activeLine.itemName}".`);
+            return;
+          }
+          setPosSerialError(null);
+          if (!extractSerialTokens(matchAvail).some((t) => selTokens.has(t))) {
+            toggleRec(matchAvail);
+          }
+          setPosSerialSearch('');
+        };
+
+        return (
+          <div className="fixed inset-0 z-[105] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="hv-elevated px-4 py-3.5 border-b border-[var(--border-primary)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-violet-500" />
+                  <div>
+                    <div className="font-bold text-sm text-[var(--text-primary)]">
+                      {isHindi ? 'इन-स्टॉक IMEI / सीरियल चुनें' : 'Select In-Stock IMEI / Serial'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">{activeLine.itemName}</div>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setPosSerialLineId(null)} className="p-1 cursor-pointer text-[var(--text-muted)]">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3 overflow-y-auto text-xs flex-1 min-h-0">
+                {posSerialError && (
+                  <div className="hv-pill-rose border px-3 py-2 rounded-xl font-bold flex items-center justify-between gap-2">
+                    <span>{posSerialError}</span>
+                    <button type="button" onClick={() => setPosSerialError(null)} className="cursor-pointer">✕</button>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={posSerialSearch}
+                    onChange={(e) => {
+                      setPosSerialSearch(e.target.value);
+                      setPosSerialError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handlePosScanEnter();
+                      }
+                    }}
+                    placeholder={isHindi ? 'IMEI-1 / IMEI-2 स्कैन करें...' : 'Scan IMEI-1 / IMEI-2 & press Enter...'}
+                    className="flex-1 hv-input border border-violet-500/40 rounded-xl px-3 py-2 font-mono font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePosScanEnter}
+                    className="bg-violet-600 text-white hv-keep-white font-bold px-3.5 py-2 rounded-xl cursor-pointer"
+                  >
+                    Select
+                  </button>
+                </div>
+                <div className="border border-[var(--border-primary)] rounded-xl max-h-60 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                  {visibleSerials.length === 0 ? (
+                    <div className="py-8 text-center text-[var(--text-muted)]">No IN-STOCK IMEIs available.</div>
+                  ) : (
+                    visibleSerials.map((rec) => {
+                      const isChecked = posSerialSelection.some(
+                        (se) => (se.id && se.id === rec.id) || extractSerialTokens(se).some((t) => extractSerialTokens(rec).includes(t))
+                      );
+                      return (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          onClick={() => toggleRec(rec)}
+                          className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer ${
+                            isChecked ? 'bg-violet-500/15' : 'hover:bg-[var(--hover-surface)]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                              isChecked ? 'bg-violet-600 border-violet-600 text-white' : 'border-[var(--border-subtle)]'
+                            }`}>
+                              {isChecked && <Check className="w-3 h-3" />}
+                            </div>
+                            <span className="font-mono font-bold text-[var(--text-primary)]">
+                              {rec.imei1}{rec.imei2 ? ` / ${rec.imei2}` : ''}
+                            </span>
+                          </div>
+                          <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full">IN STOCK</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+              <div className="px-4 py-3 hv-elevated border-t border-[var(--border-primary)] flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--text-secondary)]">Selected: {posSerialSelection.length}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCart((prev) =>
+                      prev.map((l) => {
+                        if (l.id !== activeLine.id) return l;
+                        const wMonths = l.warrantyMonths ?? master?.warrantyMonths;
+                        return {
+                          ...l,
+                          quantity: posSerialSelection.length > 0 ? posSerialSelection.length : l.quantity,
+                          warrantyMonths: wMonths,
+                          warrantyExpiryDate: computeWarrantyExpiryDate(todayIso, wMonths),
+                          serialEntries: posSerialSelection,
+                        };
+                      })
+                    );
+                    setPosSerialLineId(null);
+                  }}
+                  className="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  Apply ({posSerialSelection.length})
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Quick Add Party & Stock Item Modals */}
       {showQuickParty && onAddParty && (
