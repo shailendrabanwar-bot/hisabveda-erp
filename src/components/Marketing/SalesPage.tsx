@@ -766,15 +766,15 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   };
 
   return (
-    <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
-      {/* PERMANENT STICKY GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
-      <header className="sticky top-0 z-50 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-2 sm:gap-6">
+    <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border bg-white text-slate-800 selection:bg-indigo-600 selection:text-white pt-16 sm:pt-18">
+      {/* PERMANENT FIXED GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
+      <header className="fixed top-0 left-0 right-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#top"
             onClick={(e) => { e.preventDefault(); scrollToSection('top'); }}
-            className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer"
+            className="flex items-center gap-2.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer mr-2 lg:mr-6"
           >
             <SnaLogo size="sm" showText={false} />
             <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
@@ -783,7 +783,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </a>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-semibold text-slate-600">
             <button
               type="button"
               onClick={() => scrollToSection('top')}
