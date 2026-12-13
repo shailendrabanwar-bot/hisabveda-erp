@@ -43,11 +43,14 @@ import {
   Shirt,
   Palette,
   LayoutGrid,
-  Gem
+  Gem,
+  Factory,
+  Play,
+  FileText
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
-import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType } from '../../types';
+import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType, BomRecipe, BomMaterialLine, ProductionBatchRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/companyProfile';
@@ -99,6 +102,92 @@ import {
   computeNetWeightGrams,
   sanitizeHuidNumber,
 } from '../../utils/jewelleryHelpers';
+
+const DEFAULT_SAMPLE_BOMS: BomRecipe[] = [
+  {
+    id: 'bom_sample_01',
+    name: 'Cotton Round-Neck T-Shirt (Batch of 50)',
+    finishedItemId: '',
+    finishedItemName: 'Cotton T-Shirt Bio-Wash (Finished Good)',
+    finishedItemCode: 'FG-TSHIRT-50',
+    outputQuantity: 50,
+    unit: 'PCS',
+    laborCostPerUnit: 25,
+    overheadCostPerUnit: 10,
+    notes: 'Standard 180 GSM Single Jersey Combed Cotton. Dyeing & stitching included.',
+    createdAt: new Date().toISOString(),
+    materials: [
+      {
+        itemId: 'raw_01',
+        itemName: '180 GSM Cotton Single Jersey Fabric (Grey)',
+        quantityPerUnit: 0.25,
+        unit: 'KG',
+        wastePercentage: 3,
+        unitCost: 320
+      },
+      {
+        itemId: 'raw_02',
+        itemName: '1x1 Cotton Rib Neck Collar Fabric',
+        quantityPerUnit: 0.03,
+        unit: 'KG',
+        wastePercentage: 2,
+        unitCost: 380
+      },
+      {
+        itemId: 'raw_03',
+        itemName: 'Polyester Sewing Thread Spool (40/2)',
+        quantityPerUnit: 0.02,
+        unit: 'PCS',
+        wastePercentage: 0,
+        unitCost: 65
+      },
+      {
+        itemId: 'raw_04',
+        itemName: 'Brand Woven Neck Label & Wash Care Label',
+        quantityPerUnit: 1,
+        unit: 'PCS',
+        wastePercentage: 1,
+        unitCost: 2.5
+      },
+      {
+        itemId: 'raw_05',
+        itemName: 'Bio-Degradable Polybag Outer Packaging',
+        quantityPerUnit: 1,
+        unit: 'PCS',
+        wastePercentage: 0,
+        unitCost: 3.5
+      }
+    ]
+  }
+];
+
+const DEFAULT_SAMPLE_BATCHES: ProductionBatchRecord[] = [
+  {
+    id: 'batch_sample_01',
+    batchNumber: 'MFG-2026-001',
+    recipeId: 'bom_sample_01',
+    finishedItemId: '',
+    finishedItemName: 'Cotton T-Shirt Bio-Wash (Finished Good)',
+    producedQuantity: 50,
+    unit: 'PCS',
+    godownId: 'main',
+    godownName: 'Main Godown',
+    date: new Date().toISOString().split('T')[0],
+    rawMaterialCost: 4970,
+    additionalCost: 1750,
+    totalProductionCost: 6720,
+    unitCost: 134.40,
+    status: 'COMPLETED',
+    notes: 'First test production batch completed successfully.',
+    consumedMaterials: [
+      { itemId: 'raw_01', itemName: '180 GSM Cotton Single Jersey Fabric (Grey)', consumedQty: 12.88, unit: 'KG', rate: 320, amount: 4121.6 },
+      { itemId: 'raw_02', itemName: '1x1 Cotton Rib Neck Collar Fabric', consumedQty: 1.53, unit: 'KG', rate: 380, amount: 581.4 },
+      { itemId: 'raw_03', itemName: 'Polyester Sewing Thread Spool (40/2)', consumedQty: 1, unit: 'PCS', rate: 65, amount: 65 },
+      { itemId: 'raw_04', itemName: 'Brand Woven Neck Label & Wash Care Label', consumedQty: 50.5, unit: 'PCS', rate: 2.5, amount: 126.25 },
+      { itemId: 'raw_05', itemName: 'Bio-Degradable Polybag Outer Packaging', consumedQty: 50, unit: 'PCS', rate: 3.5, amount: 175 }
+    ]
+  }
+];
 
 interface InventoryModuleProps {
   data: AppData;
@@ -231,7 +320,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   );
 
   // Active Sub-tab in Inventory Module
-  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'variant_matrix' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'variant_matrix' | 'production_bom' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
   const [expiryAlertWindow, setExpiryAlertWindow] = useState<'ALL_ALERTS' | 'EXPIRED' | '30' | '60' | '90'>('ALL_ALERTS');
 
   // Search & Filter States
@@ -339,6 +428,60 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     }
   }, [data.items, negativeStockItems, singleAdjItemId, godowns]);
 
+  // Production & BOM States
+  const [bomRecipes, setBomRecipes] = useState<BomRecipe[]>(() => {
+    if (data.bomRecipes && data.bomRecipes.length > 0) return data.bomRecipes;
+    try {
+      const saved = localStorage.getItem('hisabveda_bom_recipes_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_SAMPLE_BOMS;
+  });
+
+  const [productionBatches, setProductionBatches] = useState<ProductionBatchRecord[]>(() => {
+    if (data.productionBatches && data.productionBatches.length > 0) return data.productionBatches;
+    try {
+      const saved = localStorage.getItem('hisabveda_production_batches_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_SAMPLE_BATCHES;
+  });
+
+  const [bomSubView, setBomSubView] = useState<'recipes' | 'history'>('recipes');
+  const [bomSearch, setBomSearch] = useState('');
+  const [showCreateBomModal, setShowCreateBomModal] = useState(false);
+  const [editingBomRecipe, setEditingBomRecipe] = useState<BomRecipe | null>(null);
+  const [showRunBatchModal, setShowRunBatchModal] = useState<BomRecipe | null>(null);
+  const [viewingBatchRecord, setViewingBatchRecord] = useState<ProductionBatchRecord | null>(null);
+  const [deleteConfirmRecipe, setDeleteConfirmRecipe] = useState<BomRecipe | null>(null);
+
+  // Form states for Create/Edit BOM
+  const [bomFormName, setBomFormName] = useState('');
+  const [bomFormFinishedItemId, setBomFormFinishedItemId] = useState('');
+  const [bomFormOutputQty, setBomFormOutputQty] = useState<number>(50);
+  const [bomFormUnit, setBomFormUnit] = useState('PCS');
+  const [bomFormLines, setBomFormLines] = useState<BomMaterialLine[]>([]);
+  const [bomFormLaborCost, setBomFormLaborCost] = useState<number>(0);
+  const [bomFormOverheadCost, setBomFormOverheadCost] = useState<number>(0);
+  const [bomFormNotes, setBomFormNotes] = useState('');
+  const [bomFormError, setBomFormError] = useState<string | null>(null);
+
+  // Form states for Running Production Batch
+  const [runBatchNo, setRunBatchNo] = useState('');
+  const [runBatchDate, setRunBatchDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [runBatchOutputQty, setRunBatchOutputQty] = useState<number>(50);
+  const [runBatchSourceGodownId, setRunBatchSourceGodownId] = useState('');
+  const [runBatchTargetGodownId, setRunBatchTargetGodownId] = useState('');
+  const [runBatchLaborPerUnit, setRunBatchLaborPerUnit] = useState<number>(0);
+  const [runBatchOverheadPerUnit, setRunBatchOverheadPerUnit] = useState<number>(0);
+  const [runBatchNotes, setRunBatchNotes] = useState('');
+
   // Keyboard shortcuts: Alt+1..7 sub-tabs, F2 opens Stock Adjustment, Escape closes active inventory modal
   useEffect(() => {
     const subTabsOrder: Array<'items' | 'reorder' | 'valuation' | 'movements' | 'batches' | 'godowns' | 'adjustments'> = [
@@ -361,6 +504,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         else if (deleteConfirmItem) setDeleteConfirmItem(null);
         else if (showItemLedgerModal) setShowItemLedgerModal(null);
         else if (barcodePrintTarget) setBarcodePrintTarget(null);
+        else if (showCreateBomModal) { setShowCreateBomModal(false); setEditingBomRecipe(null); }
+        else if (showRunBatchModal) setShowRunBatchModal(null);
+        else if (viewingBatchRecord) setViewingBatchRecord(null);
+        else if (deleteConfirmRecipe) setDeleteConfirmRecipe(null);
       }
     };
     window.addEventListener('hisabveda:subtab', handleSubTab);
@@ -371,7 +518,231 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       window.removeEventListener('hisabveda:open-period', handleOpenPeriodOrAdjust);
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [quickAdjustItem, showSerialLookupModal, showAddEditModal, deleteConfirmItem, showItemLedgerModal, barcodePrintTarget]);
+  }, [quickAdjustItem, showSerialLookupModal, showAddEditModal, deleteConfirmItem, showItemLedgerModal, barcodePrintTarget, showCreateBomModal, showRunBatchModal, viewingBatchRecord, deleteConfirmRecipe]);
+
+  const saveBomRecipes = (newRecipes: BomRecipe[]) => {
+    setBomRecipes(newRecipes);
+    try {
+      localStorage.setItem('hisabveda_bom_recipes_v1', JSON.stringify(newRecipes));
+    } catch {}
+    if (onUpdateAppData) {
+      onUpdateAppData({ ...data, bomRecipes: newRecipes });
+    } else {
+      data.bomRecipes = newRecipes;
+    }
+  };
+
+  const saveProductionBatches = (newBatches: ProductionBatchRecord[]) => {
+    setProductionBatches(newBatches);
+    try {
+      localStorage.setItem('hisabveda_production_batches_v1', JSON.stringify(newBatches));
+    } catch {}
+    if (onUpdateAppData) {
+      onUpdateAppData({ ...data, productionBatches: newBatches });
+    } else {
+      data.productionBatches = newBatches;
+    }
+  };
+
+  const handleOpenCreateBomModal = (recipe?: BomRecipe) => {
+    if (recipe) {
+      setEditingBomRecipe(recipe);
+      setBomFormName(recipe.name);
+      setBomFormFinishedItemId(recipe.finishedItemId);
+      setBomFormOutputQty(recipe.outputQuantity || 1);
+      setBomFormUnit(recipe.unit || 'PCS');
+      setBomFormLines(recipe.materials ? [...recipe.materials] : []);
+      setBomFormLaborCost(recipe.laborCostPerUnit || 0);
+      setBomFormOverheadCost(recipe.overheadCostPerUnit || 0);
+      setBomFormNotes(recipe.notes || '');
+    } else {
+      setEditingBomRecipe(null);
+      setBomFormName('');
+      const defaultItem = data.items[0];
+      setBomFormFinishedItemId(defaultItem ? defaultItem.id : '');
+      setBomFormOutputQty(50);
+      setBomFormUnit(defaultItem?.unit || 'PCS');
+      const rawCandidates = data.items.filter((i) => i.id !== defaultItem?.id);
+      const firstRaw = rawCandidates[0] || defaultItem;
+      setBomFormLines(
+        firstRaw
+          ? [
+              {
+                itemId: firstRaw.id,
+                itemName: firstRaw.name,
+                quantityPerUnit: 1,
+                unit: firstRaw.unit || 'PCS',
+                wastePercentage: 2,
+                unitCost: Number(firstRaw.purchaseRate || firstRaw.mrp || 0),
+              },
+            ]
+          : []
+      );
+      setBomFormLaborCost(20);
+      setBomFormOverheadCost(10);
+      setBomFormNotes('');
+    }
+    setBomFormError(null);
+    setShowCreateBomModal(true);
+  };
+
+  const handleSaveBomRecipe = () => {
+    if (!bomFormName.trim()) {
+      setBomFormError(isHindi ? 'कृपया रेसिपी का नाम दर्ज करें।' : 'Please enter recipe name.');
+      return;
+    }
+    if (!bomFormFinishedItemId) {
+      setBomFormError(isHindi ? 'कृपया निर्मित उत्पाद (Finished Good) चुनें।' : 'Please select finished good item.');
+      return;
+    }
+    if (bomFormLines.length === 0) {
+      setBomFormError(isHindi ? 'कृपया कम से कम 1 कच्चा माल (Raw Material) जोड़ें।' : 'Please add at least 1 raw material.');
+      return;
+    }
+    const finishedItem = data.items.find((i) => i.id === bomFormFinishedItemId);
+    const recipeToSave: BomRecipe = {
+      id: editingBomRecipe ? editingBomRecipe.id : `bom_${Date.now()}`,
+      name: bomFormName.trim(),
+      finishedItemId: bomFormFinishedItemId,
+      finishedItemName: finishedItem?.name || bomFormName.trim(),
+      finishedItemCode: finishedItem?.itemCode || finishedItem?.barcode,
+      outputQuantity: Number(bomFormOutputQty) || 1,
+      unit: bomFormUnit || finishedItem?.unit || 'PCS',
+      materials: bomFormLines.map((l) => ({
+        itemId: l.itemId,
+        itemName: l.itemName,
+        quantityPerUnit: Number(l.quantityPerUnit) || 0,
+        unit: l.unit || 'PCS',
+        wastePercentage: Number(l.wastePercentage) || 0,
+        unitCost: Number(l.unitCost) || 0,
+      })),
+      laborCostPerUnit: Number(bomFormLaborCost) || 0,
+      overheadCostPerUnit: Number(bomFormOverheadCost) || 0,
+      notes: bomFormNotes.trim(),
+      createdAt: editingBomRecipe ? editingBomRecipe.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    let updated: BomRecipe[];
+    if (editingBomRecipe) {
+      updated = bomRecipes.map((r) => (r.id === editingBomRecipe.id ? recipeToSave : r));
+    } else {
+      updated = [recipeToSave, ...bomRecipes];
+    }
+    saveBomRecipes(updated);
+    setShowCreateBomModal(false);
+    setEditingBomRecipe(null);
+  };
+
+  const handleDeleteBomRecipe = (recipeId: string) => {
+    const updated = bomRecipes.filter((r) => r.id !== recipeId);
+    saveBomRecipes(updated);
+    setDeleteConfirmRecipe(null);
+  };
+
+  const handleOpenRunBatchModal = (recipe: BomRecipe) => {
+    setShowRunBatchModal(recipe);
+    const d = new Date();
+    const batchSeq = String(productionBatches.length + 1).padStart(3, '0');
+    setRunBatchNo(`MFG-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}-${batchSeq}`);
+    setRunBatchDate(d.toISOString().split('T')[0]);
+    setRunBatchOutputQty(recipe.outputQuantity || 1);
+    const defGodownId = resolveDefaultGodownId(godowns);
+    setRunBatchSourceGodownId(defGodownId);
+    setRunBatchTargetGodownId(defGodownId);
+    setRunBatchLaborPerUnit(recipe.laborCostPerUnit || 0);
+    setRunBatchOverheadPerUnit(recipe.overheadCostPerUnit || 0);
+    setRunBatchNotes('');
+  };
+
+  const handleExecuteProductionBatch = () => {
+    if (!showRunBatchModal) return;
+    const recipe = showRunBatchModal;
+    const batchNo = runBatchNo.trim() || `MFG-${Date.now()}`;
+    const outputQty = Number(runBatchOutputQty) || 1;
+    const scale = outputQty / (recipe.outputQuantity || 1);
+
+    const adjustments: Array<{ itemId: string; newQuantity: number; reason: string; notes?: string; godownId?: string }> = [];
+    const consumedList: Array<{ itemId: string; itemName: string; consumedQty: number; unit: string; rate: number; amount: number }> = [];
+    let totalRawCost = 0;
+
+    for (const mat of recipe.materials) {
+      const item = data.items.find((i) => i.id === mat.itemId);
+      const wastage = Number(mat.wastePercentage) || 0;
+      const consumedQty = Number(((Number(mat.quantityPerUnit) || 0) * scale * (1 + wastage / 100)).toFixed(4));
+      const rate = Number(mat.unitCost) || Number(item?.purchaseRate) || 0;
+      const amount = Number((consumedQty * rate).toFixed(2));
+      totalRawCost += amount;
+
+      consumedList.push({
+        itemId: mat.itemId,
+        itemName: mat.itemName || item?.name || 'Raw Material',
+        consumedQty,
+        unit: mat.unit || item?.unit || 'PCS',
+        rate,
+        amount,
+      });
+
+      if (item) {
+        const currentStock = Number(item.currentStock || 0);
+        const newStock = Math.max(0, currentStock - consumedQty);
+        adjustments.push({
+          itemId: item.id,
+          newQuantity: newStock,
+          reason: 'Production Consumption',
+          notes: `Deducted for Batch ${batchNo} (${recipe.name})`,
+          godownId: runBatchSourceGodownId,
+        });
+      }
+    }
+
+    const finishedItem = data.items.find((i) => i.id === recipe.finishedItemId);
+    if (finishedItem) {
+      const curStock = Number(finishedItem.currentStock || 0);
+      adjustments.push({
+        itemId: finishedItem.id,
+        newQuantity: curStock + outputQty,
+        reason: 'Production Output',
+        notes: `Produced in Batch ${batchNo} (${recipe.name})`,
+        godownId: runBatchTargetGodownId,
+      });
+    }
+
+    if (onBatchStockAdjustment && adjustments.length > 0) {
+      onBatchStockAdjustment(adjustments);
+    } else if (onStockAdjustment && adjustments.length > 0) {
+      adjustments.forEach((adj) => onStockAdjustment(adj.itemId, adj.newQuantity, adj.reason, adj.notes, adj.godownId));
+    }
+
+    const additionalCost = Number(((runBatchLaborPerUnit + runBatchOverheadPerUnit) * outputQty).toFixed(2));
+    const totalProdCost = Number((totalRawCost + additionalCost).toFixed(2));
+    const unitCost = Number((totalProdCost / outputQty).toFixed(2));
+
+    const newBatchRecord: ProductionBatchRecord = {
+      id: `batch_${Date.now()}`,
+      batchNumber: batchNo,
+      recipeId: recipe.id,
+      finishedItemId: recipe.finishedItemId,
+      finishedItemName: recipe.finishedItemName,
+      producedQuantity: outputQty,
+      unit: recipe.unit,
+      godownId: runBatchTargetGodownId,
+      godownName: godowns.find((g) => g.id === runBatchTargetGodownId)?.name || 'Main Godown',
+      date: runBatchDate,
+      rawMaterialCost: totalRawCost,
+      additionalCost,
+      totalProductionCost: totalProdCost,
+      unitCost,
+      status: 'COMPLETED',
+      notes: runBatchNotes.trim(),
+      consumedMaterials: consumedList,
+    };
+
+    const nextBatches = [newBatchRecord, ...productionBatches];
+    saveProductionBatches(nextBatches);
+    setShowRunBatchModal(null);
+    setViewingBatchRecord(newBatchRecord);
+  };
 
   // Add/Edit Item Form State
   const [code, setCode] = useState('');
@@ -1946,6 +2317,22 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('production_bom')}
+          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeSubTab === 'production_bom'
+              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Factory className="w-4 h-4" />
+          <span>{isHindi ? 'उत्पादन एवं बीओएम (Production & BOM)' : 'Production & BOM'}</span>
+          <span className="hv-pill-emerald border text-[10px] px-1.5 py-0.5 rounded-full">
+            {bomRecipes.length}
+          </span>
+        </button>
 
         <button
           type="button"
@@ -4752,6 +5139,493 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         );
       })()}
 
+      {/* VIEW 10: Production & Bill of Materials (BOM) */}
+      {activeSubTab === 'production_bom' && (() => {
+        const query = bomSearch.trim().toLowerCase();
+        const filteredRecipes = bomRecipes.filter(
+          (r) =>
+            r.name.toLowerCase().includes(query) ||
+            r.finishedItemName.toLowerCase().includes(query) ||
+            (r.finishedItemCode && r.finishedItemCode.toLowerCase().includes(query)) ||
+            (r.notes && r.notes.toLowerCase().includes(query))
+        );
+
+        const filteredBatches = productionBatches.filter(
+          (b) =>
+            b.batchNumber.toLowerCase().includes(query) ||
+            b.finishedItemName.toLowerCase().includes(query) ||
+            (b.recipeId && b.recipeId.toLowerCase().includes(query)) ||
+            (b.godownName && b.godownName.toLowerCase().includes(query))
+        );
+
+        const totalBatchesCount = productionBatches.length;
+        const totalUnitsProduced = productionBatches.reduce((acc, b) => acc + (b.producedQuantity || 0), 0);
+        const totalProductionValue = productionBatches.reduce((acc, b) => acc + (b.totalProductionCost || 0), 0);
+
+        return (
+          <div className="flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto pr-1">
+            {/* Header & Quick Action Bar */}
+            <div className="hv-surface p-4 sm:p-5 rounded-3xl border border-[var(--border-primary)] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-sm">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0 shadow-inner">
+                  <Factory className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-black text-[var(--text-primary)]">
+                      {isHindi ? 'उत्पादन एवं बीओएम (Bill of Materials)' : 'Production & Bill of Materials (BOM)'}
+                    </h2>
+                    <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                      Manufacturing Mode
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {isHindi
+                      ? 'कच्चा माल डिडक्शन, वेस्टेज गणना, बैच कॉस्टिंग एवं 1-क्लिक फिनिश्ड गुड्स उत्पादन'
+                      : 'Raw-to-Finished conversion, wastage tracking, direct overhead costing & 1-click batch runs'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                {bomRecipes.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => saveBomRecipes(DEFAULT_SAMPLE_BOMS)}
+                    className="px-3.5 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-500/20 transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'सैंपल बीओएम लोड करें' : 'Load Sample BOM'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateBomModal()}
+                  className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-bold flex items-center gap-2 text-[var(--text-primary)] cursor-pointer shadow-sm transition"
+                >
+                  <Plus className="w-4 h-4 text-emerald-500" />
+                  <span>{isHindi ? '+ नया बीओएम नुस्खा (BOM)' : '+ New BOM Recipe'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={bomRecipes.length === 0}
+                  onClick={() => {
+                    if (bomRecipes.length > 0) handleOpenRunBatchModal(bomRecipes[0]);
+                  }}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md ${
+                    bomRecipes.length === 0
+                      ? 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed opacity-60'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white'
+                  }`}
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>{isHindi ? '▶ उत्पादन बैच चलाएं' : '▶ Run Production Batch'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Metrics KPI Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                    {isHindi ? 'सक्रिय बीओएम' : 'Active BOMs'}
+                  </div>
+                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">{bomRecipes.length}</div>
+                </div>
+              </div>
+
+              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+                  <Boxes className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                    {isHindi ? 'उत्पादित बैच' : 'Batches Executed'}
+                  </div>
+                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">{totalBatchesCount}</div>
+                </div>
+              </div>
+
+              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-500 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                    {isHindi ? 'कुल निर्मित इकाइयाँ' : 'Units Produced'}
+                  </div>
+                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">
+                    {totalUnitsProduced.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                    {isHindi ? 'कुल उत्पादन मूल्य' : 'Total Production'}
+                  </div>
+                  <div className="text-xl font-black text-amber-500 mt-0.5">
+                    {formatCurrency(totalProductionValue, data.company.currency)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Navigation & Search Filter */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 hv-surface p-3 rounded-2xl border border-[var(--border-primary)]">
+              <div className="flex items-center gap-1.5 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-subtle)] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setBomSubView('recipes')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    bomSubView === 'recipes'
+                      ? 'bg-emerald-600 text-white hv-keep-white shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'बीओएम रेसिपी निर्देशिका' : 'BOM Recipes Directory'}</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${bomSubView === 'recipes' ? 'bg-emerald-700 text-white' : 'hv-pill-slate'}`}>
+                    {bomRecipes.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBomSubView('history')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    bomSubView === 'history'
+                      ? 'bg-emerald-600 text-white hv-keep-white shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'बैच उत्पादन इतिहास' : 'Production Batch History'}</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${bomSubView === 'history' ? 'bg-emerald-700 text-white' : 'hv-pill-slate'}`}>
+                    {productionBatches.length}
+                  </span>
+                </button>
+              </div>
+
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={bomSearch}
+                  onChange={(e) => setBomSearch(e.target.value)}
+                  placeholder={
+                    bomSubView === 'recipes'
+                      ? (isHindi ? 'रेसिपी नाम, उत्पाद या सामग्री से खोजें...' : 'Search recipes by name, product or ingredients...')
+                      : (isHindi ? 'बैच नंबर या उत्पाद से खोजें...' : 'Search batches by number or finished item...')
+                  }
+                  className="w-full hv-input pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* TAB CONTENT 1: BOM Recipes Directory */}
+            {bomSubView === 'recipes' && (
+              <div className="flex flex-col gap-3">
+                {filteredRecipes.length === 0 ? (
+                  <div className="hv-surface p-12 text-center rounded-3xl border border-[var(--border-primary)] flex flex-col items-center justify-center">
+                    <div className="w-16 h-16 rounded-3xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-4">
+                      <Factory className="w-8 h-8" />
+                    </div>
+                    <h3 className="text-base font-bold text-[var(--text-primary)] mb-1">
+                      {isHindi ? 'कोई बीओएम रेसिपी नहीं मिली' : 'No Bill of Materials (BOM) Recipes Found'}
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)] max-w-md mb-6">
+                      {isHindi
+                        ? 'तैयार उत्पाद बनाने के लिए कच्चा माल, मात्रा, वेस्टेज एवं मजदूरी जोड़कर पहला बीओएम फॉर्मूला बनाएं।'
+                        : 'Define standard recipes with raw materials, scrap wastage %, direct labor, and electricity overheads.'}
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateBomModal()}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-md"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{isHindi ? '+ नया बीओएम नुस्खा बनाएं' : '+ Create First BOM Recipe'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveBomRecipes(DEFAULT_SAMPLE_BOMS)}
+                        className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-bold text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {isHindi ? 'सैंपल परिधान बीओएम लोड करें' : 'Load Sample Textile BOM'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                    {filteredRecipes.map((recipe) => {
+                      const rawCost = recipe.materials.reduce((sum, mat) => {
+                        const waste = Number(mat.wastePercentage) || 0;
+                        const qty = (Number(mat.quantityPerUnit) || 0) * (1 + waste / 100);
+                        const rate = Number(mat.unitCost) || 0;
+                        return sum + qty * rate;
+                      }, 0);
+                      const directLabor = (Number(recipe.laborCostPerUnit) || 0) * (recipe.outputQuantity || 1);
+                      const directOverhead = (Number(recipe.overheadCostPerUnit) || 0) * (recipe.outputQuantity || 1);
+                      const totalBatchCost = rawCost + directLabor + directOverhead;
+                      const unitCost = totalBatchCost / (recipe.outputQuantity || 1);
+
+                      return (
+                        <div
+                          key={recipe.id}
+                          className="hv-surface rounded-3xl border border-[var(--border-primary)] shadow-sm overflow-hidden flex flex-col justify-between hover:border-emerald-500/40 transition duration-150"
+                        >
+                          <div className="p-4 sm:p-5 flex flex-col gap-3.5">
+                            {/* Card Header */}
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h3 className="font-black text-sm text-[var(--text-primary)] truncate">
+                                    {recipe.name}
+                                  </h3>
+                                  <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                    Output: {recipe.outputQuantity} {recipe.unit}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mt-1">
+                                  <Package className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                  <span className="font-semibold text-[var(--text-secondary)] truncate">
+                                    {recipe.finishedItemName || 'Finished Item'}
+                                  </span>
+                                  {recipe.finishedItemCode && (
+                                    <span className="font-mono text-[11px] text-indigo-500">
+                                      ({recipe.finishedItemCode})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRunBatchModal(recipe)}
+                                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm transition"
+                                  title="Run Production Batch"
+                                >
+                                  <Play className="w-3.5 h-3.5 fill-current" />
+                                  <span>{isHindi ? 'बैच चलाएं' : 'Run Batch'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCreateBomModal(recipe)}
+                                  className="p-1.5 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-indigo-500 cursor-pointer transition"
+                                  title="Edit BOM Recipe"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteConfirmRecipe(recipe)}
+                                  className="p-1.5 rounded-xl border border-[var(--border-subtle)] hover:bg-rose-500/10 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer transition"
+                                  title="Delete BOM Recipe"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Materials List Table */}
+                            <div className="border border-[var(--border-primary)] rounded-2xl overflow-hidden bg-[var(--bg-elevated)]/50">
+                              <div className="px-3 py-1.5 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] flex items-center justify-between text-[11px] font-bold text-[var(--text-muted)]">
+                                <span>{isHindi ? 'कच्चा माल घटक (Raw Materials)' : 'Raw Material Line Items'} ({recipe.materials.length})</span>
+                                <span>{isHindi ? 'अनुमानित लागत' : 'Est. Amount'}</span>
+                              </div>
+                              <div className="max-h-36 overflow-y-auto divide-y divide-[var(--border-primary)] text-xs">
+                                {recipe.materials.map((mat, idx) => {
+                                  const waste = Number(mat.wastePercentage) || 0;
+                                  const lineQty = (Number(mat.quantityPerUnit) || 0) * (1 + waste / 100);
+                                  const lineCost = lineQty * (Number(mat.unitCost) || 0);
+                                  return (
+                                    <div key={idx} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                                      <div className="flex-1 min-w-0">
+                                        <div className="font-semibold text-[var(--text-primary)] truncate">
+                                          {mat.itemName}
+                                        </div>
+                                        <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-2">
+                                          <span>
+                                            Qty: {mat.quantityPerUnit} {mat.unit}
+                                          </span>
+                                          {waste > 0 && (
+                                            <span className="text-amber-500 font-semibold">
+                                              (+{waste}% waste = {lineQty.toFixed(3)} {mat.unit})
+                                            </span>
+                                          )}
+                                          <span>@ {formatCurrency(mat.unitCost || 0, data.company.currency)}</span>
+                                        </div>
+                                      </div>
+                                      <div className="font-mono font-bold text-[var(--text-secondary)] text-right shrink-0">
+                                        {formatCurrency(lineCost, data.company.currency)}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {recipe.notes && (
+                              <p className="text-[11px] text-[var(--text-muted)] italic line-clamp-1">
+                                {recipe.notes}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Cost Breakdown Footer */}
+                          <div className="px-4 py-3 bg-[var(--bg-elevated)] border-t border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="flex items-center gap-3 flex-wrap text-[11px]">
+                              <div>
+                                <span className="text-[var(--text-muted)]">Materials: </span>
+                                <span className="font-bold text-[var(--text-primary)]">
+                                  {formatCurrency(rawCost, data.company.currency)}
+                                </span>
+                              </div>
+                              {(directLabor > 0 || directOverhead > 0) && (
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Labor & OH: </span>
+                                  <span className="font-bold text-[var(--text-primary)]">
+                                    {formatCurrency(directLabor + directOverhead, data.company.currency)}
+                                  </span>
+                                </div>
+                              )}
+                              <div>
+                                <span className="text-[var(--text-muted)]">Total Batch: </span>
+                                <span className="font-black text-emerald-600 dark:text-emerald-400">
+                                  {formatCurrency(totalBatchCost, data.company.currency)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                                {isHindi ? 'इकाई लागत:' : 'Cost / Unit:'}
+                              </span>
+                              <span className="hv-pill-emerald border px-2.5 py-1 rounded-xl font-mono font-black text-xs">
+                                {formatCurrency(unitCost, data.company.currency)} / {recipe.unit}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB CONTENT 2: Production Batch History */}
+            {bomSubView === 'history' && (
+              <div className="hv-surface rounded-3xl border border-[var(--border-primary)] shadow-sm overflow-hidden flex flex-col">
+                <div className="p-4 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-emerald-500" />
+                    <span className="font-black text-sm text-[var(--text-primary)]">
+                      {isHindi ? 'पूर्ण किए गए उत्पादन बैच' : 'Executed Production Runs'} ({filteredBatches.length})
+                    </span>
+                  </div>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {isHindi ? 'सभी बैच विवरण एवं स्टॉक लेजर रिकॉर्ड' : 'Auto-deducted raw stock & incremented finished stock'}
+                  </span>
+                </div>
+
+                {filteredBatches.length === 0 ? (
+                  <div className="p-12 text-center text-xs text-[var(--text-muted)]">
+                    {isHindi
+                      ? 'कोई उत्पादन बैच इतिहास उपलब्ध नहीं है। ऊपर "उत्पादन बैच चलाएं" पर क्लिक करें।'
+                      : 'No production batches executed yet. Click "Run Production Batch" above to start your first run.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[var(--bg-elevated)]/60 border-b border-[var(--border-primary)] text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                        <tr>
+                          <th className="py-3 px-4">Batch Number</th>
+                          <th className="py-3 px-4">Date</th>
+                          <th className="py-3 px-4">Finished Item</th>
+                          <th className="py-3 px-4 text-right">Produced Qty</th>
+                          <th className="py-3 px-4 text-right">Raw Material Cost</th>
+                          <th className="py-3 px-4 text-right">Labor & OH</th>
+                          <th className="py-3 px-4 text-right">Total Cost</th>
+                          <th className="py-3 px-4 text-right">Unit Cost</th>
+                          <th className="py-3 px-4 text-center">Status</th>
+                          <th className="py-3 px-4 text-center">Slip</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)] font-medium">
+                        {filteredBatches.map((batch) => (
+                          <tr key={batch.id} className="hover:bg-[var(--bg-hover)] transition">
+                            <td className="py-3 px-4 font-mono font-bold text-indigo-500 whitespace-nowrap">
+                              {batch.batchNumber}
+                            </td>
+                            <td className="py-3 px-4 text-[var(--text-secondary)] whitespace-nowrap">
+                              {batch.date}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-[var(--text-primary)]">
+                              <div>{batch.finishedItemName}</div>
+                              {batch.godownName && (
+                                <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 mt-0.5">
+                                  <Warehouse className="w-3 h-3 text-cyan-500" />
+                                  <span>{batch.godownName}</span>
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-bold text-[var(--text-primary)]">
+                              {batch.producedQuantity} {batch.unit}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-[var(--text-secondary)]">
+                              {formatCurrency(batch.rawMaterialCost, data.company.currency)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-[var(--text-secondary)]">
+                              {formatCurrency(batch.additionalCost, data.company.currency)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-black text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(batch.totalProductionCost, data.company.currency)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-[var(--text-primary)]">
+                              {formatCurrency(batch.unitCost, data.company.currency)} / {batch.unit}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                                {batch.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setViewingBatchRecord(batch)}
+                                className="p-1.5 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1 mx-auto cursor-pointer"
+                                title="View & Print Production Slip"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Slip</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* ===================== MODALS ===================== */}
 
       {/* MODAL 1: Add or Edit Item Modal */}
@@ -7321,6 +8195,838 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
         );
       })()}
+
+      {/* MODAL: Create / Edit BOM Recipe */}
+      {showCreateBomModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn">
+            <div className="hv-elevated px-6 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+                  <Factory className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    {editingBomRecipe
+                      ? (isHindi ? 'बीओएम रेसिपी संपादित करें' : 'Edit Bill of Materials (BOM) Recipe')
+                      : (isHindi ? 'नया बीओएम नुस्खा बनाएं' : 'Create Bill of Materials (BOM) Recipe')}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {isHindi
+                      ? 'तैयार उत्पाद, कच्चा माल घटक, वेस्टेज % एवं मजदूरी लागत निर्धारित करें'
+                      : 'Define output product, raw material quantities, scrap loss %, and direct expenses'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateBomModal(false);
+                  setEditingBomRecipe(null);
+                }}
+                className="p-1.5 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-5 text-xs">
+              {bomFormError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{bomFormError}</span>
+                </div>
+              )}
+
+              {/* SECTION 1: Recipe Identity & Output Good */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-3">
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'रेसिपी का नाम *' : 'Recipe Name *'}
+                  </label>
+                  <input
+                    type="text"
+                    value={bomFormName}
+                    onChange={(e) => setBomFormName(e.target.value)}
+                    placeholder={isHindi ? 'उदा. कॉटन टी-शर्ट बैच 100' : 'e.g. Cotton Polo T-Shirt - Batch of 100'}
+                    className="w-full hv-input px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] focus:border-emerald-500 font-semibold"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'तैयार उत्पाद (Finished Good Output Item) *' : 'Finished Good Output Item *'}
+                  </label>
+                  <select
+                    value={bomFormFinishedItemId}
+                    onChange={(e) => {
+                      const selId = e.target.value;
+                      setBomFormFinishedItemId(selId);
+                      const it = data.items.find((i) => i.id === selId);
+                      if (it?.unit) setBomFormUnit(it.unit);
+                    }}
+                    className="w-full hv-input px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] focus:border-emerald-500 font-semibold"
+                  >
+                    <option value="">{isHindi ? '-- उत्पाद चुनें --' : '-- Select Finished Item --'}</option>
+                    {data.items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} {it.itemCode ? `(${it.itemCode})` : ''} - Current Stock: {it.currentStock} {it.unit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'बैच उत्पादन मात्रा *' : 'Standard Batch Output Qty *'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      value={bomFormOutputQty}
+                      onChange={(e) => setBomFormOutputQty(Math.max(1, parseFloat(e.target.value) || 1))}
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-bold text-center"
+                    />
+                    <span className="hv-pill-slate border px-2.5 py-2 rounded-xl font-bold uppercase text-[11px] shrink-0">
+                      {bomFormUnit}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: Raw Material Components */}
+              <div className="flex flex-col gap-2.5 border-t border-[var(--border-primary)] pt-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-sm text-[var(--text-primary)]">
+                      {isHindi ? 'कच्चा माल एवं सामग्री घटक (Raw Materials)' : 'Raw Material Line Items'}
+                    </h4>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'इस बैच को बनाने के लिए आवश्यक कच्चा माल, मात्रा एवं संभावित वेस्टेज % जोड़ें'
+                        : 'Specify ingredients, quantities per batch, scrap waste %, and estimated unit purchase cost.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstAvail = data.items.find((i) => i.id !== bomFormFinishedItemId) || data.items[0];
+                      if (firstAvail) {
+                        setBomFormLines((prev) => [
+                          ...prev,
+                          {
+                            itemId: firstAvail.id,
+                            itemName: firstAvail.name,
+                            quantityPerUnit: 1,
+                            unit: firstAvail.unit || 'PCS',
+                            wastePercentage: 0,
+                            unitCost: Number(firstAvail.purchaseRate || firstAvail.mrp || 0),
+                          },
+                        ]);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-500/20 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isHindi ? '+ कच्चा माल जोड़ें' : '+ Add Material'}</span>
+                  </button>
+                </div>
+
+                <div className="border border-[var(--border-primary)] rounded-2xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[11px] text-[var(--text-muted)] font-bold uppercase">
+                      <tr>
+                        <th className="py-2.5 px-3">{isHindi ? 'कच्चा माल (Item)' : 'Material Item'}</th>
+                        <th className="py-2.5 px-3 w-28 text-center">{isHindi ? 'बैच मात्रा' : 'Batch Qty'}</th>
+                        <th className="py-2.5 px-3 w-24 text-center">{isHindi ? 'वेस्ट %' : 'Waste %'}</th>
+                        <th className="py-2.5 px-3 w-28 text-right">{isHindi ? 'दर (Rate)' : 'Unit Cost'}</th>
+                        <th className="py-2.5 px-3 w-28 text-right">{isHindi ? 'कुल' : 'Total'}</th>
+                        <th className="py-2.5 px-3 w-10 text-center"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      {bomFormLines.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-[var(--text-muted)]">
+                            {isHindi ? 'कोई कच्चा माल नहीं जोड़ा गया। ऊपर "+ कच्चा माल जोड़ें" पर क्लिक करें।' : 'No materials added yet. Click "+ Add Material" above.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        bomFormLines.map((line, idx) => {
+                          const waste = Number(line.wastePercentage) || 0;
+                          const effectiveQty = (Number(line.quantityPerUnit) || 0) * (1 + waste / 100);
+                          const totalLineCost = effectiveQty * (Number(line.unitCost) || 0);
+
+                          return (
+                            <tr key={idx} className="hover:bg-[var(--bg-hover)]">
+                              <td className="py-2 px-3">
+                                <select
+                                  value={line.itemId}
+                                  onChange={(e) => {
+                                    const nextId = e.target.value;
+                                    const it = data.items.find((i) => i.id === nextId);
+                                    setBomFormLines((prev) =>
+                                      prev.map((l, i) =>
+                                        i === idx
+                                          ? {
+                                              ...l,
+                                              itemId: nextId,
+                                              itemName: it?.name || l.itemName,
+                                              unit: it?.unit || l.unit,
+                                              unitCost: Number(it?.purchaseRate || it?.mrp || l.unitCost || 0),
+                                            }
+                                          : l
+                                      )
+                                    );
+                                  }}
+                                  className="w-full hv-input px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-semibold"
+                                >
+                                  {data.items.map((it) => (
+                                    <option key={it.id} value={it.id}>
+                                      {it.name} (Stock: {it.currentStock} {it.unit})
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={0.001}
+                                    step="any"
+                                    value={line.quantityPerUnit}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                      setBomFormLines((prev) =>
+                                        prev.map((l, i) => (i === idx ? { ...l, quantityPerUnit: val } : l))
+                                      );
+                                    }}
+                                    className="w-full hv-input px-2 py-1 rounded-lg border border-[var(--border-subtle)] text-center font-mono font-bold"
+                                  />
+                                  <span className="text-[10px] text-[var(--text-muted)] shrink-0 w-8">
+                                    {line.unit}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={line.wastePercentage || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+                                      setBomFormLines((prev) =>
+                                        prev.map((l, i) => (i === idx ? { ...l, wastePercentage: val } : l))
+                                      );
+                                    }}
+                                    className="w-full hv-input px-2 py-1 rounded-lg border border-[var(--border-subtle)] text-center font-mono"
+                                  />
+                                  <span className="text-[10px] text-[var(--text-muted)] shrink-0">%</span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-right">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  value={line.unitCost || 0}
+                                  onChange={(e) => {
+                                    const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                    setBomFormLines((prev) =>
+                                      prev.map((l, i) => (i === idx ? { ...l, unitCost: val } : l))
+                                    );
+                                  }}
+                                  className="w-24 hv-input px-2 py-1 rounded-lg border border-[var(--border-subtle)] text-right font-mono"
+                                />
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-[var(--text-primary)]">
+                                {formatCurrency(totalLineCost, data.company.currency)}
+                              </td>
+                              <td className="py-2 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setBomFormLines((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="p-1 hover:bg-rose-500/10 text-[var(--text-muted)] hover:text-rose-500 rounded-lg cursor-pointer"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* SECTION 3: Direct Labor & Overhead Expenses */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[var(--border-primary)] pt-4">
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'प्रत्यक्ष मजदूरी लागत (Direct Labor / Unit) (₹)' : 'Direct Labor Cost / Unit (₹)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={bomFormLaborCost}
+                    onChange={(e) => setBomFormLaborCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                  />
+                  <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                    Batch Total: {formatCurrency(bomFormLaborCost * bomFormOutputQty, data.company.currency)}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'फैक्ट्री ओवरहेड / बिजली (Overhead / Unit) (₹)' : 'Factory Overhead / Electricity / Unit (₹)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={bomFormOverheadCost}
+                    onChange={(e) => setBomFormOverheadCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                  />
+                  <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                    Batch Total: {formatCurrency(bomFormOverheadCost * bomFormOutputQty, data.company.currency)}
+                  </span>
+                </div>
+              </div>
+
+              {/* SECTION 4: Live Cost Calculation Summary Card */}
+              {(() => {
+                const totalRaw = bomFormLines.reduce((acc, l) => {
+                  const w = Number(l.wastePercentage) || 0;
+                  const qty = (Number(l.quantityPerUnit) || 0) * (1 + w / 100);
+                  return acc + qty * (Number(l.unitCost) || 0);
+                }, 0);
+                const totalLabor = (Number(bomFormLaborCost) || 0) * bomFormOutputQty;
+                const totalOverhead = (Number(bomFormOverheadCost) || 0) * bomFormOutputQty;
+                const grandTotal = totalRaw + totalLabor + totalOverhead;
+                const costPerUnit = grandTotal / (bomFormOutputQty || 1);
+
+                return (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                      <div>
+                        <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Raw Material Cost</span>
+                        <span className="font-mono font-bold text-[var(--text-primary)]">{formatCurrency(totalRaw, data.company.currency)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Labor & Overhead</span>
+                        <span className="font-mono font-bold text-[var(--text-primary)]">{formatCurrency(totalLabor + totalOverhead, data.company.currency)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Total Batch Cost</span>
+                        <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">{formatCurrency(grandTotal, data.company.currency)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 sm:justify-end">
+                      <div className="text-right">
+                        <span className="text-[10px] text-[var(--text-muted)] block uppercase font-bold">
+                          {isHindi ? 'प्रति इकाई लागत' : 'Unit Production Cost'}
+                        </span>
+                        <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-base">
+                          {formatCurrency(costPerUnit, data.company.currency)} / {bomFormUnit}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* SECTION 5: SOP & Notes */}
+              <div>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">
+                  {isHindi ? 'उत्पादन निर्देश / एसओपी (SOP Notes)' : 'Production Instructions / SOP Notes'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={bomFormNotes}
+                  onChange={(e) => setBomFormNotes(e.target.value)}
+                  placeholder={isHindi ? 'उदा. सिलाई के बाद 100% आयरनिंग एवं पॉलीबैग पैकिंग आवश्यक...' : 'e.g. Ironing and polybag packaging required after stitch QA...'}
+                  className="w-full hv-input px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-[var(--bg-elevated)] border-t border-[var(--border-primary)] flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateBomModal(false);
+                  setEditingBomRecipe(null);
+                }}
+                className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-bold text-[var(--text-primary)] cursor-pointer"
+              >
+                {isHindi ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveBomRecipe}
+                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold shadow-lg flex items-center gap-2 cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isHindi ? 'बीओएम रेसिपी सेव करें' : 'Save BOM Recipe'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Run Production Batch */}
+      {showRunBatchModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn">
+            <div className="hv-elevated px-6 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+                  <Play className="w-5 h-5 fill-current" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    {isHindi ? 'उत्पादन बैच निष्पादित करें' : 'Run Production Batch'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {showRunBatchModal.name} &bull; Output: {runBatchOutputQty} {showRunBatchModal.unit}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRunBatchModal(null)}
+                className="p-1.5 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'बैच नंबर' : 'Batch Number'}
+                  </label>
+                  <input
+                    type="text"
+                    value={runBatchNo}
+                    onChange={(e) => setRunBatchNo(e.target.value)}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'उत्पादन दिनांक' : 'Production Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={runBatchDate}
+                    onChange={(e) => setRunBatchDate(e.target.value)}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'उत्पादित मात्रा' : 'Qty to Produce'}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      value={runBatchOutputQty}
+                      onChange={(e) => setRunBatchOutputQty(Math.max(1, parseFloat(e.target.value) || 1))}
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-bold text-center"
+                    />
+                    <span className="hv-pill-slate border px-2 py-2 rounded-xl font-bold uppercase text-[10px] shrink-0">
+                      {showRunBatchModal.unit}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Godowns selection */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'कच्चा माल स्रोत गोदाम (Source Godown)' : 'Raw Material Source Godown'}
+                  </label>
+                  <select
+                    value={runBatchSourceGodownId}
+                    onChange={(e) => setRunBatchSourceGodownId(e.target.value)}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] text-xs"
+                  >
+                    {godowns.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'तैयार उत्पाद जमा गोदाम (Destination Godown)' : 'Finished Good Destination Godown'}
+                  </label>
+                  <select
+                    value={runBatchTargetGodownId}
+                    onChange={(e) => setRunBatchTargetGodownId(e.target.value)}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] text-xs"
+                  >
+                    {godowns.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Stock Availability & Scaled Consumption Preview */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-sm text-[var(--text-primary)]">
+                    {isHindi ? 'कच्चा माल स्टॉक जांच एवं डिडक्शन पूर्वावलोकन' : 'Raw Material Consumption & Stock Check'}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Scale: {(runBatchOutputQty / (showRunBatchModal.outputQuantity || 1)).toFixed(2)}x
+                  </span>
+                </div>
+
+                <div className="border border-[var(--border-primary)] rounded-2xl overflow-hidden bg-[var(--bg-elevated)]/50">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[11px] text-[var(--text-muted)] font-bold uppercase">
+                      <tr>
+                        <th className="py-2.5 px-3">Material</th>
+                        <th className="py-2.5 px-3 text-center">Required Qty</th>
+                        <th className="py-2.5 px-3 text-center">In Store Stock</th>
+                        <th className="py-2.5 px-3 text-center">Status</th>
+                        <th className="py-2.5 px-3 text-right">Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      {showRunBatchModal.materials.map((mat, i) => {
+                        const item = data.items.find((it) => it.id === mat.itemId);
+                        const curStock = Number(item?.currentStock || 0);
+                        const scale = runBatchOutputQty / (showRunBatchModal.outputQuantity || 1);
+                        const waste = Number(mat.wastePercentage) || 0;
+                        const reqQty = (Number(mat.quantityPerUnit) || 0) * scale * (1 + waste / 100);
+                        const rate = Number(mat.unitCost) || Number(item?.purchaseRate) || 0;
+                        const lineCost = reqQty * rate;
+                        const isShortage = curStock < reqQty;
+
+                        return (
+                          <tr key={i} className="hover:bg-[var(--bg-hover)]">
+                            <td className="py-2 px-3 font-semibold text-[var(--text-primary)]">
+                              <div>{mat.itemName}</div>
+                              {waste > 0 && (
+                                <span className="text-[10px] text-amber-500 font-normal">
+                                  Includes {waste}% scrap allowance
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-center font-mono font-bold text-[var(--text-primary)]">
+                              {reqQty.toFixed(3)} {mat.unit}
+                            </td>
+                            <td className="py-2 px-3 text-center font-mono text-[var(--text-secondary)]">
+                              {curStock} {mat.unit}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              {isShortage ? (
+                                <span className="hv-pill-amber border text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>Deficit</span>
+                                </span>
+                              ) : (
+                                <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                                  <Check className="w-3 h-3" />
+                                  <span>Available</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[var(--text-primary)]">
+                              {formatCurrency(lineCost, data.company.currency)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Total Calculation summary */}
+              {(() => {
+                const scale = runBatchOutputQty / (showRunBatchModal.outputQuantity || 1);
+                const totalRaw = showRunBatchModal.materials.reduce((acc, m) => {
+                  const w = Number(m.wastePercentage) || 0;
+                  const req = (Number(m.quantityPerUnit) || 0) * scale * (1 + w / 100);
+                  const rate = Number(m.unitCost) || 0;
+                  return acc + req * rate;
+                }, 0);
+                const laborTotal = runBatchLaborPerUnit * runBatchOutputQty;
+                const overheadTotal = runBatchOverheadPerUnit * runBatchOutputQty;
+                const grandTotal = totalRaw + laborTotal + overheadTotal;
+                const unitCost = grandTotal / runBatchOutputQty;
+
+                return (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                        Estimated Batch Production Value
+                      </span>
+                      <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                        {formatCurrency(grandTotal, data.company.currency)}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                        Cost Per Finished Unit
+                      </span>
+                      <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                        {formatCurrency(unitCost, data.company.currency)} / {showRunBatchModal.unit}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="px-6 py-4 bg-[var(--bg-elevated)] border-t border-[var(--border-primary)] flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowRunBatchModal(null)}
+                className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] cursor-pointer"
+              >
+                {isHindi ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteProductionBatch}
+                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs shadow-lg flex items-center gap-2 cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isHindi ? 'बैच उत्पादन पूर्ण करें (Deduct Stock & Produce)' : 'Confirm & Complete Batch'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Production Slip View & Print */}
+      {viewingBatchRecord && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto animate-fadeIn">
+            <div className="hv-elevated px-6 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    {isHindi ? 'उत्पादन पर्ची (Production Slip)' : 'Production Slip & Material Voucher'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] font-mono">
+                    Batch #{viewingBatchRecord.batchNumber} &bull; {viewingBatchRecord.date}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printDomElement('hv-production-slip-print', {
+                      paperSize: 'A4',
+                      title: `Production-${viewingBatchRecord.batchNumber}`,
+                    })
+                  }
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{isHindi ? 'प्रिंट' : 'Print'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingBatchRecord(null)}
+                  className="p-1.5 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 text-xs" id="hv-production-slip-print">
+              <div className="border border-slate-300 dark:border-slate-700 rounded-2xl p-5 flex flex-col gap-4 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                {/* Header */}
+                <div className="flex justify-between items-start border-b border-slate-200 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                      {getSafeCompanyDisplayName(data.company)}
+                    </h2>
+                    {data.company.gstin && (
+                      <p className="text-[11px] text-slate-500 font-mono font-bold">
+                        GSTIN: {data.company.gstin}
+                      </p>
+                    )}
+                    {data.company.address && (
+                      <p className="text-[11px] text-slate-500 max-w-sm">{data.company.address}</p>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <span className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-black text-[11px] px-2.5 py-1 rounded-md uppercase tracking-wider inline-block">
+                      Production Voucher
+                    </span>
+                    <p className="text-xs font-mono font-bold mt-1 text-indigo-600 dark:text-indigo-400">
+                      #{viewingBatchRecord.batchNumber}
+                    </p>
+                    <p className="text-[11px] text-slate-500">{viewingBatchRecord.date}</p>
+                  </div>
+                </div>
+
+                {/* Output item */}
+                <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700 flex justify-between items-center">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                      Finished Good Output
+                    </span>
+                    <span className="font-bold text-sm text-slate-900 dark:text-white">
+                      {viewingBatchRecord.finishedItemName}
+                    </span>
+                    {viewingBatchRecord.godownName && (
+                      <span className="text-[11px] text-slate-500 block mt-0.5">
+                        Target Godown: {viewingBatchRecord.godownName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                      Quantity Produced
+                    </span>
+                    <span className="font-mono font-black text-base text-emerald-600 dark:text-emerald-400">
+                      {viewingBatchRecord.producedQuantity} {viewingBatchRecord.unit}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Consumed Materials Table */}
+                <div>
+                  <h4 className="font-bold text-xs text-slate-800 dark:text-slate-200 uppercase tracking-wider mb-2">
+                    Raw Materials Consumed
+                  </h4>
+                  <table className="w-full text-left text-xs border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+                    <thead className="bg-slate-100 dark:bg-slate-800 text-[10px] uppercase font-bold text-slate-500">
+                      <tr>
+                        <th className="py-2 px-3">Item</th>
+                        <th className="py-2 px-3 text-right">Consumed Qty</th>
+                        <th className="py-2 px-3 text-right">Rate</th>
+                        <th className="py-2 px-3 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                      {viewingBatchRecord.consumedMaterials.map((mat, i) => (
+                        <tr key={i}>
+                          <td className="py-2 px-3 font-medium">{mat.itemName}</td>
+                          <td className="py-2 px-3 text-right font-mono">
+                            {mat.consumedQty} {mat.unit}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono">
+                            {formatCurrency(mat.rate, data.company.currency)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold">
+                            {formatCurrency(mat.amount, data.company.currency)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Cost Summary Box */}
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-3 flex flex-col gap-1.5 font-mono text-xs">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                    <span>Raw Material Cost:</span>
+                    <span>{formatCurrency(viewingBatchRecord.rawMaterialCost, data.company.currency)}</span>
+                  </div>
+                  {viewingBatchRecord.additionalCost > 0 && (
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Direct Labor & Overheads:</span>
+                      <span>{formatCurrency(viewingBatchRecord.additionalCost, data.company.currency)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-black text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1.5">
+                    <span>Total Production Cost:</span>
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      {formatCurrency(viewingBatchRecord.totalProductionCost, data.company.currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-bold text-xs text-indigo-600 dark:text-indigo-400">
+                    <span>Finished Good Cost / Unit:</span>
+                    <span>
+                      {formatCurrency(viewingBatchRecord.unitCost, data.company.currency)} / {viewingBatchRecord.unit}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Sign-off footer */}
+                <div className="grid grid-cols-2 gap-8 pt-8 text-[11px] text-slate-500">
+                  <div className="border-t border-slate-300 dark:border-slate-700 pt-1 text-center">
+                    Production Supervisor / QA Passed
+                  </div>
+                  <div className="border-t border-slate-300 dark:border-slate-700 pt-1 text-center">
+                    Inventory / Store Incharge Signature
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Delete BOM Recipe Confirmation */}
+      {deleteConfirmRecipe && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-md p-6 flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-center gap-3 text-rose-500">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 flex items-center justify-center">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-base text-[var(--text-primary)]">
+                {isHindi ? 'बीओएम रेसिपी हटाएं?' : 'Delete BOM Recipe?'}
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {isHindi
+                ? `क्या आप वाकई "${deleteConfirmRecipe.name}" रेसिपी को हटाना चाहते हैं?`
+                : `Are you sure you want to delete "${deleteConfirmRecipe.name}"? Past production batches will remain intact.`}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmRecipe(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-bold text-xs"
+              >
+                {isHindi ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteBomRecipe(deleteConfirmRecipe.id)}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-xs shadow-md"
+              >
+                {isHindi ? 'हां, हटाएं' : 'Delete Recipe'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -109,6 +109,7 @@ export interface AppConfiguration {
   enablePayrollAttendance: boolean;
   enableCustomerPortalModule: boolean;
   enableAiComplianceCopilotModule: boolean;
+  enableManufacturing: boolean;
 
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
@@ -127,6 +128,7 @@ export type IndustryPreset =
   | 'RESTAURANT_CAFE'
   | 'SCHOOL_COACHING'
   | 'WHOLESALE_DISTRIBUTOR'
+  | 'MANUFACTURING_PRODUCTION'
   | 'SERVICE_AGENCY'
   | 'CUSTOM';
 
@@ -239,6 +241,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enablePayrollAttendance: true,
   enableCustomerPortalModule: true,
   enableAiComplianceCopilotModule: true,
+  enableManufacturing: false,
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
@@ -460,6 +463,33 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+      };
+    case 'MANUFACTURING_PRODUCTION':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: true,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableJewelleryFields: false,
+        enableMrpAndWholesale: true,
+        enableMultiGodown: true,
+        enableBarcodePrinting: true,
+        enableRetailBarcodePos: true,
+        enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: true,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: true,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: true,
+        enableManufacturing: true,
       };
     case 'SERVICE_AGENCY':
       return {

@@ -43,7 +43,8 @@ import {
   Monitor,
   Sun,
   Moon,
-  FileText
+  FileText,
+  Factory
 } from 'lucide-react';
 import JSZip from 'jszip';
 import {
@@ -1258,17 +1259,17 @@ FOLDER CONTENTS:
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                 {isHindi ? 'व्यवसाय का प्रकार (Business Mode — Hotel / Restaurant POS & KOT)' : 'Business Type (Enable Hotel / Restaurant POS & KOT Mode)'}
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleChange('businessType', 'GENERAL')}
                   className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
-                    (form.businessType || 'GENERAL') === 'GENERAL'
+                    (form.businessType || 'GENERAL') === 'GENERAL' && localAppConfig.industryPreset !== 'MANUFACTURING_PRODUCTION'
                       ? 'hv-pill-indigo border-indigo-500'
                       : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  {isHindi ? 'जनरल ट्रेडिंग / रिटेल / सेवाएँ (General Trading)' : 'General Trading / Wholesale / Services'}
+                  {isHindi ? 'जनरल ट्रेडिंग / रिटेल / सेवाएँ' : 'General Trading / Wholesale'}
                 </button>
                 <button
                   type="button"
@@ -1287,7 +1288,25 @@ FOLDER CONTENTS:
                       : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  {isHindi ? 'होटल एवं रेस्टोरेंट मोड (Table POS, KOT & 5% GST)' : 'Hotel & Restaurant Mode (Table POS, KOT & 5% GST)'}
+                  {isHindi ? 'होटल एवं रेस्टोरेंट मोड (KOT)' : 'Hotel & Restaurant Mode (KOT)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChange('businessType', 'GENERAL');
+                    updateConfigSetting(
+                      { enableManufacturing: true, maintainBatches: true, enableMultiGodown: true, industryPreset: 'MANUFACTURING_PRODUCTION' },
+                      isHindi ? 'मैन्युफैक्चरिंग एवं BOM मोड सक्षम हो गया' : 'Manufacturing & BOM Mode enabled!'
+                    );
+                  }}
+                  className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer flex items-center justify-between ${
+                    localAppConfig.industryPreset === 'MANUFACTURING_PRODUCTION' || localAppConfig.enableManufacturing
+                      ? 'hv-pill-amber border-amber-500'
+                      : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span>{isHindi ? 'मैन्युफैक्चरिंग & BOM' : 'Manufacturing & BOM'}</span>
+                  <Factory className="w-4 h-4 shrink-0 text-amber-500 ml-1" />
                 </button>
               </div>
             </div>

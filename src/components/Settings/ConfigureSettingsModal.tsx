@@ -33,7 +33,8 @@ import {
   FileCheck2,
   Layers,
   Mail,
-  Loader2
+  Loader2,
+  Factory
 } from 'lucide-react';
 import {
   AppConfiguration,
@@ -348,6 +349,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Hotel / Cafe', labelHi: 'रेस्तरां / होटल / कैफे' },
                     { id: 'SCHOOL_COACHING', labelEn: 'School, College & Coaching', labelHi: 'स्कूल, कॉलेज व कोचिंग' },
                     { id: 'WHOLESALE_DISTRIBUTOR', labelEn: 'Wholesale Distributor', labelHi: 'थोक विक्रेता / डिस्ट्रीब्यूटर' },
+                    { id: 'MANUFACTURING_PRODUCTION', labelEn: 'Manufacturing & Production Unit', labelHi: 'मैन्युफैक्चरिंग व प्रोडक्शन यूनिट' },
                     { id: 'SERVICE_AGENCY', labelEn: 'Service Agency / CA', labelHi: 'सर्विस एजेंसी / CA' },
                     { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },
                   ].map((p) => {
@@ -382,7 +384,10 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                               : 'hv-surface border-[var(--border-primary)] hover:border-cyan-500/40 text-[var(--text-secondary)] font-semibold'
                         }`}
                       >
-                        <span className="truncate">{isHindi ? p.labelHi : p.labelEn}</span>
+                        <span className="truncate flex items-center gap-1.5">
+                          {p.id === 'MANUFACTURING_PRODUCTION' && <Factory className="w-3.5 h-3.5 shrink-0 text-amber-400" />}
+                          {isHindi ? p.labelHi : p.labelEn}
+                        </span>
                         {isSelected ? (
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0 ml-1" />
                         ) : isLockedOnStarter ? (
@@ -427,6 +432,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     <div className="space-y-2.5 text-[11px]">
                       {[
                         { key: 'enableBatchExpiry', labelEn: 'Batch No. & Mfg/Expiry Tracking (FEFO)', labelHi: 'बैच नंबर व निर्माण/एक्सपायरी डेट (FEFO)' },
+                        { key: 'enableManufacturing', labelEn: 'Manufacturing & Bill of Materials (BOM)', labelHi: 'मैन्युफैक्चरिंग एवं बिल ऑफ मटेरियल्स (BOM)' },
                         { key: 'enableSerialImei', labelEn: 'Serial Number / IMEI Tracking', labelHi: 'सीरियल नंबर / IMEI ट्रैकिंग' },
                         { key: 'enableSizeColorVariants', labelEn: 'Size & Color Variants / Attributes', labelHi: 'साइज व कलर वेरिएंट / एट्रीब्यूट' },
                         { key: 'enableJewelleryFields', labelEn: 'Jewellery Weight & Purity Fields (Gross/Net Wt, HUID, Making)', labelHi: 'ज्वेलरी वजन व शुद्धता (Gross/Net Wt, HUID, मेकिंग)' },

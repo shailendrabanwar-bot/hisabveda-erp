@@ -1123,6 +1123,58 @@ export interface GstPortalData {
   lastImportedAt?: string;
 }
 
+export interface BomMaterialLine {
+  itemId: string;
+  itemName: string;
+  quantityPerUnit: number;
+  unit: string;
+  wastePercentage?: number;
+  unitCost?: number;
+}
+
+export interface BomRecipe {
+  id: string;
+  name: string;
+  finishedItemId: string;
+  finishedItemName: string;
+  finishedItemCode?: string;
+  outputQuantity: number;
+  unit: string;
+  materials: BomMaterialLine[];
+  laborCostPerUnit?: number;
+  overheadCostPerUnit?: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ProductionBatchRecord {
+  id: string;
+  batchNumber: string;
+  recipeId?: string;
+  finishedItemId: string;
+  finishedItemName: string;
+  producedQuantity: number;
+  unit: string;
+  godownId?: string;
+  godownName?: string;
+  date: string;
+  rawMaterialCost: number;
+  additionalCost: number;
+  totalProductionCost: number;
+  unitCost: number;
+  consumedMaterials: Array<{
+    itemId: string;
+    itemName: string;
+    consumedQty: number;
+    unit: string;
+    rate: number;
+    amount: number;
+  }>;
+  status: 'COMPLETED' | 'IN_PROGRESS' | 'CANCELLED';
+  notes?: string;
+}
+
 export interface AppData {
   company: CompanyDetails;
   accounts: Account[];
@@ -1158,6 +1210,8 @@ export interface AppData {
   standardLedgersSeeded?: boolean;
   gstPortalData?: GstPortalData;
   syncSchemaVersion?: number;
+  bomRecipes?: BomRecipe[];
+  productionBatches?: ProductionBatchRecord[];
 }
 
 export interface MobileSummaryLowStockItem {

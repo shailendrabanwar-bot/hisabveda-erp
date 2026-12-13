@@ -57,7 +57,8 @@ import {
   GraduationCap,
   Menu,
   ChevronUp,
-  Home
+  Home,
+  Factory
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -418,7 +419,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
-  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'SCHOOL' | 'GENERAL'>('MEDICAL');
+  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'SCHOOL' | 'GENERAL' | 'MANUFACTURING'>('MEDICAL');
 
   const industryShowcaseTabs = [
     {
@@ -497,6 +498,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         isHindi ? 'ऑटोमैटिक WhatsApp फीस बकाया रिमाइंडर' : 'Automated WhatsApp Fee Due Reminders',
         isHindi ? 'ट्रांसपोर्ट, हॉस्टल, लैब एवं परीक्षा शुल्क हेड प्रबंधन' : 'Transport & Hostel Fee Heads with Receipt Breakdown',
         isHindi ? 'स्कॉलरशिप, भाई-बहन एवं छूट (Discount) प्रबंधन' : 'Scholarship, Sibling & Fee Discount Management'
+      ]
+    },
+    {
+      id: 'MANUFACTURING' as const,
+      title: isHindi ? 'मैन्युफैक्चरिंग & प्रोडक्शन' : 'Manufacturing & Production',
+      subtitle: isHindi ? 'बिल ऑफ मटेरियल्स (BOM), रॉ-टू-फिनिश्ड कन्वर्जन & बैच कॉस्टिंग' : 'Bill of Materials (BOM), Raw-to-Finished Conversion & Batch Costing',
+      icon: Factory,
+      items: [
+        isHindi ? 'बिल ऑफ मटेरियल्स (BOM) रेसिपी & 1-क्लिक रॉ-टू-फिनिश्ड स्टॉक प्रोडक्शन' : 'Bill of Materials (BOM) Recipes & 1-Click Raw-to-Finished Stock Production',
+        isHindi ? 'ऑटोमैटिक रॉ मटेरियल कटौती, वेस्टेज & यूनिट प्रोडक्शन कॉस्टिंग' : 'Automatic Raw Material Deduction, Wastage & Unit Production Costing',
+        isHindi ? 'बैच ट्रैकिंग, मल्टी-गोदाम स्टॉक ट्रांसफर & जॉब वर्क चालान' : 'Batch Tracking, Multi-Godown Stock Transfer & Job Work Challans',
+        isHindi ? 'B2B होलसेल GST इनवॉइसिंग & डायरेक्ट E-Way Bill JSON एक्सपोर्ट' : 'B2B Wholesale GST Invoicing & Direct E-Way Bill JSON Export'
       ]
     },
     {
@@ -2354,6 +2367,184 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* COMPARISON TABLE: Why Businesses Choose HisabVeda Over Subscription Billing Apps */}
+      <section className="py-16 bg-white border-b border-slate-200/70">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'लागत व स्वतंत्रता तुलना' : 'True Lifetime Value Comparison'}</span>
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight [text-wrap:balance]">
+              {isHindi
+                ? 'व्यापारी सब्सक्रिप्शन बिलिंग ऐप्स की जगह HisabVeda क्यों चुनते हैं?'
+                : 'Why Businesses Choose HisabVeda Over Subscription Billing Apps'}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600 font-medium">
+              {isHindi
+                ? 'सच्चे आजीवन स्वामित्व और मल्टी-डिवाइस स्वतंत्रता के साथ 3 वर्षों में ₹10,000+ की बचत करें।'
+                : 'Save ₹10,000+ over 3 years with true lifetime software ownership and multi-device freedom.'}
+            </p>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-md">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className="py-4 px-4 sm:px-6 bg-slate-50 font-extrabold text-slate-900 w-1/3">
+                    {isHindi ? 'सुविधा / पैरामीटर' : 'Feature / Parameter'}
+                  </th>
+                  <th className="py-4 px-4 sm:px-6 bg-emerald-50/70 border-x border-emerald-200 font-black text-emerald-900 w-1/3 text-center sm:text-left">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm sm:text-base font-extrabold text-emerald-800">HisabVeda ERP</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">Lifetime</span>
+                    </div>
+                  </th>
+                  <th className="py-4 px-4 sm:px-6 bg-slate-50 font-bold text-slate-500 w-1/3 text-center sm:text-left">
+                    <span>{isHindi ? 'अन्य सब्सक्रिप्शन ऐप्स' : 'Subscription Billing Apps'}</span>
+                    <span className="block text-[11px] font-normal text-slate-400">(Vyapar, myBillBook, Zoho, Marg)</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {/* 1. Software Ownership */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'सॉफ़्टवेयर स्वामित्व (Software Ownership)' : 'Software Ownership'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'एक बार ₹3,499+ (लाइफटाइम लाइसेंस)' : 'One-Time ₹3,499+'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'अनिवार्य वार्षिक रिन्यूअल (Mandatory Renewal)' : 'Mandatory Yearly Renewal'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 2. Multi-Device Sync */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'मल्टी-डिवाइस सिंक (PC + Mobile)' : 'Multi-Device Sync'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? '1 PC + 2 मोबाइल 1st Year FREE, बाद में ₹1,499/वर्ष वैकल्पिक' : '1 PC + 2 Mobiles FREE Yr 1, Optional ₹1,499/yr after'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'महंगा प्रति-डिवाइस वार्षिक रिन्यूअल' : 'Expensive Per-Device Yearly Renewal'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 3. If You Don't Renew */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'यदि आप रिन्यू न करें (If You Don’t Renew)' : 'If You Don’t Renew'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'हमेशा ऑफ़लाइन काम करता रहेगा / ज़ीरो लॉक-इन' : 'Works Forever Offline / Zero Lock-In'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'बिलिंग व डेटा लॉक हो जाता है' : 'Billing & Data Locked'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 4. Data Privacy */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'डेटा प्राइवेसी व स्टोरेज (Data Privacy)' : 'Data Privacy'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? '100% लोकल डिवाइस मोड + सुरक्षित एन्क्रिप्टेड क्लाउड' : '100% Local Device Mode + Encrypted Cloud'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'अनिवार्य क्लाउड-ओनली (Forced Cloud Only)' : 'Forced Cloud Only'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 5. AI Bill & Bank Scan */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'AI बिल व बैंक स्टेटमेंट स्कैनर' : 'AI Bill & Bank Scan'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'Business Pro में शामिल' : 'Included in Pro'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'अतिरिक्त भुगतान वाले ऐड-ऑन' : 'Paid Add-ons'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 6. CA Audit & Tally Export */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'CA ऑडिट व Tally XML एक्सपोर्ट' : 'CA Audit & Tally Export'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'फ्री अनलिमिटेड रीड-ओनली CA व्यूअर + Tally XML' : 'Free Unlimited Read-Only CA Viewer + Tally XML'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'अतिरिक्त लाइसेंस की आवश्यकता' : 'Extra License Needed'}</span>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* 7. Support */}
+                <tr className="hover:bg-slate-50/60 transition">
+                  <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
+                    {isHindi ? 'ग्राहक सहायता (Customer Support)' : 'Customer Support'}
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'सीधे WhatsApp & AnyDesk सपोर्ट' : 'Direct WhatsApp & AnyDesk'}</span>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4 sm:px-6 text-slate-600">
+                    <div className="flex items-start gap-2">
+                      <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{isHindi ? 'धीमी टिकट कतारें' : 'Ticket Queues'}</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
