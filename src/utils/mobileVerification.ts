@@ -24,14 +24,19 @@ export interface VerifiedLeadRecord {
   id: string;
   fullName: string;
   businessName: string;
+  name?: string;
   phone: string;
+  mobile?: string;
   email?: string;
+  businessType?: string;
+  city?: string;
   countryCode: string;
   deviceType: 'Mobile' | 'Desktop';
   machineId: string;
   provider: OtpProviderMode;
   source?: string;
   userAgent?: string;
+  createdAt?: string;
   verifiedAtMs: number;
   verifiedAtIso: string;
   ownerUid?: string;
@@ -63,6 +68,43 @@ export interface VerifyOtpResponse {
 const VERIFIED_MOBILE_STORAGE_KEY = 'hv_mobile_verified_v1';
 const VERIFIED_LEADS_ARCHIVE_KEY = 'hv_verified_leads_local_v1';
 const OFFLINE_OTP_CHALLENGE_KEY = 'hv_offline_otp_challenge_v1';
+export const HISABVEDA_LEAD_CAPTURED_KEY = 'hisabveda_lead_captured';
+export const WEBSITE_LEAD_PROFILE_KEY = 'hv_website_lead_profile_v1';
+
+export const WEBSITE_LEAD_BUSINESS_TYPES = [
+  'Kirana/Supermarket',
+  'Medical/Pharmacy',
+  'Garments/Footwear',
+  'Electronics/Mobile',
+  'Wholesale/Traders',
+  'Restaurant/Cafe',
+  'School/College/Coaching',
+  'Other',
+] as const;
+
+export type WebsiteLeadBusinessType = (typeof WEBSITE_LEAD_BUSINESS_TYPES)[number];
+
+export interface WebsiteDownloadLeadInput {
+  fullOrBusinessName: string;
+  mobile: string;
+  email: string;
+  businessType: string;
+  city?: string;
+}
+
+export interface WebsiteLeadValidationResult {
+  valid: boolean;
+  error?: string;
+  normalized?: {
+    fullName: string;
+    businessName: string;
+    name: string;
+    mobile: string;
+    email: string;
+    businessType: string;
+    city: string;
+  };
+}
 
 export function normalizeIndianMobile(raw: string): string {
   let digits = String(raw || '').replace(/\D+/g, '');
@@ -77,6 +119,95 @@ export function normalizeIndianMobile(raw: string): string {
 export function isValidIndianMobile(raw: string): boolean {
   const normalized = normalizeIndianMobile(raw);
   return /^[6-9]\d{9}$/.test(normalized);
+}
+
+export function isValidLeadEmail(raw: string): boolean {
+  const trimmed = String(raw || '').trim();
+  return trimmed.length >= 5 && trimmed.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
+export function validateWebsiteDownloadLead(
+  input: WebsiteDownloadLeadInput,
+  isHindi = false
+): WebsiteLeadValidationResult {
+  const fullOrBusinessName = String(input.fullOrBusinessName || '').trim().slice(0, 160);
+  const mobile = normalizeIndianMobile(input.mobile);
+  const email = String(input.email || '').trim().slice(0, 200);
+  const businessType = String(input.businessType || '').trim().slice(0, 80);
+  const city = String(input.city || '').trim().slice(0, 100);
+
+  if (fullOrBusinessName.length < 2) {
+    return {
+      valid: false,
+      error: isHindi
+        ? 'कृपया अपना पूरा नाम या व्यवसाय का नाम दर्ज करें।'
+        : 'Please enter your Full Name or Business Name.',
+    };
+  }
+  if (!isValidIndianMobile(mobile)) {
+    return {
+      valid: false,
+      error: isHindi
+        ? 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल/WhatsApp नंबर दर्ज करें।'
+        : 'Please enter a valid 10-digit Indian mobile/WhatsApp number starting with 6-9.',
+    };
+  }
+  if (!isValidLeadEmail(email)) {
+    return {
+      valid: false,
+      error: isHindi
+        ? 'कृपया सही ईमेल आईडी दर्ज करें।'
+        : 'Please enter a valid Email ID.',
+    };
+  }
+  if (!businessType) {
+    return {
+      valid: false,
+      error: isHindi
+        ? 'कृपया अपने व्यवसाय का प्रकार चुनें।'
+        : 'Please select your Business Type.',
+    };
+  }
+
+  return {
+    valid: true,
+    normalized: {
+      fullName: fullOrBusinessName.slice(0, 120),
+      businessName: fullOrBusinessName.slice(0, 160),
+      name: fullOrBusinessName.slice(0, 120),
+      mobile,
+      email,
+      businessType,
+      city,
+    },
+  };
+}
+
+export function hasCapturedWebsiteLead(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HISABVEDA_LEAD_CAPTURED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function getSavedWebsiteLeadProfile(): WebsiteDownloadLeadInput | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(WEBSITE_LEAD_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      fullOrBusinessName: String(parsed.fullOrBusinessName || ''),
+      mobile: String(parsed.mobile || ''),
+      email: String(parsed.email || ''),
+      businessType: String(parsed.businessType || 'Other'),
+      city: String(parsed.city || ''),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function detectVerificationDeviceType(): 'Mobile' | 'Desktop' {
@@ -152,7 +283,13 @@ export function getLocalVerifiedLeads(): VerifiedLeadRecord[] {
 export function appendLocalVerifiedLead(lead: VerifiedLeadRecord): void {
   try {
     const existing = getLocalVerifiedLeads().filter(
-      (r) => r.id !== lead.id && !(r.phone === lead.phone && r.machineId === lead.machineId)
+      (r) =>
+        r.id !== lead.id &&
+        !(
+          r.phone === lead.phone &&
+          r.machineId === lead.machineId &&
+          (r.source || '') === (lead.source || '')
+        )
     );
     const next = [lead, ...existing].slice(0, 500);
     localStorage.setItem(VERIFIED_LEADS_ARCHIVE_KEY, JSON.stringify(next));
@@ -496,14 +633,19 @@ export async function saveWebsiteLeadToFirestore(lead: VerifiedLeadRecord, sourc
       ownerUid: lead.ownerUid || auth.currentUser?.uid || '',
       fullName: lead.fullName.slice(0, 120),
       businessName: lead.businessName.slice(0, 160),
+      ...(lead.name ? { name: lead.name.slice(0, 120) } : {}),
       phone: normalizeIndianMobile(lead.phone),
+      ...(lead.mobile ? { mobile: normalizeIndianMobile(lead.mobile) } : {}),
       email: String(lead.email || '').trim().slice(0, 200),
+      ...(lead.businessType ? { businessType: lead.businessType.slice(0, 80) } : {}),
+      ...(lead.city ? { city: lead.city.slice(0, 100) } : {}),
       countryCode: '+91',
       deviceType: lead.deviceType,
       machineId: (lead.machineId || 'UNKNOWN').slice(0, 100),
       provider: lead.provider,
-      source: lead.source || sourceLabel,
+      source: (lead.source || sourceLabel).slice(0, 64),
       userAgent: typeof navigator !== 'undefined' ? (navigator.userAgent || '').slice(0, 300) : '',
+      ...(lead.createdAt ? { createdAt: lead.createdAt.slice(0, 40) } : {}),
       verifiedAtMs: lead.verifiedAtMs,
       verifiedAtIso: lead.verifiedAtIso.slice(0, 40),
     };
@@ -511,6 +653,136 @@ export async function saveWebsiteLeadToFirestore(lead: VerifiedLeadRecord, sourc
   } catch {
     // Non-fatal Firestore website_leads sync failure
   }
+}
+
+export async function submitWebsiteDownloadLead(
+  input: WebsiteDownloadLeadInput & { isRepeat?: boolean }
+): Promise<{ success: boolean; lead?: VerifiedLeadRecord; error?: string }> {
+  const isRepeat = Boolean(input.isRepeat);
+  const validation = validateWebsiteDownloadLead(input);
+  if (!validation.valid || !validation.normalized) {
+    return { success: false, error: validation.error || 'Invalid lead details.' };
+  }
+
+  const { fullName, businessName, name, mobile, email, businessType, city } = validation.normalized;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const source = isRepeat ? 'Website Download (Repeat)' : 'Website Download';
+  const deviceType = detectVerificationDeviceType();
+  const machineId = getActiveVerificationMachineId();
+
+  const leadRecord: VerifiedLeadRecord = {
+    id: `lead_dl_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+    fullName,
+    businessName,
+    name,
+    phone: mobile,
+    mobile,
+    email,
+    businessType,
+    ...(city ? { city } : {}),
+    countryCode: '+91',
+    deviceType,
+    machineId,
+    provider: 'DEMO_OTP',
+    source,
+    createdAt: nowIso,
+    verifiedAtMs: nowMs,
+    verifiedAtIso: nowIso,
+    ...(auth.currentUser?.uid ? { ownerUid: auth.currentUser.uid } : {}),
+  };
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(HISABVEDA_LEAD_CAPTURED_KEY, 'true');
+      localStorage.setItem(
+        WEBSITE_LEAD_PROFILE_KEY,
+        JSON.stringify({
+          fullOrBusinessName: businessName,
+          mobile,
+          email,
+          businessType,
+          city,
+        })
+      );
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+
+  saveVerifiedMobileState(leadRecord);
+
+  const tasks: Promise<unknown>[] = [
+    saveWebsiteLeadToFirestore(leadRecord, source),
+    fetch(resolveApiUrl('/api/leads/website'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: leadRecord.id,
+        name,
+        fullName,
+        businessName,
+        mobile,
+        phone: mobile,
+        email,
+        businessType,
+        city,
+        source,
+        deviceType,
+        machineId,
+        createdAt: nowIso,
+        isRepeat,
+      }),
+    }).catch(() => null),
+  ];
+
+  if (!isRepeat) {
+    tasks.push(
+      sendEmailJsLeadAlert({
+        user_name: fullName,
+        business_name: `${businessName} (${businessType}${city ? `, ${city}` : ''})`,
+        mobile,
+        email,
+        business_type: businessType,
+        city,
+        source,
+        device_type: deviceType,
+        machine_id: machineId,
+        timestampMs: nowMs,
+      }).catch(() => null)
+    );
+  }
+
+  await Promise.race([
+    Promise.allSettled(tasks),
+    new Promise((resolve) => setTimeout(resolve, 1200)),
+  ]);
+
+  return { success: true, lead: leadRecord };
+}
+
+export async function logRepeatWebsiteDownloadIfOnline(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const saved = getSavedWebsiteLeadProfile();
+  const fallbackState = getVerifiedMobileState();
+  const fullOrBusinessName = saved?.fullOrBusinessName || fallbackState?.businessName || fallbackState?.fullName || '';
+  const mobile = saved?.mobile || fallbackState?.phone || '';
+  const email = saved?.email || fallbackState?.email || '';
+  const businessType = saved?.businessType || fallbackState?.businessType || 'Other';
+  const city = saved?.city || fallbackState?.city || '';
+
+  if (!fullOrBusinessName || !isValidIndianMobile(mobile) || !isValidLeadEmail(email)) {
+    return;
+  }
+
+  await submitWebsiteDownloadLead({
+    fullOrBusinessName,
+    mobile,
+    email,
+    businessType,
+    city,
+    isRepeat: true,
+  });
 }
 
 export async function verifyMobileOtpAndTrackLead(params: {
@@ -735,6 +1007,8 @@ export function exportVerifiedLeadsCsv(leads: VerifiedLeadRecord[]): void {
     'Lead ID',
     'Full Name',
     'Business Name',
+    'Business Type',
+    'City',
     'Email ID',
     'Country Code',
     'Verified Mobile',
@@ -748,6 +1022,8 @@ export function exportVerifiedLeadsCsv(leads: VerifiedLeadRecord[]): void {
       l.id,
       l.fullName,
       l.businessName,
+      l.businessType || '',
+      l.city || '',
       l.email || '',
       l.countryCode || '+91',
       l.phone,

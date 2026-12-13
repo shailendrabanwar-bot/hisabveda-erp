@@ -68,3 +68,12 @@ test('Customer Portal Collections: enforce owner scoping, verified admin gates, 
   assert.ok(rulesText.includes("existing().status != 'RESOLVED'"));
 });
 
+test('Website Download Leads: enforce valid 10-digit mobile, email format, and bounded businessType/city fields', () => {
+  assert.ok(rulesText.includes('match /website_leads/{leadId}'));
+  assert.ok(rulesText.includes('isValidWebsiteLead(incoming(), leadId)'));
+  assert.ok(rulesText.includes("'businessType', 'city'"));
+  assert.ok(rulesText.includes("'createdAt', 'verifiedAtMs', 'verifiedAtIso'"));
+  assert.ok(rulesText.includes("data.phone.matches('^[6-9][0-9]{9}$')"));
+  assert.ok(rulesText.includes('allow update: if false;'));
+});
+

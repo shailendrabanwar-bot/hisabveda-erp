@@ -1103,6 +1103,114 @@
       },
       "required": ["id", "ownerUid", "fullName", "businessName", "phone", "countryCode", "deviceType", "machineId", "provider", "verifiedAtMs", "verifiedAtIso"]
     },
+    "WebsiteLead": {
+      "title": "Website Download & Trial Lead",
+      "description": "Captured lead record created when a visitor submits the mandatory Free Trial / Download form on the landing page or completes app OTP verification.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique lead document ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional Firebase Auth UID if user is signed in"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Visitor full name or business name"
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Business or shop name"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Display name alias"
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "10-digit Indian mobile/WhatsApp number"
+        },
+        "mobile": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "10-digit Indian mobile alias"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Visitor email address (required for Website Download leads)"
+        },
+        "businessType": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Business trade category"
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional city name"
+        },
+        "countryCode": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Dialing code (+91)"
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["Mobile", "Desktop"],
+          "description": "Client device type"
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Client browser/machine fingerprint ID"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Verification or capture mode"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Lead source (Website Download, Website Download (Repeat), App OTP Verification)"
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Browser user agent string"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO-8601 timestamp"
+        },
+        "verifiedAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds"
+        },
+        "verifiedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO-8601 timestamp"
+        }
+      },
+      "required": ["id", "fullName", "businessName", "phone", "email", "source", "verifiedAtMs", "verifiedAtIso"]
+    },
     "AdminNotification": {
       "title": "Super Admin Device Mismatch Alert Notification",
       "description": "Alert created when a customer logs in from an unrecognized hardware device so Super Admin can monitor and reset the lock.",
@@ -1240,6 +1348,10 @@
     "/verifiedLeads/{leadId}": {
       "schema": "VerifiedLead",
       "description": "Mobile OTP verified user leads readable only by owner or Super Admin (shailendrabanwar@gmail.com)."
+    },
+    "/website_leads/{leadId}": {
+      "schema": "WebsiteLead",
+      "description": "Public website Free Trial download leads and OTP download logs readable/deletable strictly by Super Admin."
     },
     "/admin_notifications/{notificationId}": {
       "schema": "AdminNotification",

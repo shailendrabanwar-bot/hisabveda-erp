@@ -48,6 +48,9 @@ export interface EmailJsLeadAlertInput {
   business_name: string;
   mobile: string;
   email?: string;
+  business_type?: string;
+  city?: string;
+  source?: string;
   device_type?: 'Mobile' | 'Desktop' | string;
   machine_id?: string;
   timestampMs?: number;
@@ -77,6 +80,9 @@ export async function sendEmailJsLeadAlert(
     business_name: String(input.business_name || 'HisabVeda ERP User').trim().slice(0, 160),
     mobile: formattedMobile,
     email: String(input.email || 'Not provided').trim().slice(0, 200),
+    business_type: String(input.business_type || 'Not specified').trim().slice(0, 80),
+    city: String(input.city || 'Not specified').trim().slice(0, 100),
+    lead_source: String(input.source || 'App OTP Verification').trim().slice(0, 80),
     device_type: String(input.device_type || getBrowserDeviceType()).trim().slice(0, 30),
     machine_id: String(input.machine_id || getOrGenerateMachineId()).trim().slice(0, 100),
     timestamp: istTimestamp,

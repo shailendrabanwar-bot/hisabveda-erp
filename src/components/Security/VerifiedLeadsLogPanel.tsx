@@ -80,6 +80,9 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
         lead.fullName.toLowerCase().includes(q) ||
         lead.businessName.toLowerCase().includes(q) ||
         lead.phone.toLowerCase().includes(q) ||
+        (lead.email || '').toLowerCase().includes(q) ||
+        (lead.businessType || '').toLowerCase().includes(q) ||
+        (lead.city || '').toLowerCase().includes(q) ||
         (lead.machineId || '').toLowerCase().includes(q)
       );
     });
@@ -229,7 +232,14 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="font-bold text-[var(--text-primary)]">{lead.fullName}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">{lead.businessName}</div>
+                      {lead.businessName && lead.businessName !== lead.fullName && (
+                        <div className="text-[11px] text-[var(--text-secondary)]">{lead.businessName}</div>
+                      )}
+                      {(lead.businessType || lead.city) && (
+                        <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5">
+                          {[lead.businessType, lead.city].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
                       {lead.email && (
                         <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 flex items-center gap-1 mt-0.5">
                           <Mail className="w-3 h-3 shrink-0" />

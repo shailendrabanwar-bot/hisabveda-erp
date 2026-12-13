@@ -2284,6 +2284,7 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
   // -------------------------------------------------------------------------
   const otpSendRateLimiter = createRateLimiter(15 * 60_000, 15, 'Mobile OTP Generation');
   const otpVerifyRateLimiter = createRateLimiter(15 * 60_000, 30, 'Mobile OTP Verification');
+  const websiteLeadRateLimiter = createRateLimiter(15 * 60_000, 30, 'Website Lead Capture');
   const OTP_TTL_MS = 5 * 60_000;
   const OTP_RESEND_COOLDOWN_MS = 30_000;
   const OTP_MAX_ATTEMPTS = 5;
@@ -2306,11 +2307,18 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     id: string;
     fullName: string;
     businessName: string;
+    name?: string;
     phone: string;
+    mobile?: string;
+    email?: string;
+    businessType?: string;
+    city?: string;
     countryCode: string;
     deviceType: 'Mobile' | 'Desktop';
     machineId: string;
     provider: 'MSG91' | 'FAST2SMS' | 'DEMO_OTP' | 'FIREBASE_PHONE_AUTH';
+    source?: string;
+    createdAt?: string;
     verifiedAtMs: number;
     verifiedAtIso: string;
     ownerUid?: string;
@@ -2342,7 +2350,13 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     try {
       const current = readVerifiedLeadsFile();
       const filtered = current.filter(
-        (r) => r.id !== record.id && !(r.phone === record.phone && r.machineId === record.machineId)
+        (r) =>
+          r.id !== record.id &&
+          !(
+            r.phone === record.phone &&
+            r.machineId === record.machineId &&
+            (r.source || '') === (record.source || '')
+          )
       );
       const next = [record, ...filtered].slice(0, 5000);
       fs.writeFileSync(LEADS_STORE_PATH, JSON.stringify(next, null, 2), 'utf8');
@@ -2378,12 +2392,16 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
     );
 
     const formattedMobile = `+91 ${lead.phone}`;
-    const alertSubject = `✅ New Verified Lead: ${lead.fullName} — ${lead.businessName} (${formattedMobile})`;
+    const leadSourceLabel = lead.source || 'App OTP Verification';
+    const alertSubject = `✅ New Lead (${leadSourceLabel}): ${lead.fullName} — ${lead.businessName} (${formattedMobile})`;
     const alertText = [
-      `New HisabVeda Mobile-Verified Lead`,
+      `New HisabVeda Lead (${leadSourceLabel})`,
       `Name: ${lead.fullName}`,
       `Business Name: ${lead.businessName}`,
-      `Verified Mobile: ${formattedMobile}`,
+      ...(lead.businessType ? [`Business Type: ${lead.businessType}`] : []),
+      ...(lead.city ? [`City: ${lead.city}`] : []),
+      ...(lead.email ? [`Email: ${lead.email}`] : []),
+      `Mobile: ${formattedMobile}`,
       `Device Type: ${lead.deviceType}`,
       `Machine ID: ${lead.machineId || 'N/A'}`,
       `Verification Mode: ${lead.provider}`,
@@ -2392,15 +2410,18 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
 
     const alertHtml = `
       <div style="font-family:Arial,Helvetica,sans-serif;max-width:580px;margin:0 auto;background:#0f172a;color:#e2e8f0;padding:24px;border-radius:16px;border:1px solid #334155;">
-        <h2 style="margin:0 0 8px;color:#34d399;">✅ New Mobile OTP Verified Lead</h2>
-        <p style="margin:0 0 16px;color:#94a3b8;font-size:13px;">A user verified their mobile number to unlock HisabVeda ERP.</p>
+        <h2 style="margin:0 0 8px;color:#34d399;">✅ New HisabVeda Lead (${escapeAlertHtml(leadSourceLabel)})</h2>
+        <p style="margin:0 0 16px;color:#94a3b8;font-size:13px;">Lead details captured from HisabVeda ERP.</p>
         <div style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;font-size:13px;line-height:1.75;">
           <div><strong>Full Name:</strong> ${escapeAlertHtml(lead.fullName)}</div>
           <div><strong>Business Name:</strong> ${escapeAlertHtml(lead.businessName)}</div>
-          <div><strong>Verified Mobile:</strong> ${escapeAlertHtml(formattedMobile)}</div>
+          ${lead.businessType ? `<div><strong>Business Type:</strong> ${escapeAlertHtml(lead.businessType)}</div>` : ''}
+          ${lead.city ? `<div><strong>City:</strong> ${escapeAlertHtml(lead.city)}</div>` : ''}
+          ${lead.email ? `<div><strong>Email:</strong> ${escapeAlertHtml(lead.email)}</div>` : ''}
+          <div><strong>Mobile:</strong> ${escapeAlertHtml(formattedMobile)}</div>
           <div><strong>Device Type:</strong> ${escapeAlertHtml(lead.deviceType)}</div>
           <div><strong>Machine ID:</strong> <code>${escapeAlertHtml(lead.machineId || 'N/A')}</code></div>
-          <div><strong>Verification Mode:</strong> ${escapeAlertHtml(lead.provider)}</div>
+          <div><strong>Source:</strong> ${escapeAlertHtml(leadSourceLabel)}</div>
           <div><strong>Timestamp:</strong> ${escapeAlertHtml(lead.verifiedAtIso)}</div>
         </div>
       </div>
@@ -2772,6 +2793,78 @@ Return ONLY valid raw JSON with no markdown block ticks.`;
       return res.status(500).json({
         success: false,
         error: err?.message || 'Failed to verify OTP.',
+      });
+    }
+  });
+
+  app.post("/api/leads/website", websiteLeadRateLimiter, async (req, res) => {
+    try {
+      const rawName = String(req.body?.fullName || req.body?.name || req.body?.businessName || '').trim().slice(0, 120);
+      const rawBusiness = String(req.body?.businessName || req.body?.fullName || req.body?.name || '').trim().slice(0, 160);
+      const phone = normalizeIndianMobileServer(req.body?.mobile || req.body?.phone);
+      const email = String(req.body?.email || '').trim().slice(0, 200);
+      const businessType = String(req.body?.businessType || '').trim().slice(0, 80);
+      const city = String(req.body?.city || '').trim().slice(0, 100);
+      const isRepeat = Boolean(req.body?.isRepeat);
+      const deviceType: 'Mobile' | 'Desktop' =
+        String(req.body?.deviceType || '').trim().toLowerCase() === 'mobile' ? 'Mobile' : 'Desktop';
+      const machineId = String(req.body?.machineId || '').trim().slice(0, 100) || 'UNKNOWN';
+      const requestedId = String(req.body?.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+
+      if (rawName.length < 2) {
+        return res.status(400).json({ success: false, error: 'Full Name / Business Name is required.' });
+      }
+      if (!phone) {
+        return res.status(400).json({ success: false, error: 'Valid 10-digit Indian mobile number starting with 6-9 is required.' });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return res.status(400).json({ success: false, error: 'Valid Email ID is required.' });
+      }
+      if (!businessType) {
+        return res.status(400).json({ success: false, error: 'Business Type is required.' });
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const source = isRepeat ? 'Website Download (Repeat)' : 'Website Download';
+      const lead: VerifiedLeadRecord = {
+        id: requestedId || `lead_dl_${nowMs}_${crypto.randomBytes(4).toString('hex')}`,
+        fullName: rawName,
+        businessName: rawBusiness,
+        name: rawName,
+        phone,
+        mobile: phone,
+        email,
+        businessType,
+        ...(city ? { city } : {}),
+        countryCode: '+91',
+        deviceType,
+        machineId,
+        provider: 'DEMO_OTP',
+        source,
+        createdAt: nowIso,
+        verifiedAtMs: nowMs,
+        verifiedAtIso: nowIso,
+      };
+
+      let channelsNotified: string[] = [];
+      if (!isRepeat) {
+        const notifyRes = await dispatchLeadVerificationNotifications(lead);
+        channelsNotified = notifyRes.channelsNotified;
+        lead.channelsNotified = channelsNotified;
+      }
+
+      appendVerifiedLeadRecord(lead);
+
+      return res.json({
+        success: true,
+        lead,
+        channelsNotified,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to save website download lead.',
       });
     }
   });

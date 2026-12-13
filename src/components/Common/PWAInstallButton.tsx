@@ -23,6 +23,7 @@ interface PWAInstallButtonProps {
   darkSurface?: boolean;
   onBeforeAction?: () => void;
   onOpenFullSetup?: () => void;
+  onDownloadWindowsZip?: () => void;
 }
 
 const BANNER_DISMISS_STORAGE_KEY = 'hv_pwa_install_banner_dismissed_v1';
@@ -33,6 +34,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   darkSurface = false,
   onBeforeAction,
   onOpenFullSetup,
+  onDownloadWindowsZip,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -198,16 +200,30 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <span>{isHindi ? 'Windows Desktop सेटअप (.ZIP)' : 'Windows Desktop Installer (.ZIP)'}</span>
               </p>
               <p className="leading-snug text-[11px]">{WINDOWS_ZIP_INSTALL_STEPS}</p>
-              <a
-                href={WINDOWS_SETUP_ZIP_DOWNLOAD_URL}
-                download={WINDOWS_SETUP_ZIP_NAME}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-1.5 transition"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHindi ? 'Windows Setup (.zip) डाउनलोड करें' : 'Download Windows Setup (.zip)'}</span>
-              </a>
+              {onDownloadWindowsZip ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGuideModal(false);
+                    onDownloadWindowsZip();
+                  }}
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-1.5 transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? 'Windows Setup (.zip) डाउनलोड करें' : 'Download Windows Setup (.zip)'}</span>
+                </button>
+              ) : (
+                <a
+                  href={WINDOWS_SETUP_ZIP_DOWNLOAD_URL}
+                  download={WINDOWS_SETUP_ZIP_NAME}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? 'Windows Setup (.zip) डाउनलोड करें' : 'Download Windows Setup (.zip)'}</span>
+                </a>
+              )}
             </div>
           </div>
         )}
