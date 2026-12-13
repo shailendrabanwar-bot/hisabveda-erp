@@ -162,7 +162,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   useEffect(() => {
     const handleScroll = () => {
-      setShowBackToTop(window.scrollY > 400);
+      setShowBackToTop(window.scrollY > 350);
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
@@ -751,61 +751,82 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       )}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`HisabVeda ${currentPlanObj.name}`)}`
     : '';
 
+  const scrollToSection = (sectionId: string) => {
+    setMobileMenuOpen(false);
+    if (sectionId === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const el = document.getElementById(sectionId);
+    if (el) {
+      const headerH = document.querySelector('header')?.offsetHeight || 80;
+      const topPos = el.getBoundingClientRect().top + window.scrollY - headerH - 16;
+      window.scrollTo({ top: topPos, behavior: 'smooth' });
+    }
+  };
+
   return (
     <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border bg-white text-slate-800 selection:bg-indigo-600 selection:text-white">
       {/* PERMANENT STICKY GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
       <header className="sticky top-0 z-50 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-6">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#top"
-            className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+            onClick={(e) => { e.preventDefault(); scrollToSection('top'); }}
+            className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer"
           >
             <SnaLogo size="sm" showText={false} />
-            <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
+            <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
               HisabVeda ERP
             </span>
           </a>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
           <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-600">
-            <a
-              href="#top"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1"
+            <button
+              type="button"
+              onClick={() => scrollToSection('top')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none"
             >
               <Home className="w-3.5 h-3.5" />
               <span>{isHindi ? 'होम' : 'Home'}</span>
-            </a>
-            <a
-              href="#features"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('features')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
             >
               {isHindi ? 'विशेषताएँ' : 'Features'}
-            </a>
-            <a
-              href="#modules"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('modules')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
             >
               {isHindi ? 'मॉड्यूल्स' : 'Modules'}
-            </a>
-            <a
-              href="#download"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('download')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
             >
               {isHindi ? 'डाउनलोड' : 'Download'}
-            </a>
-            <a
-              href="#pricing"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('pricing')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
             >
               {isHindi ? 'प्लान्स' : 'Pricing'}
-            </a>
-            <a
-              href="#contact"
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('contact')}
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
             >
               {isHindi ? 'संपर्क' : 'Contact'}
-            </a>
+            </button>
           </nav>
 
           {/* Zone 3: Customer Login & Primary App CTA */}
@@ -876,57 +897,57 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-x-0 top-16 bg-white/98 backdrop-blur-md border-b border-slate-200 shadow-2xl z-40 px-6 py-6 space-y-4 animate-in slide-in-from-top-2 duration-200">
-          <nav className="flex flex-col space-y-3 font-semibold text-slate-700 text-base">
-            <a
-              href="#top"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+          <nav className="flex flex-col space-y-2 font-semibold text-slate-700 text-base">
+            <button
+              type="button"
+              onClick={() => scrollToSection('top')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <Home className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'होम (Home)' : 'Home'}</span>
-            </a>
-            <a
-              href="#features"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('features')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <Sparkles className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'विशेषताएँ (Features)' : 'Features'}</span>
-            </a>
-            <a
-              href="#modules"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('modules')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <Layers className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'मॉड्यूल्स (Modules)' : 'Modules'}</span>
-            </a>
-            <a
-              href="#download"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('download')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <Download className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'डाउनलोड (Download)' : 'Download'}</span>
-            </a>
-            <a
-              href="#pricing"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('pricing')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <Coins className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'प्लान्स व प्राइसिंग (Pricing)' : 'Pricing'}</span>
-            </a>
-            <a
-              href="#contact"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('contact')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
               <PhoneCall className="w-4 h-4 text-indigo-600" />
               <span>{isHindi ? 'संपर्क (Contact Us)' : 'Contact Us'}</span>
-            </a>
+            </button>
           </nav>
-          <div className="pt-4 border-t border-slate-200 flex flex-col gap-2.5">
+          <div className="pt-3 border-t border-slate-200 flex flex-col gap-2">
             <button
               type="button"
               onClick={() => { setMobileMenuOpen(false); handleTriggerDownloadClick(); }}
@@ -972,32 +993,6 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         className="scroll-mt-24 bg-gradient-to-b from-slate-50 via-white to-white pt-8 sm:pt-12 pb-16 border-b border-slate-200/70"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Mobile Quick Anchor Bar (Scrolls with Hero so sticky header stays compact) */}
-          <div className="flex flex-wrap lg:hidden items-center justify-center gap-x-3 gap-y-1.5 pb-5 text-xs font-semibold text-slate-600">
-            <a href="#features" className="hover:text-indigo-600 whitespace-nowrap">
-              {isHindi ? 'विशेषताएँ' : 'Features'}
-            </a>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#modules" className="hover:text-indigo-600 whitespace-nowrap">
-              {isHindi ? 'मॉड्यूल्स' : 'Modules'}
-            </a>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#download" className="hover:text-indigo-600 whitespace-nowrap">
-              {isHindi ? 'डाउनलोड' : 'Download'}
-            </a>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <a href="#pricing" className="hover:text-indigo-600 whitespace-nowrap">
-              {isHindi ? 'प्लान्स' : 'Pricing'}
-            </a>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={onOpenCustomerPortal || onLaunchDemo}
-              className="text-indigo-600 font-bold whitespace-nowrap cursor-pointer"
-            >
-              {isHindi ? 'कस्टमर लॉगिन' : 'Customer Login'}
-            </button>
-          </div>
 
           <div className="text-center max-w-4xl mx-auto space-y-5">
             <div className="flex justify-center">
@@ -3540,11 +3535,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {showBackToTop && (
         <button
           type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          onClick={() => scrollToSection('top')}
           aria-label="Back to Top"
-          className="fixed bottom-6 right-6 z-40 p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full shadow-xl transition-all transform hover:scale-105 flex items-center justify-center cursor-pointer"
+          className="fixed bottom-5 right-5 z-40 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xl transition-all transform hover:scale-105 flex items-center gap-1.5 text-xs font-bold cursor-pointer"
         >
-          <ChevronUp className="w-5 h-5" />
+          <ChevronUp className="w-4 h-4 shrink-0" />
+          <span>Top</span>
         </button>
       )}
     </div>
