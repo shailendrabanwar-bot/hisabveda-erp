@@ -54,7 +54,10 @@ import {
   FileCode2,
   Coins,
   Sparkles,
-  GraduationCap
+  GraduationCap,
+  Menu,
+  ChevronUp,
+  Home
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -154,6 +157,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [upiCopied, setUpiCopied] = useState(false);
   const [orderRefCode, setOrderRefCode] = useState('');
   const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocType>(() => resolveLegalDocFromLocation());
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 400);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const openLegalDoc = (docType: LegalDocType) => {
     setActiveLegalDoc(docType);
@@ -749,13 +762,20 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
           >
             <SnaLogo size="sm" showText={false} />
-            <span className="text-xs sm:text-base font-extrabold tracking-tight text-slate-900 truncate max-w-[135px] min-[400px]:max-w-[180px] sm:max-w-none">
-              HisabVeda-ERP Accounting Solution
+            <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
+              HisabVeda ERP
             </span>
           </a>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-600">
+            <a
+              href="#top"
+              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'होम' : 'Home'}</span>
+            </a>
             <a
               href="#features"
               className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
@@ -789,14 +809,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </nav>
 
           {/* Zone 3: Customer Login & Primary App CTA */}
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleTriggerDownloadClick}
-              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="hidden sm:flex px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>{isHindi ? 'फ्री ट्रायल डाउनलोड' : 'Free Trial'}</span>
+              <span>{isHindi ? 'फ्री ट्रायल' : 'Free Trial'}</span>
             </button>
             <PWAInstallButton
               variant="desktop-header"
@@ -806,7 +826,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <button
               type="button"
               onClick={onOpenCustomerPortal || onLaunchDemo}
-              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-[11px] sm:text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug cursor-pointer"
+              className="hidden md:flex px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>
@@ -824,24 +844,127 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <button
                 type="button"
                 onClick={onBackToErp}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
+                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{isHindi ? 'ERP डैशबोर्ड पर वापस जाएँ' : 'Back to ERP Dashboard'}</span>
+                <Laptop className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'ERP डैशबोर्ड' : 'Back to ERP'}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onLaunchDemo}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] sm:text-sm font-bold shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-normal text-center leading-snug cursor-pointer"
+                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <Laptop className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'Web ERP' : 'Open Web ERP'}</span>
+              </button>
+            )}
+
+            {/* Mobile Hamburger Menu Toggle Button */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="lg:hidden p-2 text-slate-700 hover:text-indigo-600 rounded-lg hover:bg-slate-100 transition focus:outline-none cursor-pointer"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-x-0 top-16 bg-white/98 backdrop-blur-md border-b border-slate-200 shadow-2xl z-40 px-6 py-6 space-y-4 animate-in slide-in-from-top-2 duration-200">
+          <nav className="flex flex-col space-y-3 font-semibold text-slate-700 text-base">
+            <a
+              href="#top"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <Home className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'होम (Home)' : 'Home'}</span>
+            </a>
+            <a
+              href="#features"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <Sparkles className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'विशेषताएँ (Features)' : 'Features'}</span>
+            </a>
+            <a
+              href="#modules"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <Layers className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'मॉड्यूल्स (Modules)' : 'Modules'}</span>
+            </a>
+            <a
+              href="#download"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <Download className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'डाउनलोड (Download)' : 'Download'}</span>
+            </a>
+            <a
+              href="#pricing"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <Coins className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'प्लान्स व प्राइसिंग (Pricing)' : 'Pricing'}</span>
+            </a>
+            <a
+              href="#contact"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition"
+            >
+              <PhoneCall className="w-4 h-4 text-indigo-600" />
+              <span>{isHindi ? 'संपर्क (Contact Us)' : 'Contact Us'}</span>
+            </a>
+          </nav>
+          <div className="pt-4 border-t border-slate-200 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => { setMobileMenuOpen(false); handleTriggerDownloadClick(); }}
+              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isHindi ? '15-दिन फ्री ट्रायल डाउनलोड' : '15-Day Free Trial Download'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMobileMenuOpen(false); if (onOpenCustomerPortal) onOpenCustomerPortal(); else onLaunchDemo(); }}
+              className="w-full py-2.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Lock className="w-4 h-4 text-indigo-600" />
+              <span>{isSignedInPortal ? (isHindi ? 'कस्टमर पोर्टल' : 'Customer Portal') : (isHindi ? 'कस्टमर लॉगिन' : 'Customer Login')}</span>
+            </button>
+            {onBackToErp ? (
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onBackToErp(); }}
+                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Laptop className="w-4 h-4" />
+                <span>{isHindi ? 'ERP डैशबोर्ड पर वापस जाएँ' : 'Back to ERP Dashboard'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onLaunchDemo(); }}
+                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Laptop className="w-4 h-4" />
                 <span>{isHindi ? 'Web ERP खोलें' : 'Open Web ERP'}</span>
               </button>
             )}
           </div>
         </div>
-      </header>
+      )}
 
       {/* HERO SECTION (Clean Light Fintech Canvas) */}
       <section
@@ -3412,6 +3535,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Back to Top"
+          className="fixed bottom-6 right-6 z-40 p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full shadow-xl transition-all transform hover:scale-105 flex items-center justify-center cursor-pointer"
+        >
+          <ChevronUp className="w-5 h-5" />
+        </button>
       )}
     </div>
   );
