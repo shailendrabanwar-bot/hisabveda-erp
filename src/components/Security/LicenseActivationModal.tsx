@@ -912,29 +912,68 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
           <>
             {/* Verified Signed Edition Preview (auto-detected from active license or pasted HV-LIC-V3 certificate — read-only) */}
             {(pastedCertPreview || activeEditionBadge) && (
-              <div className="hv-pill-indigo p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl hv-surface border border-[var(--border-subtle)] shrink-0">
-                    <Layers className="w-4 h-4 text-indigo-500" />
+              <div className="space-y-2.5">
+                <div className="hv-pill-indigo p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl hv-surface border border-[var(--border-subtle)] shrink-0">
+                      <Layers className="w-4 h-4 text-indigo-500" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--text-muted)]">
+                        {pastedCertPreview
+                          ? (isHindi ? 'सर्टिफिकेट से पहचाना गया एडिशन (Verified Tier)' : 'Signed Certificate Edition (Verified & Locked)')
+                          : (isHindi ? 'सक्रिय लाइसेंस एडिशन' : 'Active Licensed Edition')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                        {pastedCertPreview ? pastedCertPreview.badge : activeEditionBadge}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        {pastedCertPreview ? pastedCertPreview.summary : activeEntitlements.editionSummary}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--text-muted)]">
-                      {pastedCertPreview
-                        ? (isHindi ? 'सर्टिफिकेट से पहचाना गया एडिशन (Verified Tier)' : 'Signed Certificate Edition (Verified & Locked)')
-                        : (isHindi ? 'सक्रिय लाइसेंस एडिशन' : 'Active Licensed Edition')}
-                    </div>
-                    <div className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
-                      {pastedCertPreview ? pastedCertPreview.badge : activeEditionBadge}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-secondary)]">
-                      {pastedCertPreview ? pastedCertPreview.summary : activeEntitlements.editionSummary}
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full hv-surface border border-[var(--border-subtle)] text-indigo-500">
+                      {activeEntitlements.planTier}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full hv-surface border border-[var(--border-subtle)] text-emerald-500 flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      <span>Ed25519 Signed Tier</span>
+                    </span>
                   </div>
                 </div>
-                <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full hv-surface border border-[var(--border-subtle)] text-emerald-500 flex items-center gap-1">
-                  <Lock className="w-3 h-3" />
-                  <span>Ed25519 Signed Tier</span>
-                </span>
+
+                {trialStatus.isLicensed && activeEntitlements.isCommercialActive && activeEntitlements.amcExpiresAt && (
+                  <div
+                    className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      activeEntitlements.isAmcExpired ? 'hv-pill-amber' : 'hv-pill-emerald'
+                    }`}
+                  >
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="font-extrabold flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {activeEntitlements.isAmcExpired
+                            ? (isHindi
+                                ? 'वार्षिक AMC नवीनीकरण वैकल्पिक (Optional Annual AMC Renewal)'
+                                : 'Optional Annual AMC Renewal')
+                            : (isHindi
+                                ? `प्रथम वर्ष क्लाउड सिंक व मोबाइल व्यू मुफ़्त (${activeEntitlements.amcDaysRemaining ?? 365} दिन शेष)`
+                                : `1st Year Cloud Sync & Mobile View FREE (${activeEntitlements.amcDaysRemaining ?? 365} days left)`)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                        {activeEntitlements.isAmcExpired
+                          ? (isHindi
+                              ? 'आपकी डेस्कटॉप ऑफ़लाइन बिलिंग 100% हमेशा के लिए सक्रिय है। मोबाइल सिंक और AI स्कैनर चालू रखने के लिए वैकल्पिक वार्षिक AMC नवीनीकरण करें।'
+                              : 'Desktop Offline Billing remains 100% active forever. Renew optional AMC to resume Mobile Sync & AI Scanner.')
+                          : (isHindi
+                              ? `AMC समाप्ति तिथि: ${new Date(activeEntitlements.amcExpiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • इसके बाद भी डेस्कटॉप बिलिंग हमेशा मुफ़्त रहेगी।`
+                              : `Free AMC valid until ${new Date(activeEntitlements.amcExpiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Desktop offline billing never locks.`)}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

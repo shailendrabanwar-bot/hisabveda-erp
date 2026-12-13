@@ -43,7 +43,9 @@ interface PurchaseModuleProps {
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
   onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
   onRecordAuditLog?: (action: string, details: string) => void;
 }
 
@@ -64,7 +66,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   activeUserRole,
   permissions,
   allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
   onUpgradePlan,
+  onScanVaultUpdated,
   onRecordAuditLog
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
@@ -200,12 +204,14 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   setShowPdfImporter(true);
                 }}
                 className="flex items-center gap-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition"
-                title={!allowAiScanner ? 'Business Pro Edition Required' : undefined}
+                title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : undefined}
               >
                 <Sparkles className="w-4 h-4 text-amber-100" />
                 <span>{isHindi ? '📄 AI परचेज बिल PDF इंपोर्ट' : '📄 AI Import PDF Bill'}</span>
                 {!allowAiScanner && (
-                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">PRO</span>
+                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">
+                    {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
+                  </span>
                 )}
               </button>
             )}
@@ -818,6 +824,10 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           data={data}
           isHindi={isHindi}
           activeUserRole={activeUserRole}
+          allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
+          onUpgradePlan={onUpgradePlan}
+          onScanVaultUpdated={onScanVaultUpdated}
           onRecordAuditLog={onRecordAuditLog}
           onAddParty={onAddParty}
           onAddItem={onAddItem}
@@ -843,9 +853,11 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           onAddParty={onAddParty}
           onAddItem={onAddItem}
           allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
           activeUserRole={activeUserRole}
           onRecordAuditLog={onRecordAuditLog}
           onUpgradePlan={onUpgradePlan}
+          onScanVaultUpdated={onScanVaultUpdated}
           onSaveBill={(bill) => {
             onSaveBill(bill);
             setShowBillModal(false);
@@ -872,9 +884,11 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           onAddParty={onAddParty}
           onAddItem={onAddItem}
           allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
           activeUserRole={activeUserRole}
           onRecordAuditLog={onRecordAuditLog}
           onUpgradePlan={onUpgradePlan}
+          onScanVaultUpdated={onScanVaultUpdated}
           onSavePO={(po) => {
             onSavePO(po);
             setShowPOModal(false);

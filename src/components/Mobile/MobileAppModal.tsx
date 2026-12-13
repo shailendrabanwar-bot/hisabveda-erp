@@ -16,6 +16,9 @@ import {
   RefreshCw,
   Wifi,
   KeyRound,
+  Clock,
+  Cloud,
+  Lock
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
@@ -34,6 +37,13 @@ import {
   WINDOWS_SETUP_ZIP_NAME,
   WINDOWS_ZIP_INSTALL_STEPS,
 } from '../../utils/version';
+import {
+  canManualSyncNow,
+  formatSyncTimestamp,
+  getNextScheduledSyncSlotLabel,
+  MAX_MANUAL_SYNCS_PER_HOUR,
+} from '../../utils/mobileSummarySync';
+import { EditionEntitlements } from '../../utils/license';
 
 interface LanNetworkInfo {
   port: number;
@@ -53,6 +63,10 @@ interface MobileAppModalProps {
   publicAppUrl?: string;
   data?: AppData;
   fyLabel?: string;
+  editionEntitlements?: EditionEntitlements;
+  lastMobileSyncedAtMs?: number | null;
+  onManualMobileDailySync?: () => Promise<{ ok: boolean; message: string }>;
+  onUpgradePlan?: () => void;
 }
 
 export const MobileAppModal: React.FC<MobileAppModalProps> = ({
@@ -62,6 +76,10 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
   publicAppUrl,
   data,
   fyLabel,
+  editionEntitlements,
+  lastMobileSyncedAtMs,
+  onManualMobileDailySync,
+  onUpgradePlan,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const isLikelyDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
@@ -77,6 +95,8 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
   const [selectedLanIp, setSelectedLanIp] = useState<string>('');
   const [isSyncingLan, setIsSyncingLan] = useState(false);
   const [lanSyncNote, setLanSyncNote] = useState<string | null>(null);
+  const [isSyncingMobileCloud, setIsSyncingMobileCloud] = useState(false);
+  const [mobileCloudNote, setMobileCloudNote] = useState<string | null>(null);
 
   const loadLanInfoAndSync = useCallback(async (forcePush = false) => {
     try {
@@ -141,7 +161,30 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
       ? `${lanOrigin}/?view=client&lan=1&code=${encodeURIComponent(lanInfo.pairCode)}`
       : `${resolvedBaseUrl}?view=client&lan=1${lanInfo?.pairCode ? `&code=${encodeURIComponent(lanInfo.pairCode)}` : ''}`;
   const mobileUrl = lanLiveUrl;
+  const cloudOwnerMobileUrl = `${resolvedBaseUrl}?view=client&cloud=1${
+    data?.company?.id ? `&cid=${encodeURIComponent(data.company.id)}` : ''
+  }`;
   const inIframe = isRunningInIframe();
+  const manualQuota = canManualSyncNow();
+  const isAmcExpired = Boolean(editionEntitlements?.isAmcExpired);
+  const allowMobileSync = editionEntitlements ? editionEntitlements.allowMobileSync : true;
+
+  const handleManualCloudDailySync = async () => {
+    if (isAmcExpired || !allowMobileSync) {
+      onUpgradePlan?.();
+      return;
+    }
+    if (!onManualMobileDailySync) return;
+    setIsSyncingMobileCloud(true);
+    setMobileCloudNote(null);
+    try {
+      const res = await onManualMobileDailySync();
+      setMobileCloudNote(res.message);
+      setTimeout(() => setMobileCloudNote(null), 5000);
+    } finally {
+      setIsSyncingMobileCloud(false);
+    }
+  };
 
   const handleCopy = (target = mobileUrl) => {
     navigator.clipboard.writeText(target);
@@ -326,6 +369,67 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
                 </span>
               </button>
             )}
+          </div>
+
+          {/* 5-TIME DAILY CLOUD MOBILE SYNC STATUS & OPTIONAL AMC NOTICE */}
+          <div className="rounded-2xl border border-indigo-500/30 hv-elevated p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Cloud className="w-4 h-4 text-indigo-400 shrink-0" />
+                <div>
+                  <div className="font-extrabold text-[var(--text-primary)]">
+                    {isHindi
+                      ? '5-टाइम दैनिक मोबाइल सिंक (10:30 AM - 10:00 PM)'
+                      : '5-Time Daily Mobile Summary Sync (10:30 AM – 10:00 PM)'}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    Last Synced: <strong className="text-emerald-400 font-mono">{formatSyncTimestamp(lastMobileSyncedAtMs)}</strong> • Next: {getNextScheduledSyncSlotLabel()}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleManualCloudDailySync}
+                disabled={isSyncingMobileCloud || (!isAmcExpired && allowMobileSync && !manualQuota.allowed)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-extrabold text-[11px] transition cursor-pointer"
+              >
+                {isAmcExpired || !allowMobileSync ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMobileCloud ? 'animate-spin' : ''}`} />
+                )}
+                <span>
+                  {isAmcExpired || !allowMobileSync
+                    ? (isHindi ? 'AMC नवीनीकरण' : 'Optional Annual AMC Renewal')
+                    : (isHindi ? `सिंक (${manualQuota.remainingThisHour}/${MAX_MANUAL_SYNCS_PER_HOUR})` : `Sync Now (${manualQuota.remainingThisHour}/${MAX_MANUAL_SYNCS_PER_HOUR})`)}
+                </span>
+              </button>
+            </div>
+
+            {isAmcExpired && (
+              <div className="p-2 rounded-xl hv-pill-amber border text-[11px] flex items-center justify-between gap-2">
+                <span>
+                  {isHindi
+                    ? 'डेस्कटॉप ऑफ़लाइन बिलिंग हमेशा 100% चालू है। मोबाइल सिंक हेतु वैकल्पिक वार्षिक AMC नवीनीकरण करें।'
+                    : 'Desktop Offline Billing remains 100% active forever. Renew Optional Annual AMC for Mobile Sync.'}
+                </span>
+              </div>
+            )}
+
+            {mobileCloudNote && (
+              <p className="text-[11px] font-bold text-emerald-400">{mobileCloudNote}</p>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-primary)] text-[10px] font-mono text-indigo-400">
+              <span className="truncate">{cloudOwnerMobileUrl}</span>
+              <button
+                type="button"
+                onClick={() => handleCopy(cloudOwnerMobileUrl)}
+                className="shrink-0 px-2 py-1 rounded-lg hv-surface border border-[var(--border-primary)] text-[var(--text-primary)] font-sans font-bold cursor-pointer"
+              >
+                {isHindi ? 'क्लाउड लिंक कॉपी' : 'Copy Cloud Link'}
+              </button>
+            </div>
           </div>
 
           {showManualInstallGuide && !isInstalled && !isInstallable && (

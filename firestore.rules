@@ -570,6 +570,7 @@ service cloud.firestore {
           'licenseEdition', 'licenseValidity', 'licenseMode', 'status',
           'maxDevices', 'maxSeats', 'boundDevices', 'registeredDevices',
           'ownerEmail', 'ownerPhone', 'companyId', 'trialStartDate', 'activatedAtIso',
+          'activatedAt', 'amcExpiresAt',
           'boundMobile', 'licenseVersion', 'revokedMachineIds', 'lastResetAtIso', 'lastResetReason', 'resetByAdmin',
           'issuedAtMs', 'expiresAtMs', 'expiresAtIso', 'updatedAtMs', 'updatedAtIso'
         ])
@@ -591,7 +592,7 @@ service cloud.firestore {
         && data.registeredOwner.size() <= 160
         && (!('machineFingerprintHash' in data) || (data.machineFingerprintHash is string && data.machineFingerprintHash.size() <= 128))
         && data.planTier is string
-        && data.planTier in ['STARTER', 'BUSINESS', 'ENTERPRISE', 'TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL']
+        && data.planTier in ['STARTER', 'BUSINESS_PRO', 'ENTERPRISE_CA', 'BUSINESS', 'ENTERPRISE', 'TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL']
         && data.licenseType is string
         && data.licenseType in ['TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL', 'ENTERPRISE', 'REVOKED']
         && (!('licenseEdition' in data) || (data.licenseEdition is string && data.licenseEdition in ['STARTER', 'BUSINESS', 'ENTERPRISE']))
@@ -615,6 +616,8 @@ service cloud.firestore {
         && (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 140))
         && (!('trialStartDate' in data) || (data.trialStartDate is string && data.trialStartDate.size() <= 40))
         && (!('activatedAtIso' in data) || (data.activatedAtIso is string && data.activatedAtIso.size() <= 40))
+        && (!('activatedAt' in data) || (data.activatedAt is number && data.activatedAt >= 0))
+        && (!('amcExpiresAt' in data) || (data.amcExpiresAt is number && data.amcExpiresAt >= 0))
         && (!('boundMobile' in data) || (data.boundMobile is string && data.boundMobile.size() <= 30))
         && (!('licenseVersion' in data) || (data.licenseVersion is number && data.licenseVersion >= 1))
         && (!('revokedMachineIds' in data) || (data.revokedMachineIds is list && data.revokedMachineIds.size() <= 100))
@@ -628,6 +631,61 @@ service cloud.firestore {
         && data.updatedAtMs is number
         && data.updatedAtIso is string
         && data.updatedAtIso.size() <= 40;
+    }
+
+    function isValidMobileDailySummary(data, companyId, docId) {
+      return docId == 'dailySummary'
+        && data.keys().hasAll([
+          'companyId', 'companyName', 'currency', 'fyLabel', 'syncSlot',
+          'syncedAtMs', 'syncedAtIso', 'lastSyncedFormatted', 'updatedAtMs', 'updatedByDevice',
+          'salesTotalToday', 'salesTotalFy', 'purchasesTotalToday', 'purchasesTotalFy',
+          'cashBalance', 'bankBalance', 'receivablesTotal', 'payablesTotal',
+          'lowStockCount', 'lowStockItems', 'partyBalances90d'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'companyName', 'currency', 'fyLabel', 'syncSlot',
+          'syncedAtMs', 'syncedAtIso', 'lastSyncedFormatted', 'updatedAtMs', 'updatedByDevice',
+          'salesTotalToday', 'salesTotalFy', 'purchasesTotalToday', 'purchasesTotalFy',
+          'cashBalance', 'bankBalance', 'receivablesTotal', 'payablesTotal',
+          'lowStockCount', 'lowStockItems', 'partyBalances90d'
+        ])
+        && data.companyId is string
+        && isValidCompanyId(data.companyId)
+        && data.companyId == companyId
+        && data.companyName is string
+        && data.companyName.size() <= 160
+        && data.currency is string
+        && data.currency.size() <= 16
+        && data.fyLabel is string
+        && data.fyLabel.size() <= 40
+        && data.syncSlot is string
+        && data.syncSlot in ['10:30', '13:30', '16:30', '19:30', '22:00', 'MANUAL']
+        && data.syncedAtMs is number
+        && data.syncedAtMs >= 0
+        && data.syncedAtIso is string
+        && data.syncedAtIso.size() <= 40
+        && data.lastSyncedFormatted is string
+        && data.lastSyncedFormatted.size() <= 40
+        && data.updatedAtMs is number
+        && data.updatedAtMs >= 0
+        && data.updatedByDevice is string
+        && data.updatedByDevice.size() <= 100
+        && data.salesTotalToday is number
+        && data.salesTotalFy is number
+        && data.purchasesTotalToday is number
+        && data.purchasesTotalFy is number
+        && data.cashBalance is number
+        && data.bankBalance is number
+        && data.receivablesTotal is number
+        && data.payablesTotal is number
+        && data.lowStockCount is number
+        && data.lowStockCount >= 0
+        && data.lowStockItems is list
+        && data.lowStockItems.size() <= 50
+        && (data.lowStockItems.size() == 0 || data.lowStockItems[0] is map)
+        && data.partyBalances90d is list
+        && data.partyBalances90d.size() <= 200
+        && (data.partyBalances90d.size() == 0 || data.partyBalances90d[0] is map);
     }
 
     function isLicenseOwnerOrMatched(data) {
@@ -954,6 +1012,26 @@ service cloud.firestore {
             (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs'])
           );
         allow delete: if isValidCompanyId(companyId) && isValidId(shardId)
+          && isVerifiedSignedIn()
+          && isTenantOwner(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Lightweight 5-Time Daily Mobile Summary (Spark Plan Free Tier)
+      match /mobileSync/{docId} {
+        allow get: if isValidCompanyId(companyId)
+          && isValidId(docId)
+          && docId == 'dailySummary'
+          && isCompanyReader(companyId);
+        allow list: if false;
+        allow create, update: if isValidCompanyId(companyId)
+          && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isTenantOwner(companyId)
+          && isValidMobileDailySummary(incoming(), companyId, docId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
+        allow delete: if isValidCompanyId(companyId)
+          && isValidId(docId)
           && isVerifiedSignedIn()
           && isTenantOwner(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);

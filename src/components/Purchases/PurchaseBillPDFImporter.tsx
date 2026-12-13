@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole } from '../../types';
+import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole, TempScanVaultRecord } from '../../types';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import {
   getFinancialYearRange,
@@ -17,6 +17,15 @@ import {
   PurchaseBuyerVerificationResult,
   verifyPurchaseInvoiceBuyer
 } from '../../utils/purchaseBuyerVerification';
+import {
+  TEMP_SCAN_AUTO_DELETE_WARNING,
+  TEMP_SCAN_AUTO_DELETE_WARNING_HI,
+  storeTempScanFile,
+  markTempScanSavedToLedger,
+  listActiveTempScans,
+  downloadTempScanCopy,
+  formatRemainingTimeShort,
+} from '../../utils/tempScanVault';
 
 // Set worker for pdfjs reliably for Vite
 if (typeof window !== 'undefined') {
@@ -27,6 +36,10 @@ interface PurchaseBillPDFImporterProps {
   data: AppData;
   isHindi: boolean;
   activeUserRole?: UserRole;
+  allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
+  onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
   onRecordAuditLog?: (action: string, details: string) => void;
   onAddParty: (party: PartyMaster) => void;
   onAddItem: (item: ItemMaster) => void;
@@ -161,6 +174,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   data,
   isHindi,
   activeUserRole = 'ADMIN',
+  allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
+  onUpgradePlan,
+  onScanVaultUpdated,
   onRecordAuditLog,
   onAddParty,
   onAddItem,
@@ -172,6 +189,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [localScans, setLocalScans] = useState<TempScanVaultRecord[]>(() => listActiveTempScans('PURCHASE_SCAN'));
 
   // Verification & Edit State
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
@@ -212,6 +231,18 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     try {
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
       let mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+
+      // Store raw file strictly locally in IndexedDB/memory (zero cloud upload)
+      const stored = await storeTempScanFile({
+        fileName: file.name,
+        mimeType,
+        sizeBytes: file.size,
+        source: 'PURCHASE_SCAN',
+        blob: file,
+      });
+      setActiveScanId(stored.id);
+      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
+      onScanVaultUpdated?.();
       
       const arrayBuffer = await file.arrayBuffer();
       
@@ -923,6 +954,12 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       ? ` [ADMIN BUYER OVERRIDE (${adminOverrideRecord.overriddenByRole}): Buyer "${reviewData.buyerName || 'N/A'}" / ${reviewData.buyerGstin || 'URP'} — ${adminOverrideRecord.reason}]`
       : '';
 
+    if (activeScanId) {
+      markTempScanSavedToLedger(activeScanId);
+      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
+      onScanVaultUpdated?.();
+    }
+
     onImportComplete({
       partyId: selectedPartyId,
       supplierInvoiceNo: reviewData.supplierInvoiceNo || `INV-${Date.now().toString().slice(-5)}`,
@@ -1140,8 +1177,83 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             </div>
           )}
           
+          {/* 24-HOUR TEMP SCAN AUTO-DELETE NOTICE + LOCAL COPY DOWNLOAD */}
+          {!mismatchDialogVerification && (
+            <div className="hv-pill-amber border rounded-2xl p-3.5 text-xs space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                <div className="space-y-1 flex-1">
+                  <p className="font-bold text-[var(--text-primary)] leading-relaxed">
+                    {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
+                  </p>
+                </div>
+              </div>
+              {localScans.length > 0 && (
+                <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
+                  {localScans.slice(0, 3).map((scan) => (
+                    <div
+                      key={scan.id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px]">
+                          {scan.fileName}
+                        </span>
+                        <span className="font-mono text-[10px] text-amber-500 font-bold">
+                          {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadTempScanCopy(scan.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* STEP 1: UPLOAD SCREEN */}
-          {!reviewData && !mismatchDialogVerification && (
+          {!reviewData && !mismatchDialogVerification && !allowAiScanner && (
+            <div className="hv-elevated border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-black text-[var(--text-primary)]">
+                {aiScannerLockReason === 'AMC_EXPIRED'
+                  ? (isHindi ? 'वैकल्पिक वार्षिक AMC नवीनीकरण आवश्यक (Optional Annual AMC Renewal)' : 'Optional Annual AMC Renewal Required for AI Scanner')
+                  : (isHindi ? 'AI बिल स्कैनर — Business Pro फीचर' : 'AI Purchase Bill Scanner Requires Business Pro')}
+              </h4>
+              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+                {aiScannerLockReason === 'AMC_EXPIRED'
+                  ? (isHindi
+                      ? 'आपकी डेस्कटॉप ऑफ़लाइन बिलिंग हमेशा 100% चालू रहेगी। केवल AI स्कैनर व मोबाइल सिंक के लिए वैकल्पिक वार्षिक AMC नवीनीकरण उपलब्ध है।'
+                      : 'Your Desktop Offline Billing remains 100% active forever. Renew your Optional Annual AMC to unlock AI Bill Scanning & Mobile Sync.')
+                  : (isHindi
+                      ? 'AI PDF/इमेज परचेज बिल स्कैनर अनलॉक करने के लिए Business Pro या Enterprise & CA में अपग्रेड करें। मैन्युअल बिल एंट्री पूरी तरह चालू है।'
+                      : 'Upgrade to Business Pro or Enterprise & CA to unlock AI PDF/Image Purchase Bill scanning. Manual Purchase Bill entry stays fully active.')}
+              </p>
+              {onUpgradePlan && (
+                <button
+                  type="button"
+                  onClick={onUpgradePlan}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
+                >
+                  {aiScannerLockReason === 'AMC_EXPIRED'
+                    ? (isHindi ? 'AMC नवीनीकरण विकल्प देखें' : 'View Optional AMC Renewal')
+                    : (isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro')}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!reviewData && !mismatchDialogVerification && allowAiScanner && (
             <>
               <div
                 onClick={() => fileInputRef.current?.click()}

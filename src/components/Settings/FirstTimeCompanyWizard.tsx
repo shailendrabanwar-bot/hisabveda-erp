@@ -29,6 +29,8 @@ interface FirstTimeCompanyWizardProps {
   isHindi: boolean;
   prefillBusinessName?: string;
   prefillPhone?: string;
+  allowAllIndustryPresets?: boolean;
+  onUpgradePlan?: () => void;
   onCompleteCreateCompany: (company: CompanyDetails) => void;
   onImportTallyData: (payload: TallyImportCommitPayload) => void;
 }
@@ -44,6 +46,8 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   isHindi,
   prefillBusinessName = '',
   prefillPhone = '',
+  allowAllIndustryPresets = true,
+  onUpgradePlan,
   onCompleteCreateCompany,
   onImportTallyData,
 }) => {
@@ -511,61 +515,108 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        if (!allowAllIndustryPresets) {
+                          setFormError(
+                            isHindi
+                              ? 'ज्वेलरी व विशेष इंडस्ट्री प्रसेट के लिए Business Pro प्लान आवश्यक है।'
+                              : 'Jewellery & specialized industry presets require Business Pro Edition.'
+                          );
+                          return;
+                        }
                         setBusinessType('GENERAL');
                         setSelectedIndustryPreset('JEWELLERY_SHOWROOM');
                       }}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
                         businessType === 'GENERAL' && selectedIndustryPreset === 'JEWELLERY_SHOWROOM'
                           ? 'border-amber-500 bg-amber-500/10'
                           : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
                       }`}
                     >
-                      <Gem className="w-4 h-4 text-amber-500 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Jewellery & Gold/Silver</div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">HUID, Gross/Net Wt, 3% GST</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Gem className="w-4 h-4 text-amber-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Jewellery & Gold/Silver</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">HUID, Gross/Net Wt, 3% GST</div>
+                        </div>
                       </div>
+                      {!allowAllIndustryPresets && (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">PRO</span>
+                      )}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        if (!allowAllIndustryPresets) {
+                          setFormError(
+                            isHindi
+                              ? 'होटल, रेस्तरां व विशेष इंडस्ट्री प्रसेट के लिए Business Pro प्लान आवश्यक है।'
+                              : 'Restaurant / Hotel & specialized industry presets require Business Pro Edition.'
+                          );
+                          return;
+                        }
                         setBusinessType('RESTAURANT');
                         setSelectedIndustryPreset('RESTAURANT_CAFE');
                         setEnableRestaurantKot(true);
                       }}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
                         businessType === 'RESTAURANT'
                           ? 'border-emerald-500 bg-emerald-500/10'
                           : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
                       }`}
                     >
-                      <UtensilsCrossed className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Restaurant / Hotel / Cafe</div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">KOT, Tables, Hotel Rooms, 5% GST</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <UtensilsCrossed className="w-4 h-4 text-emerald-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Restaurant / Hotel / Cafe</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">KOT, Tables, Hotel Rooms, 5% GST</div>
+                        </div>
                       </div>
+                      {!allowAllIndustryPresets && (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">PRO</span>
+                      )}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        if (!allowAllIndustryPresets) {
+                          setFormError(
+                            isHindi
+                              ? 'स्कूल, कॉलेज व कोचिंग प्रसेट के लिए Business Pro प्लान आवश्यक है।'
+                              : 'School, College & Coaching preset requires Business Pro Edition.'
+                          );
+                          return;
+                        }
                         setBusinessType('GENERAL');
                         setSelectedIndustryPreset('SCHOOL_COACHING');
                       }}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
                         businessType === 'GENERAL' && selectedIndustryPreset === 'SCHOOL_COACHING'
                           ? 'border-sky-500 bg-sky-500/10'
                           : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
                       }`}
                     >
-                      <GraduationCap className="w-4 h-4 text-sky-500 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">School, College & Coaching</div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate">Fees, Installments, Class Ledger</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <GraduationCap className="w-4 h-4 text-sky-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">School, College & Coaching</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">Fees, Installments, Class Ledger</div>
+                        </div>
                       </div>
+                      {!allowAllIndustryPresets && (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">PRO</span>
+                      )}
                     </button>
                   </div>
+                  {!allowAllIndustryPresets && onUpgradePlan && (
+                    <div className="mt-2 text-[11px] text-amber-500 flex items-center justify-between gap-2">
+                      <span>{isHindi ? 'सभी 7 ट्रेड प्रसेट Business Pro में उपलब्ध हैं।' : 'All 7 industry presets unlock with Business Pro.'}</span>
+                      <button type="button" onClick={onUpgradePlan} className="font-black underline cursor-pointer">
+                        {isHindi ? 'अपग्रेड' : 'Upgrade'}
+                      </button>
+                    </div>
+                  )}
 
                   {businessType === 'RESTAURANT' && (
                     <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">

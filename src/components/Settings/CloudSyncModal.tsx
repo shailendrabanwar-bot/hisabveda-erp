@@ -15,7 +15,9 @@ import {
   AlertTriangle,
   Database,
   Mail,
-  Lock
+  Lock,
+  Clock,
+  Calendar
 } from 'lucide-react';
 import { sendEmailVerification } from 'firebase/auth';
 import {
@@ -37,6 +39,13 @@ import {
   getActiveStorageUserId,
   StorageMode
 } from '../../utils/storage';
+import {
+  canManualSyncNow,
+  formatSyncTimestamp,
+  getNextScheduledSyncSlotLabel,
+  MAX_MANUAL_SYNCS_PER_HOUR,
+} from '../../utils/mobileSummarySync';
+import { EditionEntitlements } from '../../utils/license';
 
 interface CloudSyncModalProps {
   isOpen: boolean;
@@ -48,6 +57,9 @@ interface CloudSyncModalProps {
   lastSyncTime?: string;
   onVerificationRefreshed?: () => Promise<boolean> | void;
   allowMultiDeviceLiveSync?: boolean;
+  editionEntitlements?: EditionEntitlements;
+  lastMobileSyncedAtMs?: number | null;
+  onManualMobileDailySync?: () => Promise<{ ok: boolean; message: string }>;
   onUpgradePlan?: () => void;
 }
 
@@ -61,12 +73,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   lastSyncTime,
   onVerificationRefreshed,
   allowMultiDeviceLiveSync = true,
+  editionEntitlements,
+  lastMobileSyncedAtMs,
+  onManualMobileDailySync,
   onUpgradePlan
 }) => {
   const [isPushing, setIsPushing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
   const [isSendingVerification, setIsSendingVerification] = useState(false);
   const [isCheckingVerification, setIsCheckingVerification] = useState(false);
+  const [isSyncingDailySummary, setIsSyncingDailySummary] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [storageMode, setModeState] = useState<StorageMode>(() => getStorageMode(getActiveStorageUserId()));
   const [emailVerified, setEmailVerified] = useState<boolean>(() => Boolean(auth.currentUser?.emailVerified));
@@ -80,8 +96,28 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
   if (!isOpen) return null;
 
+  const manualQuota = canManualSyncNow();
+  const isAmcExpired = Boolean(editionEntitlements?.isAmcExpired);
+  const allowMobileSync = editionEntitlements ? editionEntitlements.allowMobileSync : true;
   const diagnostics = getCloudSyncDiagnostics(data);
   const shardPercent = Math.min(100, Math.round((diagnostics.largestShardKB / 1000) * 100));
+
+  const handleManualMobileSummarySync = async () => {
+    if (isAmcExpired || !allowMobileSync) {
+      onUpgradePlan?.();
+      return;
+    }
+    if (!onManualMobileDailySync) return;
+    setIsSyncingDailySummary(true);
+    setFeedbackMsg(null);
+    try {
+      const res = await onManualMobileDailySync();
+      setFeedbackMsg(res.message);
+    } finally {
+      setIsSyncingDailySummary(false);
+      setTimeout(() => setFeedbackMsg(null), 5000);
+    }
+  };
 
   const handleToggleStorageMode = (mode: StorageMode) => {
     if (mode === 'cloud' && !allowMultiDeviceLiveSync) {
@@ -305,6 +341,93 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
         {/* Content */}
         <div className="p-5 md:p-6 space-y-5 text-xs">
+
+          {/* Optional Annual AMC Renewal Notice (Non-blocking for Desktop Offline Billing) */}
+          {isAmcExpired && (
+            <div className="p-3.5 rounded-xl hv-pill-amber border space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <p className="font-extrabold text-[var(--text-primary)]">
+                    {isHindi ? 'वैकल्पिक वार्षिक AMC नवीनीकरण (Optional Annual AMC Renewal)' : 'Optional Annual AMC Renewal'}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    {isHindi
+                      ? 'आपका 1-वर्षीय फ्री क्लाउड सिंक व मोबाइल व्यू समाप्त हो गया है। डेस्कटॉप ऑफ़लाइन बिलिंग हमेशा 100% चालू रहेगी; मोबाइल सिंक व AI स्कैनर चालू रखने हेतु वैकल्पिक AMC नवीनीकरण करें।'
+                      : 'Your 1st Year Free Cloud Sync & Mobile View period has ended. Desktop Offline Billing remains 100% active forever; renew Optional Annual AMC to resume Mobile Sync & AI Scanner.'}
+                  </p>
+                </div>
+                {onUpgradePlan && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePlan}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] shrink-0 cursor-pointer"
+                  >
+                    {isHindi ? 'AMC नवीनीकरण' : 'Renew AMC'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 5-Time Daily Mobile Summary Sync Card (Firebase Spark Free Optimized) */}
+          <div className="bg-[var(--bg-elevated)] p-4 rounded-xl border border-emerald-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-emerald-500 shrink-0" />
+                <div>
+                  <h4 className="font-extrabold text-xs text-[var(--text-primary)]">
+                    {isHindi
+                      ? '5-टाइम दैनिक मोबाइल सारांश सिंक (Light Daily Summary)'
+                      : '5-Time Daily Scheduled Mobile Summary Sync'}
+                  </h4>
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    {isHindi
+                      ? 'बिक्री, खरीद, कैश/बैंक, प्राप्य/देय, लो-स्टॉक और 90-दिन पार्टी शेष (~50 KB JSON)'
+                      : 'Syncs Today/FY Sales, Purchases, Cash/Bank, Receivables/Payables, Low Stock & 90-Day Party Balances'}
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full hv-pill-emerald border">
+                Last Synced: {formatSyncTimestamp(lastMobileSyncedAtMs)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+              {['10:30 AM', '01:30 PM', '04:30 PM', '07:30 PM', '10:00 PM'].map((slot) => (
+                <span key={slot} className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-secondary)] font-bold">
+                  {slot}
+                </span>
+              ))}
+              <span className="ml-auto text-[10px] font-sans text-[var(--text-muted)]">
+                Next: <strong className="text-[var(--text-primary)]">{getNextScheduledSyncSlotLabel()}</strong>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-primary)]">
+              <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-500" />
+                {isAmcExpired
+                  ? (isHindi ? 'AMC नवीनीकरण आवश्यक (डेस्कटॉप बिलिंग चालू)' : 'Optional AMC Renewal required for Mobile Sync')
+                  : (isHindi
+                      ? `इस घंटे ${manualQuota.remainingThisHour}/${MAX_MANUAL_SYNCS_PER_HOUR} मैन्युअल सिंक शेष`
+                      : `${manualQuota.remainingThisHour}/${MAX_MANUAL_SYNCS_PER_HOUR} manual syncs remaining this hour`)}
+              </span>
+
+              <button
+                type="button"
+                onClick={handleManualMobileSummarySync}
+                disabled={isSyncingDailySummary || (!isAmcExpired && allowMobileSync && !manualQuota.allowed)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white hv-keep-white font-extrabold text-[11px] transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDailySummary ? 'animate-spin' : ''}`} />
+                <span>
+                  {isAmcExpired || !allowMobileSync
+                    ? (isHindi ? 'AMC नवीनीकरण करें' : 'Optional Annual AMC Renewal')
+                    : (isHindi ? 'अभी सिंक करें (Sync Now)' : 'Sync Now')}
+                </span>
+              </button>
+            </div>
+          </div>
 
           {auth.currentUser && !emailVerified && (
             <div className="p-3.5 rounded-xl hv-pill-amber border space-y-2.5">

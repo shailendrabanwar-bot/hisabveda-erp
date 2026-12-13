@@ -20,17 +20,19 @@ import {
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
 } from '../lib/firebase';
-import { AppData, LicenseInfo, RegisteredDeviceEntry, UserProfile } from '../types';
+import { AppData, LicenseInfo, PlanTier, RegisteredDeviceEntry, UserProfile } from '../types';
 import { getStorageMode, saveAppData } from './storage';
 import {
   getBrowserDeviceType,
   getOrGenerateMachineId,
   isMobileMachineId,
   mergeRegisteredDevices,
+  ONE_YEAR_AMC_MS,
   parseAndVerifySignedLicense,
   resolveEditionFromPayload,
   resolveLicenseMaxDevices,
   resolveValidityFromPayload,
+  toPlanTier,
 } from './license';
 
 export type CloudSyncStatus = 'connected' | 'syncing' | 'offline' | 'local' | 'error';
@@ -776,7 +778,7 @@ function normalizeCloudLicensePhone(raw?: string | null): string {
   return digits.length >= 10 ? `+${digits}` : '';
 }
 
-function isCloudAuthVerifiedUser(user: typeof auth.currentUser): boolean {
+export function isCloudAuthVerifiedUser(user: typeof auth.currentUser): boolean {
   if (!user) return false;
   return Boolean(
     user.emailVerified ||
@@ -924,6 +926,15 @@ export async function syncActivatedLicenseToCloud(
     const expiresAtMs = Number(p.expiresAtMs || Date.now());
     const expiresAtIso = new Date(expiresAtMs).toISOString();
     const issuedAtMs = Number(p.issuedAtMs || nowMs);
+    const activatedAtMs =
+      typeof license.activatedAt === 'number' && Number.isFinite(license.activatedAt) && license.activatedAt > 0
+        ? license.activatedAt
+        : issuedAtMs;
+    const amcExpiresAtMs =
+      typeof license.amcExpiresAt === 'number' && Number.isFinite(license.amcExpiresAt) && license.amcExpiresAt > 0
+        ? license.amcExpiresAt
+        : activatedAtMs + ONE_YEAR_AMC_MS;
+    const canonicalPlanTier = toPlanTier(resolvedEdition, license.planTier);
 
     await setDoc(docRef, {
       id: docId,
@@ -933,7 +944,7 @@ export async function syncActivatedLicenseToCloud(
       ed25519Certificate: certKey,
       registeredOwner: (p.clientName || license.registeredOwner || 'CLIENT').slice(0, 160),
       machineFingerprintHash: (p.hwid || currentMachine).trim().toUpperCase().slice(0, 128),
-      planTier: resolvedEdition,
+      planTier: canonicalPlanTier,
       licenseType: p.plan,
       licenseEdition: resolvedEdition,
       licenseValidity: resolvedValidity,
@@ -948,6 +959,8 @@ export async function syncActivatedLicenseToCloud(
       ...(userCtx?.companyId ? { companyId: userCtx.companyId } : {}),
       trialStartDate: (license.trialStartDate || nowIso).slice(0, 40),
       activatedAtIso: (license.activatedAtIso || new Date(issuedAtMs).toISOString()).slice(0, 40),
+      activatedAt: activatedAtMs,
+      amcExpiresAt: amcExpiresAtMs,
       issuedAtMs,
       expiresAtMs,
       expiresAtIso,
@@ -1066,6 +1079,18 @@ export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Pr
         }
       });
 
+      const parsedActivatedIso = rec.activatedAtIso ? Date.parse(String(rec.activatedAtIso)) : NaN;
+      const activatedAtMs =
+        typeof rec.activatedAt === 'number' && Number.isFinite(rec.activatedAt) && rec.activatedAt > 0
+          ? rec.activatedAt
+          : Number.isFinite(parsedActivatedIso) && parsedActivatedIso > 0
+            ? parsedActivatedIso
+            : p.issuedAtMs || Date.now();
+      const amcExpiresAtMs =
+        typeof rec.amcExpiresAt === 'number' && Number.isFinite(rec.amcExpiresAt) && rec.amcExpiresAt > 0
+          ? rec.amcExpiresAt
+          : activatedAtMs + ONE_YEAR_AMC_MS;
+
       const candidate: LicenseInfo = {
         trialStartDate: String(rec.trialStartDate || new Date(p.issuedAtMs || Date.now()).toISOString()),
         trialActivated: true,
@@ -1075,7 +1100,9 @@ export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Pr
         registeredOwner: p.clientName || String(rec.registeredOwner || rec.clientName || ''),
         machineId: signedHwid === 'ANY_HARDWARE_ID' ? targetHwid : signedHwid,
         activatedDate: new Date(p.issuedAtMs || Date.now()).toISOString().split('T')[0],
-        activatedAtIso: String(rec.activatedAtIso || new Date(p.issuedAtMs || Date.now()).toISOString()),
+        activatedAtIso: String(rec.activatedAtIso || new Date(activatedAtMs).toISOString()),
+        activatedAt: activatedAtMs,
+        amcExpiresAt: amcExpiresAtMs,
         expiryDate: new Date(p.expiresAtMs).toISOString().split('T')[0],
         expiresAtIso: new Date(p.expiresAtMs).toISOString(),
         validityDays:
@@ -1084,6 +1111,7 @@ export async function fetchActiveCloudLicenseForUser(liveMachineId?: string): Pr
             : Math.max(1, Math.round((p.expiresAtMs - (p.issuedAtMs || Date.now())) / 86400000)),
         licenseType: p.plan,
         licenseEdition: resolvedEdition,
+        planTier: toPlanTier(resolvedEdition, rec.planTier ? String(rec.planTier) : undefined),
         licenseValidity: resolvedValidity,
         licenseMode: p.mode,
         maxSeats: p.maxSeats,
@@ -1122,9 +1150,12 @@ export interface AdminCloudLicenseItem {
   ownerPhone?: string;
   ownerUid?: string;
   edition: string;
+  planTier?: PlanTier;
   validity: string;
   status: string;
   maxDevices: number;
+  activatedAt?: number;
+  amcExpiresAt?: number;
   boundMobile?: string;
   boundDevices: string[];
   registeredDevices: RegisteredDeviceEntry[];
@@ -1150,6 +1181,8 @@ export async function listAllLicensesForAdmin(): Promise<AdminCloudLicenseItem[]
         const revokedList = Array.isArray(data.revokedMachineIds)
           ? data.revokedMachineIds.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
           : [];
+        const rawActivated = typeof data.activatedAt === 'number' ? data.activatedAt : undefined;
+        const rawAmcExp = typeof data.amcExpiresAt === 'number' ? data.amcExpiresAt : undefined;
         return {
           id: d.id,
           licenseSerial: String(data.licenseSerial || d.id),
@@ -1159,9 +1192,12 @@ export async function listAllLicensesForAdmin(): Promise<AdminCloudLicenseItem[]
           ownerPhone: String(data.ownerPhone || ''),
           ownerUid: String(data.ownerUid || ''),
           edition: String(data.licenseEdition || data.planTier || 'BUSINESS'),
+          planTier: toPlanTier(undefined, String(data.planTier || data.licenseEdition || 'BUSINESS')),
           validity: String(data.licenseValidity || 'LIFETIME'),
           status: String(data.status || 'ACTIVE'),
           maxDevices: Number(data.maxDevices || 1),
+          activatedAt: rawActivated,
+          amcExpiresAt: rawAmcExp,
           boundMobile: String(data.boundMobile || ''),
           boundDevices: boundList,
           registeredDevices: regList,

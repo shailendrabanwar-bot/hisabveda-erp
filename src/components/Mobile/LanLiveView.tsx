@@ -11,28 +11,67 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
+  Cloud,
+  Package,
 } from 'lucide-react';
-import { LanLiveSnapshot } from '../../types';
+import { LanLiveSnapshot, MobileDailySummary } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { buildWhatsAppLedgerReminderUrl } from '../../utils/enterpriseErpHelpers';
+import {
+  fetchMobileDailySummaryFromCloud,
+  formatSyncTimestamp,
+  getCachedMobileDailySummary,
+} from '../../utils/mobileSummarySync';
 import { SnaLogo } from '../SnaLogo';
 
 interface LanLiveViewProps {
   isHindi: boolean;
   initialCode?: string;
+  initialMode?: 'LAN' | 'CLOUD';
+  cloudCompanyId?: string;
 }
 
-export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode = '' }) => {
+export const LanLiveView: React.FC<LanLiveViewProps> = ({
+  isHindi,
+  initialCode = '',
+  initialMode = 'LAN',
+  cloudCompanyId = '',
+}) => {
+  const [viewMode, setViewMode] = useState<'LAN' | 'CLOUD'>(initialMode);
   const [pairCode, setPairCode] = useState<string>(() => initialCode.trim().toUpperCase());
   const [codeInput, setCodeInput] = useState<string>(() => initialCode.trim().toUpperCase());
   const [snapshot, setSnapshot] = useState<LanLiveSnapshot | null>(null);
+  const [cloudSummary, setCloudSummary] = useState<MobileDailySummary | null>(() => getCachedMobileDailySummary());
   const [waitingForHost, setWaitingForHost] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'cashbank' | 'parties' | 'sales'>('cashbank');
+  const [activeTab, setActiveTab] = useState<'cashbank' | 'parties' | 'sales' | 'lowstock'>('cashbank');
   const [partySearch, setPartySearch] = useState<string>('');
   const [lastFetchedAt, setLastFetchedAt] = useState<string>('');
+
+  const fetchCloudSummary = useCallback(async () => {
+    setLoading(true);
+    try {
+      const targetCompanyId = cloudCompanyId || cloudSummary?.companyId || '';
+      const loaded = targetCompanyId
+        ? await fetchMobileDailySummaryFromCloud(targetCompanyId)
+        : getCachedMobileDailySummary();
+      if (loaded) {
+        setCloudSummary(loaded);
+        setAuthError(null);
+        setLastFetchedAt(formatSyncTimestamp(loaded.syncedAtMs));
+      } else {
+        setAuthError(
+          isHindi
+            ? 'कोई क्लाउड मोबाइल सारांश उपलब्ध नहीं है। मुख्य PC पर लॉगिन करके "Sync Now" दबाएँ।'
+            : 'No Cloud Daily Summary available yet. Sign in on main PC and click "Sync Now".'
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [cloudCompanyId, cloudSummary?.companyId, isHindi]);
 
   const fetchSnapshot = useCallback(async (activeCode: string) => {
     const cleanCode = activeCode.trim().toUpperCase();
@@ -86,16 +125,20 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
   }, [isHindi]);
 
   useEffect(() => {
-    fetchSnapshot(pairCode);
-  }, [pairCode, fetchSnapshot]);
+    if (viewMode === 'CLOUD') {
+      fetchCloudSummary();
+    } else {
+      fetchSnapshot(pairCode);
+    }
+  }, [viewMode, pairCode, fetchSnapshot, fetchCloudSummary]);
 
   useEffect(() => {
-    if (!autoRefresh || !pairCode) return;
+    if (viewMode !== 'LAN' || !autoRefresh || !pairCode) return;
     const timer = setInterval(() => {
       fetchSnapshot(pairCode);
     }, 5000);
     return () => clearInterval(timer);
-  }, [autoRefresh, pairCode, fetchSnapshot]);
+  }, [viewMode, autoRefresh, pairCode, fetchSnapshot]);
 
   const handleUnlockWithCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,8 +146,11 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
     setPairCode(codeInput.trim().toUpperCase());
   };
 
-  const currency = snapshot?.currency || 'INR';
+  const currency = viewMode === 'CLOUD' ? (cloudSummary?.currency || 'INR') : (snapshot?.currency || 'INR');
   const filteredParties = (snapshot?.partyOutstandings || []).filter((p) =>
+    p.name.toLowerCase().includes(partySearch.trim().toLowerCase())
+  );
+  const filteredCloudParties = (cloudSummary?.partyBalances90d || []).filter((p) =>
     p.name.toLowerCase().includes(partySearch.trim().toLowerCase())
   );
 
@@ -117,42 +163,84 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base sm:text-lg font-extrabold text-[var(--text-primary)] tracking-tight">
-                  {snapshot?.companyName || 'HISAB VEDA Live LAN View'}
+                  {viewMode === 'CLOUD'
+                    ? (cloudSummary?.companyName || 'HISAB VEDA Mobile Summary')
+                    : (snapshot?.companyName || 'HISAB VEDA Live LAN View')}
                 </h1>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold hv-pill-emerald border px-2 py-0.5 rounded-full">
-                  <Wifi className="w-3 h-3" />
-                  <span>{isHindi ? 'Wi-Fi लाइव (Read-Only)' : 'Wi-Fi Live View'}</span>
+                  {viewMode === 'CLOUD' ? <Cloud className="w-3 h-3" /> : <Wifi className="w-3 h-3" />}
+                  <span>
+                    {viewMode === 'CLOUD'
+                      ? (isHindi ? 'क्लाउड दैनिक सारांश' : 'Cloud Daily Summary')
+                      : (isHindi ? 'Wi-Fi लाइव (Read-Only)' : 'Wi-Fi Live View')}
+                  </span>
                 </span>
               </div>
-              <p className="text-xs text-[var(--text-muted)] flex items-center gap-2">
-                {snapshot?.fyLabel && <span>{snapshot.fyLabel}</span>}
-                {lastFetchedAt && (
+              <p className="text-xs text-[var(--text-muted)] flex items-center gap-2 flex-wrap">
+                {(viewMode === 'CLOUD' ? cloudSummary?.fyLabel : snapshot?.fyLabel) && (
+                  <span>{viewMode === 'CLOUD' ? cloudSummary?.fyLabel : snapshot?.fyLabel}</span>
+                )}
+                {(viewMode === 'CLOUD' ? cloudSummary?.syncedAtMs : lastFetchedAt) && (
                   <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
                     <Clock className="w-3 h-3 text-indigo-500" />
-                    {isHindi ? `अपडेटेड: ${lastFetchedAt}` : `Synced: ${lastFetchedAt}`}
+                    Last Synced: {viewMode === 'CLOUD' ? formatSyncTimestamp(cloudSummary?.syncedAtMs) : lastFetchedAt}
                   </span>
                 )}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAutoRefresh((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                autoRefresh
-                  ? 'hv-pill-emerald'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-              }`}
-            >
-              {autoRefresh ? (isHindi ? 'ऑटो-सिंक चालू (5s)' : 'Auto-Sync: ON') : (isHindi ? 'ऑटो-सिंक बंद' : 'Auto-Sync: OFF')}
-            </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setViewMode('CLOUD');
+                }}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  viewMode === 'CLOUD'
+                    ? 'bg-indigo-600 text-white hv-keep-white'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {isHindi ? 'क्लाउड सारांश' : 'Cloud Summary'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setViewMode('LAN');
+                }}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  viewMode === 'LAN'
+                    ? 'bg-emerald-600 text-white hv-keep-white'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {isHindi ? 'Wi-Fi LAN' : 'Wi-Fi LAN'}
+              </button>
+            </div>
+
+            {viewMode === 'LAN' && (
+              <button
+                type="button"
+                onClick={() => setAutoRefresh((v) => !v)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  autoRefresh
+                    ? 'hv-pill-emerald'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                {autoRefresh ? (isHindi ? 'ऑटो-सिंक चालू (5s)' : 'Auto-Sync: ON') : (isHindi ? 'ऑटो-सिंक बंद' : 'Auto-Sync: OFF')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 setLoading(true);
-                fetchSnapshot(pairCode);
+                if (viewMode === 'CLOUD') fetchCloudSummary();
+                else fetchSnapshot(pairCode);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white transition cursor-pointer"
             >
@@ -164,7 +252,134 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
       </header>
 
       <main className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5">
-        {authError && (
+        {viewMode === 'CLOUD' && authError && !cloudSummary && (
+          <div className="bg-[var(--bg-surface)] border border-amber-500/40 rounded-2xl p-6 max-w-md mx-auto text-center space-y-3 shadow-xl">
+            <Cloud className="w-10 h-10 text-amber-500 mx-auto" />
+            <h2 className="font-bold text-sm text-[var(--text-primary)]">
+              {isHindi ? 'क्लाउड मोबाइल सारांश' : 'Cloud Mobile Daily Summary'}
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">{authError}</p>
+          </div>
+        )}
+
+        {viewMode === 'CLOUD' && cloudSummary && (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  {isHindi ? 'आज की बिक्री' : "Today's Sales"}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-emerald-500 mt-1 tabular-nums">
+                  {formatCurrency(cloudSummary.salesTotalToday, currency)}
+                </p>
+              </div>
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  {isHindi ? 'FY कुल बिक्री' : 'FY Total Sales'}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-[var(--text-primary)] mt-1 tabular-nums">
+                  {formatCurrency(cloudSummary.salesTotalFy, currency)}
+                </p>
+              </div>
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  {isHindi ? 'कुल खरीद' : 'FY Purchases'}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-sky-500 mt-1 tabular-nums">
+                  {formatCurrency(cloudSummary.purchasesTotalFy, currency)}
+                </p>
+              </div>
+              <div className="bg-[var(--bg-surface)] border border-indigo-500/40 rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-indigo-500">
+                  {isHindi ? 'कैश + बैंक' : 'Cash & Bank'}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-indigo-500 mt-1 tabular-nums">
+                  {formatCurrency(cloudSummary.cashBalance + cloudSummary.bankBalance, currency)}
+                </p>
+              </div>
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  {isHindi ? 'कुल प्राप्य' : 'Receivables'}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-amber-500 mt-1 tabular-nums">
+                  {formatCurrency(cloudSummary.receivablesTotal, currency)}
+                </p>
+              </div>
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  {isHindi ? 'लो स्टॉक अलर्ट' : 'Low Stock Items'}
+                </span>
+                <p className="text-base sm:text-lg font-mono font-extrabold text-rose-500 mt-1 tabular-nums">
+                  {cloudSummary.lowStockCount}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* 90-Day Party Balances */}
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-sm text-[var(--text-primary)] flex items-center gap-2">
+                    <Users className="w-4 h-4 text-indigo-500" />
+                    <span>{isHindi ? '90-दिन पार्टी शेष' : '90-Day Party Balances'} ({filteredCloudParties.length})</span>
+                  </h3>
+                  <input
+                    type="text"
+                    value={partySearch}
+                    onChange={(e) => setPartySearch(e.target.value)}
+                    placeholder={isHindi ? 'खोजें...' : 'Search party...'}
+                    className="bg-[var(--bg-input)] border border-[var(--border-primary)] rounded-lg px-2.5 py-1 text-xs"
+                  />
+                </div>
+                <div className="max-h-72 overflow-y-auto space-y-2">
+                  {filteredCloudParties.map((p) => (
+                    <div key={p.id} className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div className="font-bold text-[var(--text-primary)]">{p.name}</div>
+                        <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                          {p.type} {p.lastTxDate ? `• ${p.lastTxDate}` : ''}
+                        </div>
+                      </div>
+                      <div className={`font-mono font-extrabold ${p.balanceType === 'RECEIVABLE' ? 'text-amber-500' : 'text-rose-500'}`}>
+                        {formatCurrency(p.balance, currency)} {p.balanceType === 'RECEIVABLE' ? 'DR' : p.balanceType === 'PAYABLE' ? 'CR' : ''}
+                      </div>
+                    </div>
+                  ))}
+                  {filteredCloudParties.length === 0 && (
+                    <p className="text-xs text-[var(--text-muted)] text-center py-6">
+                      {isHindi ? 'कोई पार्टी शेष नहीं मिला।' : 'No 90-day party balances found.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Low Stock Items */}
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 space-y-3">
+                <h3 className="font-extrabold text-sm text-[var(--text-primary)] flex items-center gap-2">
+                  <Package className="w-4 h-4 text-rose-500" />
+                  <span>{isHindi ? 'लो स्टॉक आइटम अलर्ट' : 'Low Stock Alert Items'} ({cloudSummary.lowStockItems.length})</span>
+                </h3>
+                <div className="max-h-72 overflow-y-auto space-y-2">
+                  {cloudSummary.lowStockItems.map((it) => (
+                    <div key={it.id} className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[var(--text-primary)] truncate">{it.name}</span>
+                      <span className="font-mono font-extrabold text-rose-500 shrink-0">
+                        {it.currentStock} {it.unit} (Min: {it.minStockLevel})
+                      </span>
+                    </div>
+                  ))}
+                  {cloudSummary.lowStockItems.length === 0 && (
+                    <p className="text-xs text-[var(--text-muted)] text-center py-6">
+                      {isHindi ? 'सभी स्टॉक आइटम पर्याप्त स्तर पर हैं।' : 'All inventory stock levels are healthy.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {viewMode === 'LAN' && authError && (
           <form
             onSubmit={handleUnlockWithCode}
             className="bg-[var(--bg-surface)] border border-amber-500/40 rounded-2xl p-5 max-w-md mx-auto space-y-4 shadow-xl"
@@ -200,7 +415,7 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
           </form>
         )}
 
-        {!authError && waitingForHost && (
+        {viewMode === 'LAN' && !authError && waitingForHost && (
           <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-8 text-center space-y-3 max-w-lg mx-auto">
             <Wifi className="w-10 h-10 text-indigo-500 mx-auto animate-pulse" />
             <h2 className="font-bold text-base text-[var(--text-primary)]">
@@ -214,7 +429,7 @@ export const LanLiveView: React.FC<LanLiveViewProps> = ({ isHindi, initialCode =
           </div>
         )}
 
-        {snapshot && (
+        {viewMode === 'LAN' && snapshot && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
               <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-3.5">

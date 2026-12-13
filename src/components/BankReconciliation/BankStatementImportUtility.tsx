@@ -24,12 +24,14 @@ import {
   TrendingDown, 
   Layers,
   ArrowRightLeft,
-  HelpCircle
+  HelpCircle,
+  Download,
+  Clock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { AppData, BankStatementLine, Account } from '../../types';
+import { AppData, BankStatementLine, Account, TempScanVaultRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { isCashOrBankLedger } from '../../utils/accounting';
 import { 
@@ -55,6 +57,15 @@ import {
   normalizeDateISO
 } from '../../utils/fiscalYear';
 import { resolveApiUrl } from '../../utils/apiBase';
+import {
+  TEMP_SCAN_AUTO_DELETE_WARNING,
+  TEMP_SCAN_AUTO_DELETE_WARNING_HI,
+  storeTempScanFile,
+  markTempScanSavedToLedger,
+  listActiveTempScans,
+  downloadTempScanCopy,
+  formatRemainingTimeShort,
+} from '../../utils/tempScanVault';
 
 // Configure PDF.js worker reliably for Vite and offline/online environments
 if (typeof window !== 'undefined') {
@@ -68,7 +79,9 @@ interface BankStatementImportUtilityProps {
   onPostBankVouchersBatch?: (lines: BankStatementLine[], bankAccountId: string) => void;
   onCreateBankLedgerQuick?: (bankName: string, accountNumber?: string) => void;
   allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
   onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
   onClose: () => void;
 }
 
@@ -81,13 +94,17 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
   onPostBankVouchersBatch,
   onCreateBankLedgerQuick,
   allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
   onUpgradePlan,
+  onScanVaultUpdated,
   onClose
 }) => {
   // Navigation & State
   const [activeSourceTab, setActiveSourceTab] = useState<ImportSourceTab>('PDF');
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string>('');
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [localBankScans, setLocalBankScans] = useState<TempScanVaultRecord[]>(() => listActiveTempScans('BANK_STATEMENT'));
   
   // File & Password
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -789,7 +806,7 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     }
   };
 
-  const handleFileSelected = (file: File) => {
+  const handleFileSelected = async (file: File) => {
     if (!selectedBankLedger) {
       setErrorMessage(
         isHindi
@@ -802,6 +819,16 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     const fileName = file.name.toLowerCase();
     if (fileName.endsWith('.pdf')) {
       setActiveSourceTab('PDF');
+      const stored = await storeTempScanFile({
+        fileName: file.name,
+        mimeType: file.type || 'application/pdf',
+        sizeBytes: file.size,
+        source: 'BANK_STATEMENT',
+        blob: file,
+      });
+      setActiveScanId(stored.id);
+      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
+      onScanVaultUpdated?.();
       handleProcessPdfFile(file);
     } else if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
       setActiveSourceTab('EXCEL');
@@ -888,6 +915,11 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     } else {
       onImportStatementLines(linesToPost);
     }
+    if (activeScanId) {
+      markTempScanSavedToLedger(activeScanId);
+      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
+      onScanVaultUpdated?.();
+    }
     onClose();
   };
 
@@ -900,6 +932,11 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     }
 
     onImportStatementLines(linesToImport);
+    if (activeScanId) {
+      markTempScanSavedToLedger(activeScanId);
+      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
+      onScanVaultUpdated?.();
+    }
     onClose();
   };
 
@@ -1036,7 +1073,7 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
               <span>{isHindi ? '1. बैंक PDF स्टेटमेंट (AI स्कैनर)' : '1. Bank PDF Statement (AI Scanner)'}</span>
               {!allowAiScanner && (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 border border-amber-500/40 font-black">
-                  PRO
+                  {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
                 </span>
               )}
             </button>
@@ -1066,6 +1103,44 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
             </button>
           </div>
 
+          {/* 24-HOUR TEMP SCAN AUTO-DELETE NOTICE + LOCAL COPY DOWNLOAD */}
+          <div className="hv-pill-amber border rounded-2xl p-3.5 text-xs space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <p className="font-bold text-[var(--text-primary)] leading-relaxed">
+                {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
+              </p>
+            </div>
+            {localBankScans.length > 0 && (
+              <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
+                {localBankScans.slice(0, 3).map((scan) => (
+                  <div
+                    key={scan.id}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="font-semibold text-[var(--text-primary)] truncate max-w-[220px]">
+                        {scan.fileName}
+                      </span>
+                      <span className="font-mono text-[10px] text-amber-500 font-bold">
+                        {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => downloadTempScanCopy(scan.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* TAB 1: PDF STATEMENT UPLOAD */}
           {activeSourceTab === 'PDF' && !allowAiScanner && (
             <div className="hv-elevated border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
@@ -1073,14 +1148,22 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                 <Lock className="w-6 h-6" />
               </div>
               <h4 className="text-sm font-black text-[var(--text-primary)]">
-                {isHindi
-                  ? 'AI PDF बैंक स्टेटमेंट स्कैनर — Business Pro Edition फीचर'
-                  : 'AI PDF Bank Statement Scanner Requires Business Pro Edition'}
+                {aiScannerLockReason === 'AMC_EXPIRED'
+                  ? (isHindi
+                      ? 'वैकल्पिक वार्षिक AMC नवीनीकरण आवश्यक (Optional Annual AMC Renewal)'
+                      : 'Optional Annual AMC Renewal Required for AI PDF Scanner')
+                  : (isHindi
+                      ? 'AI PDF बैंक स्टेटमेंट स्कैनर — Business Pro Edition फीचर'
+                      : 'AI PDF Bank Statement Scanner Requires Business Pro Edition')}
               </h4>
               <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                {isHindi
-                  ? 'आपके सक्रिय Starter Edition में Excel/CSV व Copy-Paste इम्पोर्ट शामिल है। AI PDF स्कैनर के लिए Business Pro Edition या CA & Enterprise Suite में अपग्रेड करें।'
-                  : 'Your active Starter Edition includes Excel/CSV and Paste Text imports. Upgrade to Business Pro Edition or CA & Enterprise Suite to unlock AI PDF Bank Statement scanning.'}
+                {aiScannerLockReason === 'AMC_EXPIRED'
+                  ? (isHindi
+                      ? 'आपकी डेस्कटॉप ऑफ़लाइन बिलिंग व Excel/CSV इम्पोर्ट हमेशा 100% चालू रहेंगे। केवल AI PDF स्कैनर व मोबाइल सिंक हेतु वैकल्पिक AMC नवीनीकरण उपलब्ध है।'
+                      : 'Your Desktop Offline Billing and Excel/CSV import stay 100% active forever. Renew Optional Annual AMC to unlock AI PDF scanning & Mobile Sync.')
+                  : (isHindi
+                      ? 'आपके सक्रिय Starter Edition में Excel/CSV व Copy-Paste इम्पोर्ट शामिल है। AI PDF स्कैनर के लिए Business Pro Edition या CA & Enterprise Suite में अपग्रेड करें।'
+                      : 'Your active Starter Edition includes Excel/CSV and Paste Text imports. Upgrade to Business Pro Edition or CA & Enterprise Suite to unlock AI PDF Bank Statement scanning.')}
               </p>
               <div className="flex items-center justify-center gap-2 pt-1">
                 {onUpgradePlan && (
@@ -1089,7 +1172,9 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                     onClick={onUpgradePlan}
                     className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
                   >
-                    {isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro'}
+                    {aiScannerLockReason === 'AMC_EXPIRED'
+                      ? (isHindi ? 'AMC नवीनीकरण विकल्प देखें' : 'View Optional AMC Renewal')
+                      : (isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro')}
                   </button>
                 )}
                 <button

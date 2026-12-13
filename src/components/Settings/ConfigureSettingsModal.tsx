@@ -61,6 +61,8 @@ interface ConfigureSettingsModalProps {
   isHindi: boolean;
   initialSection?: ConfigureSection;
   onConfigSaved?: (config: AppConfiguration) => void;
+  allowAllIndustryPresets?: boolean;
+  onUpgradePlan?: () => void;
 }
 
 export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
@@ -68,11 +70,14 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   onClose,
   isHindi,
   initialSection,
-  onConfigSaved
+  onConfigSaved,
+  allowAllIndustryPresets = true,
+  onUpgradePlan,
 }) => {
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
   const [savedToast, setSavedToast] = useState(false);
+  const [presetUpgradeMsg, setPresetUpgradeMsg] = useState<string | null>(null);
   const [isTestingEmailJs, setIsTestingEmailJs] = useState(false);
   const [emailJsTestFeedback, setEmailJsTestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -347,11 +352,24 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },
                   ].map((p) => {
                     const isSelected = (config.industryPreset || 'GENERAL_RETAIL') === p.id;
+                    const isLockedOnStarter =
+                      !allowAllIndustryPresets &&
+                      p.id !== 'GENERAL_RETAIL' &&
+                      p.id !== 'CUSTOM';
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => {
+                          if (isLockedOnStarter) {
+                            setPresetUpgradeMsg(
+                              isHindi
+                                ? `"${p.labelHi}" और सभी 7 इंडस्ट्री प्रसेट अनलॉक करने के लिए Business Pro प्लान में अपग्रेड करें।`
+                                : `"${p.labelEn}" requires Business Pro Edition (unlocks all 7 industry presets & AI Scanner).`
+                            );
+                            return;
+                          }
+                          setPresetUpgradeMsg(null);
                           const nextCfg = applyIndustryPreset(config, p.id as IndustryPreset);
                           setConfig(nextCfg);
                           if (config.soundEffects) playAudioBeep('click');
@@ -359,15 +377,37 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                         className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between ${
                           isSelected
                             ? 'bg-cyan-600 text-white hv-keep-white border-cyan-500 shadow-md font-bold'
-                            : 'hv-surface border-[var(--border-primary)] hover:border-cyan-500/40 text-[var(--text-secondary)] font-semibold'
+                            : isLockedOnStarter
+                              ? 'hv-surface border-amber-500/35 text-[var(--text-muted)] font-semibold opacity-85'
+                              : 'hv-surface border-[var(--border-primary)] hover:border-cyan-500/40 text-[var(--text-secondary)] font-semibold'
                         }`}
                       >
                         <span className="truncate">{isHindi ? p.labelHi : p.labelEn}</span>
-                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 ml-1" />}
+                        {isSelected ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 ml-1" />
+                        ) : isLockedOnStarter ? (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0 ml-1">
+                            PRO
+                          </span>
+                        ) : null}
                       </button>
                     );
                   })}
                 </div>
+                {presetUpgradeMsg && (
+                  <div className="hv-pill-amber border rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{presetUpgradeMsg}</span>
+                    {onUpgradePlan && (
+                      <button
+                        type="button"
+                        onClick={onUpgradePlan}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] cursor-pointer"
+                      >
+                        {isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Granular Feature Toggles Grouped Under 4 Categories */}

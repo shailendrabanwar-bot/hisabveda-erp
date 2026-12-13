@@ -25,7 +25,9 @@ interface PurchaseOrderModalProps {
   onAddParty?: (party: PartyMaster) => void;
   onAddItem?: (item: ItemMaster) => void;
   allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
   onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
   activeUserRole?: UserRole;
   onRecordAuditLog?: (action: string, details: string) => void;
 }
@@ -40,7 +42,9 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   onAddParty,
   onAddItem,
   allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
   onUpgradePlan,
+  onScanVaultUpdated,
   activeUserRole,
   onRecordAuditLog
 }) => {
@@ -229,12 +233,14 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
                   setShowPdfImporter(true);
                 }}
                 className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white hv-keep-white font-bold text-xs px-3 py-2 rounded-xl shadow transition"
-                title={!allowAiScanner ? 'Business Pro Edition Required' : undefined}
+                title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : undefined}
               >
                 <Sparkles className="w-4 h-4 text-indigo-100" />
                 <span>{isHindi ? '📄 PDF से PO बनाएं (AI)' : '📄 Import PDF for PO'}</span>
                 {!allowAiScanner && (
-                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">PRO</span>
+                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">
+                    {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
+                  </span>
                 )}
               </button>
             )}
@@ -267,6 +273,10 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
             data={data}
             isHindi={isHindi}
             activeUserRole={activeUserRole}
+            allowAiScanner={allowAiScanner}
+            aiScannerLockReason={aiScannerLockReason}
+            onUpgradePlan={onUpgradePlan}
+            onScanVaultUpdated={onScanVaultUpdated}
             onRecordAuditLog={onRecordAuditLog}
             onAddParty={onAddParty}
             onAddItem={onAddItem}

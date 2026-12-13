@@ -446,6 +446,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       ``,
       `*Business / Owner:* ${item.clientName}`,
       `*Edition & Plan:* ${item.editionBadge} (${item.maxDevices === 1 ? '1 Device' : `Up to ${item.maxDevices} Devices`})`,
+      `*1st Year Cloud Sync & Mobile View:* FREE for 365 Days`,
       `*Valid Until:* ${item.expiryLabel}`,
       `*Machine ID:* ${item.hwid}`,
       ``,
@@ -934,9 +935,9 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       const nextEd = e.target.value as LicenseEdition;
                       setEdition(nextEd);
                       if (nextEd === 'ENTERPRISE') {
-                        setMaxDevicesTier(5);
-                      } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
                         setMaxDevicesTier(3);
+                      } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
+                        setMaxDevicesTier(1);
                       } else if (nextEd === 'STARTER') {
                         setMaxDevicesTier(1);
                       }
@@ -944,13 +945,13 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none cursor-pointer"
                   >
                     <option value="STARTER">
-                      Starter Edition (1 User / 1 Company Profile)
+                      Starter Edition (1 PC, 1 Owner Mobile View 1 Yr Free, 5-Time Daily Sync)
                     </option>
                     <option value="BUSINESS">
-                      Business Pro Edition (Unlimited Companies &amp; Multi-Counter Sync, AI Scanner, Payroll, E-Way Bill)
+                      Business Pro Edition (All 7 Industry Presets, AI Scanner, Owner + 2 Staff Views 1 Yr Free)
                     </option>
                     <option value="ENTERPRISE">
-                      CA &amp; Enterprise Suite (All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching)
+                      Enterprise &amp; CA Suite (3 PCs, CA Audit, Multi-Device Sync, Unlimited Client Books)
                     </option>
                   </select>
                 </div>

@@ -6,7 +6,7 @@ import {
   compareSemver,
   normalizeVersionTag,
 } from './utils/version';
-import { AppData, SalesInvoice, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer } from './types';
+import { AppData, SalesInvoice, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot } from './types';
 import {
   applySalesInvoiceStockAndBatchChanges,
   applyPurchaseBillStockAndBatchChanges,
@@ -294,8 +294,31 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, CloudSyncStatus } from './utils/cloudSync';
+import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers, hydrateAndSyncDeterministicHardwareId } from './utils/license';
+import {
+  buildDailySummaryPayload,
+  canManualSyncNow,
+  formatSyncTimestamp,
+  getCachedMobileDailySummary,
+  getDueDailySyncSlot,
+  markDailySyncSlotHandled,
+  pushMobileDailySummaryToCloud,
+  recordManualSyncAttempt,
+} from './utils/mobileSummarySync';
+import {
+  getTempScansExpiringWithinWindow,
+  purgeExpiredTempScans,
+} from './utils/tempScanVault';
+import {
+  listCustomerNotifications,
+  markCustomerNotificationRead,
+  markAllCustomerNotificationsRead,
+  dismissCustomerNotification,
+  recordDailySyncNotification,
+  syncAmcExpiryNotifications,
+  syncScanExpiringNotifications,
+} from './utils/customerNotifications';
 import { verifyAndTrackUserDeviceLock, DeviceLockMismatchInfo } from './utils/deviceLock';
 import { DeviceMismatchWarningModal } from './components/Security/DeviceMismatchWarningModal';
 import { LicenseInfo, UserProfile, DebitCreditNote, NoteType } from './types';
@@ -566,7 +589,9 @@ export default function App() {
   const urlClientName = urlParams.get('client') || '';
   const isAutoActivateMode = urlParams.get('mode') === 'activate' || !!urlActivationKey;
   const isLanClientView = urlParams.get('lan') === '1';
+  const isCloudClientView = urlParams.get('view') === 'client' && urlParams.get('cloud') === '1';
   const urlLanPairCode = urlParams.get('code') || '';
+  const urlCloudCompanyId = urlParams.get('cid') || '';
   const lanPairCodeRef = useRef<string>('');
   
   // Dedicated Customer View logic
@@ -1083,6 +1108,12 @@ export default function App() {
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('connected');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Just now');
   const [showMobileModal, setShowMobileModal] = useState(false);
+  const [customerNotifications, setCustomerNotifications] = useState<CustomerNotificationItem[]>(() =>
+    listCustomerNotifications()
+  );
+  const [lastMobileSyncedAtMs, setLastMobileSyncedAtMs] = useState<number | null>(() =>
+    getCachedMobileDailySummary()?.syncedAtMs || null
+  );
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showEWayBillModal, setShowEWayBillModal] = useState(false);
@@ -1889,6 +1920,180 @@ export default function App() {
 
   // First-launch 7-day trial automatically begins unlocked so mobile/web/desktop users never hit a blocking license screen on startup.
   const needsFirstTimeTrialOnboarding = false;
+
+  const refreshCustomerAlertState = () => {
+    void purgeExpiredTempScans().then(() => {
+      syncScanExpiringNotifications(getTempScansExpiringWithinWindow());
+      syncAmcExpiryNotifications({
+        amcExpiresAt: editionEntitlements.amcExpiresAt,
+        planTier: editionEntitlements.planTier,
+        isCommercialActive: editionEntitlements.isCommercialActive,
+      });
+      setCustomerNotifications(listCustomerNotifications());
+    });
+  };
+
+  const handleManualMobileDailySync = async (): Promise<{ ok: boolean; message: string }> => {
+    if (!editionEntitlements.allowMobileSync) {
+      return {
+        ok: false,
+        message: isHindi
+          ? 'वैकल्पिक वार्षिक AMC नवीनीकरण आवश्यक है (डेस्कटॉप बिलिंग 100% चालू है)।'
+          : 'Optional Annual AMC Renewal is required for Mobile Sync (Desktop Offline Billing stays active).',
+      };
+    }
+
+    const quota = canManualSyncNow();
+    if (!quota.allowed) {
+      return {
+        ok: false,
+        message: isHindi
+          ? `प्रति घंटे अधिकतम 4 मैन्युअल सिंक की सीमा पूरी हुई। कृपया ${quota.retryAfterMinutes} मिनट बाद प्रयास करें।`
+          : `Hourly limit reached (max 4 manual syncs/hour). Try again in ${quota.retryAfterMinutes} minute(s).`,
+      };
+    }
+
+    const nowMs = Date.now();
+    const companyId = firebaseUser?.uid ? `cmp_${firebaseUser.uid}` : (data.company?.id || 'default');
+    const summary = buildDailySummaryPayload(fyData, {
+      companyId,
+      fyLabel: activeFyRange.label,
+      deviceId: getOrGenerateMachineId(),
+      slot: 'MANUAL',
+      nowMs,
+    });
+
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!isOnline || storageMode === 'local' || !firebaseUser || !isCloudAuthVerifiedUser(firebaseUser) || isFirestoreQuotaPaused()) {
+      recordManualSyncAttempt(nowMs);
+      setLastMobileSyncedAtMs(nowMs);
+      return {
+        ok: false,
+        message: isHindi
+          ? 'सारांश लोकल कैश में सेव हुआ। क्लाउड पर भेजने के लिए इंटरनेट व सत्यापित क्लाउड लॉगिन सक्रिय करें।'
+          : 'Summary cached locally. Connect online with Cloud Sync enabled to push to mobile view.',
+      };
+    }
+
+    recordManualSyncAttempt(nowMs);
+    const ok = await pushMobileDailySummaryToCloud(companyId, summary);
+    if (ok) {
+      setLastMobileSyncedAtMs(nowMs);
+      recordDailySyncNotification({ status: 'SYNCED', slot: 'MANUAL', atMs: nowMs });
+      setCustomerNotifications(listCustomerNotifications());
+      return {
+        ok: true,
+        message: isHindi
+          ? `✅ मोबाइल सारांश सफलतापूर्वक सिंक हो गया (${formatSyncTimestamp(nowMs)})`
+          : `✅ Daily summary synced to mobile view (${formatSyncTimestamp(nowMs)})`,
+      };
+    }
+
+    return {
+      ok: false,
+      message: isHindi ? '⚠️ क्लाउड सिंक अस्थायी रूप से अनुपलब्ध है।' : '⚠️ Cloud summary sync temporarily unavailable.',
+    };
+  };
+
+  // 60-second lightweight background check: 5-Time Daily Mobile Sync, 24h Temp Scan purge/2h alert, & AMC reminders
+  const latestSyncInputsRef = useRef({
+    isAuthenticated,
+    isCaAuditorMode,
+    isLanClientView,
+    isCloudClientView,
+    fyData,
+    companyId: data.company?.id || '',
+    companyConfigured: Boolean(data.company?.isConfigured),
+    fyLabel: activeFyRange.label,
+    allowMobileSync: editionEntitlements.allowMobileSync,
+    amcExpiresAt: editionEntitlements.amcExpiresAt,
+    planTier: editionEntitlements.planTier,
+    isCommercialActive: editionEntitlements.isCommercialActive,
+    storageMode,
+    firebaseUser,
+  });
+  latestSyncInputsRef.current = {
+    isAuthenticated,
+    isCaAuditorMode,
+    isLanClientView,
+    isCloudClientView,
+    fyData,
+    companyId: data.company?.id || '',
+    companyConfigured: Boolean(data.company?.isConfigured),
+    fyLabel: activeFyRange.label,
+    allowMobileSync: editionEntitlements.allowMobileSync,
+    amcExpiresAt: editionEntitlements.amcExpiresAt,
+    planTier: editionEntitlements.planTier,
+    isCommercialActive: editionEntitlements.isCommercialActive,
+    storageMode,
+    firebaseUser,
+  };
+
+  useEffect(() => {
+    if (!isAuthenticated || isCaAuditorMode || isLanClientView || isCloudClientView) return;
+
+    const runScheduledTick = async () => {
+      const cur = latestSyncInputsRef.current;
+      const nowDate = new Date();
+      const nowMs = nowDate.getTime();
+
+      // 1. Purge expired 24h temp PDFs + emit 2h warnings + emit AMC alerts
+      await purgeExpiredTempScans(nowMs);
+      syncScanExpiringNotifications(getTempScansExpiringWithinWindow(undefined, nowMs), nowMs);
+      syncAmcExpiryNotifications({
+        amcExpiresAt: cur.amcExpiresAt,
+        planTier: cur.planTier,
+        isCommercialActive: cur.isCommercialActive,
+        nowMs,
+      });
+
+      // 2. Check 5 daily sync slots (10:30, 13:30, 16:30, 19:30, 22:00)
+      const dueSlot: DailySyncSlot | null = getDueDailySyncSlot(nowDate);
+      if (dueSlot && cur.companyConfigured && cur.allowMobileSync) {
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const canPushCloud =
+          isOnline &&
+          cur.storageMode !== 'local' &&
+          Boolean(cur.firebaseUser) &&
+          isCloudAuthVerifiedUser(cur.firebaseUser) &&
+          !isFirestoreQuotaPaused();
+
+        if (canPushCloud) {
+          const targetCmpId = cur.firebaseUser?.uid
+            ? `cmp_${cur.firebaseUser.uid}`
+            : (cur.companyId || 'default');
+          const summary = buildDailySummaryPayload(cur.fyData, {
+            companyId: targetCmpId,
+            fyLabel: cur.fyLabel,
+            deviceId: getOrGenerateMachineId(),
+            slot: dueSlot,
+            nowMs,
+          });
+          const pushed = await pushMobileDailySummaryToCloud(targetCmpId, summary);
+          if (pushed) {
+            markDailySyncSlotHandled(dueSlot, 'SYNCED', nowDate);
+            recordDailySyncNotification({ status: 'SYNCED', slot: dueSlot, atMs: nowMs });
+            setLastMobileSyncedAtMs(nowMs);
+          } else {
+            markDailySyncSlotHandled(dueSlot, 'SKIPPED_OFFLINE', nowDate);
+            recordDailySyncNotification({ status: 'SKIPPED_OFFLINE', slot: dueSlot, atMs: nowMs });
+          }
+        } else {
+          markDailySyncSlotHandled(dueSlot, 'SKIPPED_OFFLINE', nowDate);
+          recordDailySyncNotification({ status: 'SKIPPED_OFFLINE', slot: dueSlot, atMs: nowMs });
+        }
+      }
+
+      setCustomerNotifications(listCustomerNotifications());
+    };
+
+    void runScheduledTick();
+    const intervalId = window.setInterval(() => {
+      void runScheduledTick();
+    }, 60_000);
+
+    return () => window.clearInterval(intervalId);
+  }, [isAuthenticated, isCaAuditorMode, isLanClientView, isCloudClientView]);
 
   const requireActiveLicenseForEntry = (isExistingRecord = false): boolean => {
     if (trialStatus.vaultTampered) {
@@ -5686,6 +5891,18 @@ export default function App() {
     );
   }
 
+  if (isCloudClientView) {
+    return (
+      <React.Suspense fallback={routeSuspenseFallback}>
+        <LanLiveView
+          isHindi={isHindi}
+          initialMode="CLOUD"
+          cloudCompanyId={urlCloudCompanyId || data.company.id}
+        />
+      </React.Suspense>
+    );
+  }
+
   // Customer Account & Licensing Portal (/portal or /account — Web Browser Only)
   if (!isDesktopRuntime && showCustomerPortal && !isCaAuditorMode) {
     return (
@@ -5833,6 +6050,8 @@ export default function App() {
           <FirstTimeCompanyWizard
             data={data}
             isHindi={isHindi}
+            allowAllIndustryPresets={editionEntitlements.allowAllIndustryPresets}
+            onUpgradePlan={() => setShowLicenseModal(true)}
             prefillBusinessName={mobileVerifiedRecord?.businessName || ''}
             prefillPhone={mobileVerifiedRecord?.phone ? `+91 ${mobileVerifiedRecord.phone}` : ''}
             onCompleteCreateCompany={(configuredCmp) => {
@@ -6156,6 +6375,23 @@ export default function App() {
         onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
         onOpenWebsite={!isCaAuditorMode ? () => setForceWebsiteView(true) : undefined}
         onOpenFeedback={() => setShowFeedbackModal(true)}
+        customerNotifications={customerNotifications}
+        editionEntitlements={editionEntitlements}
+        lastMobileSyncedAtMs={lastMobileSyncedAtMs}
+        onMarkNotificationRead={(id) => setCustomerNotifications(markCustomerNotificationRead(id))}
+        onMarkAllNotificationsRead={() => setCustomerNotifications(markAllCustomerNotificationsRead())}
+        onDismissNotification={(id) => setCustomerNotifications(dismissCustomerNotification(id))}
+        onNotificationAction={(item) => {
+          if (item.actionType === 'SYNC_NOW') {
+            setShowCloudSyncModal(true);
+          } else if (item.actionType === 'OPEN_BANK_SCAN') {
+            navigateToTab('reconciliation');
+          } else if (item.actionType === 'OPEN_PURCHASE_SCAN') {
+            navigateToTab('purchases');
+          } else if (item.actionType === 'OPEN_RENEW_AMC') {
+            setShowLicenseModal(true);
+          }
+        }}
       />
 
       {!isDesktopRuntime && !isCaAuditorMode && (
@@ -6609,7 +6845,9 @@ export default function App() {
               activeUserRole={effectiveRole}
               permissions={rbac}
               allowAiScanner={editionEntitlements.allowAiScanner}
+              aiScannerLockReason={editionEntitlements.aiScannerLockReason}
               onUpgradePlan={() => setShowLicenseModal(true)}
+              onScanVaultUpdated={refreshCustomerAlertState}
               onRecordAuditLog={handleAddAuditLog}
               onSaveBill={handleSavePurchaseBill}
               onDeleteBill={handleDeletePurchaseBill}
@@ -6666,7 +6904,9 @@ export default function App() {
               activeUserRole={effectiveRole}
               permissions={rbac}
               allowAiScanner={editionEntitlements.allowAiScanner}
+              aiScannerLockReason={editionEntitlements.aiScannerLockReason}
               onUpgradePlan={() => setShowLicenseModal(true)}
+              onScanVaultUpdated={refreshCustomerAlertState}
               onReconcileMatch={handleReconcileMatch}
               onAddStatementLine={handleAddStatementLine}
               onBatchAddStatementLines={handleBatchAddStatementLines}
@@ -6997,14 +7237,41 @@ export default function App() {
               )}
 
               {activeTab === 'ca-audit' && (
-                <CaAuditCenter
-                  data={fyData}
-                  masterData={data}
-                  activeFyRange={activeFyRange}
-                  isHindi={isHindi}
-                  activeUserRole={effectiveRole}
-                  permissions={rbac}
-                />
+                editionEntitlements.allowCaAudit || isCaAuditorMode ? (
+                  <CaAuditCenter
+                    data={fyData}
+                    masterData={data}
+                    activeFyRange={activeFyRange}
+                    isHindi={isHindi}
+                    activeUserRole={effectiveRole}
+                    permissions={rbac}
+                  />
+                ) : (
+                  <div className="p-6 max-w-2xl mx-auto">
+                    <div className="hv-surface border border-indigo-500/40 rounded-2xl p-8 text-center space-y-4 shadow-xl">
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center mx-auto border border-indigo-500/30">
+                        <Lock className="w-7 h-7" />
+                      </div>
+                      <h2 className="text-lg font-black text-[var(--text-primary)]">
+                        {isHindi
+                          ? 'CA ऑडिट एवं वैधानिक अनुपालन केंद्र — Enterprise & CA आवश्यक'
+                          : 'CA Audit Center Requires Enterprise & CA Edition'}
+                      </h2>
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        {isHindi
+                          ? `आपका सक्रिय प्लान (${editionEntitlements.badgeText}) है। CA ऑडिट रिपोर्ट, संदिग्ध प्रविष्टि जाँच, GSTR-2B मिलान और 3-PC मल्टी-ब्रांच सिंक के लिए Enterprise & CA सक्रिय करें।`
+                          : `Your active plan (${editionEntitlements.badgeText}) does not include CA Audit Center. Upgrade to Enterprise & CA to unlock full statutory CA Audit, TDS & 3-PC access.`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowLicenseModal(true)}
+                        className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-black text-xs transition cursor-pointer shadow"
+                      >
+                        {isHindi ? 'Enterprise & CA सक्रिय करें' : 'Upgrade to Enterprise & CA'}
+                      </button>
+                    </div>
+                  </div>
+                )
               )}
             </div>
           )}
@@ -7063,6 +7330,8 @@ export default function App() {
           onAddParty={handleAddParty}
           onAddItem={handleAddItem}
           allowAiScanner={editionEntitlements.allowAiScanner}
+          aiScannerLockReason={editionEntitlements.aiScannerLockReason}
+          onScanVaultUpdated={refreshCustomerAlertState}
           activeUserRole={effectiveRole}
           onRecordAuditLog={handleAddAuditLog}
           onUpgradePlan={() => {
@@ -7300,6 +7569,13 @@ export default function App() {
           isHindi={isHindi}
           data={fyData}
           fyLabel={activeFyRange.label}
+          editionEntitlements={editionEntitlements}
+          lastMobileSyncedAtMs={lastMobileSyncedAtMs}
+          onManualMobileDailySync={handleManualMobileDailySync}
+          onUpgradePlan={() => {
+            setShowMobileModal(false);
+            setShowLicenseModal(true);
+          }}
         />
       )}
 
@@ -7364,6 +7640,11 @@ export default function App() {
           onClose={() => setShowConfigureModal(false)}
           isHindi={isHindi}
           initialSection={configureSection}
+          allowAllIndustryPresets={editionEntitlements.allowAllIndustryPresets}
+          onUpgradePlan={() => {
+            setShowConfigureModal(false);
+            setShowLicenseModal(true);
+          }}
           onConfigSaved={(cfg) => setAppConfig(cfg)}
         />
       )}
@@ -7405,6 +7686,9 @@ export default function App() {
           lastSyncTime={lastSyncTime}
           onVerificationRefreshed={handleRefreshEmailVerification}
           allowMultiDeviceLiveSync={editionEntitlements.allowMultiDeviceLiveSync}
+          editionEntitlements={editionEntitlements}
+          lastMobileSyncedAtMs={lastMobileSyncedAtMs}
+          onManualMobileDailySync={handleManualMobileDailySync}
           onUpgradePlan={() => {
             setShowCloudSyncModal(false);
             setShowLicenseModal(true);

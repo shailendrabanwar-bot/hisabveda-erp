@@ -43,10 +43,15 @@ import {
   Menu,
   Lock,
   MessageSquareHeart,
-  Bell
+  Bell,
+  Clock,
+  AlertTriangle,
+  Trash2,
+  CheckCheck
 } from 'lucide-react';
-import { AppData, Currency, UserProfile, SalesInvoice, UserRole } from '../types';
-import { TrialStatus } from '../utils/license';
+import { AppData, Currency, UserProfile, SalesInvoice, UserRole, CustomerNotificationItem } from '../types';
+import { EditionEntitlements, TrialStatus } from '../utils/license';
+import { formatSyncTimestamp } from '../utils/mobileSummarySync';
 import { fetchLiveTaxCirculars, syncTaxRulesFromCloud } from '../utils/taxRulesEngine';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -118,6 +123,13 @@ interface HeaderProps {
   onOpenMobileMenu?: () => void;
   onOpenWebsite?: () => void;
   onOpenFeedback?: () => void;
+  customerNotifications?: CustomerNotificationItem[];
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
+  onDismissNotification?: (id: string) => void;
+  onNotificationAction?: (item: CustomerNotificationItem) => void;
+  editionEntitlements?: EditionEntitlements;
+  lastMobileSyncedAtMs?: number | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -171,7 +183,14 @@ export const Header: React.FC<HeaderProps> = ({
   onExitCaAuditorMode,
   onOpenMobileMenu,
   onOpenWebsite,
-  onOpenFeedback
+  onOpenFeedback,
+  customerNotifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onDismissNotification,
+  onNotificationAction,
+  editionEntitlements,
+  lastMobileSyncedAtMs
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -194,12 +213,34 @@ export const Header: React.FC<HeaderProps> = ({
   const [showMobileSearch, setShowMobileSearch] = useState(false);
 
   const [showTaxAlertsDropdown, setShowTaxAlertsDropdown] = useState(false);
+  const [notificationTab, setNotificationTab] = useState<'ALL' | 'ALERTS' | 'TAX'>('ALL');
   const [taxCircularsList, setTaxCircularsList] = useState<any[]>([]);
+  const [taxSeenCount, setTaxSeenCount] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('hv_tax_circulars_seen_count') || 0);
+    } catch {
+      return 0;
+    }
+  });
 
   useEffect(() => {
     void fetchLiveTaxCirculars().then(setTaxCircularsList);
     void syncTaxRulesFromCloud();
   }, []);
+
+  const unreadCustomerCount = customerNotifications.filter(n => !n.read).length;
+  const unseenTaxCount = Math.max(0, taxCircularsList.length - taxSeenCount);
+  const totalBellBadgeCount = unreadCustomerCount + unseenTaxCount;
+
+  const handleMarkAllBellNotificationsRead = () => {
+    onMarkAllNotificationsRead?.();
+    setTaxSeenCount(taxCircularsList.length);
+    try {
+      localStorage.setItem('hv_tax_circulars_seen_count', String(taxCircularsList.length));
+    } catch {
+      // ignore
+    }
+  };
 
   const activeFyRange = getFinancialYearRange(activeFinancialYearStart || data.company.financialYearStart);
   const isAllYearsSelected = activeFyRange.fyStart === ALL_FINANCIAL_YEARS;
@@ -1656,40 +1697,211 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* 3.4 GOVT TAX ALERTS NOTIFICATION BELL */}
+          {/* 3.4 UNIFIED CUSTOMER NOTIFICATION CENTER & GOVT TAX ALERTS BELL */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setShowTaxAlertsDropdown(prev => !prev)}
               className="relative p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition cursor-pointer"
-              title={isHindi ? 'सरकारी जीएसटी एवं टीडीएस कर सूचनाएं' : 'Govt. Tax & GST Circular Alerts'}
+              title={isHindi ? 'सूचनाएं: मोबाइल सिंक, स्कैन एक्सपायरी, AMC व टैक्स अलर्ट्स' : 'Notifications: Sync, Scan Expiry, AMC & Govt Tax Alerts'}
             >
               <Bell className="w-4 h-4 text-amber-500" />
-              {taxCircularsList.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                  {taxCircularsList.length}
+              {totalBellBadgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {totalBellBadgeCount > 99 ? '99+' : totalBellBadgeCount}
                 </span>
               )}
             </button>
 
             {showTaxAlertsDropdown && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl shadow-2xl z-50 p-3.5 space-y-3 animate-fadeIn text-xs">
-                <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
+              <div className="absolute right-0 mt-2 w-80 sm:w-[420px] bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl shadow-2xl z-50 p-3.5 space-y-3 animate-fadeIn text-xs">
+                <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2 gap-2">
                   <div className="font-extrabold flex items-center gap-2 text-[var(--text-primary)]">
                     <Bell className="w-4 h-4 text-amber-500" />
-                    <span>{isHindi ? 'नवीनतम सरकारी कर सूचनाएं' : 'Govt. Tax & GST Circular Alerts'}</span>
+                    <span>{isHindi ? 'सूचना केंद्र (Notifications)' : 'Notification Center'}</span>
                   </div>
-                  <button
-                    onClick={() => setShowTaxAlertsDropdown(false)}
-                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold cursor-pointer"
-                  >
-                    ✕
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {totalBellBadgeCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllBellNotificationsRead}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-500 hover:underline cursor-pointer"
+                      >
+                        <CheckCheck className="w-3 h-3" />
+                        <span>{isHindi ? 'सभी पढ़ा हुआ चिह्नित करें' : 'Mark all read'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowTaxAlertsDropdown(false)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-2.5 max-h-[60vh] overflow-y-auto">
-                  {taxCircularsList.map(circ => (
-                    <div key={circ.id} className="p-3 hv-canvas border rounded-xl space-y-1">
+                {/* Filter Tabs */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-0.5 text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setNotificationTab('ALL')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        notificationTab === 'ALL' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'सभी' : 'All'} ({customerNotifications.length + taxCircularsList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNotificationTab('ALERTS')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        notificationTab === 'ALERTS' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'ऐप अलर्ट्स' : 'App Alerts'} ({customerNotifications.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNotificationTab('TAX')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        notificationTab === 'TAX' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'सरकारी टैक्स' : 'Govt Tax'} ({taxCircularsList.length})
+                    </button>
+                  </div>
+
+                  {lastMobileSyncedAtMs ? (
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] truncate">
+                      {formatSyncTimestamp(lastMobileSyncedAtMs)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {/* Pinned AMC Renewal Banner inside Bell Drawer */}
+                {editionEntitlements?.isAmcExpired && !isCaAuditorMode && (
+                  <div className="p-2.5 rounded-xl hv-pill-amber border flex items-center justify-between gap-2 text-[11px]">
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-[var(--text-primary)]">
+                        {isHindi ? 'वैकल्पिक वार्षिक AMC नवीनीकरण' : 'Optional Annual AMC Renewal'}
+                      </div>
+                      <p className="text-[10px] text-[var(--text-secondary)]">
+                        {isHindi
+                          ? 'डेस्कटॉप बिलिंग चालू है। मोबाइल सिंक व AI स्कैनर हेतु AMC नवीनीकरण करें।'
+                          : 'Desktop Billing stays active. Renew AMC for Mobile Sync & AI Scanner.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTaxAlertsDropdown(false);
+                        onOpenLicenseModal();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                    >
+                      {isHindi ? 'नवीनीकरण' : 'Renew AMC'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2.5 max-h-[58vh] overflow-y-auto pr-0.5">
+                  {(notificationTab === 'ALL' || notificationTab === 'ALERTS') && (
+                    <>
+                      {customerNotifications.map((item) => {
+                        const isWarn = item.category === 'SCAN_EXPIRING_2H' || item.category === 'AMC_EXPIRED' || item.category === 'AMC_EXPIRY_REMINDER' || item.category === 'SYNC_SKIPPED_OFFLINE';
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-3 rounded-xl border space-y-1.5 transition ${
+                              item.read
+                                ? 'hv-canvas border-[var(--border-primary)] opacity-80'
+                                : isWarn
+                                  ? 'hv-pill-amber border-amber-500/40'
+                                  : 'hv-pill-emerald border-emerald-500/40'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {!item.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                                {item.category === 'SYNC_DONE' ? (
+                                  <Cloud className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                ) : item.category === 'SCAN_EXPIRING_2H' ? (
+                                  <Clock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                ) : item.category === 'SYNC_SKIPPED_OFFLINE' ? (
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                ) : (
+                                  <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                )}
+                                <span className="font-bold text-[var(--text-primary)] truncate">
+                                  {isHindi ? item.titleHi : item.title}
+                                </span>
+                              </div>
+                              {onDismissNotification && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDismissNotification(item.id)}
+                                  className="text-[var(--text-muted)] hover:text-rose-500 p-0.5 cursor-pointer shrink-0"
+                                  title={isHindi ? 'हटाएँ' : 'Dismiss'}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+
+                            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                              {isHindi ? item.messageHi : item.message}
+                            </p>
+
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                {formatSyncTimestamp(item.createdAtMs)}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                {!item.read && onMarkNotificationRead && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onMarkNotificationRead(item.id)}
+                                    className="text-[10px] font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                  >
+                                    {isHindi ? 'पढ़ा हुआ' : 'Mark Read'}
+                                  </button>
+                                )}
+                                {item.actionType && onNotificationAction && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onMarkNotificationRead?.(item.id);
+                                      setShowTaxAlertsDropdown(false);
+                                      onNotificationAction(item);
+                                    }}
+                                    className="text-[10px] font-extrabold text-indigo-500 hover:underline cursor-pointer"
+                                  >
+                                    {item.actionType === 'SYNC_NOW'
+                                      ? (isHindi ? 'सिंक सेंटर खोलें →' : 'Sync Center →')
+                                      : item.actionType === 'OPEN_BANK_SCAN'
+                                        ? (isHindi ? 'बैंक रिकॉन्सिलेशन →' : 'Save Copy / BRS →')
+                                        : item.actionType === 'OPEN_PURCHASE_SCAN'
+                                          ? (isHindi ? 'परचेज खोलें →' : 'Open Purchases →')
+                                          : (isHindi ? 'AMC / लाइसेंस →' : 'Renew AMC →')}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {notificationTab === 'ALERTS' && customerNotifications.length === 0 && (
+                        <div className="p-6 text-center text-[var(--text-muted)]">
+                          {isHindi ? 'अभी कोई नया ऐप अलर्ट नहीं है।' : 'No app notifications yet.'}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {(notificationTab === 'ALL' || notificationTab === 'TAX') && taxCircularsList.map(circ => (
+                    <div key={circ.id} className="p-3 hv-canvas border border-[var(--border-primary)] rounded-xl space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[var(--text-primary)]">{circ.title}</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded font-mono hv-pill-amber border">{circ.category}</span>
@@ -1699,8 +1911,10 @@ export const Header: React.FC<HeaderProps> = ({
                         <span className="text-[10px] text-[var(--text-muted)] font-mono">{circ.date}</span>
                         {onNavigateTab && (
                           <button
+                            type="button"
                             onClick={() => {
                               setShowTaxAlertsDropdown(false);
+                              handleMarkAllBellNotificationsRead();
                               onNavigateTab('tax');
                             }}
                             className="text-indigo-500 hover:underline font-bold text-[11px] cursor-pointer"

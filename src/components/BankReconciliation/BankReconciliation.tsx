@@ -36,7 +36,7 @@ import {
   Sliders,
   Loader2
 } from 'lucide-react';
-import { AppData, Account, BankStatementLine, Voucher, UserRole } from '../../types';
+import { AppData, Account, BankStatementLine, Voucher, UserRole, TempScanVaultRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import { calculateAccountBalances, getFinancialSummary, isBankAccount, isCashLedger, isCashOrBankLedger, isDateLockedByBooksLock } from '../../utils/accounting';
@@ -56,6 +56,13 @@ import {
   isBankNameMatch,
   selectPreferredBankAccount,
 } from '../../utils/bankPeriod';
+import {
+  TEMP_SCAN_AUTO_DELETE_WARNING,
+  TEMP_SCAN_AUTO_DELETE_WARNING_HI,
+  listActiveTempScans,
+  downloadTempScanCopy,
+  formatRemainingTimeShort,
+} from '../../utils/tempScanVault';
 
 interface BankReconciliationProps {
   data: AppData;
@@ -72,7 +79,9 @@ interface BankReconciliationProps {
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
   onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
 }
 
 export interface VoucherMatchSuggestion {
@@ -224,11 +233,16 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   activeUserRole,
   permissions,
   allowAiScanner = true,
-  onUpgradePlan
+  aiScannerLockReason = 'NONE',
+  onUpgradePlan,
+  onScanVaultUpdated
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   // Active Tab: RECONCILE | STATEMENT | BOOKS | REPORT
   const [activeTab, setActiveTab] = useState<'RECONCILE' | 'STATEMENT' | 'BOOKS' | 'REPORT'>('RECONCILE');
+  const [activeBankScans, setActiveBankScans] = useState<TempScanVaultRecord[]>(() =>
+    listActiveTempScans('BANK_STATEMENT')
+  );
   
   // Active Financial Year info
   const fyRange = getFinancialYearRange(data.company.financialYearStart);
@@ -985,6 +999,40 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* 24-HOUR TEMP BANK SCAN AUTO-DELETE NOTICE */}
+      {activeBankScans.length > 0 && (
+        <div className="shrink-0 hv-pill-amber border rounded-2xl p-3 text-xs space-y-2">
+          <div className="flex items-start gap-2">
+            <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+            <span className="font-bold text-[var(--text-primary)] leading-relaxed">
+              {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pl-6">
+            {activeBankScans.slice(0, 3).map((scan) => (
+              <div
+                key={scan.id}
+                className="inline-flex items-center gap-2 bg-[var(--bg-surface)]/85 border border-[var(--border-primary)] rounded-xl px-2.5 py-1 text-[11px]"
+              >
+                <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="font-semibold text-[var(--text-primary)] truncate max-w-[160px]">{scan.fileName}</span>
+                <span className="font-mono text-[10px] text-amber-500 font-bold">
+                  {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => downloadTempScanCopy(scan.id)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>{isHindi ? 'कॉपी सेव करें' : 'Save Local Copy'}</span>
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1846,13 +1894,23 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             } else {
               lines.forEach(l => onAddStatementLine(l));
             }
+            setActiveBankScans(listActiveTempScans('BANK_STATEMENT'));
+            onScanVaultUpdated?.();
             setShowImportModal(false);
           }}
           onPostBankVouchersBatch={onPostBankVouchersBatch}
           onCreateBankLedgerQuick={onCreateBankLedgerQuick}
           allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
           onUpgradePlan={onUpgradePlan}
-          onClose={() => setShowImportModal(false)}
+          onScanVaultUpdated={() => {
+            setActiveBankScans(listActiveTempScans('BANK_STATEMENT'));
+            onScanVaultUpdated?.();
+          }}
+          onClose={() => {
+            setActiveBankScans(listActiveTempScans('BANK_STATEMENT'));
+            setShowImportModal(false);
+          }}
         />
       )}
 

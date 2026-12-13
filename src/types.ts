@@ -831,7 +831,9 @@ export interface CategoryBudget {
 }
 
 export type LicenseEdition = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
+export type PlanTier = 'STARTER' | 'BUSINESS_PRO' | 'ENTERPRISE_CA';
 export type LicenseValidity = 'TRIAL' | 'ANNUAL' | 'THREE_YEARS' | 'LIFETIME';
+export type DailySyncSlot = '10:30' | '13:30' | '16:30' | '19:30' | '22:00';
 
 export interface RegisteredDeviceEntry {
   machineId: string;
@@ -848,12 +850,15 @@ export interface IssuedLicenseRecord {
   licenseMode: 'SINGLE_USER' | 'MULTI_USER';
   licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE' | 'REVOKED';
   licenseEdition?: LicenseEdition;
+  planTier?: PlanTier;
   licenseValidity?: LicenseValidity;
   validityDays?: number;
   maxSeats: number;
   maxDevices?: number;
   issuedDate: string;
   expiryDate?: string;
+  activatedAt?: number;
+  amcExpiresAt?: number;
   status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
   phone?: string;
   machineId?: string;
@@ -877,7 +882,10 @@ export interface LicenseInfo {
   validityDays?: number; // Duration days (7 for trial, 365 for annual, 9999 for lifetime)
   licenseType?: 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL' | 'ENTERPRISE' | 'REVOKED';
   licenseEdition?: LicenseEdition; // Starter / Business Pro / CA & Enterprise Suite (derived from signed payload)
+  planTier?: PlanTier; // Canonical plan tier ('STARTER' | 'BUSINESS_PRO' | 'ENTERPRISE_CA')
   licenseValidity?: LicenseValidity; // TRIAL / ANNUAL / LIFETIME (derived from signed payload)
+  activatedAt?: number; // Epoch ms when commercial license was activated
+  amcExpiresAt?: number; // Epoch ms when 1-Year Free Mobile View & AI Scanner AMC expires (+365d)
   licenseMode?: 'SINGLE_USER' | 'MULTI_USER'; // Single User (1 seat) or Multi User
   maxSeats?: number;
   maxDevices?: number; // Multi-device license limit (1, 3, or 5 devices)
@@ -1151,3 +1159,78 @@ export interface AppData {
   gstPortalData?: GstPortalData;
   syncSchemaVersion?: number;
 }
+
+export interface MobileSummaryLowStockItem {
+  id: string;
+  name: string;
+  currentStock: number;
+  minStockLevel: number;
+  unit: string;
+}
+
+export interface MobileSummaryPartyBalance {
+  id: string;
+  name: string;
+  type: 'CUSTOMER' | 'VENDOR' | 'BOTH';
+  phone?: string;
+  balance: number;
+  balanceType: 'RECEIVABLE' | 'PAYABLE' | 'SETTLED';
+  lastTxDate?: string;
+}
+
+export interface MobileDailySummary {
+  companyId: string;
+  companyName: string;
+  currency: string;
+  fyLabel: string;
+  syncSlot: DailySyncSlot | 'MANUAL';
+  syncedAtMs: number;
+  syncedAtIso: string;
+  lastSyncedFormatted: string;
+  updatedAtMs: number;
+  updatedByDevice: string;
+  salesTotalToday: number;
+  salesTotalFy: number;
+  purchasesTotalToday: number;
+  purchasesTotalFy: number;
+  cashBalance: number;
+  bankBalance: number;
+  receivablesTotal: number;
+  payablesTotal: number;
+  lowStockCount: number;
+  lowStockItems: MobileSummaryLowStockItem[];
+  partyBalances90d: MobileSummaryPartyBalance[];
+}
+
+export type CustomerNotificationCategory =
+  | 'SYNC_DONE'
+  | 'SYNC_SKIPPED_OFFLINE'
+  | 'SCAN_EXPIRING_2H'
+  | 'AMC_EXPIRY_REMINDER'
+  | 'AMC_EXPIRED';
+
+export interface CustomerNotificationItem {
+  id: string;
+  dedupeKey: string;
+  category: CustomerNotificationCategory;
+  title: string;
+  titleHi?: string;
+  message: string;
+  messageHi?: string;
+  createdAtMs: number;
+  read: boolean;
+  actionType?: 'SYNC_NOW' | 'OPEN_PURCHASE_SCAN' | 'OPEN_BANK_SCAN' | 'OPEN_RENEW_AMC';
+  meta?: Record<string, string | number>;
+}
+
+export interface TempScanVaultRecord {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  source: 'PURCHASE_SCAN' | 'BANK_STATEMENT';
+  createdAtMs: number;
+  savedToLedgerAtMs?: number;
+  expiresAtMs?: number;
+}
+

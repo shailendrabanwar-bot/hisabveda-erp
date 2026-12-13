@@ -1,5 +1,13 @@
 import nacl from 'tweetnacl';
-import { AppData, IssuedLicenseRecord, LicenseEdition, LicenseInfo, LicenseValidity, RegisteredDeviceEntry } from '../types';
+import {
+  AppData,
+  IssuedLicenseRecord,
+  LicenseEdition,
+  LicenseInfo,
+  LicenseValidity,
+  PlanTier,
+  RegisteredDeviceEntry,
+} from '../types';
 import { resolveApiUrl } from './apiBase';
 
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
@@ -12,6 +20,7 @@ export const CONSUMED_ACTIVATIONS_STORAGE_KEY = 'hv_consumed_activations_v1';
 export const LICENSE_KILLSWITCH_STORAGE_KEY = 'hv_license_killswitch_v1';
 export const MAX_TRIAL_DAYS = 7;
 export const MAX_TRIAL_VOUCHERS = 50;
+export const ONE_YEAR_AMC_MS = 365 * 86400000;
 export const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes tolerance for minor NTP drift
 const ACTIVATION_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -1254,6 +1263,26 @@ export function resolveValidityFromPayload(
   return 'ANNUAL';
 }
 
+export function toPlanTier(
+  edition?: LicenseEdition,
+  rawPlanTier?: string | null
+): PlanTier {
+  const norm = String(rawPlanTier || '').trim().toUpperCase();
+  if (norm === 'ENTERPRISE_CA' || norm === 'ENTERPRISE') return 'ENTERPRISE_CA';
+  if (norm === 'BUSINESS_PRO' || norm === 'BUSINESS') return 'BUSINESS_PRO';
+  if (norm === 'STARTER') return 'STARTER';
+  if (edition === 'ENTERPRISE') return 'ENTERPRISE_CA';
+  if (edition === 'STARTER') return 'STARTER';
+  return 'BUSINESS_PRO';
+}
+
+export function fromPlanTier(planTier?: string | null): LicenseEdition {
+  const norm = String(planTier || '').trim().toUpperCase();
+  if (norm === 'ENTERPRISE_CA' || norm === 'ENTERPRISE') return 'ENTERPRISE';
+  if (norm === 'STARTER') return 'STARTER';
+  return 'BUSINESS';
+}
+
 export function formatLicenseEditionBadge(
   edition: LicenseEdition,
   validity: LicenseValidity,
@@ -1275,6 +1304,7 @@ export function formatLicenseEditionBadge(
 
 export interface EditionEntitlements {
   edition: LicenseEdition;
+  planTier: PlanTier;
   editionLabel: string;
   editionLabelHi: string;
   editionSummary: string;
@@ -1283,15 +1313,24 @@ export interface EditionEntitlements {
   badgeText: string;
   isFullTrialEvaluation: boolean;
   isCommercialActive: boolean;
+  activatedAt?: number;
+  amcExpiresAt?: number;
+  isAmcExpired: boolean;
+  amcDaysRemaining: number | null;
   maxCompanies: number;
   maxSeats: number;
   allowMultiCompany: boolean;
   allowMultiCounterSync: boolean;
   allowAiScanner: boolean;
+  allowMobileSync: boolean;
+  allowCaAudit: boolean;
+  allowAllIndustryPresets: boolean;
   allowPayroll: boolean;
   allowEWayBill: boolean;
   allowMultiDeviceLiveSync: boolean;
   allowTdsAndGstr2b: boolean;
+  aiScannerLockReason: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
+  mobileSyncLockReason: 'NONE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
 }
 
 export interface VerifySignedCertificateResult {
@@ -2567,6 +2606,7 @@ export function getEditionEntitlements(
     if (!status.isTrialExpired) {
       return {
         edition: 'ENTERPRISE',
+        planTier: 'ENTERPRISE_CA',
         editionLabel: '7-Day Free Trial (Full Evaluation)',
         editionLabelHi: '7-दिवसीय नि:शुल्क ट्रायल (पूर्ण फीचर्स)',
         editionSummary: `Full ERP evaluation active (${status.daysRemaining} days / ${status.vouchersRemaining} vouchers left)`,
@@ -2575,19 +2615,27 @@ export function getEditionEntitlements(
         badgeText: isHindi ? '7-दिवसीय फ्री ट्रायल (सक्रिय)' : '7-Day Free Trial (Full Features)',
         isFullTrialEvaluation: true,
         isCommercialActive: false,
+        isAmcExpired: false,
+        amcDaysRemaining: null,
         maxCompanies: Infinity,
         maxSeats: Infinity,
         allowMultiCompany: true,
         allowMultiCounterSync: true,
         allowAiScanner: true,
+        allowMobileSync: true,
+        allowCaAudit: true,
+        allowAllIndustryPresets: true,
         allowPayroll: true,
         allowEWayBill: true,
         allowMultiDeviceLiveSync: true,
         allowTdsAndGstr2b: true,
+        aiScannerLockReason: 'NONE',
+        mobileSyncLockReason: 'NONE',
       };
     }
     return {
       edition: 'STARTER',
+      planTier: 'STARTER',
       editionLabel: 'Trial Expired',
       editionLabelHi: 'ट्रायल समाप्त',
       editionSummary: 'Activate a valid HV-LIC-V3 license certificate to continue',
@@ -2596,27 +2644,50 @@ export function getEditionEntitlements(
       badgeText: isHindi ? 'लाइसेंस आवश्यक' : 'Activation Required',
       isFullTrialEvaluation: false,
       isCommercialActive: false,
+      isAmcExpired: false,
+      amcDaysRemaining: null,
       maxCompanies: 1,
       maxSeats: 1,
       allowMultiCompany: false,
       allowMultiCounterSync: false,
       allowAiScanner: false,
+      allowMobileSync: false,
+      allowCaAudit: false,
+      allowAllIndustryPresets: false,
       allowPayroll: false,
       allowEWayBill: false,
       allowMultiDeviceLiveSync: false,
       allowTdsAndGstr2b: false,
+      aiScannerLockReason: 'TRIAL_EXPIRED',
+      mobileSyncLockReason: 'TRIAL_EXPIRED',
     };
   }
 
-  const edition = status.licenseEdition || 'BUSINESS';
+  const edition = status.licenseEdition || (license?.planTier ? fromPlanTier(license.planTier) : 'BUSINESS');
+  const planTier = toPlanTier(edition, license?.planTier);
   const validity = status.licenseValidity || 'ANNUAL';
   const meta = LICENSE_EDITION_METADATA[edition];
   const valMeta = LICENSE_VALIDITY_METADATA[validity];
   const badgeText = formatLicenseEditionBadge(edition, validity, isHindi);
 
+  const parsedActivatedIso = license?.activatedAtIso ? Date.parse(license.activatedAtIso) : NaN;
+  const activatedAt =
+    typeof license?.activatedAt === 'number' && Number.isFinite(license.activatedAt) && license.activatedAt > 0
+      ? license.activatedAt
+      : Number.isFinite(parsedActivatedIso) && parsedActivatedIso > 0
+        ? parsedActivatedIso
+        : status.trialStartDate.getTime();
+  const amcExpiresAt =
+    typeof license?.amcExpiresAt === 'number' && Number.isFinite(license.amcExpiresAt) && license.amcExpiresAt > 0
+      ? license.amcExpiresAt
+      : activatedAt + ONE_YEAR_AMC_MS;
+  const isAmcExpired = Boolean(!options?.isSuperAdmin && nowMs > amcExpiresAt);
+  const amcDaysRemaining = Math.max(0, Math.ceil((amcExpiresAt - nowMs) / 86400000));
+
   if (edition === 'STARTER') {
     return {
       edition,
+      planTier: 'STARTER',
       editionLabel: meta.label,
       editionLabelHi: meta.labelHi,
       editionSummary: isHindi ? meta.summaryHi : meta.summary,
@@ -2625,21 +2696,31 @@ export function getEditionEntitlements(
       badgeText,
       isFullTrialEvaluation: false,
       isCommercialActive: true,
+      activatedAt,
+      amcExpiresAt,
+      isAmcExpired,
+      amcDaysRemaining,
       maxCompanies: 1,
       maxSeats: 1,
       allowMultiCompany: false,
       allowMultiCounterSync: false,
       allowAiScanner: false,
+      allowMobileSync: !isAmcExpired,
+      allowCaAudit: false,
+      allowAllIndustryPresets: false,
       allowPayroll: false,
       allowEWayBill: false,
       allowMultiDeviceLiveSync: false,
       allowTdsAndGstr2b: false,
+      aiScannerLockReason: 'PLAN_UPGRADE',
+      mobileSyncLockReason: isAmcExpired ? 'AMC_EXPIRED' : 'NONE',
     };
   }
 
   if (edition === 'BUSINESS') {
     return {
       edition,
+      planTier: planTier === 'ENTERPRISE_CA' ? 'BUSINESS_PRO' : planTier,
       editionLabel: meta.label,
       editionLabelHi: meta.labelHi,
       editionSummary: isHindi ? meta.summaryHi : meta.summary,
@@ -2648,20 +2729,30 @@ export function getEditionEntitlements(
       badgeText,
       isFullTrialEvaluation: false,
       isCommercialActive: true,
+      activatedAt,
+      amcExpiresAt,
+      isAmcExpired,
+      amcDaysRemaining,
       maxCompanies: Infinity,
       maxSeats: Math.max(5, license?.maxSeats || meta.maxSeats),
       allowMultiCompany: true,
       allowMultiCounterSync: true,
-      allowAiScanner: true,
+      allowAiScanner: !isAmcExpired,
+      allowMobileSync: !isAmcExpired,
+      allowCaAudit: false,
+      allowAllIndustryPresets: true,
       allowPayroll: true,
       allowEWayBill: true,
       allowMultiDeviceLiveSync: false,
       allowTdsAndGstr2b: false,
+      aiScannerLockReason: isAmcExpired ? 'AMC_EXPIRED' : 'NONE',
+      mobileSyncLockReason: isAmcExpired ? 'AMC_EXPIRED' : 'NONE',
     };
   }
 
   return {
     edition: 'ENTERPRISE',
+    planTier: 'ENTERPRISE_CA',
     editionLabel: meta.label,
     editionLabelHi: meta.labelHi,
     editionSummary: isHindi ? meta.summaryHi : meta.summary,
@@ -2670,15 +2761,24 @@ export function getEditionEntitlements(
     badgeText,
     isFullTrialEvaluation: false,
     isCommercialActive: true,
+    activatedAt,
+    amcExpiresAt,
+    isAmcExpired,
+    amcDaysRemaining,
     maxCompanies: Infinity,
     maxSeats: Infinity,
     allowMultiCompany: true,
     allowMultiCounterSync: true,
-    allowAiScanner: true,
+    allowAiScanner: !isAmcExpired,
+    allowMobileSync: !isAmcExpired,
+    allowCaAudit: true,
+    allowAllIndustryPresets: true,
     allowPayroll: true,
     allowEWayBill: true,
     allowMultiDeviceLiveSync: true,
     allowTdsAndGstr2b: true,
+    aiScannerLockReason: isAmcExpired ? 'AMC_EXPIRED' : 'NONE',
+    mobileSyncLockReason: isAmcExpired ? 'AMC_EXPIRED' : 'NONE',
   };
 }
 
@@ -2787,7 +2887,8 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     };
   }
 
-  const activatedAtIso = new Date(payload.issuedAtMs || nowMs).toISOString();
+  const activatedMs = payload.issuedAtMs || nowMs;
+  const activatedAtIso = new Date(activatedMs).toISOString();
   const expiresAtIso = validation.expiresAtIso || new Date(payload.expiresAtMs).toISOString();
   const expiryDate = expiresAtIso.split('T')[0];
 
@@ -2801,6 +2902,7 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
   const updatedConsumedEntries = [...baseConsumedEntries, newConsumedEntry];
 
   const resolvedEdition = resolveEditionFromPayload(payload);
+  const resolvedPlanTier = toPlanTier(resolvedEdition);
   const resolvedValidity = resolveValidityFromPayload(payload);
   const editionDefaults = LICENSE_EDITION_METADATA[resolvedEdition];
   const signedMode = payload.mode || editionDefaults.mode;
@@ -2809,6 +2911,13 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
     (signedMode === 'SINGLE_USER' ? 1 : editionDefaults.maxSeats);
 
   const signedMaxDevices = resolveLicenseMaxDevices(params.existingLicense, payload);
+  const amcExpiresAt =
+    params.existingLicense?.licenseSerial === payload.licenseId &&
+    typeof params.existingLicense?.amcExpiresAt === 'number' &&
+    params.existingLicense.amcExpiresAt > 0
+      ? params.existingLicense.amcExpiresAt
+      : activatedMs + ONE_YEAR_AMC_MS;
+
   const initialRegDevices: RegisteredDeviceEntry[] = [
     ...(Array.isArray(params.existingLicense?.registeredDevices) &&
     params.existingLicense?.licenseSerial === payload.licenseId
@@ -2844,11 +2953,14 @@ export function activateLicenseOnMachine(params: ActivateLicenseParams): Activat
       : [],
     activatedDate: activatedAtIso.split('T')[0],
     activatedAtIso,
+    activatedAt: activatedMs,
+    amcExpiresAt,
     expiryDate,
     expiresAtIso,
     validityDays: validation.validityDays ?? 365,
     licenseType: payload.plan,
     licenseEdition: resolvedEdition,
+    planTier: resolvedPlanTier,
     licenseValidity: resolvedValidity,
     licenseMode: signedMode,
     maxSeats: signedMaxSeats,
@@ -3029,6 +3141,15 @@ export function saveVerifiedLicenseBackupToLocalStorage(
   if (!sigCheck.isValid || !sigCheck.payload) return false;
 
   const signedPayload = sigCheck.payload;
+  const resolvedEdition = resolveEditionFromPayload(signedPayload);
+  const activatedMs =
+    typeof license.activatedAt === 'number' && license.activatedAt > 0
+      ? license.activatedAt
+      : signedPayload.issuedAtMs || Date.now();
+  const amcExpiresAt =
+    typeof license.amcExpiresAt === 'number' && license.amcExpiresAt > 0
+      ? license.amcExpiresAt
+      : activatedMs + ONE_YEAR_AMC_MS;
   const boundHwid = signedPayload.hwid === 'ANY_HARDWARE_ID' ? normId : signedPayload.hwid.trim().toUpperCase();
   const normalized: LicenseInfo = {
     ...license,
@@ -3038,8 +3159,11 @@ export function saveVerifiedLicenseBackupToLocalStorage(
     registeredOwner: signedPayload.clientName || license.registeredOwner,
     machineId: boundHwid,
     licenseType: signedPayload.plan,
-    licenseEdition: resolveEditionFromPayload(signedPayload),
+    licenseEdition: resolvedEdition,
+    planTier: toPlanTier(resolvedEdition, license.planTier),
     licenseValidity: resolveValidityFromPayload(signedPayload),
+    activatedAt: activatedMs,
+    amcExpiresAt,
     licenseMode: signedPayload.mode,
     maxSeats: signedPayload.maxSeats,
     expiresAtIso: new Date(signedPayload.expiresAtMs).toISOString(),

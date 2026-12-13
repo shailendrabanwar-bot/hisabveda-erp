@@ -444,7 +444,7 @@
         },
         "planTier": {
           "type": "string",
-          "enum": ["STARTER", "BUSINESS", "ENTERPRISE", "TRIAL", "STANDARD_ANNUAL", "PRO_PERPETUAL"],
+          "enum": ["STARTER", "BUSINESS_PRO", "ENTERPRISE_CA", "BUSINESS", "ENTERPRISE", "TRIAL", "STANDARD_ANNUAL", "PRO_PERPETUAL"],
           "description": "Commercial plan or edition tier"
         },
         "licenseType": {
@@ -520,6 +520,14 @@
           "maxLength": 40,
           "description": "Activation ISO timestamp"
         },
+        "activatedAt": {
+          "type": "number",
+          "description": "Activation epoch milliseconds used to compute 1-year free AMC expiry"
+        },
+        "amcExpiresAt": {
+          "type": "number",
+          "description": "1-year free Mobile Sync & AI Scanner AMC expiry epoch milliseconds (Desktop offline billing remains active forever)"
+        },
         "issuedAtMs": {
           "type": "number",
           "description": "Issuance epoch milliseconds"
@@ -544,6 +552,113 @@
         }
       },
       "required": ["id", "ownerUid", "licenseSerial", "licenseKey", "registeredOwner", "planTier", "licenseType", "status", "maxDevices", "maxSeats", "boundDevices", "issuedAtMs", "expiresAtMs", "expiresAtIso", "updatedAtMs", "updatedAtIso"]
+    },
+    "MobileDailySummary": {
+      "title": "Spark-Optimized 5-Time Daily Mobile Summary",
+      "description": "Single lightweight (<50 KB) daily business summary synced at 10:30 AM, 01:30 PM, 04:30 PM, 07:30 PM, and 10:00 PM (or up to 4 manual syncs/hour) for Mobile Read-Only Owner View.",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^cmp_[a-zA-Z0-9_\\-]+$",
+          "description": "Tenant company ID"
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Company display name"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Display currency code"
+        },
+        "fyLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Active financial year label"
+        },
+        "syncSlot": {
+          "type": "string",
+          "enum": ["10:30", "13:30", "16:30", "19:30", "22:00", "MANUAL"],
+          "description": "Scheduled daily slot or manual trigger"
+        },
+        "syncedAtMs": {
+          "type": "number",
+          "description": "Sync timestamp in epoch ms"
+        },
+        "syncedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Sync ISO-8601 timestamp"
+        },
+        "lastSyncedFormatted": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Human-readable formatted sync timestamp (DD MMM, hh:mm A)"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Last update epoch ms"
+        },
+        "updatedByDevice": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Source desktop or web device ID"
+        },
+        "salesTotalToday": {
+          "type": "number",
+          "description": "Today's total sales"
+        },
+        "salesTotalFy": {
+          "type": "number",
+          "description": "Current FY cumulative sales"
+        },
+        "purchasesTotalToday": {
+          "type": "number",
+          "description": "Today's total purchases"
+        },
+        "purchasesTotalFy": {
+          "type": "number",
+          "description": "Current FY cumulative purchases"
+        },
+        "cashBalance": {
+          "type": "number",
+          "description": "Aggregate cash-in-hand balance"
+        },
+        "bankBalance": {
+          "type": "number",
+          "description": "Aggregate bank accounts balance"
+        },
+        "receivablesTotal": {
+          "type": "number",
+          "description": "Total party receivables"
+        },
+        "payablesTotal": {
+          "type": "number",
+          "description": "Total party payables"
+        },
+        "lowStockCount": {
+          "type": "number",
+          "description": "Total low stock SKU count"
+        },
+        "lowStockItems": {
+          "type": "array",
+          "description": "Bounded preview of up to 50 low stock items"
+        },
+        "partyBalances90d": {
+          "type": "array",
+          "description": "Bounded list of up to 200 active 90-day party balances"
+        }
+      },
+      "required": [
+        "companyId", "companyName", "currency", "fyLabel", "syncSlot",
+        "syncedAtMs", "syncedAtIso", "lastSyncedFormatted", "updatedAtMs", "updatedByDevice",
+        "salesTotalToday", "salesTotalFy", "purchasesTotalToday", "purchasesTotalFy",
+        "cashBalance", "bankBalance", "receivablesTotal", "payablesTotal",
+        "lowStockCount", "lowStockItems", "partyBalances90d"
+      ]
     },
     "LicenseDeviceBinding": {
       "title": "Hardware Device Seat Binding",
@@ -1093,6 +1208,10 @@
     "/companies/{companyId}/dataShards/{shardId}": {
       "schema": "CompanyDataShard",
       "description": "Bounded sub-collection shards storing large accounting arrays outside the 1 MB root company document."
+    },
+    "/companies/{companyId}/mobileSync/{docId}": {
+      "schema": "MobileDailySummary",
+      "description": "Single lightweight dailySummary document (<50 KB) powering the 5-time scheduled Mobile Owner View on Firebase Spark Plan."
     },
     "/licenses/{licenseId}": {
       "schema": "LicenseRecord",
