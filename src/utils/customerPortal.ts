@@ -41,7 +41,13 @@ import {
   resolveValidityFromPayload,
   TrialStatus,
 } from './license';
-import { APP_VERSION, GITHUB_RELEASES_API_URL, GITHUB_RELEASES_REPO } from './version';
+import {
+  APP_VERSION,
+  GITHUB_RELEASES_API_URL,
+  GITHUB_RELEASES_REPO,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+} from './version';
 
 export const OFFICIAL_RECEIPT_ISSUER = {
   documentTitle: 'Official Payment & License Receipt',
@@ -1319,14 +1325,14 @@ const FALLBACK_RELEASES: DesktopReleaseNoteItem[] = [
   {
     version: APP_VERSION,
     tagName: `v${APP_VERSION}`,
-    publishedAt: '2026-12-01',
-    title: `HisabVeda ERP v${APP_VERSION} — Desktop & Customer Portal Sync`,
-    exeUrl: `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`,
-    exeName: `HisabVeda-ERP-Setup-${APP_VERSION}.exe`,
+    publishedAt: '2026-12-13',
+    title: `HisabVeda ERP v${APP_VERSION} — 7 Industry Presets & Live Tax Engine`,
+    exeUrl: WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+    exeName: WINDOWS_SETUP_ZIP_NAME,
     notes: [
-      'Fixed packaged Electron startup interface resolution with automatic dist/index.html fallback.',
-      'Synced Starter, Business Pro, and CA & Enterprise Suite licensing certificates across Desktop & Web.',
-      'Native Chromium download manager auto-updater with SHA-512 checksum consistency.',
+      '7 One-Click Business Type Presets (Medical, Mobile IMEI, Garments, Hotel & Restaurant, Jewellery, Wholesale, School & Coaching).',
+      'Live Govt GST & TDS Circular Alerts with Remote Cloud Tax Rules auto-update engine.',
+      'Browser-safe Windows Setup ZIP package with Ed25519 HV-LIC-V3 licensing and SHA-512 verification.',
     ],
   },
   {
@@ -1372,6 +1378,12 @@ function mapGithubReleaseToItem(raw: any): DesktopReleaseNoteItem {
     assets.find(
       (a: any) =>
         typeof a?.name === 'string' &&
+        a.name.toLowerCase().endsWith('.zip') &&
+        a.name.toLowerCase().includes('windows-setup')
+    ) ||
+    assets.find(
+      (a: any) =>
+        typeof a?.name === 'string' &&
         !a.name.toLowerCase().includes('portable') &&
         a.name.toLowerCase().includes('setup') &&
         a.name.toLowerCase().endsWith('.exe')
@@ -1395,8 +1407,8 @@ function mapGithubReleaseToItem(raw: any): DesktopReleaseNoteItem {
     tagName: tag.startsWith('v') ? tag : `v${tag}`,
     publishedAt: raw?.published_at ? String(raw.published_at).split('T')[0] : 'Latest',
     title: String(raw?.name || `HisabVeda ERP v${version}`),
-    exeUrl: exeAsset?.browser_download_url || raw?.html_url || `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`,
-    exeName: exeAsset?.name || `HisabVeda-ERP-Setup-${version}.exe`,
+    exeUrl: exeAsset?.browser_download_url || raw?.html_url || WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+    exeName: exeAsset?.name || WINDOWS_SETUP_ZIP_NAME,
     exeSizeMb: typeof exeAsset?.size === 'number' ? Math.round((exeAsset.size / (1024 * 1024)) * 10) / 10 : undefined,
     notes:
       bodyLines.length > 0

@@ -1621,6 +1621,15 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* 3.3a INSTALL DESKTOP APP BUTTON (Web/PWA Desktop) */}
+          {!isDesktopApp && (
+            <PWAInstallButton
+              variant="desktop-header"
+              isHindi={isHindi}
+              onOpenFullSetup={onOpenMobileModal}
+            />
+          )}
+
           {/* 3.3b OFFICIAL WEBSITE LINK (Logged-in users) */}
           {onOpenWebsite && !isCaAuditorMode && (
             <button

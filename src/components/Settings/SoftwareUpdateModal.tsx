@@ -3,6 +3,9 @@ import {
   GITHUB_RELEASES_API_URL,
   GITHUB_RELEASES_LATEST_PAGE_URL,
   LAST_ATTEMPTED_UPDATE_STORAGE_KEY,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+  WINDOWS_ZIP_INSTALL_STEPS,
   getDisplayAppVersion,
   compareSemver,
   normalizeVersionTag,
@@ -120,6 +123,14 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
             (a: any) =>
               a &&
               typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.zip') &&
+              a.name.toLowerCase().includes('windows-setup') &&
+              a.browser_download_url
+          ) ||
+          assets.find(
+            (a: any) =>
+              a &&
+              typeof a.name === 'string' &&
               a.name.toLowerCase().endsWith('.exe') &&
               a.name.toLowerCase().includes('setup') &&
               /\d+\.\d+\.\d+/.test(a.name) &&
@@ -140,8 +151,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
               a.name.toLowerCase().endsWith('.exe') &&
               a.browser_download_url
           );
-        const browserUrl = exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : null;
-        const assetName = exeAsset?.name ? String(exeAsset.name) : null;
+        const browserUrl = exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : WINDOWS_SETUP_ZIP_DOWNLOAD_URL;
+        const assetName = exeAsset?.name ? String(exeAsset.name) : WINDOWS_SETUP_ZIP_NAME;
         if (browserUrl) {
           setResolvedExeUrl(browserUrl);
           setResolvedExeName(assetName);
@@ -746,8 +757,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                   </span>
                 </button>
                 <a
-                  href={resolvedExeUrl || GITHUB_RELEASES_LATEST_PAGE_URL}
-                  download={resolvedExeName || undefined}
+                  href={resolvedExeUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL}
+                  download={resolvedExeName || WINDOWS_SETUP_ZIP_NAME}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => {
@@ -758,7 +769,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>
-                    {isHindi ? 'ब्राउज़र में .exe डाउनलोड करें' : 'Download .exe in Browser'}
+                    {isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser'}
                   </span>
                 </a>
                 <button
@@ -776,10 +787,14 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                       ? (isHindi ? 'अपडेट विफल / पुनः प्रयास करें' : 'Update Failed / Retry')
                       : downloadStalled
                         ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
-                        : (isHindi ? '.exe डाउनलोड शुरू करें' : 'Download Installer (.exe)')}
+                        : (isHindi ? 'डेस्कटॉप इंस्टॉलर डाउनलोड करें' : 'Download Installer (.zip)')}
                   </span>
                 </button>
               </div>
+
+              <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                {WINDOWS_ZIP_INSTALL_STEPS}
+              </p>
 
               {(downloadStalled || statusMessage) && (
                 <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-1.5">
@@ -788,8 +803,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                     <span>
                       {statusMessage ||
                         (isHindi
-                          ? 'डाउनलोड 0% पर रुका हुआ है (15 सेकंड टाइमआउट)। तुरंत अपडेट के लिए ऊपर "Instant Update (Reload App)" पर क्लिक करें या ब्राउज़र से .exe डाउनलोड करें।'
-                          : 'Download stalled at 0% / 0 KB/s (15s timeout). Click "Instant Update (Reload App)" above for a 2-second live sync, or download .exe directly in your browser.')}
+                          ? 'डाउनलोड 0% पर रुका हुआ है (15 सेकंड टाइमआउट)। तुरंत अपडेट के लिए ऊपर "Instant Update (Reload App)" पर क्लिक करें या ब्राउज़र से .zip सेटअप डाउनलोड करें।'
+                          : 'Download stalled at 0% / 0 KB/s (15s timeout). Click "Instant Update (Reload App)" above for a 2-second live sync, or download the Setup .zip directly in your browser.')}
                     </span>
                   </div>
                 </div>
@@ -798,13 +813,13 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
           ) : (
             <div className="space-y-2 text-xs text-[var(--text-secondary)]">
               <p className="font-semibold text-[var(--text-primary)]">
-                {isHindi ? 'नवीनतम संस्करण हाइलाइट्स:' : 'HisabVeda ERP Enterprise Release Highlights:'}
+                {isHindi ? `नवीनतम ${APP_VERSION_TAG} रिलीज़ हाइलाइट्स:` : `HisabVeda ERP ${APP_VERSION_TAG} Release Highlights:`}
               </p>
               <ul className="space-y-1.5 pl-4 list-disc text-[var(--text-secondary)] text-[11px]">
-                <li>🚀 <strong>electron-updater:</strong> Direct secure integration with GitHub Releases for seamless zero-friction updates.</li>
-                <li>🚚 <strong>Consignee & Shipping Logistics:</strong> Delivery Note No., Vehicle No., Terms of Delivery in GST Invoices.</li>
-                <li>🏢 <strong>Isolated Multi-Company Engine:</strong> Clean blank workspace for every newly created company.</li>
-                <li>🛠️ <strong>Enterprise Utilities:</strong> Daily encrypted backups, CSV master sync, and Tally XML migration.</li>
+                <li>🏭 <strong>7 One-Click Industry Presets:</strong> Medical/Pharmacy, Mobile IMEI, Garments &amp; Footwear, Hotel &amp; Restaurant KOT, Jewellery (HUID/Net Wt), Wholesale &amp; School/Coaching.</li>
+                <li>💊 <strong>Batch, Mfg/Expiry &amp; Barcode Validation:</strong> FEFO stock deduction, near-expiry alerts, and strict barcode item name validation.</li>
+                <li>🏛️ <strong>Live Govt GST &amp; TDS Circular Alerts:</strong> Remote cloud tax rules auto-update engine with CBIC/Income Tax notification bell &amp; due-date alerts.</li>
+                <li>🔐 <strong>Commercial Licensing &amp; ZIP Installer:</strong> Upgraded Ed25519 HV-LIC-V3 licensing, 1-click industry demo loader, and browser-safe Windows Setup (.zip).</li>
               </ul>
             </div>
           )}

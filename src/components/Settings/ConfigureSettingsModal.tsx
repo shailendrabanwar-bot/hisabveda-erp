@@ -341,6 +341,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     { id: 'GARMENTS_FOOTWEAR', labelEn: 'Garments & Footwear', labelHi: 'गारमेंट्स व फुटवियर' },
                     { id: 'JEWELLERY_SHOWROOM', labelEn: 'Jewellery & Gold/Silver', labelHi: 'ज्वेलरी व सोना/चाँदी' },
                     { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Hotel / Cafe', labelHi: 'रेस्तरां / होटल / कैफे' },
+                    { id: 'SCHOOL_COACHING', labelEn: 'School, College & Coaching', labelHi: 'स्कूल, कॉलेज व कोचिंग' },
                     { id: 'WHOLESALE_DISTRIBUTOR', labelEn: 'Wholesale Distributor', labelHi: 'थोक विक्रेता / डिस्ट्रीब्यूटर' },
                     { id: 'SERVICE_AGENCY', labelEn: 'Service Agency / CA', labelHi: 'सर्विस एजेंसी / CA' },
                     { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },

@@ -28,6 +28,12 @@ import {
 } from '../../utils/desktopShortcut';
 import { AppData } from '../../types';
 import { buildLanLiveSnapshot } from '../../utils/enterpriseErpHelpers';
+import {
+  APP_VERSION_TAG,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+  WINDOWS_ZIP_INSTALL_STEPS,
+} from '../../utils/version';
 
 interface LanNetworkInfo {
   port: number;
@@ -383,6 +389,39 @@ export const MobileAppModal: React.FC<MobileAppModalProps> = ({
           {/* TAB 0: DESKTOP APP & WINDOWS SHORTCUT WITH LOGO */}
           {activeTab === 'desktop' && (
             <div className="space-y-4">
+              {/* Full Windows Desktop Installer (.ZIP) */}
+              <div className="hv-elevated border-indigo-500/40 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-extrabold text-sm text-[var(--text-primary)] flex items-center gap-2">
+                      <Monitor className="w-4 h-4 text-indigo-400" />
+                      <span>
+                        {isHindi
+                          ? `पूर्ण Windows Desktop ERP सेटअप (${APP_VERSION_TAG} .ZIP)`
+                          : `Full Windows Desktop ERP Installer (${APP_VERSION_TAG} .ZIP)`}
+                      </span>
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                      {WINDOWS_ZIP_INSTALL_STEPS}
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={WINDOWS_SETUP_ZIP_DOWNLOAD_URL}
+                  download={WINDOWS_SETUP_ZIP_NAME}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold text-xs py-3 px-4 rounded-xl shadow-lg transition flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {isHindi
+                      ? `Windows Setup डाउनलोड करें (${WINDOWS_SETUP_ZIP_NAME})`
+                      : `Download ${WINDOWS_SETUP_ZIP_NAME}`}
+                  </span>
+                </a>
+              </div>
+
               {/* Method 1: Windows 1-Click Desktop Shortcut ZIP (Guaranteed Logo Icon) */}
               <div className="hv-elevated border-emerald-500/40 rounded-2xl p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">

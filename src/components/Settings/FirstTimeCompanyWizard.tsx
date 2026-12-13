@@ -8,6 +8,7 @@ import {
   ChevronUp,
   FileCode2,
   Gem,
+  GraduationCap,
   MapPin,
   Phone,
   ShieldCheck,
@@ -76,9 +77,12 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const [businessType, setBusinessType] = useState<BusinessType>(
     data.company?.businessType || 'GENERAL'
   );
-  const [selectedIndustryPreset, setSelectedIndustryPreset] = useState<'GENERAL_RETAIL' | 'JEWELLERY_SHOWROOM' | 'RESTAURANT_CAFE'>(() => {
+  const [selectedIndustryPreset, setSelectedIndustryPreset] = useState<'GENERAL_RETAIL' | 'JEWELLERY_SHOWROOM' | 'RESTAURANT_CAFE' | 'SCHOOL_COACHING'>(() => {
     if (data.company?.businessType === 'RESTAURANT') return 'RESTAURANT_CAFE';
-    return loadAppConfig().industryPreset === 'JEWELLERY_SHOWROOM' ? 'JEWELLERY_SHOWROOM' : 'GENERAL_RETAIL';
+    const loadedPreset = loadAppConfig().industryPreset;
+    if (loadedPreset === 'JEWELLERY_SHOWROOM') return 'JEWELLERY_SHOWROOM';
+    if (loadedPreset === 'SCHOOL_COACHING') return 'SCHOOL_COACHING';
+    return 'GENERAL_RETAIL';
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [showTallyModal, setShowTallyModal] = useState(false);
@@ -205,6 +209,9 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
         ...nextCfg,
         enableJewelleryFields: true,
       });
+    } else if (selectedIndustryPreset === 'SCHOOL_COACHING') {
+      const nextCfg = applyIndustryPreset(currentCfg, 'SCHOOL_COACHING');
+      saveAppConfig(nextCfg);
     } else if (enableHotelRooms || enableRestaurantKot) {
       saveAppConfig({
         ...currentCfg,
@@ -481,7 +488,7 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                   <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1.5">
                     {isHindi ? 'व्यवसाय का प्रकार' : 'Business Mode'}
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -489,7 +496,7 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                         setSelectedIndustryPreset('GENERAL_RETAIL');
                       }}
                       className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
-                        businessType === 'GENERAL' && selectedIndustryPreset !== 'JEWELLERY_SHOWROOM'
+                        businessType === 'GENERAL' && selectedIndustryPreset === 'GENERAL_RETAIL'
                           ? 'border-indigo-500 bg-indigo-500/10'
                           : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
                       }`}
@@ -537,6 +544,25 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">Restaurant / Hotel / Cafe</div>
                         <div className="text-[10px] text-[var(--text-muted)] truncate">KOT, Tables, Hotel Rooms, 5% GST</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBusinessType('GENERAL');
+                        setSelectedIndustryPreset('SCHOOL_COACHING');
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                        businessType === 'GENERAL' && selectedIndustryPreset === 'SCHOOL_COACHING'
+                          ? 'border-sky-500 bg-sky-500/10'
+                          : 'border-[var(--border-primary)] bg-[var(--bg-surface)]'
+                      }`}
+                    >
+                      <GraduationCap className="w-4 h-4 text-sky-500 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--text-primary)] leading-tight">School, College & Coaching</div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate">Fees, Installments, Class Ledger</div>
                       </div>
                     </button>
                   </div>

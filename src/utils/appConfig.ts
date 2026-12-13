@@ -1,4 +1,8 @@
-import { APP_VERSION, GITHUB_RELEASES_LATEST_PAGE_URL } from './version';
+import {
+  APP_VERSION,
+  GITHUB_RELEASES_LATEST_PAGE_URL,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+} from './version';
 export interface AppConfiguration {
   // General & Accounting
   negativeCashWarning: boolean;
@@ -121,11 +125,12 @@ export type IndustryPreset =
   | 'GARMENTS_FOOTWEAR'
   | 'JEWELLERY_SHOWROOM'
   | 'RESTAURANT_CAFE'
+  | 'SCHOOL_COACHING'
   | 'WHOLESALE_DISTRIBUTOR'
   | 'SERVICE_AGENCY'
   | 'CUSTOM';
 
-export const DEFAULT_WINDOWS_INSTALLER_URL = GITHUB_RELEASES_LATEST_PAGE_URL;
+export const DEFAULT_WINDOWS_INSTALLER_URL = WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
 
 function getEnvWindowsInstallerUrl(): string {
   if (typeof import.meta === 'undefined') return '';
@@ -402,6 +407,33 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+      };
+    case 'SCHOOL_COACHING':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableJewelleryFields: false,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: false,
+        enableBarcodePrinting: false,
+        enableRetailBarcodePos: false,
+        enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: false,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: false,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: true,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        enableWhatsAppInvoice: true,
+        maintainBatches: false,
       };
     case 'WHOLESALE_DISTRIBUTOR':
       return {

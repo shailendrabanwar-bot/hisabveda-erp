@@ -95,7 +95,13 @@ import {
 } from '../../utils/customerPortal';
 import { getOrGenerateMachineId, TrialStatus } from '../../utils/license';
 import { listAdminDeviceAlerts } from '../../utils/deviceLock';
-import { APP_VERSION, GITHUB_RELEASES_LATEST_PAGE_URL } from '../../utils/version';
+import {
+  APP_VERSION,
+  GITHUB_RELEASES_LATEST_PAGE_URL,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+  WINDOWS_ZIP_INSTALL_STEPS,
+} from '../../utils/version';
 import { SnaLogo } from '../SnaLogo';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { UpgradePlanModal } from './UpgradePlanModal';
@@ -174,7 +180,7 @@ const TUTORIAL_CARDS = [
     duration: '3 min guide',
     category: 'Desktop Licensing',
     steps: [
-      'Download the latest HisabVeda-ERP-Setup.exe from the Downloads & Guides tab.',
+      `Download ${WINDOWS_SETUP_ZIP_NAME} from the Downloads & Guides tab (${WINDOWS_ZIP_INSTALL_STEPS}).`,
       'Open Licensing Center inside the Desktop app and copy your Machine Hardware ID (HV-HWID-...).',
       'Paste your HV-LIC-V3 certificate and ACT-XXXX-XXXX code from My Licenses & Devices.',
     ],
@@ -439,8 +445,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     tagName: `v${APP_VERSION}`,
     publishedAt: 'Latest',
     title: `HisabVeda ERP v${APP_VERSION}`,
-    exeUrl: GITHUB_RELEASES_LATEST_PAGE_URL,
-    exeName: `HisabVeda-ERP-Setup-${APP_VERSION}.exe`,
+    exeUrl: WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL,
+    exeName: WINDOWS_SETUP_ZIP_NAME,
     notes: [],
   };
 
@@ -1712,7 +1718,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm"
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download Windows (.exe)</span>
+                        <span>Download Windows Setup (.zip)</span>
                       </a>
                       <button
                         type="button"
@@ -1735,7 +1741,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         {
                           step: '01',
                           title: 'Install Windows App',
-                          desc: 'Run HisabVeda-ERP-Setup.exe on Windows 10/11 (64-bit). SmartScreen may ask once to click Run Anyway.',
+                          desc: `${WINDOWS_ZIP_INSTALL_STEPS}. SmartScreen may ask once to click Run Anyway.`,
                         },
                         {
                           step: '02',

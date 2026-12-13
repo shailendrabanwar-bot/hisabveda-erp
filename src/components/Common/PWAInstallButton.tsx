@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Download,
   ExternalLink,
+  Monitor,
   PlusSquare,
   Share,
   Smartphone,
@@ -10,9 +11,14 @@ import {
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { isElectronDesktopRuntime } from '../../utils/storage';
 import { isRunningInIframe, resolvePublicAppUrl } from '../../utils/desktopShortcut';
+import {
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+  WINDOWS_ZIP_INSTALL_STEPS,
+} from '../../utils/version';
 
 interface PWAInstallButtonProps {
-  variant?: 'header-compact' | 'menu-item' | 'banner' | 'pill' | 'hero-mobile';
+  variant?: 'header-compact' | 'desktop-header' | 'menu-item' | 'banner' | 'pill' | 'hero-mobile';
   isHindi?: boolean;
   darkSurface?: boolean;
   onBeforeAction?: () => void;
@@ -186,6 +192,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   : 'Tap Share (⎋) → scroll to "Add to Home Screen" (+) → tap "Add".'}
               </p>
             </div>
+            <div className="space-y-1.5 text-xs text-[var(--text-secondary)] hv-elevated rounded-xl p-3 border border-[var(--border-primary)]">
+              <p className="font-bold text-indigo-500 flex items-center gap-1.5">
+                <Monitor className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'Windows Desktop सेटअप (.ZIP)' : 'Windows Desktop Installer (.ZIP)'}</span>
+              </p>
+              <p className="leading-snug text-[11px]">{WINDOWS_ZIP_INSTALL_STEPS}</p>
+              <a
+                href={WINDOWS_SETUP_ZIP_DOWNLOAD_URL}
+                download={WINDOWS_SETUP_ZIP_NAME}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-1.5 transition"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'Windows Setup (.zip) डाउनलोड करें' : 'Download Windows Setup (.zip)'}</span>
+              </a>
+            </div>
           </div>
         )}
 
@@ -275,6 +298,32 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </button>
           </div>
         </div>
+        {guideModal}
+      </>
+    );
+  }
+
+  if (variant === 'desktop-header') {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handleInstallClick}
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-[11px] sm:text-xs shadow-sm border border-emerald-400/50 transition cursor-pointer whitespace-nowrap shrink-0"
+          title={
+            isHindi
+              ? 'डेस्कटॉप ऐप इंस्टॉल करें (PWA / Windows Setup)'
+              : 'Install Desktop App (Standalone PWA / Windows Setup)'
+          }
+        >
+          <Monitor className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden sm:inline">
+            {isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें' : 'Install Desktop App'}
+          </span>
+          <span className="sm:hidden">
+            {isHindi ? 'इंस्टॉल' : 'Install'}
+          </span>
+        </button>
         {guideModal}
       </>
     );

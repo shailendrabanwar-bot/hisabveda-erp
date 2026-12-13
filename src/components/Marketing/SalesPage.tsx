@@ -2,6 +2,9 @@ import {
   APP_VERSION,
   GITHUB_RELEASES_API_URL,
   GITHUB_RELEASES_LATEST_PAGE_URL,
+  WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+  WINDOWS_SETUP_ZIP_NAME,
+  WINDOWS_ZIP_INSTALL_STEPS,
 } from '../../utils/version';
 import React, { useState, useEffect } from 'react';
 import {
@@ -50,7 +53,8 @@ import {
   FileArchive,
   FileCode2,
   Coins,
-  Sparkles
+  Sparkles,
+  GraduationCap
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -148,7 +152,6 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   onOpenCaAuditorMode,
 }) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>('BUSINESS');
-  const [billingCycle, setBillingCycle] = useState<'LIFETIME' | 'YEARLY'>('LIFETIME');
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [inquirySuccess, setInquirySuccess] = useState(false);
   const [upiCopied, setUpiCopied] = useState(false);
@@ -194,7 +197,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
   const [githubVersion, setGithubVersion] = useState<string>(APP_VERSION);
   const [githubExeUrl, setGithubExeUrl] = useState<string>('');
-  const [githubAssetName, setGithubAssetName] = useState<string>('HisabVeda-Setup.exe');
+  const [githubAssetName, setGithubAssetName] = useState<string>(WINDOWS_SETUP_ZIP_NAME);
 
   useEffect(() => {
     let active = true;
@@ -227,6 +230,19 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 a && typeof a.name === 'string' &&
                 !a.name.toLowerCase().includes('portable') &&
                 a.name.toLowerCase().includes('setup') &&
+                a.name.toLowerCase().endsWith('.zip') &&
+                a.browser_download_url
+              ) ||
+              data.assets.find((a: any) =>
+                a && typeof a.name === 'string' &&
+                !a.name.toLowerCase().includes('portable') &&
+                a.name.toLowerCase().endsWith('.zip') &&
+                a.browser_download_url
+              ) ||
+              data.assets.find((a: any) =>
+                a && typeof a.name === 'string' &&
+                !a.name.toLowerCase().includes('portable') &&
+                a.name.toLowerCase().includes('setup') &&
                 a.name.toLowerCase().endsWith('.exe') &&
                 a.browser_download_url
               ) ||
@@ -235,15 +251,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 !a.name.toLowerCase().includes('portable') &&
                 a.name.toLowerCase().endsWith('.exe') &&
                 a.browser_download_url
-              ) ||
-              data.assets.find((a: any) =>
-                a && typeof a.name === 'string' &&
-                a.name.toLowerCase().endsWith('.exe') &&
-                a.browser_download_url
               );
             if (setupAsset && setupAsset.browser_download_url) {
               setGithubExeUrl(setupAsset.browser_download_url);
-              setGithubAssetName(setupAsset.name || 'HisabVeda-Setup.exe');
+              setGithubAssetName(setupAsset.name || WINDOWS_SETUP_ZIP_NAME);
             }
           }
         }
@@ -271,9 +282,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       ? String((import.meta as any).env.VITE_WINDOWS_INSTALLER_URL).trim()
       : '';
   const resolvedExeUrl = resolveWindowsInstallerUrl(appConfig.windowsExeDownloadUrl || envInstallerUrl);
-  const hasDirectExe = Boolean(githubExeUrl || (resolvedExeUrl && resolvedExeUrl.toLowerCase().includes('.exe')));
+  const hasDirectExe = Boolean(
+    githubExeUrl ||
+      (resolvedExeUrl && /\.(zip|exe)(\?|$)/i.test(resolvedExeUrl)) ||
+      WINDOWS_SETUP_ZIP_DOWNLOAD_URL
+  );
   const windowsExeVersion = githubVersion || APP_VERSION;
-  const directInstallerDownloadUrl = githubExeUrl || resolvedExeUrl || GITHUB_RELEASES_LATEST_PAGE_URL;
+  const directInstallerDownloadUrl =
+    githubExeUrl || resolvedExeUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
 
   // Form states for sales inquiry / checkout
   const [buyerName, setBuyerName] = useState('');
@@ -391,7 +407,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
-  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'GENERAL'>('MEDICAL');
+  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'SCHOOL' | 'GENERAL'>('MEDICAL');
 
   const industryShowcaseTabs = [
     {
@@ -460,6 +476,19 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       ]
     },
     {
+      id: 'SCHOOL' as const,
+      title: isHindi ? 'स्कूल, कॉलेज & कोचिंग' : 'School, College & Coaching',
+      subtitle: isHindi ? 'फीस रसीद, किश्तें & बैच लेजर' : 'Fee Receipts, Installments & Class Ledger',
+      icon: GraduationCap,
+      items: [
+        isHindi ? 'छात्र फीस रसीद और किश्त (Installment) ट्रैकिंग' : 'Student Fee Receipt & Installment Tracking',
+        isHindi ? 'बैच / कक्षा-वार फीस लेजर और बकाया सारांश' : 'Batch / Class-wise Fee Ledger & Pending Dues Summary',
+        isHindi ? 'ऑटोमैटिक WhatsApp फीस बकाया रिमाइंडर' : 'Automated WhatsApp Fee Due Reminders',
+        isHindi ? 'ट्रांसपोर्ट, हॉस्टल, लैब एवं परीक्षा शुल्क हेड प्रबंधन' : 'Transport & Hostel Fee Heads with Receipt Breakdown',
+        isHindi ? 'स्कॉलरशिप, भाई-बहन एवं छूट (Discount) प्रबंधन' : 'Scholarship, Sibling & Fee Discount Management'
+      ]
+    },
+    {
       id: 'GENERAL' as const,
       title: isHindi ? 'जनरल रिटेल & होलसेल' : 'General Retail & Wholesale',
       subtitle: isHindi ? 'तेज GST बिलिंग, बारकोड & एकाउंटिंग' : 'Fast GST Billing, Barcode & Accounting',
@@ -505,51 +534,51 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   const plans = {
     STARTER: {
-      name: isHindi ? 'स्टार्टर प्लान (Single Business)' : 'Starter Edition',
-      yearlyPrice: 1999,
-      lifetimePrice: 2999,
-      tag: isHindi ? 'छोटे व्यवसाय व दुकानों हेतु' : 'For Retail Shops & Freelancers',
+      name: isHindi ? 'स्टार्टर एडिशन (Starter Edition)' : 'Starter Edition',
+      lifetimePrice: 3499,
+      amcPrice: 999,
+      tag: isHindi ? 'सोलो रिटेल व शॉप ऑनर्स हेतु' : 'For Retail Shops & Solo Owners',
       popular: false,
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
       features: [
-        isHindi ? '1 यूजर / 1 कंपनी प्रोफाइल' : '1 User / 1 Company Profile',
-        isHindi ? 'असीमित GST सेल, परचेज & डायनामिक UPI QR' : 'Unlimited GST Billing, Purchases & UPI QR',
-        isHindi ? 'स्टॉक, HSN समरी & लो-स्टॉक अलर्ट' : 'Inventory, HSN Summary & Low-Stock Alerts',
-        isHindi ? 'पेमेंट, रसीद, कॉन्ट्रा & जर्नल वाउचर' : 'Payment, Receipt, Contra & Journal Vouchers',
-        isHindi ? 'GSTR-1, GSTR-3B समरी & JSON एक्सपोर्ट' : 'GSTR-1 & GSTR-3B Summary + JSON Export',
-        isHindi ? 'WhatsApp, PDF & थर्मल/A4 प्रिंटिंग' : 'PDF, Thermal/A4 Print & WhatsApp Sharing',
-        isHindi ? 'लोकल प्राइवेट मोड या क्लाउड बैकअप विकल्प' : 'Personal Local Mode or Cloud Backup Choice'
+        isHindi ? '1 डेस्कटॉप PC (आजीवन लाइसेंस)' : '1 Desktop PC',
+        isHindi ? '1 ऑनर मोबाइल व्यू (1 वर्ष नि:शुल्क)' : '1 Owner Mobile View (1 Yr Free)',
+        isHindi ? '5-बार दैनिक क्लाउड सिंक' : '5-Time Daily Sync',
+        isHindi ? 'GST बिलिंग एवं स्टॉक इन्वेंटरी' : 'GST Billing & Inventory',
+        isHindi ? 'पेमेंट, रसीद, GSTR समरी और थर्मल/A4 प्रिंट' : 'Vouchers, GSTR Summary & Thermal/A4 Print',
+        isHindi ? 'ऑफ़लाइन लोकल मोड या क्लाउड बैकअप विकल्प' : 'Offline-Safe Local Mode or Cloud Sync'
       ]
     },
     BUSINESS: {
-      name: isHindi ? 'बिजनेस प्रो प्लान' : 'Business Pro Edition',
-      yearlyPrice: 2999,
-      lifetimePrice: 4999,
-      tag: isHindi ? 'तेजी से बढ़ते व्यापार हेतु' : 'For Wholesalers & Distributors',
+      name: isHindi ? 'बिजनेस प्रो (Business Pro)' : 'Business Pro',
+      lifetimePrice: 5999,
+      amcPrice: 1499,
+      tag: isHindi ? 'बढ़ते व्यापार व सभी रिटेल ट्रेड हेतु' : 'For Retail Trades, Schools & Wholesalers',
       popular: true,
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
       features: [
-        isHindi ? 'असीमित कंपनियाँ & मल्टी-काउंटर क्लाउड सिंक' : 'Unlimited Companies & Multi-Counter Sync',
-        isHindi ? 'AI परचेज बिल (PDF/Photo) ऑटो-स्कैनर' : 'AI Purchase Bill PDF/Photo Auto-Scanner',
-        isHindi ? 'AI बैंक स्टेटमेंट पार्सर & ऑटो BRS मिलान' : 'AI Bank Statement Parser & Auto BRS',
-        isHindi ? 'लाइव GSTIN वेरिफिकेशन & E-Way Bill JSON' : 'Live GSTIN Verification & E-Way Bill JSON',
-        isHindi ? 'कर्मचारी पेरोल, उपस्थिति & सैलरी स्लिप PDF' : 'Employee Payroll, Attendance & Salary Slips',
-        isHindi ? 'वित्तीय वर्ष रोल-ओवर (Opening Balance Shift)' : 'FY Roll-Over & Opening Balance Transfer',
-        isHindi ? 'PIN लॉक + ईमेल री-ऑथ सुरक्षा & ऑडिट लॉग' : 'PIN Lock Security, Re-Auth & Audit Logs',
-        isHindi ? 'प्राथमिकता WhatsApp, फोन & AnyDesk सपोर्ट' : 'Priority WhatsApp, Call & AnyDesk Support'
+        isHindi ? '1 डेस्कटॉप PC (आजीवन लाइसेंस)' : '1 Desktop PC',
+        isHindi ? 'ऑनर + 2 स्टाफ मोबाइल व्यू (1 वर्ष नि:शुल्क)' : 'Owner + 2 Staff Mobile Views (1 Yr Free)',
+        isHindi ? 'AI बिल एवं बैंक स्टेटमेंट स्कैनर (BRS)' : 'AI Bill & Bank Statement Scanner',
+        isHindi ? 'सभी 7 इंडस्ट्री प्रसेट (स्कूल व कोचिंग सहित)' : 'All 7 Industry Presets including School & Coaching',
+        isHindi ? 'ऑटोमैटिक WhatsApp बकाया रिमाइंडर' : 'WhatsApp Reminders',
+        isHindi ? 'लाइव GSTIN जाँच, E-Way Bill JSON व पेरोल' : 'Live GSTIN Check, E-Way Bill JSON & Payroll'
       ]
     },
     ENTERPRISE: {
-      name: isHindi ? 'CA & एंटरप्राइज सूट' : 'CA & Enterprise Suite',
-      yearlyPrice: 4999,
-      lifetimePrice: 8999,
-      tag: isHindi ? 'अकाउंटेंट्स, CAs & बड़ी फर्मों हेतु' : 'For Accountants, CAs & Multi-Branch',
+      name: isHindi ? 'एंटरप्राइज एवं CA (Enterprise & CA)' : 'Enterprise & CA',
+      lifetimePrice: 9999,
+      amcPrice: 2499,
+      tag: isHindi ? 'मल्टी-ब्रांच फर्म व चार्टर्ड अकाउंटेंट्स हेतु' : 'For Multi-Branch Firms & CAs',
       popular: false,
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
       features: [
-        isHindi ? 'बिजनेस प्रो के सभी AI & क्लाउड फीचर्स शामिल' : 'All Business Pro AI & Cloud Sync Features',
-        isHindi ? '1-क्लिक Tally XML + पूरा CA Audit Pack (.zip) एक्सपोर्ट' : '1-Click Tally XML + Complete CA Audit Pack (.zip)',
-        isHindi ? 'असीमित क्लाइंट कंपनियाँ & पार्टी लेजर MIS' : 'Unlimited Client Books & Advanced MIS Exports',
-        isHindi ? 'TDS रजिस्टर, बजट बनाम खर्च & GSTR-2B मिलान' : 'TDS Register, Budgeting & GSTR-2B Matching',
-        isHindi ? 'फ्री CA Auditor Edition (बिना लाइसेंस रीड-ओनली व्यूअर)' : 'Free CA Auditor Edition (Read-Only Client Viewer)',
-        isHindi ? 'सीधे ऑनबोर्डिंग एवं रिमोट स्टाफ ट्रेनिंग' : 'Direct Onboarding & Remote Team Training'
+        isHindi ? '3 डेस्कटॉप PC तक (आजीवन लाइसेंस)' : 'Up to 3 Desktop PCs',
+        isHindi ? 'असीमित मोबाइल व्यूअर (1 वर्ष नि:शुल्क)' : 'Unlimited Mobile Viewers (1 Yr Free)',
+        isHindi ? 'मल्टी-ब्रांच रियल-टाइम क्लाउड सिंक' : 'Multi-Branch Sync',
+        isHindi ? 'CA 3-Way ऑडिट पोर्टल & Tally XML एक्सपोर्ट' : 'CA 3-Way Audit Portal & Tally XML Export',
+        isHindi ? 'प्राथमिकता फ़ोन, WhatsApp & AnyDesk सपोर्ट' : 'Priority Support',
+        isHindi ? 'TDS ऑटोमेशन, बजटिंग व GSTR-2B मिलान' : 'TDS Automation, Budgeting & GSTR-2B Matching'
       ]
     }
   };
@@ -684,34 +713,6 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     }
   ];
 
-  const comparisonRows = [
-    {
-      aspect: isHindi ? 'बिल व बैंक स्टेटमेंट एंट्री' : 'Purchase & Bank Entry',
-      traditional: isHindi ? 'घंटों मैनुअल टाइपिंग व गलती की संभावना' : 'Hours of manual line-by-line typing',
-      hisabveda: isHindi ? 'AI स्कैनर से PDF/फोटो अपलोड कर सेकंडों में एंट्री' : 'Built-in AI reads Purchase PDFs & Bank Statements'
-    },
-    {
-      aspect: isHindi ? 'डेटा स्टोरेज व प्राइवेसी कंट्रोल' : 'Storage & Data Privacy',
-      traditional: isHindi ? 'केवल एक PC पर लॉक या महँगा अनिवार्य क्लाउड' : 'Locked to 1 PC or forced expensive cloud server',
-      hisabveda: isHindi ? 'Cloud Sync (Multi-Counter) या Private Local Mode दोनों विकल्प' : 'Switch freely between Cloud Sync & Local Device Mode'
-    },
-    {
-      aspect: isHindi ? 'GSTIN जाँच व त्रुटि रोकथाम' : 'GSTIN Accuracy',
-      traditional: isHindi ? 'गलत या नकली GST नंबर टाइप होने का जोखिम' : 'Manual typing errors cause GSTR mismatches',
-      hisabveda: isHindi ? 'लाइव GSTIN चेक & Govt Portal Paste वेरिफिकेशन' : 'Live GSTIN Verification + Govt Portal Paste Verification'
-    },
-    {
-      aspect: isHindi ? 'भाषा एवं उपयोगिता' : 'Language & Accessibility',
-      traditional: isHindi ? 'केवल कठिन अंग्रेजी डेस्कटॉप स्क्रीन' : 'Complex English-only desktop menus',
-      hisabveda: isHindi ? 'सरल हिंदी + अंग्रेजी (Bilingual), Windows, Web व Mobile पर' : 'Clean Hindi + English UI on Desktop, Web & Mobile'
-    },
-    {
-      aspect: isHindi ? 'लाइसेंस शुल्क व पारदर्शी बिलिंग' : 'Pricing & Ownership',
-      traditional: isHindi ? 'हर साल भारी AMC और प्रति-यूज़र अतिरिक्त शुल्क' : 'Expensive mandatory yearly AMC & per-user fees',
-      hisabveda: isHindi ? 'किफायती लाइफटाइम विकल्प · INR में पारदर्शी मूल्य (इनवॉइस के अनुसार 18% GST लागू)' : 'Affordable Lifetime option · Transparent INR Pricing (18% GST applicable as per invoice)'
-    }
-  ];
-
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -725,7 +726,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   };
 
   const currentPlanObj = plans[selectedPlan];
-  const finalPrice = billingCycle === 'LIFETIME' ? currentPlanObj.lifetimePrice : currentPlanObj.yearlyPrice;
+  const finalPrice = currentPlanObj.lifetimePrice;
   const configuredUpiId = paymentConfig.upiId.trim();
   const configuredQrDataUrl = paymentConfig.upiQrImageDataUrl.trim();
   const hasConfiguredUpi = Boolean(configuredUpiId || configuredQrDataUrl);
@@ -791,7 +792,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
           {/* Zone 3: Customer Login & Primary App CTA */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
-            <PWAInstallButton variant="header-compact" isHindi={isHindi} />
+            <PWAInstallButton variant="desktop-header" isHindi={isHindi} />
             <button
               type="button"
               onClick={onOpenCustomerPortal || onLaunchDemo}
@@ -939,7 +940,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 className="w-full sm:w-auto px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base transition-all hidden md:flex items-center justify-center gap-2 whitespace-normal text-center leading-snug break-words cursor-pointer"
               >
                 <Download className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{isHindi ? 'Windows (.exe)' : 'Windows (.exe)'}</span>
+                <span>{isHindi ? 'Windows Setup (.zip)' : 'Windows Setup (.zip)'}</span>
               </button>
 
               <PWAInstallButton variant="hero-mobile" isHindi={isHindi} />
@@ -1903,38 +1904,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       </section>
 
-      {/* BUSINESS ADVANTAGES & COMPARISON SECTION (Alternating bg-slate-50) */}
+      {/* DATA STORAGE ARCHITECTURE SECTION (Alternating bg-slate-50) */}
       <section id="advantages" className="scroll-mt-24 py-16 bg-slate-50 border-b border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-3xl mx-auto space-y-2">
             <div className="text-xs font-bold tracking-wider text-indigo-600 uppercase">
-              {isHindi ? 'व्यापार को मिलने वाले प्रमुख लाभ' : 'Why Businesses Switch to Hisabveda'}
+              {isHindi ? 'डेटा स्टोरेज एवं सुरक्षा विकल्प' : 'Flexible Data Storage Architecture'}
             </div>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 [text-wrap:balance]">
-              {isHindi ? 'पारंपरिक रजिस्टर व महँगे ERP की तुलना में स्पष्ट बढ़त' : 'Clear Operational Advantages Over Legacy Accounting Tools'}
+              {isHindi ? 'मल्टी-काउंटर क्लाउड सिंक या 100% प्राइवेट ऑफ़लाइन मोड' : 'Run Real-Time Multi-Counter Sync or 100% Local Offline Storage'}
             </h2>
-          </div>
-
-          {/* Comparison Table */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-100/80 text-slate-700">
-                  <th className="p-4 font-bold">{isHindi ? 'व्यापार की जरूरत' : 'Business Area'}</th>
-                  <th className="p-4 font-bold text-slate-500">{isHindi ? 'पुरानी / महँगी प्रणाली' : 'Manual / Legacy Software'}</th>
-                  <th className="p-4 font-bold text-emerald-700">HisabVeda-ERP Accounting Solution</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparisonRows.map((row) => (
-                  <tr key={row.aspect} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70 transition-colors">
-                    <td className="p-4 font-bold text-slate-900">{row.aspect}</td>
-                    <td className="p-4 text-slate-500">{row.traditional}</td>
-                    <td className="p-4 text-emerald-700 font-semibold">{row.hisabveda}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
 
           {/* Storage Modes Advantage Highlight */}
@@ -1974,24 +1953,24 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       </section>
 
-      {/* WINDOWS DESKTOP (.EXE) DOWNLOAD SECTION (Alternating bg-white) */}
+      {/* WINDOWS DESKTOP (.ZIP) DOWNLOAD SECTION (Alternating bg-white) */}
       <section id="download" className="scroll-mt-24 py-16 bg-white border-b border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 via-white to-slate-50 p-4 sm:p-10 space-y-6 sm:space-y-8 shadow-sm box-border">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-2.5 max-w-2xl">
                 <div className="text-xs font-bold tracking-wider text-emerald-700 font-mono">
-                  {`Windows Desktop Installer · v${windowsExeVersion} · Windows 10 / 11 (64-bit)`}
+                  {`Windows Desktop Installer (.ZIP) · v${windowsExeVersion} · Windows 10 / 11 (64-bit)`}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 [text-wrap:balance]">
                   {isHindi
-                    ? 'Windows कंप्यूटर हेतु Hisabveda ERP (.exe) डाउनलोड करें'
-                    : 'Download Windows Desktop (.exe) Offline & Vault Edition'}
+                    ? 'Windows कंप्यूटर हेतु Hisabveda ERP (.zip) डाउनलोड करें'
+                    : 'Download Windows Desktop (.zip) Offline & Vault Edition'}
                 </h2>
                 <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                   {isHindi
-                    ? 'आपके PC पर सीधे हार्ड-डिस्क डेटाबेस सेव (AES-256 एन्क्रिप्टेड लाइसेंस वॉल्ट), 30-दिन के ऑटोमैटिक डेली बैकअप और बिना इंटरनेट के तेज़ बिलिंग के लिए आधिकारिक डेस्कटॉप इंस्टॉलर।'
-                    : 'Native Windows desktop edition with permanent disk JSON storage, 30-day automatic daily backup rotation, and hardware-bound AES-256 license protection.'}
+                    ? 'तेज़ व ब्राउज़र-सेफ ZIP पैकेज — आपके PC पर सीधे हार्ड-डिस्क डेटाबेस सेव (AES-256 एन्क्रिप्टेड लाइसेंस वॉल्ट), 30-दिन के ऑटोमैटिक डेली बैकअप और बिना इंटरनेट के तेज़ बिलिंग के लिए आधिकारिक डेस्कटॉप इंस्टॉलर।'
+                    : 'Browser-safe ZIP package containing the native Windows desktop installer with permanent disk storage, 30-day daily backup rotation, and hardware-bound AES-256 license protection.'}
                 </p>
               </div>
 
@@ -2002,7 +1981,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all hidden md:flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
                 >
                   <Download className="w-5 h-5 shrink-0" />
-                  <span>{`Download Windows Desktop (.exe) v${windowsExeVersion}`}</span>
+                  <span>{`Download Windows Setup (.zip) v${windowsExeVersion}`}</span>
                 </button>
 
                 <PWAInstallButton variant="hero-mobile" isHindi={isHindi} />
@@ -2042,11 +2021,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <span>
                     {isHindi ? (
                       <>
-                        <strong className="text-slate-900">Windows इंस्टॉलेशन सुझाव:</strong> क्योंकि यह एक सीधा स्वतंत्र इंस्टॉलर है, यदि Windows SmartScreen पर &apos;Windows protected your PC&apos; दिखे, तो सुरक्षित रूप से सेटअप पूरा करने के लिए बस <strong className="text-slate-900">&apos;More info&apos; → &apos;Run anyway&apos;</strong> पर क्लिक करें।
+                        <strong className="text-slate-900">3-स्टेप इंस्टॉल गाइड:</strong> Download ZIP → Right-click &amp; Extract All → Run HisabVeda Setup.exe। यदि Windows SmartScreen दिखे, तो <strong className="text-slate-900">&apos;More info&apos; → &apos;Run anyway&apos;</strong> चुनें।
                       </>
                     ) : (
                       <>
-                        <strong className="text-slate-900">Windows Installation Tip:</strong> Since this is a direct independent installer, if Windows SmartScreen shows &apos;Windows protected your PC&apos;, simply click &apos;More info&apos; → &apos;Run anyway&apos; to complete setup safely.
+                        <strong className="text-slate-900">3-Step Install Guide:</strong> {WINDOWS_ZIP_INSTALL_STEPS}. If Windows SmartScreen appears, click &apos;More info&apos; → &apos;Run anyway&apos;.
                       </>
                     )}
                   </span>
@@ -2118,12 +2097,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
                     <div className="font-bold text-emerald-700">
-                      {isHindi ? '1. Setup (.exe) डाउनलोड व इंस्टॉल करें' : '1. Download & Run Setup .exe'}
+                      {isHindi ? '1. ZIP डाउनलोड, Extract और Setup चलाएँ' : '1. Download ZIP, Extract & Run Setup'}
                     </div>
                     <p className="text-slate-600 leading-relaxed">
                       {isHindi
-                        ? 'इंस्टॉलर चलाएँ (SmartScreen चेतावनी आने पर "More info → Run anyway" चुनें)। डेस्कटॉप पर लोगो आइकन बन जाएगा।'
-                        : 'Launch the installer (click "More info → Run anyway" if Windows SmartScreen prompts). Creates Desktop shortcut.'}
+                        ? 'Download ZIP → Right-click & Extract All → Run HisabVeda Setup.exe (SmartScreen आने पर "More info → Run anyway" चुनें)।'
+                        : `${WINDOWS_ZIP_INSTALL_STEPS} (click "More info → Run anyway" if Windows SmartScreen prompts).`}
                     </p>
                   </div>
 
@@ -2248,43 +2227,22 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
             <div className="text-xs font-bold tracking-wider text-indigo-600 uppercase">
-              {isHindi ? 'किफायती एवं पारदर्शी योजनाएं' : 'Affordable & Transparent Pricing'}
+              {isHindi ? 'आजीवन लाइसेंस एवं पारदर्शी मूल्य' : 'One-Time Lifetime Licenses'}
             </div>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 [text-wrap:balance]">
-              {isHindi ? 'अपने व्यापार के अनुकूल सही लाइसेंस चुनें' : 'Choose the Right License for Your Business'}
+              {isHindi ? 'एक बार भुगतान करें, जीवन भर मालिक बनें' : 'Own Your ERP Software for Life — Zero Mandatory Lock-In'}
             </h2>
             <p className="text-xs sm:text-sm text-emerald-700 font-semibold">
               {isHindi
-                ? 'सभी प्लान मूल्य भारतीय रुपये (INR) में हैं (टैक्स इनवॉइस के अनुसार 18% GST लागू)।'
-                : 'All prices are in INR (18% GST applicable as per invoice).'}
+                ? 'सभी मूल्य (+ 18% GST) में 1st Year Cloud Sync & Mobile View FREE शामिल है। वर्ष 2 से AMC पूरी तरह वैकल्पिक है।'
+                : 'All Lifetime Licenses (+ 18% GST) include 1st Year Cloud Sync & Mobile View FREE. Optional AMC from Year 2.'}
             </p>
-
-            {/* Clean Segmented Billing Toggle */}
-            <div className="flex flex-col sm:inline-flex sm:flex-row w-full sm:w-auto items-stretch sm:items-center bg-slate-200/80 p-1 rounded-xl border border-slate-200 mt-3 text-xs sm:text-sm font-bold gap-1 sm:gap-0">
-              <button
-                onClick={() => setBillingCycle('LIFETIME')}
-                className={`px-3 sm:px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-normal text-center leading-snug ${
-                  billingCycle === 'LIFETIME' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {isHindi ? 'लाइफटाइम लाइसेंस (One Time)' : 'Lifetime License (One-Time)'}
-              </button>
-              <button
-                onClick={() => setBillingCycle('YEARLY')}
-                className={`px-3 sm:px-5 py-2 rounded-lg transition-all cursor-pointer whitespace-normal text-center leading-snug ${
-                  billingCycle === 'YEARLY' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {isHindi ? 'वार्षिक लाइसेंस (1 Year)' : 'Annual License (1 Year)'}
-              </button>
-            </div>
           </div>
 
           {/* Pricing Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-7 items-stretch">
             {(Object.keys(plans) as Array<PlanKey>).map((planKey) => {
               const plan = plans[planKey];
-              const price = billingCycle === 'LIFETIME' ? plan.lifetimePrice : plan.yearlyPrice;
 
               return (
                 <div
@@ -2299,25 +2257,31 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold gap-2">
                       <span className="text-slate-500">{plan.tag}</span>
                       {plan.popular && (
-                        <span className="text-indigo-700 font-extrabold uppercase tracking-wide whitespace-nowrap">
-                          {isHindi ? 'सर्वप्रिय' : 'Best Value'}
+                        <span className="px-2.5 py-0.5 rounded-md bg-indigo-600 text-white text-[11px] font-extrabold uppercase tracking-wide whitespace-nowrap">
+                          {isHindi ? 'सबसे लोकप्रिय (Most Popular)' : 'Most Popular'}
                         </span>
                       )}
                     </div>
 
                     <h3 className="text-xl font-extrabold text-slate-900">{plan.name}</h3>
 
-                    <div>
-                      <div className="flex items-baseline gap-1.5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
                         <span className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums text-slate-900">
-                          {formatCurrency(price, 'INR')}
+                          ₹{plan.lifetimePrice.toLocaleString('en-IN')}
                         </span>
                         <span className="text-slate-500 text-xs sm:text-sm font-semibold">
-                          {billingCycle === 'LIFETIME' ? (isHindi ? '/ आजीवन' : '/ Lifetime') : (isHindi ? '/ वर्ष' : '/ Year')}
+                          {isHindi ? '(One-time) + 18% GST' : '(One-time) + 18% GST'}
                         </span>
                       </div>
-                      <div className="text-xs text-emerald-700 mt-1 font-semibold">
-                        {isHindi ? 'INR मूल्य · इनवॉइस के अनुसार 18% GST लागू' : 'INR Pricing · 18% GST applicable as per invoice'}
+                      <div className="text-xs text-indigo-700 font-bold tabular-nums">
+                        {isHindi
+                          ? `वर्ष 2 से वैकल्पिक AMC: ₹${plan.amcPrice.toLocaleString('en-IN')}/वर्ष`
+                          : `Optional AMC from Year 2: ₹${plan.amcPrice.toLocaleString('en-IN')}/yr`}
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>{plan.freeBonus}</span>
                       </div>
                     </div>
 
@@ -2343,11 +2307,28 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     }`}
                   >
                     <ShoppingCart className="w-4 h-4" />
-                    <span>{isHindi ? 'लाइसेंस प्राप्त करें' : 'Buy This License'}</span>
+                    <span>{isHindi ? 'आजीवन लाइसेंस खरीदें' : 'Buy Lifetime License'}</span>
                   </button>
                 </div>
               );
             })}
+          </div>
+
+          {/* 100% No Lock-In Guarantee Note */}
+          <div className="mt-8 rounded-2xl border border-emerald-200 bg-white p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-sm">
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {isHindi ? '100% नो लॉक-इन गारंटी (100% No Lock-In Guarantee)' : '100% No Lock-In Guarantee'}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {isHindi
+                  ? 'आपका डेस्कटॉप सॉफ़्टवेयर और डेटा आजीवन आपका ही रहता है। वर्ष 2 से वार्षिक क्लाउड/AI AMC पूरी तरह वैकल्पिक है — नवीनीकरण न करने पर भी आपकी ऑफ़लाइन बिलिंग कभी बंद नहीं होगी।'
+                  : 'Your Desktop Software & Data belong to you for life. Annual Cloud/AI AMC from Year 2 is completely optional—even without renewal, your offline billing never stops.'}
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -2700,7 +2681,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <div>
                     <div className="font-bold text-slate-900 text-sm">{plans[selectedPlan].name}</div>
                     <div className="text-xs text-slate-500">
-                      {billingCycle === 'LIFETIME' ? 'Lifetime License' : 'Annual License'}
+                      Lifetime License · 1st Year Cloud Sync &amp; Mobile View FREE
                     </div>
                   </div>
                   <div className="text-right">
@@ -2708,7 +2689,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       {formatCurrency(finalPrice, 'INR')}
                     </div>
                     <div className="text-[11px] text-emerald-700 font-semibold">
-                      {isHindi ? 'INR मूल्य · इनवॉइस के अनुसार 18% GST लागू' : 'INR Pricing · 18% GST applicable as per invoice'}
+                      {isHindi ? '+ 18% GST (वैकल्पिक AMC वर्ष 2 से)' : '+ 18% GST · Optional AMC Year 2+'}
                     </div>
                   </div>
                 </div>
@@ -2881,7 +2862,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       </p>
                       <a
                         href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (${billingCycle === 'LIFETIME' ? 'Lifetime' : 'Annual'} - ₹${finalPrice}). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
+                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (Lifetime - ₹${finalPrice} + 18% GST). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -2930,7 +2911,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                               amount: finalPrice * 100,
                               currency: 'INR',
                               name: 'HisabVeda Infotech',
-                              description: `${plans[selectedPlan].name} (${billingCycle})`,
+                              description: `${plans[selectedPlan].name} (Lifetime)`,
                               handler: (response: any) => {
                                 setUpiRef(response.razorpay_payment_id || 'RZP-PAID');
                                 setInquirySuccess(true);
@@ -2957,7 +2938,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         </p>
                         <a
                           href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (${billingCycle === 'LIFETIME' ? 'Lifetime' : 'Annual'} - ₹${finalPrice}).`
+                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (Lifetime - ₹${finalPrice} + 18% GST).`
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -3130,8 +3111,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               {activeLegalDoc === 'ABOUT' && (
                 <>
                   <p>1. <strong className="text-slate-900">HisabVeda Infotech</strong> (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>) develops HisabVeda ERP, providing GST Billing, Inventory, Accounting, Payroll, E-Invoicing, and AI Document Automation software built for Indian businesses.</p>
-                  <p>2. We serve retail shops, wholesalers, distributors, service providers, and Chartered Accountants with Hindi &amp; English bilingual ERP accessible on Windows Desktop (.exe), Web Browser, and Mobile PWA.</p>
-                  <p>3. Transparent Software Pricing (INR): Starter Edition (₹1,999 Yearly / ₹2,999 Lifetime), Business Pro Edition (₹2,999 Yearly / ₹4,999 Lifetime), and CA &amp; Enterprise Suite (₹4,999 Yearly / ₹8,999 Lifetime). All prices are in INR.</p>
+                  <p>2. We serve retail shops, wholesalers, distributors, schools &amp; coaching institutes, service providers, and Chartered Accountants with Hindi &amp; English bilingual ERP accessible on Windows Desktop (.zip Setup), Web Browser, and Mobile PWA.</p>
+                  <p>3. Transparent Lifetime Pricing (INR + 18% GST, 1st Year Cloud Sync &amp; Mobile View FREE): Starter Edition (₹3,499 one-time, optional ₹999/yr AMC), Business Pro (₹5,999 one-time, optional ₹1,499/yr AMC), and Enterprise &amp; CA (₹9,999 one-time, optional ₹2,499/yr AMC).</p>
                 </>
               )}
 
@@ -3213,7 +3194,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   {isHindi ? 'त्वरित डाउनलोड पंजीकरण' : 'Quick Download Registration'}
                 </h3>
                 <span className="text-xs text-slate-500">
-                  {isHindi ? 'Windows .exe डाउनलोड करने से पहले विवरण दर्ज करें' : 'Enter details to start Windows .exe installer download'}
+                  {isHindi ? 'Windows Setup (.zip) डाउनलोड करने से पहले विवरण दर्ज करें' : 'Enter details to start Windows Setup (.zip) download'}
                 </span>
               </div>
             </div>
@@ -3290,7 +3271,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   type="submit"
                   className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl transition shadow cursor-pointer text-xs"
                 >
-                  {isHindi ? 'डाउनलोड शुरू करें (.exe)' : 'Submit & Download .exe'}
+                  {isHindi ? 'डाउनलोड शुरू करें (.zip)' : 'Submit & Download .zip'}
                 </button>
                 <button
                   type="button"
