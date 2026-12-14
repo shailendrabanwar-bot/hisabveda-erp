@@ -148,7 +148,7 @@ export function evaluatePartyCreditAndOverdue(
   for (const inv of data.invoices || []) {
     if (inv.id === editingInvoiceId) continue;
     if (inv.partyId !== party.id) continue;
-    if (inv.status === 'CANCELLED' || inv.invoiceType === 'PROFORMA') continue;
+    if (inv.status === 'CANCELLED' || inv.invoiceType === 'PROFORMA' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
 
     const balanceDue = Math.round((Number(inv.grandTotal || 0) - Number(inv.amountPaid || 0)) * 100) / 100;
     if (balanceDue <= 0.01) continue;

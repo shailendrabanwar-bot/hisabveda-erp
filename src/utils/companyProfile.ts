@@ -260,6 +260,17 @@ export function getInvoicePrintHeaderInfo(
   const hasRecordedTax = (Number(invoice.totalTax) || 0) > 0;
   const hasRecordedCess = (Number(invoice.cessAmount) || 0) > 0;
 
+  if (invoice.invoiceType === 'DELIVERY_CHALLAN') {
+    return {
+      title: 'DELIVERY CHALLAN',
+      subtitleHindi: 'डिलीवरी चालान (सप्लाई चालान)',
+      compositionDeclaration: null,
+      hideTaxColumns: false,
+      showCessColumn: hasRecordedCess,
+      isNonGstOrComposition: isNonGstSupply || isCompositionSupply,
+    };
+  }
+
   if (invoice.invoiceType === 'PROFORMA') {
     return {
       title: 'PROFORMA INVOICE',
@@ -339,7 +350,7 @@ export function computeCompositionTurnoverSummary(
 ): CompositionTurnoverSummary {
   const profile = resolveCompanyTaxProfile(company);
   const activeSales = (invoices || []).filter(
-    (inv) => inv.status !== 'CANCELLED' && inv.invoiceType !== 'PROFORMA'
+    (inv) => inv.status !== 'CANCELLED' && inv.invoiceType !== 'PROFORMA' && inv.invoiceType !== 'DELIVERY_CHALLAN'
   );
   const taxableTurnover = activeSales.reduce((sum, inv) => {
     const net = Math.max(0, (Number(inv.subtotal) || 0) - (Number(inv.totalDiscount) || 0));

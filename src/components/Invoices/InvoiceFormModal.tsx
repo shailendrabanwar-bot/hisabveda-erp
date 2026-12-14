@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem } from 'lucide-react';
-import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails } from '../../types';
+import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -59,6 +59,7 @@ interface InvoiceFormModalProps {
   onSaveInvoice: (inv: SalesInvoice) => void;
   onClose: () => void;
   editingInvoice?: SalesInvoice | null;
+  initialInvoiceType?: InvoiceType;
   onAddParty?: (party: PartyMaster) => void;
   onAddItem?: (item: ItemMaster) => void;
 }
@@ -69,6 +70,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   onSaveInvoice,
   onClose,
   editingInvoice,
+  initialInvoiceType,
   onAddParty,
   onAddItem
 }) => {
@@ -80,7 +82,13 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const todayIso = new Date().toISOString().split('T')[0];
   const defaultActiveDate = isDateInFinancialYear(todayIso, fyRange.fyStart) ? todayIso : fyRange.fyEnd;
 
-  const nextInvNo = editingInvoice ? editingInvoice.invoiceNumber : generateNextNumber('INV', data.invoices);
+  const resolvedInitialType: InvoiceType = editingInvoice
+    ? (editingInvoice.invoiceType || 'TAX_INVOICE')
+    : (initialInvoiceType || (forceZeroTaxByCompany ? 'RETAIL_BILL' : 'TAX_INVOICE'));
+
+  const nextInvNo = editingInvoice
+    ? editingInvoice.invoiceNumber
+    : generateNextNumber(resolvedInitialType === 'DELIVERY_CHALLAN' ? 'DC' : 'INV', data.invoices);
 
   const customerParties = data.parties.filter(p => p.type !== 'VENDOR');
   const initialPartyId = editingInvoice ? editingInvoice.partyId : '';
@@ -93,9 +101,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     d.setDate(d.getDate() + 15);
     return d.toISOString().split('T')[0];
   });
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>(
-    editingInvoice ? (editingInvoice.invoiceType || 'TAX_INVOICE') : (forceZeroTaxByCompany ? 'RETAIL_BILL' : 'TAX_INVOICE')
-  );
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(resolvedInitialType);
   const godowns = ensureGodowns(data.godowns);
   const [godownId, setGodownId] = useState<string>(() => editingInvoice?.godownId || resolveDefaultGodownId(godowns));
   const [partyId, setPartyId] = useState(initialPartyId);
@@ -220,7 +226,14 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [termsOfDelivery, setTermsOfDelivery] = useState(editingInvoice?.termsOfDelivery || '');
   const [ewayBillNumber, setEwayBillNumber] = useState(editingInvoice?.ewayBillNumber || '');
   const [vehicleNo, setVehicleNo] = useState(editingInvoice?.vehicleNo || '');
+  const [driverName, setDriverName] = useState(editingInvoice?.driverName || '');
+  const [transporterName, setTransporterName] = useState(editingInvoice?.transporterName || editingInvoice?.shippedVia || '');
+  const [challanReason, setChallanReason] = useState<string>(editingInvoice?.challanReason || 'Supply on Approval');
+  const [deliveryStatus, setDeliveryStatus] = useState<DeliveryChallanStatus>(
+    (editingInvoice?.deliveryStatus as DeliveryChallanStatus) || 'Pending Dispatch'
+  );
   const [showShippingDetails, setShowShippingDetails] = useState(
+    resolvedInitialType === 'DELIVERY_CHALLAN' ||
     !!(
       editingInvoice &&
       (editingInvoice.shippingAddress ||
@@ -230,8 +243,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         editingInvoice.termsOfPayment ||
         editingInvoice.orderReferenceNo ||
         editingInvoice.ewayBillNumber ||
-        editingInvoice.vehicleNo)
-    )
+        editingInvoice.vehicleNo ||
+        editingInvoice.driverName ||
+        editingInvoice.invoiceType === 'DELIVERY_CHALLAN')
+    ) || editingInvoice?.invoiceType === 'DELIVERY_CHALLAN'
   );
 
   // Quick Add Modal States
@@ -949,6 +964,15 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       ewayBillNumber: ewayBillNumber.trim() || undefined,
       ewayBillDate: editingInvoice?.ewayBillDate,
       vehicleNo: vehicleNo.trim() || undefined,
+      driverName: driverName.trim() || undefined,
+      transporterName: transporterName.trim() || shippedVia.trim() || undefined,
+      challanReason: invoiceType === 'DELIVERY_CHALLAN' ? (challanReason || 'Supply on Approval') : (editingInvoice?.challanReason || undefined),
+      deliveryStatus: invoiceType === 'DELIVERY_CHALLAN' ? (deliveryStatus || 'Pending Dispatch') : (editingInvoice?.deliveryStatus || undefined),
+      convertedToInvoiceId: editingInvoice?.convertedToInvoiceId,
+      convertedToInvoiceNumber: editingInvoice?.convertedToInvoiceNumber,
+      sourceChallanId: editingInvoice?.sourceChallanId,
+      sourceChallanNumber: editingInvoice?.sourceChallanNumber,
+      skipStockDeduction: editingInvoice?.skipStockDeduction,
       patientName: patientName.trim() || undefined,
       patientAgeGender: patientAgeGender.trim() || undefined,
       doctorName: doctorName.trim() || undefined,
@@ -973,11 +997,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         {/* Top Bar */}
         <div className="p-3.5 sm:p-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Receipt className="w-5 h-5 text-indigo-500 shrink-0" />
+            {invoiceType === 'DELIVERY_CHALLAN' ? (
+              <Truck className="w-5 h-5 text-amber-500 shrink-0" />
+            ) : (
+              <Receipt className="w-5 h-5 text-indigo-500 shrink-0" />
+            )}
             <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
               {editingInvoice
-                ? (isHindi ? 'सेल इनवॉइस अपडेट करें (Edit Invoice)' : `Edit Sales Invoice #${editingInvoice.invoiceNumber}`)
-                : (isHindi ? 'नया जीएसटी सेल इनवॉइस बनाएँ' : 'Create New Sales Invoice')}
+                ? (invoiceType === 'DELIVERY_CHALLAN'
+                    ? (isHindi ? `डिलीवरी चालान अपडेट करें #${editingInvoice.invoiceNumber}` : `Edit Delivery Challan #${editingInvoice.invoiceNumber}`)
+                    : (isHindi ? 'सेल इनवॉइस अपडेट करें (Edit Invoice)' : `Edit Sales Invoice #${editingInvoice.invoiceNumber}`))
+                : (invoiceType === 'DELIVERY_CHALLAN'
+                    ? (isHindi ? 'नया डिलीवरी चालान बनाएँ' : 'Create Delivery Challan')
+                    : (isHindi ? 'नया जीएसटी सेल इनवॉइस बनाएँ' : 'Create New Sales Invoice'))}
             </h3>
           </div>
           <button
@@ -1030,7 +1062,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                {isHindi ? 'इनवॉइस नंबर' : 'Invoice Number'}
+                {invoiceType === 'DELIVERY_CHALLAN'
+                  ? (isHindi ? 'चालान नंबर (Challan No.) *' : 'Challan Number *')
+                  : (isHindi ? 'इनवॉइस नंबर' : 'Invoice Number')}
               </label>
               <input
                 type="text"
@@ -1047,12 +1081,27 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </label>
               <select
                 value={invoiceType}
-                onChange={(e) => setInvoiceType(e.target.value as InvoiceType)}
+                onChange={(e) => {
+                  const nextT = e.target.value as InvoiceType;
+                  setInvoiceType(nextT);
+                  if (!editingInvoice) {
+                    if (nextT === 'DELIVERY_CHALLAN' && (invoiceNumber.startsWith('INV') || invoiceNumber.startsWith('POS'))) {
+                      setInvoiceNumber(generateNextNumber('DC', data.invoices));
+                      setShowShippingDetails(true);
+                    } else if (nextT !== 'DELIVERY_CHALLAN' && invoiceNumber.startsWith('DC')) {
+                      setInvoiceNumber(generateNextNumber('INV', data.invoices));
+                    }
+                  }
+                  if (nextT === 'DELIVERY_CHALLAN') {
+                    setShowShippingDetails(true);
+                  }
+                }}
                 className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none"
               >
                 {!forceZeroTaxByCompany && <option value="TAX_INVOICE">Tax Invoice (B2B/B2C)</option>}
                 <option value="RETAIL_BILL">{forceZeroTaxByCompany ? 'Bill of Supply / Retail Invoice' : 'Retail Bill of Supply'}</option>
                 <option value="PROFORMA">Proforma Invoice</option>
+                <option value="DELIVERY_CHALLAN">{isHindi ? 'डिलीवरी चालान (Delivery Challan)' : 'Delivery Challan'}</option>
                 {!forceZeroTaxByCompany && <option value="EXPORT">Export / SEZ Invoice</option>}
                 {!forceZeroTaxByCompany && <option value="NIL_RATED">Nil Rated Supply (0% GST)</option>}
                 {!forceZeroTaxByCompany && <option value="EXEMPT">Exempt Supply (0% GST)</option>}
@@ -1144,6 +1193,89 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Delivery Challan Specific Transport & Reason Details */}
+          {invoiceType === 'DELIVERY_CHALLAN' && (
+            <div className="hv-pill-amber border rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-amber-500" />
+                  <span className="font-bold text-xs text-[var(--text-primary)]">
+                    {isHindi ? 'डिलीवरी चालान विवरण एवं वाहन ट्रैकिंग' : 'Delivery Challan Logistics & Reason (Rule 55)'}
+                  </span>
+                </div>
+                <span className="text-[10px] font-bold hv-pill-amber border px-2 py-0.5 rounded-full">
+                  Rule 55 CGST Rules
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'चालान का कारण (Challan Reason) *' : 'Challan Reason *'}
+                  </label>
+                  <select
+                    value={challanReason}
+                    onChange={(e) => setChallanReason(e.target.value)}
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 font-semibold"
+                  >
+                    <option value="Supply on Approval">Supply on Approval</option>
+                    <option value="Job Work">Job Work</option>
+                    <option value="Stock Transfer">Stock Transfer</option>
+                    <option value="Liquid Gas/Goods">Liquid Gas/Goods</option>
+                    <option value="Exhibition / Demo">Exhibition / Demo</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'डिलीवरी स्थिति (Status)' : 'Delivery Status'}
+                  </label>
+                  <select
+                    value={deliveryStatus}
+                    onChange={(e) => setDeliveryStatus(e.target.value as DeliveryChallanStatus)}
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 font-bold text-amber-500"
+                  >
+                    <option value="Pending Dispatch">Pending Dispatch</option>
+                    <option value="In Transit">In Transit</option>
+                    <option value="Delivered">Delivered</option>
+                    <option value="Converted to Invoice">Converted to Invoice</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'वाहन संख्या (Vehicle No.)' : 'Vehicle No.'}
+                  </label>
+                  <input
+                    type="text"
+                    value={vehicleNo}
+                    onChange={(e) => setVehicleNo(e.target.value.toUpperCase())}
+                    placeholder="e.g. MP09AB1234"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 font-mono uppercase"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'ड्राइवर / ट्रांसपोर्टर नाम' : 'Transporter / Driver Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={driverName || transporterName || shippedVia}
+                    onChange={(e) => {
+                      setDriverName(e.target.value);
+                      setTransporterName(e.target.value);
+                      setShippedVia(e.target.value);
+                    }}
+                    placeholder="e.g. VRL Logistics / Driver"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Patient & Doctor Prescription Details (Medical / Pharmacy Mode) */}
           {showDoctorPatientFields && (
@@ -2526,9 +2658,15 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             <button
               type="submit"
               disabled={negativeStockPolicy === 'BLOCK' && negativeStockWarnings.length > 0}
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition"
+              className={`px-5 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg transition ${
+                invoiceType === 'DELIVERY_CHALLAN'
+                  ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
+                  : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
+              }`}
             >
-              {isHindi ? 'इनवॉइस सेव एवं जारी करें' : 'Save & Issue Invoice'}
+              {invoiceType === 'DELIVERY_CHALLAN'
+                ? (isHindi ? 'डिलीवरी चालान सेव एवं जारी करें' : 'Save Delivery Challan')
+                : (isHindi ? 'इनवॉइस सेव एवं जारी करें' : 'Save & Issue Invoice')}
             </button>
           </div>
         </form>

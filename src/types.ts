@@ -319,9 +319,17 @@ export interface InvoiceItem {
   makingChargesAmount?: number;
 }
 
-export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT';
+export type InvoiceType = 'TAX_INVOICE' | 'RETAIL_BILL' | 'PROFORMA' | 'EXPORT' | 'NIL_RATED' | 'EXEMPT' | 'DELIVERY_CHALLAN';
 export type InvoiceStatus = 'PAID' | 'PARTIAL' | 'UNPAID' | 'CANCELLED';
 export type RecurringFrequency = 'NONE' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+export type DeliveryChallanStatus = 'Pending Dispatch' | 'In Transit' | 'Delivered' | 'Converted to Invoice';
+export type DeliveryChallanReason =
+  | 'Supply on Approval'
+  | 'Job Work'
+  | 'Stock Transfer'
+  | 'Liquid Gas/Goods'
+  | 'Exhibition / Demo'
+  | 'Others';
 
 export interface MediaAttachment {
   id: string;
@@ -429,6 +437,15 @@ export interface SalesInvoice {
     silver?: number;
     platinum?: number;
   };
+  deliveryStatus?: DeliveryChallanStatus | string;
+  driverName?: string;
+  transporterName?: string;
+  challanReason?: DeliveryChallanReason | string;
+  convertedToInvoiceId?: string;
+  convertedToInvoiceNumber?: string;
+  sourceChallanId?: string;
+  sourceChallanNumber?: string;
+  skipStockDeduction?: boolean;
 }
 
 export type FoodDietaryType = 'VEG' | 'NON_VEG' | 'EGG';

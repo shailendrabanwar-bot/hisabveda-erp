@@ -6,7 +6,7 @@ import {
   compareSemver,
   normalizeVersionTag,
 } from './utils/version';
-import { AppData, SalesInvoice, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot } from './types';
+import { AppData, SalesInvoice, InvoiceType, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot } from './types';
 import {
   applySalesInvoiceStockAndBatchChanges,
   applyPurchaseBillStockAndBatchChanges,
@@ -1069,6 +1069,7 @@ export default function App() {
   }, [isCustomerView, activeTab, effectiveRole, appConfig]);
 
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [invoiceModalDefaultType, setInvoiceModalDefaultType] = useState<InvoiceType | undefined>(undefined);
   const [editingInvoice, setEditingInvoice] = useState<SalesInvoice | null>(null);
   const [editingPurchaseBill, setEditingPurchaseBill] = useState<PurchaseInvoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<SalesInvoice | null>(null);
@@ -2646,7 +2647,9 @@ export default function App() {
       ? data.invoices.map(i => i.id === inv.id ? inv : i)
       : [inv, ...data.invoices];
 
-    const stockBatchResult = currentConfig.accountingWithoutInventory
+    const skipStockAndSerial = Boolean(currentConfig.accountingWithoutInventory || inv.skipStockDeduction);
+
+    const stockBatchResult = skipStockAndSerial
       ? { items: data.items, itemBatches: data.itemBatches || [] }
       : applySalesInvoiceStockAndBatchChanges({
           items: data.items,
@@ -2656,7 +2659,7 @@ export default function App() {
           nextInvoice: inv,
         });
 
-    const updatedSerialNumbers = currentConfig.accountingWithoutInventory
+    const updatedSerialNumbers = skipStockAndSerial
       ? (data.serialNumbers || [])
       : applySalesInvoiceSerialChanges({
           serialNumbers: data.serialNumbers || [],
@@ -2675,18 +2678,60 @@ export default function App() {
         serialNumbers: updatedSerialNumbers,
       },
       isExisting ? 'Sales Invoice Updated' : (options?.fromPos ? 'POS Bill Completed' : 'Sales Invoice Created'),
-      `Invoice ${inv.invoiceNumber} ${isExisting ? 'updated' : 'created'} for ${inv.partyName} (Total: ${inv.grandTotal}) by ${activeUser.name} [${currentConfig.accountingWithoutInventory ? 'Accounts-Only Mode' : 'Stock & Batch Adjusted'}]`
+      `Invoice ${inv.invoiceNumber} ${isExisting ? 'updated' : 'created'} for ${inv.partyName} (Total: ${inv.grandTotal}) by ${activeUser.name} [${skipStockAndSerial ? (inv.skipStockDeduction ? 'Challan-Converted / No Duplicate Stock Deduction' : 'Accounts-Only Mode') : 'Stock & Batch Adjusted'}]`
     );
 
     setData(updatedData);
     saveAppData(updatedData);
     if (!options?.fromPos) {
       setShowInvoiceModal(false);
+      setInvoiceModalDefaultType(undefined);
       setEditingInvoice(null);
     }
     if (options?.autoPrint !== false) {
       setPrintInvoice(inv);
     }
+  };
+
+  const handleConvertChallanToInvoice = (
+    challan: SalesInvoice,
+    newTaxInvoice: SalesInvoice,
+    updatedChallan: SalesInvoice
+  ) => {
+    if (!requirePermission(rbac.canCreateEditTransactions, 'चालान को इनवॉइस में बदलना', 'convert delivery challan to invoice')) return;
+    if (!requireActiveLicenseForEntry(false)) return;
+    const currentConfig = loadAppConfig();
+    if (isDateLockedByBooksLock(newTaxInvoice.date, currentConfig.booksLockDate)) {
+      showErrorToast(
+        isHindi
+          ? `लेखा पुस्तकें लॉक हैं: ${currentConfig.booksLockDate} या उससे पहले की तिथि में इनवॉइस सेव नहीं किया जा सकता।`
+          : `Books Locked: Invoices dated on or before ${currentConfig.booksLockDate} are frozen in Settings.`
+      );
+      return;
+    }
+
+    const updatedInvoices = [
+      newTaxInvoice,
+      ...data.invoices.map((i) => (i.id === challan.id ? updatedChallan : i)),
+    ];
+
+    const updatedData = logAuditAction(
+      {
+        ...data,
+        invoices: updatedInvoices,
+      },
+      'Delivery Challan Converted to Invoice',
+      `Delivery Challan ${challan.invoiceNumber} converted to Tax Invoice ${newTaxInvoice.invoiceNumber} for ${newTaxInvoice.partyName} by ${activeUser.name} [Duplicate stock deduction skipped]`
+    );
+
+    setData(updatedData);
+    saveAppData(updatedData);
+    setToastMessage(
+      isHindi
+        ? `✅ चालान ${challan.invoiceNumber} को टैक्स इनवॉइस ${newTaxInvoice.invoiceNumber} में बदला गया।`
+        : `✅ Challan ${challan.invoiceNumber} converted to Tax Invoice ${newTaxInvoice.invoiceNumber}.`
+    );
+    setTimeout(() => setToastMessage(null), 4000);
   };
 
   // Handler: Save Purchase Bill (Increases Stock Inflow & Creates Item/Party Ledgers for ALL line items)
@@ -3470,22 +3515,42 @@ export default function App() {
     }
     setData(prev => {
       const inv = prev.invoices.find(i => i.id === invId);
-      const updatedInvoices = prev.invoices.filter(i => i.id !== invId);
+      let updatedInvoices = prev.invoices.filter(i => i.id !== invId);
 
-      const res = applySalesInvoiceStockAndBatchChanges({
-        items: prev.items,
-        batches: prev.itemBatches || [],
-        godowns: prev.godowns,
-        previousInvoice: inv || null,
-        nextInvoice: null,
-      });
+      // If deleting a Tax Invoice that was converted from a Delivery Challan, reopen the Challan
+      if (inv?.sourceChallanId) {
+        updatedInvoices = updatedInvoices.map((i) =>
+          i.id === inv.sourceChallanId
+            ? {
+                ...i,
+                deliveryStatus: 'Delivered',
+                convertedToInvoiceId: undefined,
+                convertedToInvoiceNumber: undefined,
+              }
+            : i
+        );
+      }
 
-      const updatedSerials = applySalesInvoiceSerialChanges({
-        serialNumbers: prev.serialNumbers || [],
-        items: res.items,
-        previousInvoice: inv || null,
-        nextInvoice: null,
-      });
+      const skipRestore = Boolean(inv?.skipStockDeduction);
+
+      const res = skipRestore
+        ? { items: prev.items, itemBatches: prev.itemBatches || [] }
+        : applySalesInvoiceStockAndBatchChanges({
+            items: prev.items,
+            batches: prev.itemBatches || [],
+            godowns: prev.godowns,
+            previousInvoice: inv || null,
+            nextInvoice: null,
+          });
+
+      const updatedSerials = skipRestore
+        ? (prev.serialNumbers || [])
+        : applySalesInvoiceSerialChanges({
+            serialNumbers: prev.serialNumbers || [],
+            items: res.items,
+            previousInvoice: inv || null,
+            nextInvoice: null,
+          });
 
       const updatedData = logAuditAction(
         {
@@ -3496,7 +3561,7 @@ export default function App() {
           serialNumbers: updatedSerials,
         },
         'Sales Invoice Deleted',
-        `Deleted invoice ${inv?.invoiceNumber || invId} for ${inv?.partyName || 'Unknown Party'} [Stock & Batch Restored]`
+        `Deleted invoice ${inv?.invoiceNumber || invId} for ${inv?.partyName || 'Unknown Party'} [${skipRestore ? 'Converted Invoice / Stock Untouched' : 'Stock & Batch Restored'}]`
       );
       saveAppData(updatedData);
       return updatedData;
@@ -6783,6 +6848,13 @@ export default function App() {
               onOpenCreateModal={() => {
                 if (!requirePermission(rbac.canCreateEditTransactions, 'नया इनवॉइस बनाना', 'create sales invoices')) return;
                 setEditingInvoice(null);
+                setInvoiceModalDefaultType(undefined);
+                setShowInvoiceModal(true);
+              }}
+              onOpenCreateChallan={() => {
+                if (!requirePermission(rbac.canCreateEditTransactions, 'नया डिलीवरी चालान बनाना', 'create delivery challans')) return;
+                setEditingInvoice(null);
+                setInvoiceModalDefaultType('DELIVERY_CHALLAN');
                 setShowInvoiceModal(true);
               }}
               onOpenBarcodePos={isNavTabEnabled('pos', appConfig) ? () => navigateToTab('pos') : undefined}
@@ -6790,6 +6862,8 @@ export default function App() {
               onDeleteInvoice={handleDeleteInvoice}
               onRecordPayment={handleRecordInvoicePayment}
               onEditInvoice={handleEditInvoice}
+              onSaveInvoice={handleSaveInvoice}
+              onConvertChallanToInvoice={handleConvertChallanToInvoice}
               onOpenEWayBillModal={handleOpenEWayBillModal}
               onOpenCreditNoteModal={(prefillInv) => {
                 if (!requirePermission(rbac.canCreateEditVouchers, 'क्रेडिट नोट बनाना', 'create Credit Notes')) return;
@@ -7312,11 +7386,13 @@ export default function App() {
           data={fyData}
           isHindi={isHindi}
           editingInvoice={editingInvoice}
+          initialInvoiceType={invoiceModalDefaultType}
           onSaveInvoice={handleSaveInvoice}
           onAddParty={handleAddParty}
           onAddItem={handleAddItem}
           onClose={() => {
             setShowInvoiceModal(false);
+            setInvoiceModalDefaultType(undefined);
             setEditingInvoice(null);
           }}
         />

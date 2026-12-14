@@ -15,11 +15,28 @@ import {
   Truck,
   ScanBarcode,
   RotateCcw,
-  Printer
+  Printer,
+  ArrowRightLeft,
+  ArrowUpRight,
+  Check,
+  X,
+  Package,
+  MapPin,
+  ExternalLink,
+  Info,
+  AlertCircle
 } from 'lucide-react';
-import { AppData, SalesInvoice, DebitCreditNote, InvoiceStatus, UserRole } from '../../types';
-import { formatCurrency } from '../../utils/storage';
-import { getCashLedgers, getBankLedgers } from '../../utils/accounting';
+import { 
+  AppData, 
+  SalesInvoice, 
+  DebitCreditNote, 
+  InvoiceStatus, 
+  UserRole,
+  DeliveryChallanStatus,
+  DeliveryChallanReason
+} from '../../types';
+import { formatCurrency, saveAppData } from '../../utils/storage';
+import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 
@@ -27,6 +44,7 @@ interface InvoiceListProps {
   data: AppData;
   isHindi: boolean;
   onOpenCreateModal: () => void;
+  onOpenCreateChallan?: () => void;
   onOpenBarcodePos?: () => void;
   onPrintInvoice: (inv: SalesInvoice) => void;
   onDeleteInvoice: (invId: string) => void;
@@ -37,6 +55,8 @@ interface InvoiceListProps {
   onEditCreditNote?: (note: DebitCreditNote) => void;
   onPrintDebitCreditNote?: (note: DebitCreditNote) => void;
   onDeleteDebitCreditNote?: (noteId: string) => void;
+  onSaveInvoice?: (inv: SalesInvoice, options?: { autoPrint?: boolean }) => void;
+  onConvertChallanToInvoice?: (challan: SalesInvoice, newTaxInvoice: SalesInvoice, updatedChallan: SalesInvoice) => void;
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
@@ -46,6 +66,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   data,
   isHindi,
   onOpenCreateModal,
+  onOpenCreateChallan,
   onOpenBarcodePos,
   onPrintInvoice,
   onDeleteInvoice,
@@ -56,6 +77,8 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   onEditCreditNote,
   onPrintDebitCreditNote,
   onDeleteDebitCreditNote,
+  onSaveInvoice,
+  onConvertChallanToInvoice,
   initialSearchQuery = '',
   activeUserRole,
   permissions
@@ -64,11 +87,25 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const ewayBillActive = taxProfile.gstEnabled && taxProfile.ewayBillEnabled;
-  const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'CREDIT_NOTES'>('INVOICES');
+  const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES'>('INVOICES');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
+  const [challanStatusFilter, setChallanStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>(initialSearchQuery);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+
+  // Delivery Challan tracking & quick-edit modal states
+  const [convertSuccessBanner, setConvertSuccessBanner] = useState<{
+    challanNo: string;
+    invNo: string;
+    invId: string;
+  } | null>(null);
+  const [quickEditChallan, setQuickEditChallan] = useState<SalesInvoice | null>(null);
+  const [quickVehicleNo, setQuickVehicleNo] = useState('');
+  const [quickTransporterName, setQuickTransporterName] = useState('');
+  const [quickDriverName, setQuickDriverName] = useState('');
+  const [quickChallanReason, setQuickChallanReason] = useState<string>('Supply on Approval');
+  const [quickDeliveryStatus, setQuickDeliveryStatus] = useState<DeliveryChallanStatus>('Pending Dispatch');
 
   React.useEffect(() => {
     if (initialSearchQuery) {
@@ -83,18 +120,54 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const [payAccountId, setPayAccountId] = useState<string>(() => cashLedgers[0]?.id || 'acc_cash');
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Separate regular invoices and delivery challans cleanly
+  const regularInvoices = useMemo(
+    () => data.invoices.filter((inv) => inv.invoiceType !== 'DELIVERY_CHALLAN'),
+    [data.invoices]
+  );
+
+  const allDeliveryChallans = useMemo(
+    () => data.invoices.filter((inv) => inv.invoiceType === 'DELIVERY_CHALLAN'),
+    [data.invoices]
+  );
+
+  const openChallansCount = useMemo(
+    () => allDeliveryChallans.filter((c) => (c.deliveryStatus || 'Pending Dispatch') !== 'Converted to Invoice').length,
+    [allDeliveryChallans]
+  );
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return data.invoices.filter((inv) => {
+    return regularInvoices.filter((inv) => {
       if (filterStatus !== 'ALL' && inv.status !== filterStatus) return false;
       if (!q) return true;
       return (
         inv.invoiceNumber.toLowerCase().includes(q) ||
         inv.partyName.toLowerCase().includes(q) ||
-        (inv.partyGstin && inv.partyGstin.toLowerCase().includes(q))
+        (inv.partyGstin && inv.partyGstin.toLowerCase().includes(q)) ||
+        (inv.sourceChallanNumber && inv.sourceChallanNumber.toLowerCase().includes(q))
       );
     });
-  }, [data.invoices, filterStatus, search]);
+  }, [regularInvoices, filterStatus, search]);
+
+  const filteredChallans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allDeliveryChallans.filter((c) => {
+      const currentStatus = c.deliveryStatus || 'Pending Dispatch';
+      if (challanStatusFilter !== 'ALL' && currentStatus !== challanStatusFilter) return false;
+      if (!q) return true;
+      return (
+        c.invoiceNumber.toLowerCase().includes(q) ||
+        c.partyName.toLowerCase().includes(q) ||
+        (c.partyGstin && c.partyGstin.toLowerCase().includes(q)) ||
+        (c.vehicleNo && c.vehicleNo.toLowerCase().includes(q)) ||
+        (c.transporterName && c.transporterName.toLowerCase().includes(q)) ||
+        (c.driverName && c.driverName.toLowerCase().includes(q)) ||
+        (c.challanReason && c.challanReason.toLowerCase().includes(q)) ||
+        (c.convertedToInvoiceNumber && c.convertedToInvoiceNumber.toLowerCase().includes(q))
+      );
+    });
+  }, [allDeliveryChallans, challanStatusFilter, search]);
 
   const creditNotes = useMemo(
     () => (data.debitCreditNotes || []).filter((n) => n.type === 'CREDIT_NOTE'),
@@ -110,6 +183,143 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       (n.partyGstin || '').toLowerCase().includes(q)
     ));
   }, [creditNotes, search]);
+
+  // 1-Click Convert Delivery Challan to Tax Invoice handler
+  const handleConvertChallanToInvoice = (challan: SalesInvoice) => {
+    if (!perms.canCreateEditTransactions) return;
+    if ((challan.deliveryStatus || '') === 'Converted to Invoice') {
+      return;
+    }
+
+    const nextInvNumber = generateNextNumber('INV', data.invoices);
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    const newTaxInvoice: SalesInvoice = {
+      ...challan,
+      id: `inv_converted_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      invoiceNumber: nextInvNumber,
+      invoiceType: 'TAX_INVOICE',
+      date: todayIso,
+      dueDate: challan.dueDate || todayIso,
+      status: 'UNPAID',
+      amountPaid: 0,
+      sourceChallanId: challan.id,
+      sourceChallanNumber: challan.invoiceNumber,
+      deliveryNoteNo: challan.invoiceNumber,
+      deliveryNoteDate: challan.date,
+      skipStockDeduction: true,
+      // Zero out stock deduction quantity to prevent duplicate inventory deduction
+      items: (challan.items || []).map((line) => ({
+        ...line,
+        stockDeductionQty: 0,
+      })),
+      notes: (challan.notes ? challan.notes + '\n' : '') + `Tax Invoice converted from Delivery Challan #${challan.invoiceNumber}. Goods were dispatched on ${challan.date} (Vehicle: ${challan.vehicleNo || 'N/A'}).`
+    };
+
+    const updatedChallan: SalesInvoice = {
+      ...challan,
+      deliveryStatus: 'Converted to Invoice',
+      convertedToInvoiceId: newTaxInvoice.id,
+      convertedToInvoiceNumber: nextInvNumber
+    };
+
+    if (onConvertChallanToInvoice) {
+      onConvertChallanToInvoice(challan, newTaxInvoice, updatedChallan);
+    } else if (onSaveInvoice) {
+      onSaveInvoice(updatedChallan, { autoPrint: false });
+      onSaveInvoice(newTaxInvoice, { autoPrint: false });
+    } else {
+      const updatedInvoices = [
+        newTaxInvoice,
+        ...data.invoices.map((i) => (i.id === challan.id ? updatedChallan : i))
+      ];
+      saveAppData({ ...data, invoices: updatedInvoices });
+      window.dispatchEvent(new Event('sna_data_saved'));
+    }
+
+    setConvertSuccessBanner({
+      challanNo: challan.invoiceNumber,
+      invNo: nextInvNumber,
+      invId: newTaxInvoice.id
+    });
+  };
+
+  // Quick delivery status update handler
+  const handleUpdateDeliveryStatus = (challan: SalesInvoice, newStatus: DeliveryChallanStatus) => {
+    if (!perms.canCreateEditTransactions) return;
+    if (newStatus === 'Converted to Invoice') {
+      handleConvertChallanToInvoice(challan);
+      return;
+    }
+    const updatedChallan: SalesInvoice = {
+      ...challan,
+      deliveryStatus: newStatus
+    };
+    if (onSaveInvoice) {
+      onSaveInvoice(updatedChallan, { autoPrint: false });
+    } else {
+      const updatedInvoices = data.invoices.map((i) => (i.id === challan.id ? updatedChallan : i));
+      saveAppData({ ...data, invoices: updatedInvoices });
+      window.dispatchEvent(new Event('sna_data_saved'));
+    }
+  };
+
+  // Quick Transport Modal handlers
+  const openQuickEditTransport = (challan: SalesInvoice) => {
+    setQuickEditChallan(challan);
+    setQuickVehicleNo(challan.vehicleNo || '');
+    setQuickTransporterName(challan.transporterName || challan.shippedVia || '');
+    setQuickDriverName(challan.driverName || '');
+    setQuickChallanReason(challan.challanReason || 'Supply on Approval');
+    setQuickDeliveryStatus((challan.deliveryStatus as DeliveryChallanStatus) || 'Pending Dispatch');
+  };
+
+  const handleSaveQuickTransport = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickEditChallan) return;
+    if (quickDeliveryStatus === 'Converted to Invoice' && (quickEditChallan.deliveryStatus || '') !== 'Converted to Invoice') {
+      const updatedBeforeConvert: SalesInvoice = {
+        ...quickEditChallan,
+        vehicleNo: quickVehicleNo.trim().toUpperCase(),
+        transporterName: quickTransporterName.trim(),
+        driverName: quickDriverName.trim(),
+        challanReason: quickChallanReason,
+      };
+      setQuickEditChallan(null);
+      handleConvertChallanToInvoice(updatedBeforeConvert);
+      return;
+    }
+    const updated: SalesInvoice = {
+      ...quickEditChallan,
+      vehicleNo: quickVehicleNo.trim().toUpperCase(),
+      transporterName: quickTransporterName.trim(),
+      driverName: quickDriverName.trim(),
+      challanReason: quickChallanReason,
+      deliveryStatus: quickDeliveryStatus
+    };
+    if (onSaveInvoice) {
+      onSaveInvoice(updated, { autoPrint: false });
+    } else {
+      const updatedInvoices = data.invoices.map((i) => (i.id === quickEditChallan.id ? updated : i));
+      saveAppData({ ...data, invoices: updatedInvoices });
+      window.dispatchEvent(new Event('sna_data_saved'));
+    }
+    setQuickEditChallan(null);
+  };
+
+  const getStatusBadgeClass = (status?: string) => {
+    switch (status) {
+      case 'In Transit':
+        return 'bg-sky-500/15 text-sky-500 border-sky-500/30';
+      case 'Delivered':
+        return 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30';
+      case 'Converted to Invoice':
+        return 'bg-purple-500/15 text-purple-400 border-purple-500/30';
+      case 'Pending Dispatch':
+      default:
+        return 'bg-amber-500/15 text-amber-500 border-amber-500/30';
+    }
+  };
 
   const handlePaySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,6 +339,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       setSelectedIds([]);
     } else {
       setSelectedIds(filtered.map(i => i.id));
+    }
+  };
+
+  const handleToggleSelectAllChallans = () => {
+    if (selectedIds.length === filteredChallans.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredChallans.map(i => i.id));
     }
   };
 
@@ -189,6 +407,22 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
           {perms.canCreateEditTransactions && (
             <button
+              onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
+              className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/25 transition transform active:scale-95 whitespace-nowrap cursor-pointer"
+              title={isHindi ? 'नया डिलीवरी चालान बनाएँ (रूल 55)' : 'Issue Delivery Challan (Rule 55)'}
+            >
+              <Truck className="w-4 h-4" />
+              <span>{isHindi ? '+ डिलीवरी चालान' : '+ Delivery Challan'}</span>
+              {openChallansCount > 0 && (
+                <span className="bg-amber-950/80 text-amber-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full font-bold ml-1">
+                  {openChallansCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {perms.canCreateEditTransactions && (
+            <button
               onClick={onOpenCreateModal}
               className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 whitespace-nowrap"
             >
@@ -204,7 +438,10 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto flex-nowrap">
           <button
             type="button"
-            onClick={() => setActiveSubTab('INVOICES')}
+            onClick={() => {
+              setActiveSubTab('INVOICES');
+              setSelectedIds([]);
+            }}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeSubTab === 'INVOICES'
                 ? 'bg-indigo-600 text-white hv-keep-white shadow'
@@ -212,12 +449,38 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'सेल इनवॉइस' : 'Sales Invoices'} ({data.invoices.length})</span>
+            <span>{isHindi ? 'सेल इनवॉइस' : 'Sales Invoices'} ({regularInvoices.length})</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSubTab('CREDIT_NOTES')}
+            onClick={() => {
+              setActiveSubTab('DELIVERY_CHALLANS');
+              setSelectedIds([]);
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSubTab === 'DELIVERY_CHALLANS'
+                ? 'bg-amber-600 text-white hv-keep-white shadow'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'डिलीवरी चालान' : 'Delivery Challans'}</span>
+            {openChallansCount > 0 ? (
+              <span className="bg-amber-950/70 text-amber-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full font-bold ml-1">
+                {openChallansCount} open
+              </span>
+            ) : (
+              <span className="text-[10px] opacity-75">({allDeliveryChallans.length})</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSubTab('CREDIT_NOTES');
+              setSelectedIds([]);
+            }}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeSubTab === 'CREDIT_NOTES'
                 ? 'bg-emerald-600 text-white hv-keep-white shadow'
@@ -238,7 +501,9 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 activeSubTab === 'INVOICES'
-                  ? (isHindi ? 'इनवॉइस नंबर या ग्राहक खोजें...' : 'Search Invoice # or Customer...')
+                  ? (isHindi ? 'इनवॉइस नंबर, ग्राहक या चालान खोजें...' : 'Search Invoice #, Customer, Challan...')
+                  : activeSubTab === 'DELIVERY_CHALLANS'
+                  ? (isHindi ? 'चालान #, वाहन नंबर, ट्रांसपोर्टर या ग्राहक खोजें...' : 'Search Challan #, Vehicle No., Transporter, Party...')
                   : (isHindi ? 'क्रेडिट नोट #, इनवॉइस # या ग्राहक खोजें...' : 'Search Credit Note #, Invoice #, Party...')
               }
               className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-1.5 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
@@ -263,16 +528,95 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
               ))}
             </div>
           )}
+
+          {activeSubTab === 'DELIVERY_CHALLANS' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap">
+              <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+              {['ALL', 'Pending Dispatch', 'In Transit', 'Delivered', 'Converted to Invoice'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setChallanStatusFilter(st)}
+                  className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold transition shrink-0 whitespace-nowrap ${
+                    challanStatusFilter === st
+                      ? 'bg-amber-600 text-white hv-keep-white shadow'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
+                  }`}
+                >
+                  {st === 'Pending Dispatch' ? (isHindi ? 'लंबित' : 'Pending') :
+                   st === 'In Transit' ? (isHindi ? 'रास्ते में' : 'In Transit') :
+                   st === 'Delivered' ? (isHindi ? 'पहुंचा' : 'Delivered') :
+                   st === 'Converted to Invoice' ? (isHindi ? 'कन्वर्टेड' : 'Converted') :
+                   st}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
+      {/* 1-Click Conversion Success Banner */}
+      {convertSuccessBanner && (
+        <div className="shrink-0 bg-emerald-500/15 border border-emerald-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md animate-fadeIn">
+          <div className="flex items-center gap-2.5 text-xs">
+            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+            <div>
+              <span className="font-bold text-[var(--text-primary)]">
+                {isHindi
+                  ? `डिलीवरी चालान ${convertSuccessBanner.challanNo} सफलतापूर्वक टैक्स इनवॉइस ${convertSuccessBanner.invNo} में बदल दिया गया!`
+                  : `Delivery Challan ${convertSuccessBanner.challanNo} converted to Tax Invoice ${convertSuccessBanner.invNo}!`}
+              </span>
+              <span className="block text-[11px] text-emerald-500 font-semibold">
+                {isHindi
+                  ? 'स्टॉक दोबारा नहीं घटाया गया (Duplicate stock deduction prevented).'
+                  : 'Stock deduction skipped on invoice to prevent duplicate inventory deduction.'}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const convertedInv = data.invoices.find((i) => i.id === convertSuccessBanner.invId);
+                if (convertedInv) onPrintInvoice(convertedInv);
+              }}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'नया इनवॉइस प्रिंट करें' : 'Print Tax Invoice'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSubTab('INVOICES');
+                setSearch(convertSuccessBanner.invNo);
+                setConvertSuccessBanner(null);
+              }}
+              className="px-3 py-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-primary)] rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'इनवॉइस देखें' : 'View Invoice'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConvertSuccessBanner(null)}
+              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Floating / Sticky Batch Action Bar when items selected */}
-      {activeSubTab === 'INVOICES' && selectedIds.length > 0 && (
+      {(activeSubTab === 'INVOICES' || activeSubTab === 'DELIVERY_CHALLANS') && selectedIds.length > 0 && (
         <div className="shrink-0 hv-pill-amber p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 shadow-xl animate-fadeIn">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
             <span className="font-bold text-[var(--text-primary)] text-sm">
-              {isHindi ? `${selectedIds.length} इनवॉइस चयनित हैं` : `${selectedIds.length} invoice(s) selected`}
+              {isHindi
+                ? `${selectedIds.length} ${activeSubTab === 'DELIVERY_CHALLANS' ? 'चालान' : 'इनवॉइस'} चयनित हैं`
+                : `${selectedIds.length} ${activeSubTab === 'DELIVERY_CHALLANS' ? 'challan(s)' : 'invoice(s)'} selected`}
             </span>
           </div>
 
@@ -380,6 +724,15 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                                 title="Auto-generated from scheduled recurring template"
                               >
                                 Auto
+                              </span>
+                            )}
+                            {inv.sourceChallanNumber && (
+                              <span 
+                                className="inline-flex items-center gap-1 bg-amber-500/15 text-amber-500 border border-amber-500/30 px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                                title={`Converted from Delivery Challan ${inv.sourceChallanNumber}`}
+                              >
+                                <Truck className="w-2.5 h-2.5" />
+                                <span>DC: {inv.sourceChallanNumber}</span>
                               </span>
                             )}
                           </div>
@@ -631,6 +984,350 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       </div>
       )}
 
+      {/* Delivery Challans Table & Tracking View */}
+      {activeSubTab === 'DELIVERY_CHALLANS' && (
+      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
+        <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Truck className="w-4 h-4 text-amber-500" />
+            <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider">
+              {isHindi ? 'डिलीवरी चालान ट्रैकिंग एवं इनवॉइस रूपांतरण (Rule 55)' : 'Delivery Challans Tracking & 1-Click Invoice Conversion'}
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-semibold text-amber-500">
+              {openChallansCount} {isHindi ? 'लंबित / कन्वर्ट होना बाकी' : 'Open / Unconverted'}
+            </span>
+            <span className="text-[var(--text-muted)]">•</span>
+            <span className="font-semibold text-[var(--text-muted)]">
+              {filteredChallans.length} {isHindi ? 'कुल दिख रहे हैं' : 'Showing'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-auto">
+          <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
+            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+              <tr>
+                <th className="p-3 w-10 text-center">
+                  <input
+                    type="checkbox"
+                    checked={filteredChallans.length > 0 && selectedIds.length === filteredChallans.length}
+                    onChange={handleToggleSelectAllChallans}
+                    className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
+                    title={isHindi ? 'सभी चुनें' : 'Select All'}
+                  />
+                </th>
+                <th className="p-3">Challan # & Date</th>
+                <th className="p-3">Customer Party</th>
+                <th className="p-3">{isHindi ? 'चालान कारण' : 'Challan Reason'}</th>
+                <th className="p-3">{isHindi ? 'वाहन एवं ड्राइवर/ट्रांसपोर्टर' : 'Vehicle & Transporter'}</th>
+                <th className="p-3 text-right">{isHindi ? 'आइटम / राशि' : 'Items / Value'}</th>
+                <th className="p-3 text-center">{isHindi ? 'डिलीवरी स्थिति' : 'Delivery Status'}</th>
+                <th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-primary)]">
+              {filteredChallans.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-[var(--text-muted)]">
+                    <Truck className="w-9 h-9 mx-auto mb-2 opacity-60 text-amber-500" />
+                    <p className="font-bold text-[var(--text-secondary)]">
+                      {isHindi ? 'कोई डिलीवरी चालान नहीं मिला।' : 'No Delivery Challans Found'}
+                    </p>
+                    <p className="text-xs mt-1 max-w-md mx-auto">
+                      {isHindi
+                        ? 'स्टॉक ट्रांसफर, जॉब वर्क या अप्रूवल सप्लाई के लिए "+ डिलीवरी चालान" पर क्लिक करें।'
+                        : 'Click "+ Delivery Challan" above to dispatch goods with vehicle & transporter tracking, then convert to Tax Invoice in 1 click.'}
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filteredChallans.map((challan) => {
+                  const isSelected = selectedIds.includes(challan.id);
+                  const currentStatus = (challan.deliveryStatus as DeliveryChallanStatus) || 'Pending Dispatch';
+                  const isConverted = currentStatus === 'Converted to Invoice';
+                  const totalQty = (challan.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+                  const transportDisplay = challan.driverName || challan.transporterName || challan.shippedVia || '';
+
+                  return (
+                    <tr
+                      key={challan.id}
+                      className={`hover:bg-[var(--hover-surface)] transition ${isSelected ? 'bg-amber-500/10' : ''}`}
+                    >
+                      <td className="p-3 w-10 text-center" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectInvoice(challan.id)}
+                          className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <div className="font-bold text-amber-500 font-mono">{challan.invoiceNumber}</div>
+                        <div className="text-xs text-[var(--text-muted)]">{challan.date}</div>
+                        {isConverted && challan.convertedToInvoiceNumber && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSubTab('INVOICES');
+                              setSearch(challan.convertedToInvoiceNumber || '');
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 text-[10px] font-mono font-bold text-purple-400 bg-purple-500/15 border border-purple-500/30 px-1.5 py-0.5 rounded hover:bg-purple-500/25 transition cursor-pointer"
+                            title="View Converted Tax Invoice"
+                          >
+                            <ArrowUpRight className="w-2.5 h-2.5" />
+                            <span>Inv: {challan.convertedToInvoiceNumber}</span>
+                          </button>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-[var(--text-primary)]">{challan.partyName}</div>
+                        <div className="text-xs font-mono text-[var(--text-muted)]">
+                          {challan.partyGstin || (taxProfile.gstEnabled ? 'URP' : '-')}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-primary)] text-[var(--text-secondary)]">
+                          {challan.challanReason || 'Supply on Approval'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-xs space-y-0.5">
+                            <div className="font-mono font-bold text-[var(--text-primary)]">
+                              {challan.vehicleNo ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <Truck className="w-3 h-3 text-amber-500" />
+                                  {challan.vehicleNo}
+                                </span>
+                              ) : (
+                                <span className="text-[var(--text-muted)] italic">No Vehicle #</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-secondary)]">
+                              {transportDisplay || <span className="text-[var(--text-muted)] italic">No Driver / Transporter</span>}
+                            </div>
+                          </div>
+                          {perms.canCreateEditTransactions && !isConverted && (
+                            <button
+                              type="button"
+                              onClick={() => openQuickEditTransport(challan)}
+                              className="p-1 text-[var(--text-muted)] hover:text-amber-500 rounded transition cursor-pointer"
+                              title={isHindi ? 'वाहन/ट्रांसपोर्टर अपडेट करें' : 'Quick Edit Vehicle & Transporter'}
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="font-bold font-mono tabular-nums text-[var(--text-primary)]">
+                          {formatCurrency(challan.grandTotal, currency)}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {(challan.items || []).length} items ({totalQty} qty)
+                        </div>
+                      </td>
+                      <td className="p-3 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(currentStatus)}`}>
+                            {currentStatus}
+                          </span>
+                          {perms.canCreateEditTransactions && !isConverted && (
+                            <select
+                              value={currentStatus}
+                              onChange={(e) => handleUpdateDeliveryStatus(challan, e.target.value as DeliveryChallanStatus)}
+                              className="text-[11px] hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-0.5 font-semibold cursor-pointer focus:outline-none focus:border-amber-500"
+                              title={isHindi ? 'स्थिति बदलें' : 'Quick Change Delivery Status'}
+                            >
+                              <option value="Pending Dispatch">Pending Dispatch</option>
+                              <option value="In Transit">In Transit</option>
+                              <option value="Delivered">Delivered</option>
+                              <option value="Converted to Invoice">Convert to Invoice</option>
+                            </select>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {perms.canCreateEditTransactions && !isConverted && (
+                            <button
+                              type="button"
+                              onClick={() => handleConvertChallanToInvoice(challan)}
+                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-[11px] font-bold flex items-center gap-1 shadow-sm shadow-emerald-600/20 transition active:scale-95 cursor-pointer"
+                              title={isHindi ? '1-क्लिक में GST टैक्स इनवॉइस बनाएँ (डुप्लिकेट स्टॉक नहीं कटेगा)' : '1-Click Convert to Tax Invoice (prevents duplicate stock deduction)'}
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                              <span>{isHindi ? 'Convert to Invoice' : 'Convert to Invoice'}</span>
+                            </button>
+                          )}
+                          {isConverted && challan.convertedToInvoiceId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetInv = data.invoices.find((i) => i.id === challan.convertedToInvoiceId);
+                                if (targetInv) onPrintInvoice(targetInv);
+                              }}
+                              className="px-2 py-1 bg-purple-500/15 hover:bg-purple-500/25 text-purple-400 border border-purple-500/30 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                              title="Print Linked Tax Invoice"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>{challan.convertedToInvoiceNumber || 'Billed'}</span>
+                            </button>
+                          )}
+                          {perms.canExportData && (
+                            <button
+                              onClick={() => onPrintInvoice(challan)}
+                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
+                              title={isHindi ? 'प्रिंट चालान' : 'Print Delivery Challan'}
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onEditInvoice && perms.canCreateEditTransactions && !isConverted && (
+                            <button
+                              onClick={() => onEditInvoice(challan)}
+                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
+                              title={isHindi ? 'चालान संपादित करें' : 'Edit Challan'}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {perms.canDeleteRecords && (deletingId === challan.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => {
+                                  onDeleteInvoice(challan.id);
+                                  setDeletingId(null);
+                                }}
+                                className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                              >
+                                {isHindi ? 'हटाएँ?' : 'Confirm?'}
+                              </button>
+                              <button
+                                onClick={() => setDeletingId(null)}
+                                className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => setDeletingId(challan.id)}
+                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
+                              title={isHindi ? 'हटाएँ' : 'Delete Challan'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+
+          {/* Mobile Card View for Delivery Challans */}
+          <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">
+            {filteredChallans.length === 0 ? (
+              <div className="p-8 text-center text-[var(--text-muted)] text-xs">
+                {isHindi ? 'कोई डिलीवरी चालान नहीं मिला।' : 'No delivery challans found.'}
+              </div>
+            ) : (
+              filteredChallans.map((challan) => {
+                const currentStatus = (challan.deliveryStatus as DeliveryChallanStatus) || 'Pending Dispatch';
+                const isConverted = currentStatus === 'Converted to Invoice';
+                const transportDisplay = challan.driverName || challan.transporterName || challan.shippedVia || '';
+
+                return (
+                  <div
+                    key={`mob-dc-${challan.id}`}
+                    className="p-3.5 space-y-3 rounded-2xl mb-2.5 bg-[var(--bg-elevated)] border border-[var(--border-primary)]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-sm font-mono text-amber-500">{challan.invoiceNumber}</span>
+                        <span className="text-[11px] text-[var(--text-muted)] ml-2">{challan.date}</span>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(currentStatus)}`}>
+                        {currentStatus}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-sm text-[var(--text-primary)]">{challan.partyName}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                        <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold">
+                          {challan.challanReason || 'Supply on Approval'}
+                        </span>
+                        {challan.vehicleNo && (
+                          <span className="font-mono font-bold text-amber-500">🚚 {challan.vehicleNo}</span>
+                        )}
+                        {transportDisplay && <span>• {transportDisplay}</span>}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono">
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase block">Challan Value</span>
+                        <span className="text-sm font-black text-[var(--text-primary)]">{formatCurrency(challan.grandTotal, currency)}</span>
+                      </div>
+                      {!isConverted && perms.canCreateEditTransactions && (
+                        <select
+                          value={currentStatus}
+                          onChange={(e) => handleUpdateDeliveryStatus(challan, e.target.value as DeliveryChallanStatus)}
+                          className="text-xs hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-semibold"
+                        >
+                          <option value="Pending Dispatch">Pending Dispatch</option>
+                          <option value="In Transit">In Transit</option>
+                          <option value="Delivered">Delivered</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1 flex-wrap">
+                      {!isConverted && perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => handleConvertChallanToInvoice(challan)}
+                          className="flex-1 min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-md shadow-emerald-600/20"
+                        >
+                          <ArrowRightLeft className="w-4 h-4" />
+                          <span>Convert to Invoice</span>
+                        </button>
+                      )}
+                      {perms.canExportData && (
+                        <button
+                          type="button"
+                          onClick={() => onPrintInvoice(challan)}
+                          className="min-h-[44px] px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs text-indigo-500 flex items-center justify-center gap-1.5"
+                        >
+                          <Printer className="w-4 h-4" />
+                          <span>Print</span>
+                        </button>
+                      )}
+                      {onEditInvoice && perms.canCreateEditTransactions && !isConverted && (
+                        <button
+                          type="button"
+                          onClick={() => onEditInvoice(challan)}
+                          className="min-h-[44px] min-w-[44px] px-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl text-amber-500 flex items-center justify-center"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+      )}
+
       {/* Credit Notes (Sales Return) Table */}
       {activeSubTab === 'CREDIT_NOTES' && (
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
@@ -830,6 +1527,122 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold rounded-xl"
                 >
                   {isHindi ? 'रसीद सेव करें' : 'Record Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Transport & Challan Status Edit Modal */}
+      {quickEditChallan && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-md p-5 text-[var(--text-primary)] space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Truck className="w-5 h-5 text-amber-500" />
+                <span>{isHindi ? 'वाहन एवं डिलीवरी विवरण अपडेट करें' : 'Update Dispatch & Transport Details'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickEditChallan(null)}
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Challan: <strong className="text-amber-500 font-mono">{quickEditChallan.invoiceNumber}</strong> • {quickEditChallan.partyName}
+            </p>
+
+            <form onSubmit={handleSaveQuickTransport} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'डिलीवरी स्थिति (Delivery Status)' : 'Delivery Status'}
+                </label>
+                <select
+                  value={quickDeliveryStatus}
+                  onChange={(e) => setQuickDeliveryStatus(e.target.value as DeliveryChallanStatus)}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-bold text-amber-500"
+                >
+                  <option value="Pending Dispatch">Pending Dispatch</option>
+                  <option value="In Transit">In Transit</option>
+                  <option value="Delivered">Delivered</option>
+                  <option value="Converted to Invoice">Converted to Invoice</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'चालान का कारण (Challan Reason)' : 'Challan Reason'}
+                </label>
+                <select
+                  value={quickChallanReason}
+                  onChange={(e) => setQuickChallanReason(e.target.value)}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-semibold"
+                >
+                  <option value="Supply on Approval">Supply on Approval</option>
+                  <option value="Job Work">Job Work</option>
+                  <option value="Stock Transfer">Stock Transfer</option>
+                  <option value="Liquid Gas/Goods">Liquid Gas/Goods</option>
+                  <option value="Exhibition / Demo">Exhibition / Demo</option>
+                  <option value="Others">Others</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                  {isHindi ? 'वाहन संख्या (Vehicle No.)' : 'Vehicle No.'}
+                </label>
+                <input
+                  type="text"
+                  value={quickVehicleNo}
+                  onChange={(e) => setQuickVehicleNo(e.target.value.toUpperCase())}
+                  placeholder="e.g. MP09AB1234"
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-mono uppercase"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'ट्रांसपोर्टर का नाम' : 'Transporter Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={quickTransporterName}
+                    onChange={(e) => setQuickTransporterName(e.target.value)}
+                    placeholder="e.g. VRL Logistics"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'ड्राइवर का नाम' : 'Driver Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={quickDriverName}
+                    onChange={(e) => setQuickDriverName(e.target.value)}
+                    placeholder="e.g. Ramesh Kumar"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickEditChallan(null)}
+                  className="px-4 py-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold rounded-xl"
+                >
+                  {isHindi ? 'रद्द करें' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold rounded-xl shadow-lg shadow-amber-600/25"
+                >
+                  {isHindi ? 'विवरण सेव करें' : 'Save Details'}
                 </button>
               </div>
             </form>
