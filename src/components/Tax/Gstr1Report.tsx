@@ -97,7 +97,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   const availableFys = React.useMemo(() => {
     const fySet = new Set<string>();
     data.invoices.forEach(inv => {
-      if (inv.status !== 'CANCELLED') {
+      if (inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN') {
         const { year, month } = parseInvoiceDate(inv.date);
         fySet.add(getInvoiceFy(year, month));
       }
@@ -127,7 +127,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   // Filter Active Invoices by Status and Selected Return Period
   const activeInvoices = React.useMemo(() => {
     return data.invoices.filter(inv => {
-      if (inv.status === 'CANCELLED') return false;
+      if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') return false;
 
       // If both frequency & FY are ALL, show everything
       if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
@@ -181,7 +181,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
 
   const getInvoiceCountForMonth = (mIdx: number) => {
     return data.invoices.filter(i => {
-      if (i.status === 'CANCELLED') return false;
+      if (i.status === 'CANCELLED' || i.invoiceType === 'DELIVERY_CHALLAN') return false;
       const { year, month } = parseInvoiceDate(i.date);
       if (selectedFy !== 'ALL' && getInvoiceFy(year, month) !== selectedFy) return false;
       return month === mIdx;
@@ -190,7 +190,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
 
   const getInvoiceCountForQuarter = (qKey: 'Q1' | 'Q2' | 'Q3' | 'Q4') => {
     return data.invoices.filter(i => {
-      if (i.status === 'CANCELLED') return false;
+      if (i.status === 'CANCELLED' || i.invoiceType === 'DELIVERY_CHALLAN') return false;
       const { year, month } = parseInvoiceDate(i.date);
       if (selectedFy !== 'ALL' && getInvoiceFy(year, month) !== selectedFy) return false;
       if (qKey === 'Q1') return month === 3 || month === 4 || month === 5;
@@ -485,7 +485,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
 
   // Document Summary (Table 13)
   const cancelledInvoices = React.useMemo(
-    () => data.invoices.filter(i => i.status === 'CANCELLED'),
+    () => data.invoices.filter(i => i.status === 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN'),
     [data.invoices]
   );
   const docSummaryTotal = {
@@ -867,7 +867,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
             <div className="grid grid-cols-3 gap-3 text-center font-mono">
               <div className="hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
                 <span className="text-[10px] text-[var(--text-muted)] block">Total Issued</span>
-                <strong className="text-amber-500 text-base">{data.invoices.length}</strong>
+                <strong className="text-amber-500 text-base">{activeInvoices.length + cancelledInvoices.length}</strong>
               </div>
               <div className="hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
                 <span className="text-[10px] text-[var(--text-muted)] block">Cancelled</span>

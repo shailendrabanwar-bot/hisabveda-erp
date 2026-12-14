@@ -153,7 +153,7 @@ export function computePartyTreeSummaries(data: AppData): Map<string, HierarchyC
   }
 
   for (const inv of data.invoices || []) {
-    if (!inv || inv.status === 'CANCELLED') continue;
+    if (!inv || inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     const pid = resolvePartyId(inv.partyId, inv.partyName);
     if (!pid) continue;
     const node = map.get(pid)!;

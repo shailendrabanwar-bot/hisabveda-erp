@@ -337,8 +337,8 @@ export function applySalesInvoiceSerialChanges(params: {
   const itemById = new Map<string, ItemMaster>(params.items.map((it) => [it.id, it]));
   let nextSerials = [...(params.serialNumbers || [])];
 
-  // 1. Revert any serials tied to previousInvoice back to IN_STOCK
-  if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED') {
+  // 1. Revert any serials tied to previousInvoice back to IN_STOCK (if it deducted stock)
+  if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED' && !params.previousInvoice.skipStockDeduction) {
     const prevInvId = params.previousInvoice.id;
     const prevAttachedIds = new Set<string>();
     const prevAttachedTokens = new Set<string>();
@@ -369,8 +369,8 @@ export function applySalesInvoiceSerialChanges(params: {
     });
   }
 
-  // 2. Mark serials on nextInvoice as SOLD (if not cancelled)
-  if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED') {
+  // 2. Mark serials on nextInvoice as SOLD (if not cancelled and should deduct stock)
+  if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED' && !params.nextInvoice.skipStockDeduction) {
     const inv = params.nextInvoice;
     for (const line of inv.items || []) {
       const entries: SerialImeiEntry[] = line.serialEntries || [];

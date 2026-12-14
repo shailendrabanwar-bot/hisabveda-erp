@@ -47,7 +47,8 @@ import {
   Clock,
   AlertTriangle,
   Trash2,
-  CheckCheck
+  CheckCheck,
+  Factory
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole, CustomerNotificationItem } from '../types';
 import { EditionEntitlements, TrialStatus } from '../utils/license';
@@ -74,7 +75,7 @@ export type AppTheme = 'slate' | 'navy' | 'emerald' | 'purple' | 'light';
 interface HeaderProps {
   data: AppData;
   onUpdateCurrency: (currency: Currency) => void;
-  onOpenQuickModal: (type: 'invoice' | 'journal' | 'payment' | 'receipt' | 'contra' | 'credit_note' | 'debit_note') => void;
+  onOpenQuickModal: (type: 'invoice' | 'journal' | 'payment' | 'receipt' | 'contra' | 'credit_note' | 'debit_note' | 'manufacturing_journal') => void;
   onOpenBackupModal: () => void;
   onOpenSecurityModal: () => void;
   onOpenMasterPinModal?: () => void;
@@ -195,10 +196,14 @@ export const Header: React.FC<HeaderProps> = ({
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
   const itemsEnabled = isNavTabEnabled('items', effectiveConfig);
+  const manufacturingEnabled = isNavTabEnabled('manufacturing', effectiveConfig);
   const effectiveRole = normalizeUserRole(activeUserRole || activeUser?.role || 'ADMIN');
   const rbac = permissions || getRolePermissions(effectiveRole);
   const roleMeta = ROLE_METADATA[effectiveRole];
-  const canCreateAnyQuickTx = rbac.canCreateEditTransactions || rbac.canCreateEditVouchers;
+  const canCreateAnyQuickTx =
+    rbac.canCreateEditTransactions ||
+    rbac.canCreateEditVouchers ||
+    (manufacturingEnabled && rbac.canCreateEditMasters);
   const canOpenConfig = Boolean(onOpenConfigureModal) && !rbac.isReadOnly && (rbac.canEditCompanySettings || rbac.canCreateEditTransactions || rbac.canCreateEditVouchers);
   const isDesktopApp = isElectronDesktopRuntime();
 
@@ -1462,6 +1467,22 @@ export const Header: React.FC<HeaderProps> = ({
                     </>
                   )}
 
+                  {manufacturingEnabled && rbac.canCreateEditMasters && (
+                    <button
+                      onClick={() => {
+                        onOpenQuickModal('manufacturing_journal');
+                        setShowTxMenu(false);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-[var(--hover-surface)] rounded-xl flex items-center gap-3 text-sm text-[var(--text-primary)] font-semibold transition cursor-pointer"
+                    >
+                      <Factory className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <div>
+                        <div className="font-bold">{isHindi ? '+ मैन्युफैक्चरिंग जर्नल' : '+ Manufacturing Journal'}</div>
+                        <div className="text-xs text-[var(--text-muted)] font-normal">{isHindi ? 'BOM उत्पादन एवं लागत प्रविष्टि' : 'BOM Raw-to-Finished Production'}</div>
+                      </div>
+                    </button>
+                  )}
+
                   {rbac.canCreateEditVouchers && (
                     <>
                       <button
@@ -2685,6 +2706,25 @@ export const Header: React.FC<HeaderProps> = ({
                   <div>
                     <div className="font-bold text-sm text-[var(--text-primary)]">{isHindi ? 'सेल इनवॉइस (Sales Invoice)' : 'Sales Invoice (F8)'}</div>
                     <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'नया जीएसटी टैक्स इनवॉइस बनाएँ' : 'Create Tax Invoice & e-Way Bill'}</div>
+                  </div>
+                </button>
+              )}
+
+              {manufacturingEnabled && rbac.canCreateEditMasters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenQuickModal('manufacturing_journal');
+                    setShowMobileTxSheet(false);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-left transition cursor-pointer"
+                >
+                  <div className="p-2.5 rounded-xl hv-pill-emerald border shrink-0">
+                    <Factory className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-[var(--text-primary)]">{isHindi ? '+ मैन्युफैक्चरिंग जर्नल (BOM)' : '+ Manufacturing Journal (BOM)'}</div>
+                    <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'कच्चे माल से तैयार माल उत्पादन व लागत' : 'Raw-to-Finished Production & Costing'}</div>
                   </div>
                 </button>
               )}

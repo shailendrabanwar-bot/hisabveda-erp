@@ -27,6 +27,9 @@ export interface AppConfiguration {
   itemDiscountColumn: boolean;
   hsnMandatory: boolean;
   defaultUnit: string;
+  itemCodeMode: 'AUTO' | 'MANUAL';
+  itemCodePrefix: string;
+  itemCodeNextNumber: number;
 
   // Invoicing, GST & Universal Print Configuration
   ewayBillThreshold: number;
@@ -162,6 +165,9 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   itemDiscountColumn: true,
   hsnMandatory: false,
   defaultUnit: 'PCS',
+  itemCodeMode: 'AUTO',
+  itemCodePrefix: 'ITM-',
+  itemCodeNextNumber: 1001,
 
   ewayBillThreshold: 50000,
   showBankQrCode: true,
@@ -279,6 +285,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+        enableManufacturing: false,
       };
     case 'GENERAL_RETAIL':
       return {
@@ -305,6 +312,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+        enableManufacturing: false,
       };
     case 'ELECTRONICS_MOBILE':
       return {
@@ -331,6 +339,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
+        enableManufacturing: false,
       };
     case 'GARMENTS_FOOTWEAR':
       return {
@@ -357,6 +366,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
+        enableManufacturing: false,
       };
     case 'JEWELLERY_SHOWROOM':
       return {
@@ -383,6 +393,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
+        enableManufacturing: false,
         defaultUnit: 'GMS',
       };
     case 'RESTAURANT_CAFE':
@@ -410,6 +421,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+        enableManufacturing: false,
       };
     case 'SCHOOL_COACHING':
       return {
@@ -437,6 +449,7 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         enableWhatsAppInvoice: true,
         maintainBatches: false,
+        enableManufacturing: false,
       };
     case 'WHOLESALE_DISTRIBUTOR':
       return {
@@ -463,12 +476,13 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+        enableManufacturing: false,
       };
     case 'MANUFACTURING_PRODUCTION':
       return {
         ...base,
         accountingWithoutInventory: false,
-        enableBatchExpiry: true,
+        enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
         enableJewelleryFields: false,
@@ -488,7 +502,7 @@ export function applyIndustryPreset(
         enablePayrollAttendance: true,
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
-        maintainBatches: true,
+        maintainBatches: false,
         enableManufacturing: true,
       };
     case 'SERVICE_AGENCY':
@@ -516,6 +530,7 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
+        enableManufacturing: false,
       };
     case 'CUSTOM':
     default:
@@ -544,11 +559,57 @@ export function loadAppConfig(): AppConfiguration {
     } else {
       merged.negativeStockWarning = merged.negativeStockMode !== 'ALLOW';
     }
+    merged.itemCodeMode = parsed.itemCodeMode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+    merged.itemCodePrefix =
+      typeof parsed.itemCodePrefix === 'string' ? parsed.itemCodePrefix : DEFAULT_APP_CONFIG.itemCodePrefix;
+    merged.itemCodeNextNumber =
+      Number.isFinite(Number(parsed.itemCodeNextNumber)) && Number(parsed.itemCodeNextNumber) >= 1
+        ? Math.floor(Number(parsed.itemCodeNextNumber))
+        : DEFAULT_APP_CONFIG.itemCodeNextNumber;
     return merged;
   } catch (e) {
     console.error('Failed to parse app config:', e);
     return DEFAULT_APP_CONFIG;
   }
+}
+
+export function generateNextItemCode(
+  items: Array<{ code?: string }>,
+  prefix: string = DEFAULT_APP_CONFIG.itemCodePrefix,
+  startNumber: number = DEFAULT_APP_CONFIG.itemCodeNextNumber
+): string {
+  const cleanPrefix = typeof prefix === 'string' ? prefix : 'ITM-';
+  const baseStart = Number.isFinite(Number(startNumber)) && Number(startNumber) >= 1
+    ? Math.floor(Number(startNumber))
+    : 1001;
+  const escapedPrefix = cleanPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escapedPrefix}(\\d+)$`, 'i');
+  const existingCodes = new Set(
+    (items || [])
+      .map((it) => String(it?.code || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  let maxNum = baseStart - 1;
+  for (const it of items || []) {
+    const raw = String(it?.code || '').trim();
+    const match = raw.match(pattern);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  let candidateNum = Math.max(baseStart, maxNum + 1);
+  const minWidth = Math.max(3, String(baseStart).length);
+  let candidate = `${cleanPrefix}${String(candidateNum).padStart(minWidth, '0')}`;
+  while (existingCodes.has(candidate.toUpperCase())) {
+    candidateNum += 1;
+    candidate = `${cleanPrefix}${String(candidateNum).padStart(minWidth, '0')}`;
+  }
+  return candidate;
 }
 
 export function saveAppConfig(config: AppConfiguration): void {
@@ -560,6 +621,12 @@ export function saveAppConfig(config: AppConfiguration): void {
       ...config,
       negativeStockMode: normalizedMode,
       negativeStockWarning: normalizedMode !== 'ALLOW',
+      itemCodeMode: config.itemCodeMode === 'MANUAL' ? 'MANUAL' : 'AUTO',
+      itemCodePrefix: typeof config.itemCodePrefix === 'string' ? config.itemCodePrefix : 'ITM-',
+      itemCodeNextNumber:
+        Number.isFinite(Number(config.itemCodeNextNumber)) && Number(config.itemCodeNextNumber) >= 1
+          ? Math.floor(Number(config.itemCodeNextNumber))
+          : 1001,
     };
     localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(normalized));
     if (window.hisabvedaDesktop?.saveSettings) {
@@ -608,13 +675,15 @@ export function resolveWindowsInstallerUrl(rawUrl?: string): string {
  */
 export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean {
   if (config.accountingWithoutInventory) {
-    if (tab === 'items' || tab === 'pos') return false;
+    if (tab === 'items' || tab === 'pos' || tab === 'manufacturing') return false;
   }
   switch (tab) {
     case 'pos':
       return Boolean(config.enableBarcodePos);
     case 'restaurant-pos':
       return Boolean(config.enableRestaurantKotPos || config.enableHotelRoomBooking);
+    case 'manufacturing':
+      return Boolean(config.enableManufacturing);
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

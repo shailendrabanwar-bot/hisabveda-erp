@@ -1,16 +1,29 @@
 import React from 'react';
 import { InventoryModule } from '../Inventory/InventoryModule';
-import { AppData, Godown, ItemBatch, ItemMaster, StockTransfer, UserRole } from '../../types';
+import {
+  AppData,
+  Godown,
+  ItemBatch,
+  ItemMaster,
+  ProductionBatchExecutionPayload,
+  StockTransfer,
+  UserRole,
+} from '../../types';
+import { AppConfiguration } from '../../utils/appConfig';
 import { RolePermissions } from '../../utils/rbac';
 
 export interface ItemMasterListProps {
   data: AppData;
   isHindi: boolean;
+  appConfig?: AppConfiguration;
+  initialSubTab?: 'items' | 'godowns' | 'batches' | 'serials' | 'expiry_alerts' | 'adjustments' | 'valuation' | 'transfers' | 'variant_matrix' | 'production_bom';
+  openManufacturingJournalSignal?: number;
   onAddItem: (item: ItemMaster) => void;
   onUpdateItem?: (item: ItemMaster) => void;
   onDeleteItem: (id: string) => void;
   onStockAdjustment?: (itemId: string, newQuantity: number, reason: string, notes?: string, godownId?: string) => void;
   onBatchStockAdjustment?: (adjustments: Array<{ itemId: string; newQuantity: number; reason: string; notes?: string; godownId?: string }>) => void;
+  onExecuteProductionBatch?: (payload: ProductionBatchExecutionPayload) => void;
   onSaveGodowns?: (godowns: Godown[]) => void;
   onSaveBatch?: (batch: ItemBatch) => void;
   onDeleteBatch?: (batchId: string) => void;

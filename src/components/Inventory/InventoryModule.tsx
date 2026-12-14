@@ -50,13 +50,13 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
-import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType, BomRecipe, BomMaterialLine, ProductionBatchRecord } from '../../types';
+import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType, BomRecipe, BomMaterialLine, ProductionBatchRecord, ProductionBatchExecutionPayload } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/companyProfile';
 import { printStockLedger, printInventoryValuationReport, printDomElement } from '../../utils/printReport';
 import { exportItemsCSV, exportInventoryValuationCSV } from '../../utils/exportHelpers';
-import { STANDARD_UNITS, getCustomUnits, saveCustomUnit } from '../../data/hsnDirectory';
+import { STANDARD_UNITS, getCustomUnits, saveCustomUnit, searchHsnDirectory, HsnItem } from '../../data/hsnDirectory';
 import { 
   calculateInventoryValuationReport, 
   getItemStockMovements, 
@@ -95,7 +95,7 @@ import {
 import { BarcodeSvg, BarcodePrintModal, BarcodeLabelTarget } from '../Common/BarcodeSvg';
 import { findStockSmartMergeClusters, executeStockSmartMerge } from '../../utils/stockDeduplicator';
 import { StockSmartMergeModal } from './StockSmartMergeModal';
-import { loadAppConfig } from '../../utils/appConfig';
+import { AppConfiguration, generateNextItemCode, loadAppConfig } from '../../utils/appConfig';
 import {
   JEWELLERY_METAL_TYPES,
   JEWELLERY_PURITY_PRESETS,
@@ -192,11 +192,15 @@ const DEFAULT_SAMPLE_BATCHES: ProductionBatchRecord[] = [
 interface InventoryModuleProps {
   data: AppData;
   isHindi: boolean;
+  appConfig?: AppConfiguration;
+  initialSubTab?: 'items' | 'godowns' | 'batches' | 'serials' | 'expiry_alerts' | 'adjustments' | 'valuation' | 'transfers' | 'variant_matrix' | 'production_bom';
+  openManufacturingJournalSignal?: number;
   onAddItem: (item: ItemMaster) => void;
   onUpdateItem?: (item: ItemMaster) => void;
   onDeleteItem: (id: string) => void;
   onStockAdjustment?: (itemId: string, newQuantity: number, reason: string, notes?: string, godownId?: string) => void;
   onBatchStockAdjustment?: (adjustments: Array<{ itemId: string; newQuantity: number; reason: string; notes?: string; godownId?: string }>) => void;
+  onExecuteProductionBatch?: (payload: ProductionBatchExecutionPayload) => void;
   onSaveGodowns?: (godowns: Godown[]) => void;
   onSaveBatch?: (batch: ItemBatch) => void;
   onDeleteBatch?: (batchId: string) => void;
@@ -214,11 +218,15 @@ interface InventoryModuleProps {
 export const InventoryModule: React.FC<InventoryModuleProps> = ({
   data,
   isHindi,
+  appConfig: appConfigProp,
+  initialSubTab,
+  openManufacturingJournalSignal = 0,
   onAddItem,
   onUpdateItem,
   onDeleteItem,
   onStockAdjustment,
   onBatchStockAdjustment,
+  onExecuteProductionBatch,
   onSaveGodowns,
   onSaveBatch,
   onDeleteBatch,
@@ -237,24 +245,28 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const currencySymbol = getCurrencySymbol(currency);
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const showCessCol = taxProfile.isRegularGst && taxProfile.cessEnabled;
-  const appConfig = useMemo(() => loadAppConfig(), []);
-  const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
-  const showMedicalFields = isMedicalMode || Boolean(appConfig.enableBatchExpiry) || Boolean(taxProfile.batchGodownEnabled);
-  const showSerialImeiFields = appConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(appConfig.enableSerialImei);
-  const showVariantFields = appConfig.industryPreset === 'GARMENTS_FOOTWEAR' || Boolean(appConfig.enableSizeColorVariants);
+  const [localAppConfig, setLocalAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
+  useEffect(() => {
+    const handleCfgSync = () => setLocalAppConfig(loadAppConfig());
+    window.addEventListener('sna_config_updated', handleCfgSync);
+    return () => window.removeEventListener('sna_config_updated', handleCfgSync);
+  }, []);
+  const appConfig = appConfigProp || localAppConfig;
+
+  const showMedicalFields = Boolean(appConfig.enableBatchExpiry);
+  const isMedicalMode =
+    showMedicalFields &&
+    (appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields));
+  const showSerialImeiFields = Boolean(appConfig.enableSerialImei);
+  const showVariantFields = Boolean(appConfig.enableSizeColorVariants);
   const showHospitalityFields =
     appConfig.industryPreset === 'RESTAURANT_CAFE' ||
     Boolean(appConfig.enableRestaurantKotPos) ||
     Boolean(appConfig.enableHotelRoomBooking) ||
     data.company.businessType === 'RESTAURANT';
-  const showJewelleryFields =
-    appConfig.industryPreset === 'JEWELLERY_SHOWROOM' ||
-    Boolean(appConfig.enableJewelleryFields);
-  const hasAnyVariantItems = useMemo(
-    () => (data.items || []).some((it) => Boolean(it.variantSize || it.variantColor || it.articleStyleNo || it.fabricMaterial)),
-    [data.items]
-  );
-  const variantFeaturesActive = showVariantFields || hasAnyVariantItems;
+  const showJewelleryFields = Boolean(appConfig.enableJewelleryFields);
+  const showManufacturingFields = Boolean(appConfig.enableManufacturing);
+  const variantFeaturesActive = showVariantFields;
 
   const godowns = useMemo(() => ensureGodowns(data.godowns), [data.godowns]);
   const batches = useMemo(() => data.itemBatches || [], [data.itemBatches]);
@@ -320,8 +332,40 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   );
 
   // Active Sub-tab in Inventory Module
-  const [activeSubTab, setActiveSubTab] = useState<'items' | 'batches' | 'expiry_alerts' | 'serials' | 'variant_matrix' | 'production_bom' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments'>('items');
+  type InventorySubTab = 'items' | 'batches' | 'expiry_alerts' | 'serials' | 'variant_matrix' | 'production_bom' | 'godowns' | 'reorder' | 'valuation' | 'movements' | 'adjustments';
+  const normalizeInitialSubTab = (): InventorySubTab => {
+    if (initialSubTab === 'production_bom' && showManufacturingFields) return 'production_bom';
+    if (initialSubTab === 'batches' && showMedicalFields) return 'batches';
+    if (initialSubTab === 'expiry_alerts' && showMedicalFields) return 'expiry_alerts';
+    if (initialSubTab === 'serials' && showSerialImeiFields) return 'serials';
+    if (initialSubTab === 'variant_matrix' && variantFeaturesActive) return 'variant_matrix';
+    if (initialSubTab && initialSubTab !== 'transfers' && initialSubTab !== 'production_bom' && initialSubTab !== 'batches' && initialSubTab !== 'expiry_alerts' && initialSubTab !== 'serials' && initialSubTab !== 'variant_matrix') {
+      return initialSubTab;
+    }
+    return 'items';
+  };
+  const [activeSubTab, setActiveSubTab] = useState<InventorySubTab>(normalizeInitialSubTab);
   const [expiryAlertWindow, setExpiryAlertWindow] = useState<'ALL_ALERTS' | 'EXPIRED' | '30' | '60' | '90'>('ALL_ALERTS');
+
+  useEffect(() => {
+    if (initialSubTab === 'production_bom' && showManufacturingFields) {
+      setActiveSubTab('production_bom');
+    } else if (!initialSubTab && activeSubTab === 'production_bom') {
+      setActiveSubTab('items');
+    }
+  }, [initialSubTab, showManufacturingFields]);
+
+  useEffect(() => {
+    if (
+      (activeSubTab === 'batches' && !showMedicalFields) ||
+      (activeSubTab === 'expiry_alerts' && !showMedicalFields) ||
+      (activeSubTab === 'serials' && !showSerialImeiFields) ||
+      (activeSubTab === 'variant_matrix' && !variantFeaturesActive) ||
+      (activeSubTab === 'production_bom' && !showManufacturingFields)
+    ) {
+      setActiveSubTab('items');
+    }
+  }, [activeSubTab, showMedicalFields, showSerialImeiFields, variantFeaturesActive, showManufacturingFields]);
 
   // Search & Filter States
   const [search, setSearch] = useState(initialSearchQuery);
@@ -461,6 +505,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [viewingBatchRecord, setViewingBatchRecord] = useState<ProductionBatchRecord | null>(null);
   const [deleteConfirmRecipe, setDeleteConfirmRecipe] = useState<BomRecipe | null>(null);
 
+  useEffect(() => {
+    if (Array.isArray(data.bomRecipes)) {
+      setBomRecipes(data.bomRecipes);
+    }
+  }, [data.bomRecipes]);
+
+  useEffect(() => {
+    if (Array.isArray(data.productionBatches)) {
+      setProductionBatches(data.productionBatches);
+    }
+  }, [data.productionBatches]);
+
   // Form states for Create/Edit BOM
   const [bomFormName, setBomFormName] = useState('');
   const [bomFormFinishedItemId, setBomFormFinishedItemId] = useState('');
@@ -468,19 +524,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [bomFormUnit, setBomFormUnit] = useState('PCS');
   const [bomFormLines, setBomFormLines] = useState<BomMaterialLine[]>([]);
   const [bomFormLaborCost, setBomFormLaborCost] = useState<number>(0);
+  const [bomFormElectricityCost, setBomFormElectricityCost] = useState<number>(0);
+  const [bomFormPackagingCost, setBomFormPackagingCost] = useState<number>(0);
   const [bomFormOverheadCost, setBomFormOverheadCost] = useState<number>(0);
   const [bomFormNotes, setBomFormNotes] = useState('');
   const [bomFormError, setBomFormError] = useState<string | null>(null);
 
-  // Form states for Running Production Batch
+  // Form states for Running Production Batch (Manufacturing Journal)
   const [runBatchNo, setRunBatchNo] = useState('');
   const [runBatchDate, setRunBatchDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [runBatchOutputQty, setRunBatchOutputQty] = useState<number>(50);
   const [runBatchSourceGodownId, setRunBatchSourceGodownId] = useState('');
   const [runBatchTargetGodownId, setRunBatchTargetGodownId] = useState('');
-  const [runBatchLaborPerUnit, setRunBatchLaborPerUnit] = useState<number>(0);
-  const [runBatchOverheadPerUnit, setRunBatchOverheadPerUnit] = useState<number>(0);
+  const [runBatchLabourCostTotal, setRunBatchLabourCostTotal] = useState<number>(0);
+  const [runBatchElectricityCostTotal, setRunBatchElectricityCostTotal] = useState<number>(0);
+  const [runBatchPackagingCostTotal, setRunBatchPackagingCostTotal] = useState<number>(0);
+  const [runBatchOtherOverheadTotal, setRunBatchOtherOverheadTotal] = useState<number>(0);
   const [runBatchNotes, setRunBatchNotes] = useState('');
+  const lastMfgSignalRef = React.useRef<number>(openManufacturingJournalSignal);
 
   // Keyboard shortcuts: Alt+1..7 sub-tabs, F2 opens Stock Adjustment, Escape closes active inventory modal
   useEffect(() => {
@@ -544,7 +605,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     }
   };
 
-  const handleOpenCreateBomModal = (recipe?: BomRecipe) => {
+  const handleOpenCreateBomModal = (recipe?: BomRecipe, prefillFinishedItem?: ItemMaster) => {
     if (recipe) {
       setEditingBomRecipe(recipe);
       setBomFormName(recipe.name);
@@ -553,33 +614,40 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       setBomFormUnit(recipe.unit || 'PCS');
       setBomFormLines(recipe.materials ? [...recipe.materials] : []);
       setBomFormLaborCost(recipe.laborCostPerUnit || 0);
+      setBomFormElectricityCost(recipe.electricityCostPerUnit || 0);
+      setBomFormPackagingCost(recipe.packagingCostPerUnit || 0);
       setBomFormOverheadCost(recipe.overheadCostPerUnit || 0);
       setBomFormNotes(recipe.notes || '');
     } else {
       setEditingBomRecipe(null);
-      setBomFormName('');
-      const defaultItem = data.items[0];
-      setBomFormFinishedItemId(defaultItem ? defaultItem.id : '');
-      setBomFormOutputQty(50);
-      setBomFormUnit(defaultItem?.unit || 'PCS');
-      const rawCandidates = data.items.filter((i) => i.id !== defaultItem?.id);
-      const firstRaw = rawCandidates[0] || defaultItem;
+      const targetFinished =
+        prefillFinishedItem ||
+        data.items.find((i) => i.category === 'Finished Goods') ||
+        data.items[0];
+      setBomFormName(targetFinished ? `${targetFinished.name} BOM` : '');
+      setBomFormFinishedItemId(targetFinished ? targetFinished.id : '');
+      setBomFormOutputQty(1);
+      setBomFormUnit(targetFinished?.unit || 'PCS');
+      const rawCandidates = data.items.filter((i) => i.id !== targetFinished?.id);
+      const rawPreferred = rawCandidates.find((i) => i.category === 'Raw Materials') || rawCandidates[0] || targetFinished;
       setBomFormLines(
-        firstRaw
+        rawPreferred
           ? [
               {
-                itemId: firstRaw.id,
-                itemName: firstRaw.name,
+                itemId: rawPreferred.id,
+                itemName: rawPreferred.name,
                 quantityPerUnit: 1,
-                unit: firstRaw.unit || 'PCS',
-                wastePercentage: 2,
-                unitCost: Number(firstRaw.purchaseRate || firstRaw.mrp || 0),
+                unit: rawPreferred.unit || 'PCS',
+                wastePercentage: 0,
+                unitCost: Number(rawPreferred.purchasePrice || rawPreferred.mrp || 0),
               },
             ]
           : []
       );
-      setBomFormLaborCost(20);
-      setBomFormOverheadCost(10);
+      setBomFormLaborCost(0);
+      setBomFormElectricityCost(0);
+      setBomFormPackagingCost(0);
+      setBomFormOverheadCost(0);
       setBomFormNotes('');
     }
     setBomFormError(null);
@@ -605,7 +673,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       name: bomFormName.trim(),
       finishedItemId: bomFormFinishedItemId,
       finishedItemName: finishedItem?.name || bomFormName.trim(),
-      finishedItemCode: finishedItem?.itemCode || finishedItem?.barcode,
+      finishedItemCode: finishedItem?.code || finishedItem?.barcode,
       outputQuantity: Number(bomFormOutputQty) || 1,
       unit: bomFormUnit || finishedItem?.unit || 'PCS',
       materials: bomFormLines.map((l) => ({
@@ -617,6 +685,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         unitCost: Number(l.unitCost) || 0,
       })),
       laborCostPerUnit: Number(bomFormLaborCost) || 0,
+      electricityCostPerUnit: Number(bomFormElectricityCost) || 0,
+      packagingCostPerUnit: Number(bomFormPackagingCost) || 0,
       overheadCostPerUnit: Number(bomFormOverheadCost) || 0,
       notes: bomFormNotes.trim(),
       createdAt: editingBomRecipe ? editingBomRecipe.createdAt : new Date().toISOString(),
@@ -644,25 +714,43 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setShowRunBatchModal(recipe);
     const d = new Date();
     const batchSeq = String(productionBatches.length + 1).padStart(3, '0');
+    const stdQty = Math.max(1, Number(recipe.outputQuantity) || 1);
     setRunBatchNo(`MFG-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}-${batchSeq}`);
     setRunBatchDate(d.toISOString().split('T')[0]);
-    setRunBatchOutputQty(recipe.outputQuantity || 1);
+    setRunBatchOutputQty(stdQty);
     const defGodownId = resolveDefaultGodownId(godowns);
     setRunBatchSourceGodownId(defGodownId);
     setRunBatchTargetGodownId(defGodownId);
-    setRunBatchLaborPerUnit(recipe.laborCostPerUnit || 0);
-    setRunBatchOverheadPerUnit(recipe.overheadCostPerUnit || 0);
+    setRunBatchLabourCostTotal(Math.round((Number(recipe.laborCostPerUnit) || 0) * stdQty * 100) / 100);
+    setRunBatchElectricityCostTotal(Math.round((Number(recipe.electricityCostPerUnit) || 0) * stdQty * 100) / 100);
+    setRunBatchPackagingCostTotal(Math.round((Number(recipe.packagingCostPerUnit) || 0) * stdQty * 100) / 100);
+    setRunBatchOtherOverheadTotal(Math.round((Number(recipe.overheadCostPerUnit) || 0) * stdQty * 100) / 100);
     setRunBatchNotes('');
   };
+
+  useEffect(() => {
+    if (openManufacturingJournalSignal > 0 && openManufacturingJournalSignal !== lastMfgSignalRef.current) {
+      lastMfgSignalRef.current = openManufacturingJournalSignal;
+      if (showManufacturingFields) {
+        setActiveSubTab('production_bom');
+        if (bomRecipes.length > 0) {
+          handleOpenRunBatchModal(bomRecipes[0]);
+        } else {
+          handleOpenCreateBomModal();
+        }
+      }
+    }
+  }, [openManufacturingJournalSignal, showManufacturingFields, bomRecipes]);
 
   const handleExecuteProductionBatch = () => {
     if (!showRunBatchModal) return;
     const recipe = showRunBatchModal;
     const batchNo = runBatchNo.trim() || `MFG-${Date.now()}`;
-    const outputQty = Number(runBatchOutputQty) || 1;
+    const outputQty = Math.max(0.001, Number(runBatchOutputQty) || 1);
     const scale = outputQty / (recipe.outputQuantity || 1);
 
-    const adjustments: Array<{ itemId: string; newQuantity: number; reason: string; notes?: string; godownId?: string }> = [];
+    const rawAdjustments: Array<{ itemId: string; consumedQty: number; godownId?: string }> = [];
+    const fallbackAdjustments: Array<{ itemId: string; newQuantity: number; reason: string; notes?: string; godownId?: string }> = [];
     const consumedList: Array<{ itemId: string; itemName: string; consumedQty: number; unit: string; rate: number; amount: number }> = [];
     let totalRawCost = 0;
 
@@ -670,7 +758,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       const item = data.items.find((i) => i.id === mat.itemId);
       const wastage = Number(mat.wastePercentage) || 0;
       const consumedQty = Number(((Number(mat.quantityPerUnit) || 0) * scale * (1 + wastage / 100)).toFixed(4));
-      const rate = Number(mat.unitCost) || Number(item?.purchaseRate) || 0;
+      const rate = Number(mat.unitCost) || Number(item?.purchasePrice) || 0;
       const amount = Number((consumedQty * rate).toFixed(2));
       totalRawCost += amount;
 
@@ -683,12 +771,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         amount,
       });
 
-      if (item) {
-        const currentStock = Number(item.currentStock || 0);
-        const newStock = Math.max(0, currentStock - consumedQty);
-        adjustments.push({
+      if (item && consumedQty > 0) {
+        rawAdjustments.push({
           itemId: item.id,
-          newQuantity: newStock,
+          consumedQty,
+          godownId: runBatchSourceGodownId,
+        });
+        const currentStock = Number(item.currentStock || 0);
+        fallbackAdjustments.push({
+          itemId: item.id,
+          newQuantity: Math.max(0, currentStock - consumedQty),
           reason: 'Production Consumption',
           notes: `Deducted for Batch ${batchNo} (${recipe.name})`,
           godownId: runBatchSourceGodownId,
@@ -699,7 +791,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     const finishedItem = data.items.find((i) => i.id === recipe.finishedItemId);
     if (finishedItem) {
       const curStock = Number(finishedItem.currentStock || 0);
-      adjustments.push({
+      fallbackAdjustments.push({
         itemId: finishedItem.id,
         newQuantity: curStock + outputQty,
         reason: 'Production Output',
@@ -708,13 +800,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       });
     }
 
-    if (onBatchStockAdjustment && adjustments.length > 0) {
-      onBatchStockAdjustment(adjustments);
-    } else if (onStockAdjustment && adjustments.length > 0) {
-      adjustments.forEach((adj) => onStockAdjustment(adj.itemId, adj.newQuantity, adj.reason, adj.notes, adj.godownId));
-    }
-
-    const additionalCost = Number(((runBatchLaborPerUnit + runBatchOverheadPerUnit) * outputQty).toFixed(2));
+    const labourCost = Math.max(0, Number(runBatchLabourCostTotal) || 0);
+    const electricityCost = Math.max(0, Number(runBatchElectricityCostTotal) || 0);
+    const packagingCost = Math.max(0, Number(runBatchPackagingCostTotal) || 0);
+    const otherOverheadCost = Math.max(0, Number(runBatchOtherOverheadTotal) || 0);
+    const additionalCost = Number((labourCost + electricityCost + packagingCost + otherOverheadCost).toFixed(2));
     const totalProdCost = Number((totalRawCost + additionalCost).toFixed(2));
     const unitCost = Number((totalProdCost / outputQty).toFixed(2));
 
@@ -729,8 +819,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       godownId: runBatchTargetGodownId,
       godownName: godowns.find((g) => g.id === runBatchTargetGodownId)?.name || 'Main Godown',
       date: runBatchDate,
-      rawMaterialCost: totalRawCost,
+      rawMaterialCost: Number(totalRawCost.toFixed(2)),
       additionalCost,
+      labourCost,
+      electricityCost,
+      packagingCost,
+      otherOverheadCost,
       totalProductionCost: totalProdCost,
       unitCost,
       status: 'COMPLETED',
@@ -739,7 +833,30 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     };
 
     const nextBatches = [newBatchRecord, ...productionBatches];
-    saveProductionBatches(nextBatches);
+    setProductionBatches(nextBatches);
+    try {
+      localStorage.setItem('hisabveda_production_batches_v1', JSON.stringify(nextBatches));
+    } catch {}
+
+    if (onExecuteProductionBatch) {
+      onExecuteProductionBatch({
+        batchRecord: newBatchRecord,
+        rawAdjustments,
+        finishedGoodId: recipe.finishedItemId,
+        producedQuantity: outputQty,
+        targetGodownId: runBatchTargetGodownId,
+        totalProductionCost: totalProdCost,
+        effectiveUnitCost: unitCost,
+      });
+    } else {
+      if (onBatchStockAdjustment && fallbackAdjustments.length > 0) {
+        onBatchStockAdjustment(fallbackAdjustments);
+      } else if (onStockAdjustment && fallbackAdjustments.length > 0) {
+        fallbackAdjustments.forEach((adj) => onStockAdjustment(adj.itemId, adj.newQuantity, adj.reason, adj.notes, adj.godownId));
+      }
+      saveProductionBatches(nextBatches);
+    }
+
     setShowRunBatchModal(null);
     setViewingBatchRecord(newBatchRecord);
   };
@@ -801,6 +918,31 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const opImei1InputRef = React.useRef<HTMLInputElement>(null);
 
   const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
+  const [activeHsnLookupField, setActiveHsnLookupField] = useState<'name' | 'hsn' | null>(null);
+  const [hsnAutoAppliedNotice, setHsnAutoAppliedNotice] = useState<string | null>(null);
+
+  const hsnAutocompleteSuggestions = useMemo<HsnItem[]>(() => {
+    if (activeHsnLookupField === 'name') {
+      const q = name.trim();
+      if (q.length < 2) return [];
+      return searchHsnDirectory(q).slice(0, 7);
+    }
+    if (activeHsnLookupField === 'hsn') {
+      const q = hsnSacCode.trim();
+      if (q.length < 1) return [];
+      return searchHsnDirectory(q).slice(0, 7);
+    }
+    return [];
+  }, [activeHsnLookupField, name, hsnSacCode]);
+
+  const handleApplyHsnSuggestion = (entry: HsnItem) => {
+    setHsnSacCode(entry.code);
+    if (taxProfile.gstEnabled) {
+      setTaxRate(entry.gstRate);
+    }
+    setActiveHsnLookupField(null);
+    setHsnAutoAppliedNotice(`HSN ${entry.code} • ${entry.gstRate}% GST`);
+  };
 
   // Batch Tracker States
   const [batchSearch, setBatchSearch] = useState('');
@@ -1083,14 +1225,20 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setItemFormError(null);
     setBarcodeNotice(null);
     setOpSerialError(null);
+    setActiveHsnLookupField(null);
+    setHsnAutoAppliedNotice(null);
     setEditingItem(null);
-    setCode('');
+    const defaultAutoCode =
+      (appConfig.itemCodeMode || 'AUTO') === 'AUTO'
+        ? generateNextItemCode(data.items || [], appConfig.itemCodePrefix, appConfig.itemCodeNextNumber)
+        : '';
+    setCode(defaultAutoCode);
     setBarcode('');
     setName('');
     setDescription('');
     setHsnSacCode(showJewelleryFields ? '7113' : '');
-    setUnit(showJewelleryFields ? 'GMS' : '');
-    setCategory(showJewelleryFields ? 'Jewellery & Ornaments' : '');
+    setUnit(showJewelleryFields ? 'GMS' : (appConfig.defaultUnit || ''));
+    setCategory(showJewelleryFields ? 'Jewellery & Ornaments' : (showManufacturingFields ? 'Raw Materials' : ''));
     setCustomCategoryInput('');
     setPurchasePrice(0);
     setSalesPrice(0);
@@ -1105,7 +1253,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setMaxStockLevel(0);
     setDefaultGodownId('');
     setLocation('');
-    setTrackBatchExpiry(isMedicalMode || Boolean(appConfig.enableBatchExpiry));
+    setTrackBatchExpiry(showMedicalFields && isMedicalMode);
     setSaltComposition('');
     setPackSize('');
     setPackUnitsCount(1);
@@ -1144,6 +1292,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setItemFormError(null);
     setBarcodeNotice(null);
     setOpSerialError(null);
+    setActiveHsnLookupField(null);
+    setHsnAutoAppliedNotice(null);
     setEditingItem(item);
     setCode(item.code || '');
     setBarcode(item.barcode || '');
@@ -1321,7 +1471,27 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setItemFormError(null);
     setOpSerialError(null);
 
-    const finalCode = code.trim() || editingItem?.code || `ITM-${String(data.items.length + 101).padStart(3, '0')}`;
+    const trimmedCode = code.trim();
+    if (trimmedCode) {
+      const duplicateItem = (data.items || []).find(
+        (it) =>
+          (!editingItem || it.id !== editingItem.id) &&
+          (it.code || '').trim().toLowerCase() === trimmedCode.toLowerCase()
+      );
+      if (duplicateItem) {
+        setItemFormError(
+          isHindi
+            ? `आइटम कोड "${trimmedCode}" पहले से "${duplicateItem.name}" पर उपयोग में है। कृपया नया कोड चुनें या "Auto" पर क्लिक करें।`
+            : `Item Code "${trimmedCode}" already exists on "${duplicateItem.name}". Please enter a unique code or click Auto.`
+        );
+        return;
+      }
+    }
+
+    const finalCode =
+      trimmedCode ||
+      editingItem?.code ||
+      generateNextItemCode(data.items || [], appConfig.itemCodePrefix, appConfig.itemCodeNextNumber);
     const existingBarcodeSet = new Set(
       (data.items || [])
         .filter((it) => !editingItem || it.id !== editingItem.id)
@@ -1946,7 +2116,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <span>{valuationReport.lowStockCount} {isHindi ? 'रीऑर्डर' : 'Reorder'}</span>
                   </span>
                 )}
-                {(batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
+                {showMedicalFields && (batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
                   <button
                     type="button"
                     onClick={() => setActiveSubTab('batches')}
@@ -1972,7 +2142,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
         {/* Global Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          {(showSerialImeiFields || serialRecords.length > 0) && (
+          {showSerialImeiFields && (
             <button
               type="button"
               onClick={() => {
@@ -2247,42 +2417,46 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           <span>{isHindi ? 'स्टॉक मूवमेंट लेजर (Stock Ledger)' : 'Stock Movement Ledger'}</span>
         </button>
 
-        <button
-          onClick={() => setActiveSubTab('batches')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-            activeSubTab === 'batches'
-              ? 'border-rose-500 text-rose-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          <span>{isHindi ? 'बैच एवं एक्सपायरी (FEFO)' : 'Batch & Expiry Tracker'}</span>
-          {(batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
-            <span className="bg-rose-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
-              {batchStats.expiredBatchesCount + batchStats.expiringSoonCount}
-            </span>
-          )}
-        </button>
+        {showMedicalFields && (
+          <>
+            <button
+              onClick={() => setActiveSubTab('batches')}
+              className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
+                activeSubTab === 'batches'
+                  ? 'border-rose-500 text-rose-500'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              <span>{isHindi ? 'बैच एवं एक्सपायरी (FEFO)' : 'Batch & Expiry Tracker'}</span>
+              {(batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
+                <span className="bg-rose-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
+                  {batchStats.expiredBatchesCount + batchStats.expiringSoonCount}
+                </span>
+              )}
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('expiry_alerts')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-            activeSubTab === 'expiry_alerts'
-              ? 'border-amber-500 text-amber-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4" />
-          <span>{isHindi ? 'निकट-एक्सपायरी व रिटर्न अलर्ट' : 'Near-Expiry & Return Alerts'}</span>
-          {expiryAlertCounts.totalAlerts > 0 && (
-            <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
-              {expiryAlertCounts.totalAlerts}
-            </span>
-          )}
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('expiry_alerts')}
+              className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+                activeSubTab === 'expiry_alerts'
+                  ? 'border-amber-500 text-amber-500'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4" />
+              <span>{isHindi ? 'निकट-एक्सपायरी व रिटर्न अलर्ट' : 'Near-Expiry & Return Alerts'}</span>
+              {expiryAlertCounts.totalAlerts > 0 && (
+                <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
+                  {expiryAlertCounts.totalAlerts}
+                </span>
+              )}
+            </button>
+          </>
+        )}
 
-        {(showSerialImeiFields || serialRecords.length > 0) && (
+        {showSerialImeiFields && (
           <button
             type="button"
             onClick={() => setActiveSubTab('serials')}
@@ -2318,21 +2492,23 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('production_bom')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-            activeSubTab === 'production_bom'
-              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Factory className="w-4 h-4" />
-          <span>{isHindi ? 'उत्पादन एवं बीओएम (Production & BOM)' : 'Production & BOM'}</span>
-          <span className="hv-pill-emerald border text-[10px] px-1.5 py-0.5 rounded-full">
-            {bomRecipes.length}
-          </span>
-        </button>
+        {showManufacturingFields && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('production_bom')}
+            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
+              activeSubTab === 'production_bom'
+                ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Factory className="w-4 h-4" />
+            <span>{isHindi ? 'उत्पादन एवं बीओएम (Production & BOM)' : 'Production & BOM'}</span>
+            <span className="hv-pill-emerald border text-[10px] px-1.5 py-0.5 rounded-full">
+              {bomRecipes.length}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -5377,7 +5553,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         return sum + qty * rate;
                       }, 0);
                       const directLabor = (Number(recipe.laborCostPerUnit) || 0) * (recipe.outputQuantity || 1);
-                      const directOverhead = (Number(recipe.overheadCostPerUnit) || 0) * (recipe.outputQuantity || 1);
+                      const directElectricity = (Number(recipe.electricityCostPerUnit) || 0) * (recipe.outputQuantity || 1);
+                      const directPackaging = (Number(recipe.packagingCostPerUnit) || 0) * (recipe.outputQuantity || 1);
+                      const directOverhead =
+                        directElectricity +
+                        directPackaging +
+                        (Number(recipe.overheadCostPerUnit) || 0) * (recipe.outputQuantity || 1);
                       const totalBatchCost = rawCost + directLabor + directOverhead;
                       const unitCost = totalBatchCost / (recipe.outputQuantity || 1);
 
@@ -5665,7 +5846,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               )}
               {/* Row 1: Item Name, Code & Barcode */}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <div className="md:col-span-2">
+                <div className="md:col-span-2 relative">
                   <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                     {isHindi ? 'आइटम का नाम *' : 'Item Name *'}
                   </label>
@@ -5674,24 +5855,86 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     value={name}
                     onChange={(e) => {
                       setName(e.target.value);
+                      setActiveHsnLookupField('name');
                       if (e.target.value.trim().length >= 2) setBarcodeNotice(null);
                     }}
+                    onFocus={() => setActiveHsnLookupField('name')}
+                    onBlur={() => setTimeout(() => setActiveHsnLookupField((prev) => (prev === 'name' ? null : prev)), 150)}
                     placeholder={isMedicalMode ? 'e.g. Dolo 650mg Tablet' : 'e.g. Dell Core i7 Business Laptop'}
                     className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-medium focus:border-indigo-500 focus:outline-none"
                     required
                   />
+                  {activeHsnLookupField === 'name' && hsnAutocompleteSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-40 hv-surface border border-indigo-500/40 rounded-2xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto">
+                      <div className="px-3 py-1.5 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[10px] font-bold uppercase tracking-wider text-indigo-500 flex items-center justify-between">
+                        <span>{isHindi ? 'स्मार्ट HSN / GST सुझाव' : 'Smart HSN & GST Rate Suggestions'}</span>
+                        <span>{isHindi ? 'चुनने के लिए क्लिक करें' : 'Click to auto-fill'}</span>
+                      </div>
+                      {hsnAutocompleteSuggestions.map((entry) => (
+                        <button
+                          key={`${entry.code}_${entry.name}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleApplyHsnSuggestion(entry);
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-indigo-500/10 border-b border-[var(--border-primary)] last:border-b-0 flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs text-[var(--text-primary)] truncate">
+                              {entry.name}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)] truncate">
+                              {entry.category}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                            <span className="hv-pill-indigo border px-1.5 py-0.5 rounded text-[10px] font-bold">
+                              {entry.code}
+                            </span>
+                            <span className="hv-pill-emerald border px-1.5 py-0.5 rounded text-[10px] font-bold">
+                              {entry.gstRate}%
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center justify-between">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center justify-between gap-1">
                     <span>{isHindi ? 'आइटम कोड' : 'Item Code'}</span>
-                    <span className="text-[10px] text-indigo-500 font-normal">{isHindi ? 'स्वतः' : 'Auto'}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCode(
+                          generateNextItemCode(
+                            data.items || [],
+                            appConfig.itemCodePrefix,
+                            appConfig.itemCodeNextNumber
+                          )
+                        )
+                      }
+                      className="text-[10px] text-indigo-500 hover:underline font-bold cursor-pointer"
+                      title={
+                        (appConfig.itemCodeMode || 'AUTO') === 'MANUAL'
+                          ? 'Manual mode active — click to auto-generate next SKU'
+                          : 'Click to reset to next auto-generated SKU'
+                      }
+                    >
+                      {isHindi
+                        ? 'स्वतः'
+                        : (appConfig.itemCodeMode || 'AUTO') === 'MANUAL'
+                          ? 'Manual · Auto'
+                          : 'Auto'}
+                    </button>
                   </label>
                   <input
                     type="text"
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    placeholder="ITM-101"
+                    placeholder={`${appConfig.itemCodePrefix || 'ITM-'}${appConfig.itemCodeNextNumber || 101}`}
                     className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -5789,15 +6032,32 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 focus:border-indigo-500 focus:outline-none"
                     >
                       <option value="">{isHindi ? '-- श्रेणी चुनें --' : '-- Select Category --'}</option>
-                      <option value="General Goods">General Goods</option>
-                      <option value="Electronics & IT">Electronics & IT</option>
-                      <option value="Hardware & Tools">Hardware & Tools</option>
-                      <option value="Raw Materials">Raw Materials</option>
-                      <option value="Finished Goods">Finished Goods</option>
-                      <option value="Packaging Material">Packaging Material</option>
-                      <option value="Office Supplies">Office Supplies</option>
-                      <option value="Textiles & Garments">Textiles & Garments</option>
-                      <option value="Jewellery & Ornaments">Jewellery & Ornaments</option>
+                      {showManufacturingFields ? (
+                        <>
+                          <option value="Raw Materials">Raw Materials</option>
+                          <option value="Finished Goods">Finished Goods</option>
+                          <option value="Semi-Finished / WIP">Semi-Finished / WIP</option>
+                          <option value="Packaging Material">Packaging Material</option>
+                          <option value="General Goods">General Goods</option>
+                          <option value="Electronics & IT">Electronics & IT</option>
+                          <option value="Hardware & Tools">Hardware & Tools</option>
+                          <option value="Office Supplies">Office Supplies</option>
+                          <option value="Textiles & Garments">Textiles & Garments</option>
+                          <option value="Jewellery & Ornaments">Jewellery & Ornaments</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="General Goods">General Goods</option>
+                          <option value="Electronics & IT">Electronics & IT</option>
+                          <option value="Hardware & Tools">Hardware & Tools</option>
+                          <option value="Raw Materials">Raw Materials</option>
+                          <option value="Finished Goods">Finished Goods</option>
+                          <option value="Packaging Material">Packaging Material</option>
+                          <option value="Office Supplies">Office Supplies</option>
+                          <option value="Textiles & Garments">Textiles & Garments</option>
+                          <option value="Jewellery & Ornaments">Jewellery & Ornaments</option>
+                        </>
+                      )}
                       <option value="CUSTOM">+ Add New Custom Category</option>
                     </select>
                     {category === 'CUSTOM' && (
@@ -5808,6 +6068,80 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         placeholder="Type new category..."
                         className="w-full hv-input border border-indigo-500/50 rounded-xl p-2 text-xs"
                       />
+                    )}
+                    {showManufacturingFields && category === 'Finished Goods' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingItem) {
+                            const existingBom = bomRecipes.find((r) => r.finishedItemId === editingItem.id);
+                            setShowAddEditModal(false);
+                            setActiveSubTab('production_bom');
+                            handleOpenCreateBomModal(existingBom, editingItem);
+                            return;
+                          }
+                          if (!name.trim()) {
+                            setItemFormError(
+                              isHindi
+                                ? 'BOM सेट करने से पहले कृपया तैयार उत्पाद (Item Name) दर्ज करें।'
+                                : 'Please enter Item Name before configuring its BOM.'
+                            );
+                            return;
+                          }
+                          const trimmedCode = code.trim();
+                          if (trimmedCode) {
+                            const duplicateItem = (data.items || []).find(
+                              (it) => (it.code || '').trim().toLowerCase() === trimmedCode.toLowerCase()
+                            );
+                            if (duplicateItem) {
+                              setItemFormError(
+                                `Item Code "${trimmedCode}" already exists on "${duplicateItem.name}".`
+                              );
+                              return;
+                            }
+                          }
+                          const finalCode =
+                            trimmedCode ||
+                            generateNextItemCode(data.items || [], appConfig.itemCodePrefix, appConfig.itemCodeNextNumber);
+                          const newItem: ItemMaster = {
+                            id: 'itm_' + Date.now(),
+                            code: finalCode,
+                            barcode: barcode.trim() || generateEan13Barcode(`itm::${finalCode}::${name.trim()}`),
+                            name: name.trim(),
+                            description: description.trim() || name.trim(),
+                            hsnSacCode: hsnSacCode.trim(),
+                            unit: unit || 'PCS',
+                            category: 'Finished Goods',
+                            purchasePrice: Number(purchasePrice) || 0,
+                            salesPrice: Number(salesPrice) || 0,
+                            sellingPrice: Number(salesPrice) || 0,
+                            wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
+                            mrp: Number(mrp) || undefined,
+                            taxRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
+                            gstRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
+                            cessRate: showCessCol ? (Number(cessRate) || 0) : 0,
+                            currentStock: Number(currentStock) || 0,
+                            openingStock: Number(openingStock) || 0,
+                            minStockLevel: Number(minStockLevel) || 0,
+                            minStockAlert: Number(minStockLevel) || 0,
+                            reorderQuantity: Number(reorderQuantity) || 0,
+                            maxStockLevel: Number(maxStockLevel) || 0,
+                            location: location.trim() || 'Main Godown',
+                            defaultGodownId: defaultGodownId || resolveDefaultGodownId(godowns),
+                            godownStocks: { [defaultGodownId || resolveDefaultGodownId(godowns)]: Number(currentStock) || 0 },
+                            trackBatchExpiry: false,
+                          };
+                          onAddItem(newItem);
+                          setShowAddEditModal(false);
+                          setEditingItem(null);
+                          setActiveSubTab('production_bom');
+                          handleOpenCreateBomModal(undefined, newItem);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Factory className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'बीओएम (BOM) कॉन्फ़िगर करें' : 'Configure BOM Recipe'}</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -5854,19 +6188,67 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                    {taxProfile.gstEnabled
-                      ? (isHindi ? 'HSN / SAC कोड' : 'HSN / SAC Code')
-                      : (isHindi ? 'SKU / श्रेणी कोड (वैकल्पिक)' : 'HSN / SKU Code (Optional)')}
+                <div className="relative">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1 flex items-center justify-between gap-1">
+                    <span>
+                      {taxProfile.gstEnabled
+                        ? (isHindi ? 'HSN / SAC कोड' : 'HSN / SAC Code')
+                        : (isHindi ? 'SKU / श्रेणी कोड (वैकल्पिक)' : 'HSN / SKU Code (Optional)')}
+                    </span>
+                    {hsnAutoAppliedNotice && (
+                      <span className="text-[10px] font-bold text-emerald-500 truncate">
+                        {hsnAutoAppliedNotice}
+                      </span>
+                    )}
                   </label>
                   <input
                     type="text"
                     value={hsnSacCode}
-                    onChange={(e) => setHsnSacCode(e.target.value)}
-                    placeholder="e.g. 8471"
+                    onChange={(e) => {
+                      setHsnSacCode(e.target.value);
+                      setHsnAutoAppliedNotice(null);
+                      setActiveHsnLookupField('hsn');
+                    }}
+                    onFocus={() => setActiveHsnLookupField('hsn')}
+                    onBlur={() => setTimeout(() => setActiveHsnLookupField((prev) => (prev === 'hsn' ? null : prev)), 150)}
+                    placeholder="e.g. 8471 or search"
                     className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono focus:border-indigo-500 focus:outline-none"
                   />
+                  {activeHsnLookupField === 'hsn' && hsnAutocompleteSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-40 hv-surface border border-indigo-500/40 rounded-2xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto min-w-[260px]">
+                      <div className="px-3 py-1.5 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[10px] font-bold uppercase tracking-wider text-indigo-500">
+                        {isHindi ? 'HSN / SAC और जीएसटी दर' : 'HSN / SAC Directory'}
+                      </div>
+                      {hsnAutocompleteSuggestions.map((entry) => (
+                        <button
+                          key={`${entry.code}_${entry.name}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleApplyHsnSuggestion(entry);
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-indigo-500/10 border-b border-[var(--border-primary)] last:border-b-0 flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs text-[var(--text-primary)] truncate">
+                              {entry.name}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)] truncate">
+                              {entry.category}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                            <span className="hv-pill-indigo border px-1.5 py-0.5 rounded text-[10px] font-bold">
+                              {entry.code}
+                            </span>
+                            <span className="hv-pill-emerald border px-1.5 py-0.5 rounded text-[10px] font-bold">
+                              {entry.gstRate}%
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -6036,20 +6418,22 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 pt-1 text-[var(--text-primary)] cursor-pointer font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={trackBatchExpiry}
-                    onChange={(e) => setTrackBatchExpiry(e.target.checked)}
-                    className="w-4 h-4 accent-rose-500 rounded"
-                  />
-                  <span>
-                    {isHindi ? 'बैच नंबर और एक्सपायरी डेट ट्रैक करें (FEFO)' : 'Enable Batch No. & Expiry Tracking (FEFO)'}
-                  </span>
-                </label>
+                {showMedicalFields && (
+                  <label className="flex items-center gap-2 pt-1 text-[var(--text-primary)] cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={trackBatchExpiry}
+                      onChange={(e) => setTrackBatchExpiry(e.target.checked)}
+                      className="w-4 h-4 accent-rose-500 rounded"
+                    />
+                    <span>
+                      {isHindi ? 'बैच नंबर और एक्सपायरी डेट ट्रैक करें (FEFO)' : 'Enable Batch No. & Expiry Tracking (FEFO)'}
+                    </span>
+                  </label>
+                )}
               </div>
 
-              {(showMedicalFields || trackBatchExpiry || Boolean(saltComposition) || Boolean(packSize)) && (
+              {(showMedicalFields || Boolean(editingItem && (editingItem.saltComposition || editingItem.packSize))) && (
                 <div className="p-3.5 hv-pill-cyan border rounded-2xl space-y-3">
                   <div className="font-bold flex items-center gap-1.5 text-xs">
                     <Sparkles className="w-4 h-4 shrink-0" />
@@ -6119,7 +6503,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               )}
 
-              {(showSerialImeiFields || trackSerialImei || Boolean(brand || modelVariant || warrantyMonths) || openingSerialEntries.length > 0) && (
+              {(showSerialImeiFields || Boolean(editingItem && (editingItem.trackSerialImei || editingItem.modelVariant || (editingItem.warrantyMonths || 0) > 0))) && (
                 <div className="p-3.5 hv-pill-indigo border rounded-2xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold flex items-center gap-1.5 text-xs">
@@ -6293,7 +6677,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               )}
 
-              {(showVariantFields || Boolean(articleStyleNo || variantSize || variantColor || fabricMaterial)) && (
+              {(showVariantFields || Boolean(editingItem && (editingItem.articleStyleNo || editingItem.variantSize || editingItem.variantColor || editingItem.fabricMaterial))) && (
                 <div className="p-3.5 hv-pill-amber border rounded-2xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold flex items-center gap-1.5 text-xs text-[var(--text-primary)]">
@@ -6349,7 +6733,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                    {!(showSerialImeiFields || trackSerialImei || Boolean(modelVariant || warrantyMonths) || openingSerialEntries.length > 0) && (
+                    {!(showSerialImeiFields || Boolean(editingItem && (editingItem.trackSerialImei || editingItem.modelVariant || (editingItem.warrantyMonths || 0) > 0))) && (
                       <div>
                         <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                           {isHindi ? 'ब्रांड (Brand)' : 'Brand'}
@@ -6574,7 +6958,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               )}
 
-              {(showJewelleryFields || Boolean(metalType || purity || huidNumber || grossWeightGrams > 0 || stoneWeightGrams > 0 || defaultMakingCharge > 0)) && (
+              {(showJewelleryFields || Boolean(editingItem && (editingItem.metalType || editingItem.purity || editingItem.huidNumber || (editingItem.grossWeightGrams || 0) > 0 || (editingItem.stoneWeightGrams || 0) > 0 || (editingItem.defaultMakingCharge || 0) > 0))) && (
                 <div className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-500/5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-amber-500 font-bold text-xs">
@@ -8270,7 +8654,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <option value="">{isHindi ? '-- उत्पाद चुनें --' : '-- Select Finished Item --'}</option>
                     {data.items.map((it) => (
                       <option key={it.id} value={it.id}>
-                        {it.name} {it.itemCode ? `(${it.itemCode})` : ''} - Current Stock: {it.currentStock} {it.unit}
+                        {it.name} {it.code ? `(${it.code})` : ''} - Current Stock: {it.currentStock} {it.unit}
                       </option>
                     ))}
                   </select>
@@ -8321,7 +8705,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             quantityPerUnit: 1,
                             unit: firstAvail.unit || 'PCS',
                             wastePercentage: 0,
-                            unitCost: Number(firstAvail.purchaseRate || firstAvail.mrp || 0),
+                            unitCost: Number(firstAvail.purchasePrice || firstAvail.mrp || 0),
                           },
                         ]);
                       }
@@ -8374,7 +8758,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                               itemId: nextId,
                                               itemName: it?.name || l.itemName,
                                               unit: it?.unit || l.unit,
-                                              unitCost: Number(it?.purchaseRate || it?.mrp || l.unitCost || 0),
+                                              unitCost: Number(it?.purchasePrice || it?.mrp || l.unitCost || 0),
                                             }
                                           : l
                                       )
@@ -8463,40 +8847,85 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               </div>
 
-              {/* SECTION 3: Direct Labor & Overhead Expenses */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[var(--border-primary)] pt-4">
-                <div>
-                  <label className="block font-bold text-[var(--text-primary)] mb-1">
-                    {isHindi ? 'प्रत्यक्ष मजदूरी लागत (Direct Labor / Unit) (₹)' : 'Direct Labor Cost / Unit (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={bomFormLaborCost}
-                    onChange={(e) => setBomFormLaborCost(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
-                  />
-                  <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-                    Batch Total: {formatCurrency(bomFormLaborCost * bomFormOutputQty, data.company.currency)}
-                  </span>
+              {/* SECTION 3: Direct Expenses (Labour, Electricity, Packaging, Overheads) */}
+              <div className="border-t border-[var(--border-primary)] pt-4 space-y-3">
+                <div className="font-bold text-xs text-[var(--text-primary)]">
+                  {isHindi
+                    ? 'प्रत्यक्ष विनिर्माण व्यय प्रति इकाई (Direct Manufacturing Expenses / Unit)'
+                    : 'Direct Manufacturing Expenses (Cost / Unit Produced)'}
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-bold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'मजदूरी (Labour / Unit)' : 'Labour Cost / Unit (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={bomFormLaborCost || ''}
+                      onChange={(e) => setBomFormLaborCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                    />
+                    <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                      Batch: {formatCurrency(bomFormLaborCost * bomFormOutputQty, data.company.currency)}
+                    </span>
+                  </div>
 
-                <div>
-                  <label className="block font-bold text-[var(--text-primary)] mb-1">
-                    {isHindi ? 'फैक्ट्री ओवरहेड / बिजली (Overhead / Unit) (₹)' : 'Factory Overhead / Electricity / Unit (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={bomFormOverheadCost}
-                    onChange={(e) => setBomFormOverheadCost(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
-                  />
-                  <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
-                    Batch Total: {formatCurrency(bomFormOverheadCost * bomFormOutputQty, data.company.currency)}
-                  </span>
+                  <div>
+                    <label className="block font-bold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'बिजली (Electricity / Unit)' : 'Electricity / Unit (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={bomFormElectricityCost || ''}
+                      onChange={(e) => setBomFormElectricityCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                    />
+                    <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                      Batch: {formatCurrency(bomFormElectricityCost * bomFormOutputQty, data.company.currency)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'पैकेजिंग (Packaging / Unit)' : 'Packaging / Unit (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={bomFormPackagingCost || ''}
+                      onChange={(e) => setBomFormPackagingCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                    />
+                    <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                      Batch: {formatCurrency(bomFormPackagingCost * bomFormOutputQty, data.company.currency)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'अन्य ओवरहेड (Overhead / Unit)' : 'Other Overhead / Unit (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={bomFormOverheadCost || ''}
+                      onChange={(e) => setBomFormOverheadCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold"
+                    />
+                    <span className="text-[10px] text-[var(--text-muted)] mt-1 block">
+                      Batch: {formatCurrency(bomFormOverheadCost * bomFormOutputQty, data.company.currency)}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -8507,9 +8936,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   const qty = (Number(l.quantityPerUnit) || 0) * (1 + w / 100);
                   return acc + qty * (Number(l.unitCost) || 0);
                 }, 0);
-                const totalLabor = (Number(bomFormLaborCost) || 0) * bomFormOutputQty;
-                const totalOverhead = (Number(bomFormOverheadCost) || 0) * bomFormOutputQty;
-                const grandTotal = totalRaw + totalLabor + totalOverhead;
+                const totalDirectExpenses =
+                  ((Number(bomFormLaborCost) || 0) +
+                    (Number(bomFormElectricityCost) || 0) +
+                    (Number(bomFormPackagingCost) || 0) +
+                    (Number(bomFormOverheadCost) || 0)) *
+                  bomFormOutputQty;
+                const grandTotal = totalRaw + totalDirectExpenses;
                 const costPerUnit = grandTotal / (bomFormOutputQty || 1);
 
                 return (
@@ -8520,8 +8953,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         <span className="font-mono font-bold text-[var(--text-primary)]">{formatCurrency(totalRaw, data.company.currency)}</span>
                       </div>
                       <div>
-                        <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Labor & Overhead</span>
-                        <span className="font-mono font-bold text-[var(--text-primary)]">{formatCurrency(totalLabor + totalOverhead, data.company.currency)}</span>
+                        <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Labour & Expenses</span>
+                        <span className="font-mono font-bold text-[var(--text-primary)]">{formatCurrency(totalDirectExpenses, data.company.currency)}</span>
                       </div>
                       <div>
                         <span className="text-[var(--text-muted)] block text-[10px] uppercase font-bold">Total Batch Cost</span>
@@ -8610,6 +9043,28 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </div>
 
             <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-5 text-xs">
+              {bomRecipes.length > 1 && (
+                <div>
+                  <label className="block font-bold text-[var(--text-primary)] mb-1">
+                    {isHindi ? 'बीओएम रेसिपी चुनें (Select BOM Recipe)' : 'Select BOM Recipe / Finished Product'}
+                  </label>
+                  <select
+                    value={showRunBatchModal.id}
+                    onChange={(e) => {
+                      const nextRecipe = bomRecipes.find((r) => r.id === e.target.value);
+                      if (nextRecipe) handleOpenRunBatchModal(nextRecipe);
+                    }}
+                    className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {bomRecipes.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} → {r.finishedItemName} (Std: {r.outputQuantity} {r.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-[var(--text-primary)] mb-1">
@@ -8643,9 +9098,17 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <input
                       type="number"
                       min={1}
+                      step="any"
                       value={runBatchOutputQty}
-                      onChange={(e) => setRunBatchOutputQty(Math.max(1, parseFloat(e.target.value) || 1))}
-                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-bold text-center"
+                      onChange={(e) => {
+                        const nextQty = Math.max(0.001, parseFloat(e.target.value) || 1);
+                        setRunBatchOutputQty(nextQty);
+                        setRunBatchLabourCostTotal(Math.round((Number(showRunBatchModal.laborCostPerUnit) || 0) * nextQty * 100) / 100);
+                        setRunBatchElectricityCostTotal(Math.round((Number(showRunBatchModal.electricityCostPerUnit) || 0) * nextQty * 100) / 100);
+                        setRunBatchPackagingCostTotal(Math.round((Number(showRunBatchModal.packagingCostPerUnit) || 0) * nextQty * 100) / 100);
+                        setRunBatchOtherOverheadTotal(Math.round((Number(showRunBatchModal.overheadCostPerUnit) || 0) * nextQty * 100) / 100);
+                      }}
+                      className="w-full hv-input px-3 py-2 rounded-xl border border-[var(--border-subtle)] font-bold text-center tabular-nums"
                     />
                     <span className="hv-pill-slate border px-2 py-2 rounded-xl font-bold uppercase text-[10px] shrink-0">
                       {showRunBatchModal.unit}
@@ -8720,7 +9183,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         const scale = runBatchOutputQty / (showRunBatchModal.outputQuantity || 1);
                         const waste = Number(mat.wastePercentage) || 0;
                         const reqQty = (Number(mat.quantityPerUnit) || 0) * scale * (1 + waste / 100);
-                        const rate = Number(mat.unitCost) || Number(item?.purchaseRate) || 0;
+                        const rate = Number(mat.unitCost) || Number(item?.purchasePrice) || 0;
                         const lineCost = reqQty * rate;
                         const isShortage = curStock < reqQty;
 
@@ -8734,10 +9197,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                 </span>
                               )}
                             </td>
-                            <td className="py-2 px-3 text-center font-mono font-bold text-[var(--text-primary)]">
+                            <td className="py-2 px-3 text-center font-mono font-bold tabular-nums text-[var(--text-primary)]">
                               {reqQty.toFixed(3)} {mat.unit}
                             </td>
-                            <td className="py-2 px-3 text-center font-mono text-[var(--text-secondary)]">
+                            <td className="py-2 px-3 text-center font-mono tabular-nums text-[var(--text-secondary)]">
                               {curStock} {mat.unit}
                             </td>
                             <td className="py-2 px-3 text-center">
@@ -8753,7 +9216,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                 </span>
                               )}
                             </td>
-                            <td className="py-2 px-3 text-right font-mono font-bold text-[var(--text-primary)]">
+                            <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)]">
                               {formatCurrency(lineCost, data.company.currency)}
                             </td>
                           </tr>
@@ -8764,35 +9227,136 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               </div>
 
+              {/* Additional Manufacturing Expenses (Labour, Electricity, Packaging, Other Overheads) */}
+              <div className="p-3.5 rounded-2xl border border-[var(--border-primary)] bg-[var(--bg-elevated)]/40 space-y-3">
+                <div className="font-bold text-xs text-[var(--text-primary)]">
+                  {isHindi
+                    ? 'अतिरिक्त विनिर्माण व्यय (Additional Batch Expenses — कुल ₹)'
+                    : 'Additional Manufacturing Expenses (Batch Total ₹)'}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'मजदूरी (Labour)' : 'Labour Cost (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={runBatchLabourCostTotal || ''}
+                      onChange={(e) => setRunBatchLabourCostTotal(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'बिजली (Electricity)' : 'Electricity (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={runBatchElectricityCostTotal || ''}
+                      onChange={(e) => setRunBatchElectricityCostTotal(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'पैकेजिंग (Packaging)' : 'Packaging (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={runBatchPackagingCostTotal || ''}
+                      onChange={(e) => setRunBatchPackagingCostTotal(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                      {isHindi ? 'अन्य व्यय (Other)' : 'Other Overheads (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={runBatchOtherOverheadTotal || ''}
+                      onChange={(e) => setRunBatchOtherOverheadTotal(Math.max(0, parseFloat(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full hv-input px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    {isHindi ? 'बैच नोट्स / टिप्पणी (वैकल्पिक)' : 'Batch Notes / Shift Reference (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={runBatchNotes}
+                    onChange={(e) => setRunBatchNotes(e.target.value)}
+                    placeholder={isHindi ? 'उदा. डे शिफ्ट #1 - क्वालिटी चेक पास' : 'e.g. Day shift #1 - QA inspected'}
+                    className="w-full hv-input px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-xs"
+                  />
+                </div>
+              </div>
+
               {/* Total Calculation summary */}
               {(() => {
                 const scale = runBatchOutputQty / (showRunBatchModal.outputQuantity || 1);
                 const totalRaw = showRunBatchModal.materials.reduce((acc, m) => {
+                  const item = data.items.find((it) => it.id === m.itemId);
                   const w = Number(m.wastePercentage) || 0;
                   const req = (Number(m.quantityPerUnit) || 0) * scale * (1 + w / 100);
-                  const rate = Number(m.unitCost) || 0;
+                  const rate = Number(m.unitCost) || Number(item?.purchasePrice) || 0;
                   return acc + req * rate;
                 }, 0);
-                const laborTotal = runBatchLaborPerUnit * runBatchOutputQty;
-                const overheadTotal = runBatchOverheadPerUnit * runBatchOutputQty;
-                const grandTotal = totalRaw + laborTotal + overheadTotal;
-                const unitCost = grandTotal / runBatchOutputQty;
+                const additionalTotal =
+                  (Number(runBatchLabourCostTotal) || 0) +
+                  (Number(runBatchElectricityCostTotal) || 0) +
+                  (Number(runBatchPackagingCostTotal) || 0) +
+                  (Number(runBatchOtherOverheadTotal) || 0);
+                const grandTotal = totalRaw + additionalTotal;
+                const unitCost = grandTotal / (runBatchOutputQty || 1);
 
                 return (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
-                        Estimated Batch Production Value
-                      </span>
-                      <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
-                        {formatCurrency(grandTotal, data.company.currency)}
-                      </span>
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                          Raw Material Cost
+                        </span>
+                        <span className="text-sm font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                          {formatCurrency(totalRaw, data.company.currency)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                          Additional Expenses
+                        </span>
+                        <span className="text-sm font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                          {formatCurrency(additionalTotal, data.company.currency)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
+                          Total Batch Cost
+                        </span>
+                        <span className="text-base font-mono font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {formatCurrency(grandTotal, data.company.currency)}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
-                        Cost Per Finished Unit
+                        Effective Unit Cost
                       </span>
-                      <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                      <span className="text-base font-mono font-black tabular-nums text-emerald-600 dark:text-emerald-400">
                         {formatCurrency(unitCost, data.company.currency)} / {showRunBatchModal.unit}
                       </span>
                     </div>
@@ -8956,12 +9520,37 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <span>Raw Material Cost:</span>
                     <span>{formatCurrency(viewingBatchRecord.rawMaterialCost, data.company.currency)}</span>
                   </div>
-                  {viewingBatchRecord.additionalCost > 0 && (
+                  {(viewingBatchRecord.labourCost || 0) > 0 && (
                     <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                      <span>Direct Labor & Overheads:</span>
-                      <span>{formatCurrency(viewingBatchRecord.additionalCost, data.company.currency)}</span>
+                      <span>Labour Cost:</span>
+                      <span>{formatCurrency(viewingBatchRecord.labourCost || 0, data.company.currency)}</span>
                     </div>
                   )}
+                  {(viewingBatchRecord.electricityCost || 0) > 0 && (
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Electricity Cost:</span>
+                      <span>{formatCurrency(viewingBatchRecord.electricityCost || 0, data.company.currency)}</span>
+                    </div>
+                  )}
+                  {(viewingBatchRecord.packagingCost || 0) > 0 && (
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Packaging Cost:</span>
+                      <span>{formatCurrency(viewingBatchRecord.packagingCost || 0, data.company.currency)}</span>
+                    </div>
+                  )}
+                  {(viewingBatchRecord.otherOverheadCost || 0) > 0 && (
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Other Overheads:</span>
+                      <span>{formatCurrency(viewingBatchRecord.otherOverheadCost || 0, data.company.currency)}</span>
+                    </div>
+                  )}
+                  {viewingBatchRecord.additionalCost > 0 &&
+                    !(viewingBatchRecord.labourCost || viewingBatchRecord.electricityCost || viewingBatchRecord.packagingCost || viewingBatchRecord.otherOverheadCost) && (
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                        <span>Direct Labor & Overheads:</span>
+                        <span>{formatCurrency(viewingBatchRecord.additionalCost, data.company.currency)}</span>
+                      </div>
+                    )}
                   <div className="flex justify-between font-black text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1.5">
                     <span>Total Production Cost:</span>
                     <span className="text-emerald-600 dark:text-emerald-400">

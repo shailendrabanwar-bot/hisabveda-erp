@@ -283,6 +283,18 @@ export function calculateClosingStock(data: AppData, manualOverride?: number): n
   return Math.round((Number(report.totalCostValuation) || 0) * 100) / 100;
 }
 
+/**
+ * Returns true if a sales document must NOT create accounting / GST / party ledger entries
+ * (e.g. Cancelled invoices and Inventory-only Delivery Challans).
+ */
+export function isNonAccountingInvoice(
+  inv?: { invoiceType?: string | null; status?: string | null } | null
+): boolean {
+  if (!inv) return true;
+  if (inv.status === 'CANCELLED') return true;
+  return inv.invoiceType === 'DELIVERY_CHALLAN';
+}
+
 export function calculateAccountBalances(data: AppData): Map<string, AccountBalance> {
   const map = new Map<string, AccountBalance>();
 
@@ -374,9 +386,9 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
     }
   }
 
-  // 2. Process Sales Invoices (Instant Cash/Bank + Sundry Debtors Settlement)
+  // 2. Process Sales Invoices (Instant Cash/Bank + Sundry Debtors Settlement; skip Delivery Challans & Cancelled)
   for (const inv of data.invoices) {
-    if (inv.status === 'CANCELLED') continue;
+    if (isNonAccountingInvoice(inv)) continue;
 
     const settlement = resolveSalesInvoiceSettlement(data, inv, settlementCtx);
     let invDr = 0;
@@ -2320,7 +2332,7 @@ export function getFinancialSummary(
   let totalSalesFromInvoices = 0;
   let totalReceivables = 0;
   for (const inv of data.invoices) {
-    if (inv.status !== 'CANCELLED') {
+    if (!isNonAccountingInvoice(inv)) {
       totalSalesFromInvoices += inv.grandTotal;
       totalReceivables += (inv.grandTotal - (inv.amountPaid || 0));
     }
@@ -2432,7 +2444,7 @@ export function getFinancialSummary(
   // Invoice-level tax fallback (only if no ledger output/input balances exist)
   let invOutputTax = 0;
   for (const inv of data.invoices) {
-    if (inv.status !== 'CANCELLED') {
+    if (!isNonAccountingInvoice(inv)) {
       invOutputTax += ((inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0) + (inv.cessAmount || 0));
     }
   }
@@ -2542,9 +2554,9 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
   let totalPaid = 0;
   let pendingInvoicesCount = 0;
 
-  // 1. Sales Invoices
+  // 1. Sales Invoices (Exclude Cancelled & Delivery Challans)
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (isNonAccountingInvoice(inv)) continue;
     if (inv.partyId === party.id || (inv.partyName && inv.partyName.toLowerCase() === party.name.toLowerCase())) {
       const unpaid = inv.grandTotal - (inv.amountPaid || 0);
       net += unpaid;
@@ -2656,7 +2668,7 @@ export function calculateAllPartyOutstandings(data: AppData): Map<string, PartyO
   };
 
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (isNonAccountingInvoice(inv)) continue;
     const unpaid = inv.grandTotal - (inv.amountPaid || 0);
     for (const pid of getMatchedPartyIds(inv.partyId, inv.partyName, false)) {
       const st = stateById.get(pid)!;
@@ -3003,9 +3015,9 @@ export function buildAccountOrPartyLedgerStatement(
       }
     }
 
-    // 1. Sales Invoices for Party
+    // 1. Sales Invoices for Party (Exclude Cancelled & Delivery Challans)
     for (const inv of data.invoices || []) {
-      if (inv.status === 'CANCELLED') continue;
+      if (isNonAccountingInvoice(inv)) continue;
       if (!matchesParty(inv.partyId, inv.partyName)) continue;
       const d = normDate(inv.date);
       const itemDesc = (inv.items || []).map(i => i.itemName || (i as any).description || i.itemId).join(', ').slice(0, 45);
@@ -3248,10 +3260,10 @@ export function buildAccountOrPartyLedgerStatement(
       }
     }
 
-    // 2. Sales Invoices (matches calculateAccountBalances 1:1 including Cash & Bank settlement)
+    // 2. Sales Invoices (matches calculateAccountBalances 1:1 including Cash & Bank settlement; skip Delivery Challans)
     const stmtSettlementCtx = buildSettlementLookupContext(data);
     for (const inv of data.invoices || []) {
-      if (inv.status === 'CANCELLED') continue;
+      if (isNonAccountingInvoice(inv)) continue;
       const d = normDate(inv.date);
       const salesTargetId = inv.primaryAccountId || 'acc_sales';
       const salesAccName = accountById.get(salesTargetId)?.name || 'Sales Account';
@@ -4227,7 +4239,7 @@ export function auditBooksZeroDifference(
   // Per-Sales Invoice Double-Entry Check (Cash/Bank/Debtors Dr === Sales + Tax + RoundOff Cr)
   let unbalancedSalesCount = 0;
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (isNonAccountingInvoice(inv)) continue;
     const settlement = resolveSalesInvoiceSettlement(data, inv, auditCtx);
     let dr = settlement.debtorsAmount + settlement.legs.reduce((s, l) => s + l.amount, 0);
     let cr = ((inv.subtotal || 0) - (inv.totalDiscount || 0)) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0) + (inv.cessAmount || 0);

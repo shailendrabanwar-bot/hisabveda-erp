@@ -367,9 +367,10 @@ function accumulateItemStockDeltas(
   };
 
   (invoices || []).forEach(inv => {
-    if (inv.status === 'CANCELLED') return;
+    if (inv.status === 'CANCELLED' || inv.skipStockDeduction) return;
     (inv.items || []).forEach(line => {
-      addDelta(line.itemId, line.itemName, -(Number(line.quantity) || 0));
+      const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
+      if (qty) addDelta(line.itemId, line.itemName, -qty);
     });
   });
 

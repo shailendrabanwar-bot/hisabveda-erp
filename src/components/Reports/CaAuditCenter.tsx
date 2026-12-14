@@ -120,7 +120,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
   );
 
   const packSummary = useMemo(() => {
-    const activeInv = (periodData.invoices || []).filter((i) => i.status !== 'CANCELLED');
+    const activeInv = (periodData.invoices || []).filter((i) => i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN');
     const activePur = (periodData.purchaseInvoices || []).filter((p) => p.status !== 'CANCELLED');
     const activeVch = (periodData.vouchers || []).filter(
       (v) => !(v as any).isOptional && !(v as any).isCancelled

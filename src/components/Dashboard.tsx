@@ -109,7 +109,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
 
     for (const inv of data.invoices) {
-      if (inv.status === 'CANCELLED' || !inv.date) continue;
+      if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN' || !inv.date) continue;
       const ym = inv.date.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) {
         ensureMonth(ym).sales += inv.grandTotal || 0;
@@ -176,7 +176,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   }, [data.accounts, data.invoices, data.purchaseInvoices, data.vouchers, data.company.financialYearStart]);
 
-  const recentInvoices = useMemo(() => sortByRecentDate<SalesInvoice>(data.invoices).slice(0, 5), [data.invoices]);
+  const recentInvoices = useMemo(
+    () =>
+      sortByRecentDate<SalesInvoice>(
+        (data.invoices || []).filter((inv) => inv.invoiceType !== 'DELIVERY_CHALLAN')
+      ).slice(0, 5),
+    [data.invoices]
+  );
   const recentPurchases = useMemo(() => sortByRecentDate<PurchaseInvoice>(data.purchaseInvoices || []).slice(0, 5), [data.purchaseInvoices]);
   const recentVouchers = useMemo(() => sortByRecentDate<Voucher>(data.vouchers).slice(0, 5), [data.vouchers]);
 

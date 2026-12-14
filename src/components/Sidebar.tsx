@@ -28,7 +28,8 @@ import {
   ArrowUpRight,
   PanelLeftClose,
   PanelLeftOpen,
-  MessageSquareHeart
+  MessageSquareHeart,
+  Factory
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -54,6 +55,7 @@ export type NavTab =
   | 'budgeting'
   | 'audit'
   | 'items'
+  | 'manufacturing'
   | 'parties'
   | 'utilities'
   | 'settings';
@@ -241,6 +243,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconColor: 'text-cyan-400',
       badge: lowStockCount > 0 ? (isHindi ? `${lowStockCount} कम` : `${lowStockCount} Low`) : null,
       badgeColor: 'bg-rose-500/25 text-rose-300 border-rose-500/40'
+    },
+    {
+      id: 'manufacturing',
+      label: isHindi ? 'मैन्युफैक्चरिंग व BOM' : 'Manufacturing & BOM',
+      category: 'core',
+      categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
+      categoryLabelEng: 'Core Accounting',
+      icon: Factory,
+      iconColor: 'text-emerald-400',
+      badge: 'BOM',
+      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
     },
 
     // 2. MASTERS & LEDGERS

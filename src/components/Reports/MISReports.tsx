@@ -373,6 +373,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const salesInvoices = useMemo(() => {
     return (data.invoices || [])
       .filter(inv => {
+        if (inv.invoiceType === 'DELIVERY_CHALLAN') return false;
         const inDate = isWithinPeriod(inv.date, startDate, endDate);
         const inSearch = !cleanSearch ||
           inv.invoiceNumber.toLowerCase().includes(cleanSearch) ||
@@ -544,7 +545,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
   const pendingBills = useMemo(() => {
     const salesPending = (data.invoices || [])
-      .filter(inv => inv.status !== 'CANCELLED' && (inv.grandTotal - (inv.amountPaid || 0)) > 0.01)
+      .filter(inv => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN' && (inv.grandTotal - (inv.amountPaid || 0)) > 0.01)
       .filter(inv => isWithinPeriod(inv.date, startDate, endDate))
       .filter(inv =>
         !cleanSearch ||

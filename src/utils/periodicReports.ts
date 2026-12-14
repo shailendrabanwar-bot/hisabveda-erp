@@ -261,7 +261,7 @@ export function buildPeriodicFinancialBreakdown(
 
   // 1. Sales Invoices
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     const b = ensureBucket(inv.date);
     if (!b) continue;
     const taxable = (inv.subtotal || 0) - (inv.totalDiscount || 0);

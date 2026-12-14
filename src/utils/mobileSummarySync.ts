@@ -222,7 +222,7 @@ export function buildDailySummaryPayload(
   const cutoff90dMs = nowMs - 90 * 86400000;
   const cutoff90dIso = getLocalDateKey(new Date(cutoff90dMs));
 
-  const invoices = (data.invoices || []).filter((inv) => inv.status !== 'CANCELLED');
+  const invoices = (data.invoices || []).filter((inv) => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN');
   const purchases = data.purchaseInvoices || [];
 
   const salesTotalToday = Math.round(

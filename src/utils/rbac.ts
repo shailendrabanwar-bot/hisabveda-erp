@@ -389,6 +389,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'purchases',
     'vouchers',
     'items',
+    'manufacturing',
     'parties',
     'ledger',
     'reconciliation',
@@ -410,6 +411,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'purchases',
     'vouchers',
     'items',
+    'manufacturing',
     'parties',
     'ledger',
     'reconciliation',
@@ -431,6 +433,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'purchases',
     'vouchers',
     'items',
+    'manufacturing',
     'parties',
     'ledger',
     'reconciliation',
@@ -444,13 +447,14 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'utilities',
     'settings'
   ]),
-  BILLING: new Set(['dashboard', 'pos', 'restaurant-pos', 'invoices', 'parties', 'items']),
+  BILLING: new Set(['dashboard', 'pos', 'restaurant-pos', 'invoices', 'parties', 'items', 'manufacturing']),
   AUDITOR: new Set([
     'dashboard',
     'invoices',
     'purchases',
     'vouchers',
     'items',
+    'manufacturing',
     'parties',
     'ledger',
     'reconciliation',
@@ -462,7 +466,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'budgeting',
     'audit'
   ]),
-  VIEWER: new Set(['dashboard', 'invoices', 'parties', 'items', 'statements', 'mis-reports', 'ca-audit'])
+  VIEWER: new Set(['dashboard', 'invoices', 'parties', 'items', 'manufacturing', 'statements', 'mis-reports', 'ca-audit'])
 };
 
 export function canAccessTab(

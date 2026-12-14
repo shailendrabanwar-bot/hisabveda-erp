@@ -683,13 +683,13 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     : rawTotal;
   const roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
 
-  // Negative Stock Check (skipped cleanly in Accounting-Without-Inventory mode)
-  const negativeStockWarnings = accountsOnly
+  // Negative Stock Check (skipped cleanly in Accounting-Without-Inventory mode or Challan-converted invoices)
+  const negativeStockWarnings = (accountsOnly || editingInvoice?.skipStockDeduction)
     ? []
     : evaluateCartNegativeStock(items, data.items, godowns, godownId, editingInvoice);
 
-  // Party Credit Limit & Overdue Bills Check
-  const partyCreditEval = selectedParty
+  // Party Credit Limit & Overdue Bills Check (skipped for non-accounting Delivery Challans)
+  const partyCreditEval = selectedParty && invoiceType !== 'DELIVERY_CHALLAN'
     ? evaluatePartyCreditAndOverdue(
         selectedParty,
         data,
@@ -803,11 +803,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       );
       return;
     }
-    if (grandTotal <= 0) {
+    if (invoiceType !== 'DELIVERY_CHALLAN' && grandTotal <= 0) {
       setValidationError(isHindi ? 'इनवॉइस की कुल देय राशि ₹0 से अधिक होनी चाहिए।' : 'Grand Total must be greater than zero.');
       return;
     }
-    if (amountPaid < 0 || amountPaid > grandTotal) {
+    if (invoiceType !== 'DELIVERY_CHALLAN' && (amountPaid < 0 || amountPaid > grandTotal)) {
       setValidationError(isHindi ? 'प्राप्त राशि 0 से कम या कुल देय राशि से अधिक नहीं हो सकती।' : 'Advance received cannot be negative or exceed Grand Total.');
       return;
     }
@@ -839,6 +839,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           return {
             ...it,
             godownId: it.godownId || godownId,
+            stockDeductionQty: editingInvoice?.skipStockDeduction ? 0 : it.stockDeductionQty,
             taxRate: 0,
             taxAmount: 0,
             cessPercent: 0,
@@ -866,6 +867,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           return {
             ...it,
             godownId: it.godownId || godownId,
+            stockDeductionQty: editingInvoice?.skipStockDeduction ? 0 : it.stockDeductionQty,
             cessPercent: showCessCol ? (Number(it.cessPercent) || 0) : 0,
             cessAmount: showCessCol ? (Number(it.cessAmount) || 0) : 0,
             brand: it.brand ?? master?.brand,
@@ -884,10 +886,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           };
         });
 
-    const finalPaymentMode = amountPaid > 0
+    const isChallanDoc = invoiceType === 'DELIVERY_CHALLAN';
+    const effectiveAmountPaid = isChallanDoc ? 0 : amountPaid;
+    const finalPaymentMode = isChallanDoc
+      ? 'CREDIT'
+      : effectiveAmountPaid > 0
       ? (paymentMode && paymentMode !== 'CREDIT' ? paymentMode : 'CASH')
       : 'CREDIT';
-    const finalPaymentAccountId = amountPaid > 0
+    const finalPaymentAccountId = isChallanDoc
+      ? undefined
+      : effectiveAmountPaid > 0
       ? (paymentAccountId || (isBankPaymentMode(finalPaymentMode) ? (bankLedgers[0]?.id || 'acc_bank') : (cashLedgers[0]?.id || 'acc_cash')))
       : undefined;
 
@@ -936,13 +944,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       roundOff,
       registrationTypeAtSupply: taxProfile.gstRegistrationType,
       grandTotal,
-      amountPaid,
+      amountPaid: effectiveAmountPaid,
       paymentMode: finalPaymentMode,
       paymentAccountId: finalPaymentAccountId,
       paymentBreakdown: undefined,
-      showAdvanceOnInvoice,
-      advanceNote: advanceNote.trim() || undefined,
-      status: amountPaid >= grandTotal ? 'PAID' : amountPaid > 0 ? 'PARTIAL' : status,
+      showAdvanceOnInvoice: isChallanDoc ? false : showAdvanceOnInvoice,
+      advanceNote: isChallanDoc ? undefined : (advanceNote.trim() || undefined),
+      status: isChallanDoc
+        ? 'UNPAID'
+        : effectiveAmountPaid >= grandTotal
+        ? 'PAID'
+        : effectiveAmountPaid > 0
+        ? 'PARTIAL'
+        : status,
       notes,
       isRecurring: false,
       frequency: 'NONE',
@@ -966,8 +980,8 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       vehicleNo: vehicleNo.trim() || undefined,
       driverName: driverName.trim() || undefined,
       transporterName: transporterName.trim() || shippedVia.trim() || undefined,
-      challanReason: invoiceType === 'DELIVERY_CHALLAN' ? (challanReason || 'Supply on Approval') : (editingInvoice?.challanReason || undefined),
-      deliveryStatus: invoiceType === 'DELIVERY_CHALLAN' ? (deliveryStatus || 'Pending Dispatch') : (editingInvoice?.deliveryStatus || undefined),
+      challanReason: isChallanDoc ? (challanReason || 'Supply on Approval') : (editingInvoice?.challanReason || undefined),
+      deliveryStatus: isChallanDoc ? (deliveryStatus || 'Pending Dispatch') : (editingInvoice?.deliveryStatus || undefined),
       convertedToInvoiceId: editingInvoice?.convertedToInvoiceId,
       convertedToInvoiceNumber: editingInvoice?.convertedToInvoiceNumber,
       sourceChallanId: editingInvoice?.sourceChallanId,
@@ -977,7 +991,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       patientAgeGender: patientAgeGender.trim() || undefined,
       doctorName: doctorName.trim() || undefined,
       oldGoldExchange:
-        oldGoldExchange.enabled && oldGoldDeduction > 0
+        !isChallanDoc && oldGoldExchange.enabled && oldGoldDeduction > 0
           ? {
               ...oldGoldExchange,
               enabled: true,
@@ -985,7 +999,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             }
           : undefined,
       jewelleryRates: isJewelleryMode ? jewelleryRates : undefined,
-      extraLedgerLines: nextExtraLedgerLines,
+      extraLedgerLines: isChallanDoc ? undefined : nextExtraLedgerLines,
     };
 
     onSaveInvoice(newInvoice);
@@ -1081,6 +1095,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </label>
               <select
                 value={invoiceType}
+                disabled={Boolean(editingInvoice?.sourceChallanId || editingInvoice?.invoiceType === 'DELIVERY_CHALLAN')}
                 onChange={(e) => {
                   const nextT = e.target.value as InvoiceType;
                   setInvoiceType(nextT);
@@ -1094,9 +1109,14 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   }
                   if (nextT === 'DELIVERY_CHALLAN') {
                     setShowShippingDetails(true);
+                    setAmountPaid(0);
+                    setPaymentMode('CREDIT');
+                    setPaymentAccountId('');
+                    setShowAdvanceOnInvoice(false);
+                    setAdvanceNote('');
                   }
                 }}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none"
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none disabled:opacity-70"
               >
                 {!forceZeroTaxByCompany && <option value="TAX_INVOICE">Tax Invoice (B2B/B2C)</option>}
                 <option value="RETAIL_BILL">{forceZeroTaxByCompany ? 'Bill of Supply / Retail Invoice' : 'Retail Bill of Supply'}</option>
@@ -2210,6 +2230,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 />
               </div>
 
+              {invoiceType === 'DELIVERY_CHALLAN' ? (
+                <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-[var(--text-secondary)] space-y-1">
+                  <div className="font-bold text-amber-500 flex items-center gap-1.5">
+                    <Truck className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'डिलीवरी चालान (Non-Accounting Stock Voucher)'
+                        : 'Delivery Challan (Non-Accounting Stock Voucher)'}
+                    </span>
+                  </div>
+                  <p className="leading-relaxed">
+                    {isHindi
+                      ? 'डिलीवरी चालान केवल इन्वेंटरी से स्टॉक कम करता है। सेल्स अकाउंट, ग्राहक खाता बही (Ledger) या GST रिटर्न में कोई लेखा प्रविष्टि नहीं होती — टैक्स इनवॉइस में कन्वर्ट करने पर ही लेखा प्रविष्टि होगी।'
+                      : 'Delivery Challan only deducts stock from Inventory. No Debit/Credit entries are posted to Sales Account, Customer Ledger, or GST Returns until converted to a Tax Invoice.'}
+                  </p>
+                </div>
+              ) : (
               <div className="space-y-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
@@ -2366,6 +2403,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   </div>
                 </label>
               </div>
+              )}
             </div>
 
               <div className="space-y-2 text-xs text-[var(--text-secondary)] hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">

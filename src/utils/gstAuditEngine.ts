@@ -1384,7 +1384,7 @@ export function computeGstAuditReport(
   const monthlyRows: MonthlyGstAuditRow[] = fyMonths.map((m) => {
     // 1. Outward Supplies (Sales Invoices minus Credit Notes + Debit Notes)
     const monthSales = (data.invoices || []).filter(
-      (i) => i.status !== 'CANCELLED' && parseFlexibleDate(i.date)?.monthKey === m.monthKey
+      (i) => i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN' && parseFlexibleDate(i.date)?.monthKey === m.monthKey
     );
     const monthNotes = (data.debitCreditNotes || []).filter(
       (n) => parseFlexibleDate(n.date)?.monthKey === m.monthKey
@@ -1699,7 +1699,7 @@ export function computeGstAuditReport(
 
   // 5. Party GSTIN Check & Invoice Series Check (resolving live Party Master GSTIN first)
   const invalidB2bInvoices = (data.invoices || []).filter((inv) => {
-    if (inv.status === 'CANCELLED' || getFyLabelFromDateStr(inv.date) !== fyLabel) return false;
+    if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN' || getFyLabelFromDateStr(inv.date) !== fyLabel) return false;
     const g = resolveTransactionGstDetails(inv, data.parties, data.company?.state).gstin;
     return g.length > 0 && g !== 'URP' && !validateGSTIN(g).isValid;
   });
@@ -1823,7 +1823,7 @@ export function computeGstr9Summary(
   const adj = adjustments || { fyLabel };
 
   const fyInvoices = (data.invoices || []).filter(
-    (inv) => inv.status !== 'CANCELLED' && getFyLabelFromDateStr(inv.date) === fyLabel
+    (inv) => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN' && getFyLabelFromDateStr(inv.date) === fyLabel
   );
   const fyPurchases = (data.purchaseInvoices || []).filter(
     (p) => p.status !== 'CANCELLED' && getFyLabelFromDateStr(p.date) === fyLabel

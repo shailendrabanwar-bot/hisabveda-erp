@@ -229,7 +229,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const availableFys = React.useMemo(() => {
     const fySet = new Set<string>();
     data.invoices.forEach(inv => {
-      if (inv.status !== 'CANCELLED') {
+      if (inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN') {
         const { year, month } = parseDate(inv.date);
         fySet.add(getFy(year, month));
       }
@@ -249,7 +249,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   // Filter Active Invoices by Status and Selected Return Period
   const activeInvoices = useMemo(() => {
     return data.invoices.filter(inv => {
-      if (inv.status === 'CANCELLED') return false;
+      if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') return false;
       if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
 
       const { year, month } = parseDate(inv.date);
@@ -461,7 +461,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
   const getRecordCountForMonth = (mIdx: number) => {
     const invCount = data.invoices.filter(i => {
-      if (i.status === 'CANCELLED') return false;
+      if (i.status === 'CANCELLED' || i.invoiceType === 'DELIVERY_CHALLAN') return false;
       const { year, month } = parseDate(i.date);
       if (effectiveFy !== 'ALL' && getFy(year, month) !== effectiveFy) return false;
       return month === mIdx;
@@ -478,7 +478,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
   const getRecordCountForQuarter = (qKey: 'Q1' | 'Q2' | 'Q3' | 'Q4') => {
     const invs = data.invoices.filter(i => {
-      if (i.status === 'CANCELLED') return false;
+      if (i.status === 'CANCELLED' || i.invoiceType === 'DELIVERY_CHALLAN') return false;
       const { year, month } = parseDate(i.date);
       if (effectiveFy !== 'ALL' && getFy(year, month) !== effectiveFy) return false;
       if (qKey === 'Q1') return month === 3 || month === 4 || month === 5;
@@ -593,7 +593,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const hsnMap = new Map<string, { hsn: string; taxable: number; taxRate: number; tax: number; uom: string; qty: number }>();
 
   for (const inv of data.invoices) {
-    if (inv.status === 'CANCELLED') continue;
+    if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     for (const item of inv.items) {
       const existing = hsnMap.get(item.hsnSacCode) || {
         hsn: item.hsnSacCode,

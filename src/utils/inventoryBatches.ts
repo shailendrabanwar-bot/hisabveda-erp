@@ -622,8 +622,8 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
     itemGodownDeltas.set(itemId, inner);
   };
 
-  // 1. Restore stock from previous invoice (if not CANCELLED)
-  if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED') {
+  // 1. Restore stock from previous invoice (if not CANCELLED and did deduct stock)
+  if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED' && !params.previousInvoice.skipStockDeduction) {
     const invGodown = params.previousInvoice.godownId || fallbackGodownId;
     for (const line of params.previousInvoice.items || []) {
       const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
@@ -636,8 +636,8 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
     }
   }
 
-  // 2. Deduct stock for next invoice (if not CANCELLED)
-  if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED') {
+  // 2. Deduct stock for next invoice (if not CANCELLED and should deduct stock)
+  if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED' && !params.nextInvoice.skipStockDeduction) {
     const invGodown = params.nextInvoice.godownId || fallbackGodownId;
     for (const line of params.nextInvoice.items || []) {
       const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;

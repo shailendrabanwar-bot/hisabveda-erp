@@ -579,17 +579,19 @@ export function printStockLedger(item: ItemMaster, data: AppData, isHindi: boole
     amount: number;
   }> = [];
 
-  // Sales Invoices (Outward Movement)
+  // Sales Invoices & Delivery Challans (Outward Movement)
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (inv.status === 'CANCELLED' || inv.skipStockDeduction) continue;
     for (const it of inv.items || []) {
+      const deductQty = Number(it.stockDeductionQty ?? it.quantity) || 0;
+      if (!deductQty) continue;
       if (it.itemId === item.id || it.itemName.toLowerCase() === item.name.toLowerCase()) {
         movements.push({
           date: inv.date,
           refNo: inv.invoiceNumber,
           partyName: inv.partyName,
           type: 'OUTWARD',
-          qty: it.quantity,
+          qty: deductQty,
           rate: it.rate,
           amount: it.totalAmount
         });

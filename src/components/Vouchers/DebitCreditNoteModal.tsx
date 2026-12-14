@@ -399,8 +399,8 @@ export const DebitCreditNoteModal: React.FC<DebitCreditNoteModalProps> = ({
   };
 
   const availableRefDocs = type === 'CREDIT_NOTE'
-    ? (data.invoices || []).filter(inv => !partyId || inv.partyId === partyId)
-    : (data.purchaseInvoices || []).filter(bill => !partyId || bill.partyId === partyId);
+    ? (data.invoices || []).filter(inv => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN' && (!partyId || inv.partyId === partyId))
+    : (data.purchaseInvoices || []).filter(bill => bill.status !== 'CANCELLED' && (!partyId || bill.partyId === partyId));
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">

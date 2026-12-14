@@ -99,6 +99,12 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
       if (prev.soundEffects) {
         playAudioBeep('click');
       }
+      if (key === 'enableBatchExpiry') {
+        return { ...prev, enableBatchExpiry: nextVal, maintainBatches: nextVal };
+      }
+      if (key === 'maintainBatches') {
+        return { ...prev, maintainBatches: nextVal, enableBatchExpiry: nextVal };
+      }
       return { ...prev, [key]: nextVal };
     });
   };
@@ -1040,6 +1046,87 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     <option value="MTR">MTR (मीटर)</option>
                     <option value="NOS">NOS (संख्या)</option>
                   </select>
+                </div>
+
+                {/* 5. Flexible Item Code / SKU Generation */}
+                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3 hover:border-[var(--border-subtle)] transition md:col-span-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
+                        <Barcode className="w-4 h-4 text-cyan-500 shrink-0" />
+                        <span>{isHindi ? 'आइटम कोड / SKU जनरेशन मोड' : 'Item Code / SKU Generation Mode'}</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {isHindi
+                          ? 'ऑटो-इंक्रीमेंट (जैसे ITM-1001) या पूरी तरह कस्टम मैन्युअल आइटम कोड चुनें।'
+                          : 'Choose Auto-Increment sequential codes (e.g. ITM-1001) or Manual SKU entry when creating items.'}
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-xl border border-[var(--border-subtle)] p-0.5 hv-surface shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdate('itemCodeMode', 'AUTO')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          (config.itemCodeMode || 'AUTO') === 'AUTO'
+                            ? 'bg-cyan-600 text-white hv-keep-white shadow-sm'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isHindi ? 'ऑटो-इंक्रीमेंट' : 'Auto-Increment'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdate('itemCodeMode', 'MANUAL')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          config.itemCodeMode === 'MANUAL'
+                            ? 'bg-cyan-600 text-white hv-keep-white shadow-sm'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isHindi ? 'मैन्युअल एंट्री' : 'Manual Mode'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--border-primary)]">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'कोड प्रीफ़िक्स (Prefix)' : 'Item Code Prefix'}
+                      </label>
+                      <input
+                        type="text"
+                        value={config.itemCodePrefix ?? 'ITM-'}
+                        onChange={(e) => handleUpdate('itemCodePrefix', e.target.value.toUpperCase())}
+                        placeholder="ITM-"
+                        disabled={config.itemCodeMode === 'MANUAL'}
+                        className="w-full hv-input font-mono font-bold border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-50"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'शुरुआती / अगला नंबर' : 'Starting / Next Number'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={config.itemCodeNextNumber ?? 1001}
+                        onChange={(e) => handleUpdate('itemCodeNextNumber', Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                        disabled={config.itemCodeMode === 'MANUAL'}
+                        className="w-full hv-input font-mono font-bold border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs tabular-nums disabled:opacity-50"
+                      />
+                    </div>
+                    <div className="flex flex-col justify-end">
+                      <span className="text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'लाइव प्रीव्यू' : 'Code Preview'}
+                      </span>
+                      <div className="px-3 py-1.5 rounded-lg hv-pill-cyan border font-mono font-bold text-xs tabular-nums truncate">
+                        {config.itemCodeMode === 'MANUAL'
+                          ? (isHindi ? 'मैन्युअल SKU दर्ज करें' : 'User enters SKU manually')
+                          : `${config.itemCodePrefix || 'ITM-'}${Math.max(1, Math.floor(Number(config.itemCodeNextNumber) || 1001))}`}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
               </div>

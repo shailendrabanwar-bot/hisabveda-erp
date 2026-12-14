@@ -1160,6 +1160,8 @@ export interface BomRecipe {
   materials: BomMaterialLine[];
   laborCostPerUnit?: number;
   overheadCostPerUnit?: number;
+  electricityCostPerUnit?: number;
+  packagingCostPerUnit?: number;
   notes?: string;
   createdAt: string;
   updatedAt?: string;
@@ -1178,6 +1180,10 @@ export interface ProductionBatchRecord {
   date: string;
   rawMaterialCost: number;
   additionalCost: number;
+  labourCost?: number;
+  electricityCost?: number;
+  packagingCost?: number;
+  otherOverheadCost?: number;
   totalProductionCost: number;
   unitCost: number;
   consumedMaterials: Array<{
@@ -1190,6 +1196,20 @@ export interface ProductionBatchRecord {
   }>;
   status: 'COMPLETED' | 'IN_PROGRESS' | 'CANCELLED';
   notes?: string;
+}
+
+export interface ProductionBatchExecutionPayload {
+  batchRecord: ProductionBatchRecord;
+  rawAdjustments: Array<{
+    itemId: string;
+    consumedQty: number;
+    godownId?: string;
+  }>;
+  finishedGoodId: string;
+  producedQuantity: number;
+  targetGodownId?: string;
+  totalProductionCost: number;
+  effectiveUnitCost: number;
 }
 
 export interface AppData {

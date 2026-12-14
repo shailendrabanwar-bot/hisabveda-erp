@@ -598,7 +598,7 @@ export function buildTallyXmlExport(
 
   // 3a. Sales Invoices
   for (const inv of filteredData.invoices || []) {
-    if (!inv || inv.status === 'CANCELLED') continue;
+    if (!inv || inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     const settlement = resolveSalesInvoiceSettlement(filteredData, inv);
     const partyLedger = ensurePartyLedger(
       inv.partyId,
@@ -1658,7 +1658,7 @@ export async function buildCaAuditPackZip(
   // 4. 04_GSTR1_Sales_Register.xlsx
   // =========================================================================
   {
-    const activeInvoices = (filteredData.invoices || []).filter((i) => i && i.status !== 'CANCELLED');
+    const activeInvoices = (filteredData.invoices || []).filter((i) => i && i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN');
     const allSalesHeaders = [
       'Invoice Date',
       'Invoice No.',
@@ -2098,7 +2098,7 @@ export async function buildCaAuditPackZip(
     const lineRows: DayBookLineRow[] = [];
 
     for (const inv of filteredData.invoices || []) {
-      if (!inv || inv.status === 'CANCELLED') continue;
+      if (!inv || inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
       const d = normalizeDateISO(inv.date) || inv.date;
       const amt = round2(inv.grandTotal || 0);
       const settlement = resolveSalesInvoiceSettlement(filteredData, inv);

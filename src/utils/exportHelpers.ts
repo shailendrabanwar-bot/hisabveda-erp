@@ -249,7 +249,7 @@ export function exportAllDataCSV(data: AppData) {
 
   combined += `--- SALES INVOICES ---\n`;
   combined += `Invoice No,Date,Party,GSTIN,Grand Total,Status\n`;
-  data.invoices.forEach(inv => {
+  data.invoices.filter(inv => inv.invoiceType !== 'DELIVERY_CHALLAN').forEach(inv => {
     combined += `${escapeCsvCell(inv.invoiceNumber)},${escapeCsvCell(inv.date)},${escapeCsvCell(inv.partyName)},${escapeCsvCell(inv.partyGstin)},${escapeCsvCell(inv.grandTotal)},${escapeCsvCell(inv.status)}\n`;
   });
 
@@ -266,8 +266,11 @@ export function exportAllDataCSV(data: AppData) {
 
 export function exportFinancialReportPDF(data: AppData) {
 
-  const totalSales = data.invoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
-  const totalReceived = data.invoices.reduce((sum, inv) => sum + inv.amountPaid, 0);
+  const accountingInvoices = (data.invoices || []).filter(
+    inv => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN'
+  );
+  const totalSales = accountingInvoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
+  const totalReceived = accountingInvoices.reduce((sum, inv) => sum + inv.amountPaid, 0);
   const totalOutstanding = totalSales - totalReceived;
 
   const safeCompanyName = getSafeCompanyDisplayName(data.company);
@@ -351,7 +354,7 @@ export function exportFinancialReportPDF(data: AppData) {
               </tr>
             </thead>
             <tbody>
-              ${data.invoices.map(inv => `
+              ${accountingInvoices.map(inv => `
                 <tr>
                   <td><strong>${inv.invoiceNumber}</strong></td>
                   <td>${inv.date}</td>
@@ -582,7 +585,7 @@ export function buildGSTR1PortalJsonPayload(
 ) {
   const safeInvoices = Array.isArray(invoices) ? invoices : [];
   const activeInvoices = safeInvoices
-    .filter(i => i && i.status !== 'CANCELLED')
+    .filter(i => i && i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN')
     .map(i => resolveSalesInvoiceWithParty(i, parties, company?.state));
 
   const companyGstinClean = company?.gstin ? company.gstin.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
@@ -1074,7 +1077,7 @@ export function buildGSTR1PortalJsonPayload(
   }));
 
   // Document Summary (doc_issue)
-  const cancelledInvoices = safeInvoices.filter(i => i && i.status === 'CANCELLED');
+  const cancelledInvoices = safeInvoices.filter(i => i && i.status === 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN');
   const totalCount = activeInvoices.length + cancelledInvoices.length;
   const activeCount = activeInvoices.length;
   const cancelledCount = cancelledInvoices.length;
@@ -1222,9 +1225,9 @@ export function exportGSTR1OfflineExcelCsv(
   debitCreditNotes: DebitCreditNote[] = []
 ) {
   const activeInvoices = (invoices || [])
-    .filter(i => i && i.status !== 'CANCELLED')
+    .filter(i => i && i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN')
     .map(i => resolveSalesInvoiceWithParty(i, parties, company?.state));
-  const cancelledCount = (invoices || []).filter(i => i && i.status === 'CANCELLED').length;
+  const cancelledCount = (invoices || []).filter(i => i && i.status === 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN').length;
 
   const wb = XLSX.utils.book_new();
 

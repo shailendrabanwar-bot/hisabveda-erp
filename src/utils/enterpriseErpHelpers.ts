@@ -603,7 +603,7 @@ export function buildLanLiveSnapshot(data: AppData, fyLabel: string): LanLiveSna
   let pendingInvoicesCount = 0;
 
   for (const inv of data.invoices || []) {
-    if (inv.status === 'CANCELLED') continue;
+    if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     activeInvoiceCount++;
     if (inv.date === todayIso) {
       todaySales += Number(inv.grandTotal) || 0;
@@ -653,7 +653,7 @@ export function buildLanLiveSnapshot(data: AppData, fyLabel: string): LanLiveSna
     .slice(0, 60);
 
   const recentInvoices = [...(data.invoices || [])]
-    .filter((inv) => inv.status !== 'CANCELLED')
+    .filter((inv) => inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN')
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
     .slice(0, 20)
     .map((inv) => ({

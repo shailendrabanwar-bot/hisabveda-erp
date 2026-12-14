@@ -187,7 +187,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   // 1-Click Convert Delivery Challan to Tax Invoice handler
   const handleConvertChallanToInvoice = (challan: SalesInvoice) => {
     if (!perms.canCreateEditTransactions) return;
-    if ((challan.deliveryStatus || '') === 'Converted to Invoice') {
+    if ((challan.deliveryStatus || '') === 'Converted to Invoice' || challan.convertedToInvoiceId) {
       return;
     }
 
@@ -203,6 +203,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       dueDate: challan.dueDate || todayIso,
       status: 'UNPAID',
       amountPaid: 0,
+      paymentMode: 'CREDIT',
+      paymentAccountId: undefined,
+      paymentBreakdown: undefined,
+      showAdvanceOnInvoice: false,
+      advanceNote: undefined,
+      deliveryStatus: undefined,
+      convertedToInvoiceId: undefined,
+      convertedToInvoiceNumber: undefined,
       sourceChallanId: challan.id,
       sourceChallanNumber: challan.invoiceNumber,
       deliveryNoteNo: challan.invoiceNumber,
