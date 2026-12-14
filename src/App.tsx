@@ -279,6 +279,7 @@ const CloudSyncModal = lazyNamed(() => import('./components/Settings/CloudSyncMo
 const KeyboardShortcutsModal = lazyNamed(() => import('./components/Common/KeyboardShortcutsModal'), 'KeyboardShortcutsModal');
 const UserManualModal = lazyNamed(() => import('./components/Help/UserManualModal'), 'UserManualModal');
 const CustomerDashboard = lazyNamed(() => import('./components/Portal/CustomerDashboard'), 'CustomerDashboard');
+const SwitchDemoIndustryModal = lazyNamed(() => import('./components/Settings/SwitchDemoIndustryModal'), 'SwitchDemoIndustryModal');
 
 declare const __HISABVEDA_DESKTOP_BUILD__: boolean | undefined;
 const IS_DESKTOP_COMPILED_BUILD =
@@ -1097,6 +1098,7 @@ export default function App() {
   const [prefillNoteInvoice, setPrefillNoteInvoice] = useState<SalesInvoice | null>(null);
   const [prefillNotePurchaseBill, setPrefillNotePurchaseBill] = useState<PurchaseInvoice | null>(null);
   const [printingDebitCreditNote, setPrintingDebitCreditNote] = useState<DebitCreditNote | null>(null);
+  const [showSwitchDemoModal, setShowSwitchDemoModal] = useState(false);
   const [showSoftwareUpdateModal, setShowSoftwareUpdateModal] = useState(false);
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState>({
@@ -6549,6 +6551,7 @@ export default function App() {
         customerNotifications={customerNotifications}
         editionEntitlements={editionEntitlements}
         lastMobileSyncedAtMs={lastMobileSyncedAtMs}
+        onOpenSwitchDemoModal={() => setShowSwitchDemoModal(true)}
         onMarkNotificationRead={(id) => setCustomerNotifications(markCustomerNotificationRead(id))}
         onMarkAllNotificationsRead={() => setCustomerNotifications(markAllCustomerNotificationsRead())}
         onDismissNotification={(id) => setCustomerNotifications(dismissCustomerNotification(id))}
@@ -7832,6 +7835,26 @@ export default function App() {
             setShowLicenseModal(true);
           }}
           onConfigSaved={(cfg) => setAppConfig(cfg)}
+          onOpenSwitchDemoModal={() => setShowSwitchDemoModal(true)}
+        />
+      )}
+
+      {/* Switch Demo Industry & Profile Modal */}
+      {showSwitchDemoModal && (
+        <SwitchDemoIndustryModal
+          isOpen={true}
+          onClose={() => setShowSwitchDemoModal(false)}
+          isHindi={isHindi}
+          data={data}
+          onUpdateAppData={(nextData) => {
+            setData(nextData);
+            if (sessionUser?.id) {
+              saveAppData(nextData, sessionUser.id, { immediate: true });
+            }
+          }}
+          onConfigSaved={() => {
+            setAppConfig(loadAppConfig());
+          }}
         />
       )}
 

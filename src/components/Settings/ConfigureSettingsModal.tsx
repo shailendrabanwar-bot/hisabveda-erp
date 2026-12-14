@@ -64,6 +64,7 @@ interface ConfigureSettingsModalProps {
   onConfigSaved?: (config: AppConfiguration) => void;
   allowAllIndustryPresets?: boolean;
   onUpgradePlan?: () => void;
+  onOpenSwitchDemoModal?: () => void;
 }
 
 export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
@@ -74,6 +75,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   onConfigSaved,
   allowAllIndustryPresets = true,
   onUpgradePlan,
+  onOpenSwitchDemoModal,
 }) => {
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
@@ -301,6 +303,38 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
           {/* SECTION 0: SOFTWARE MODULES & FEATURES ENABLE / DISABLE */}
           {activeSection === 'features' && (
             <div className="space-y-5">
+              {/* 1-Click Demo Data Engine Banner inside F12 Features */}
+              <div className="bg-gradient-to-r from-indigo-600/15 via-emerald-600/15 to-cyan-600/15 p-4 rounded-2xl border border-indigo-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md">
+                    <Sparkles className="w-5 h-5 text-amber-300" />
+                  </div>
+                  <div>
+                    <h5 className="font-black text-sm text-[var(--text-primary)]">
+                      {isHindi ? '🎯 1-क्लिक ऑल-इंडस्ट्रीज डेमो डेटा इंजन' : '🎯 1-Click All-Industries Demo Data Engine'}
+                    </h5>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'किसी भी व्यापार (ज्वेलरी, मेडिकल, गारमेंट्स, मैन्युफैक्चरिंग आदि) का सटीक GST डेटा और F12 सेटिंग्स एक क्लिक में लोड करें।'
+                        : 'Instantly load complete Indian GST items, parties, and vouchers for any of the 11 industry profiles.'}
+                    </p>
+                  </div>
+                </div>
+                {onOpenSwitchDemoModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSwitchDemoModal();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-black text-xs shadow-lg cursor-pointer transition shrink-0 flex items-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>{isHindi ? 'डेमो प्रोफाइल चुनें' : 'Open Demo Engine'}</span>
+                  </button>
+                )}
+              </div>
+
               <div className="border-b border-[var(--border-primary)] pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="font-bold text-sm text-[var(--text-primary)] flex items-center gap-2">

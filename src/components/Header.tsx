@@ -131,6 +131,7 @@ interface HeaderProps {
   onNotificationAction?: (item: CustomerNotificationItem) => void;
   editionEntitlements?: EditionEntitlements;
   lastMobileSyncedAtMs?: number | null;
+  onOpenSwitchDemoModal?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -191,7 +192,8 @@ export const Header: React.FC<HeaderProps> = ({
   onDismissNotification,
   onNotificationAction,
   editionEntitlements,
-  lastMobileSyncedAtMs
+  lastMobileSyncedAtMs,
+  onOpenSwitchDemoModal
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -1568,6 +1570,19 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* SWITCH DEMO INDUSTRY BUTTON */}
+          {onOpenSwitchDemoModal && (
+            <button
+              type="button"
+              onClick={onOpenSwitchDemoModal}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs lg:text-sm font-bold transition shadow-sm cursor-pointer whitespace-nowrap hover:brightness-95"
+              title={isHindi ? 'सभी उद्योगों के लिए 1-क्लिक डेमो डेटा और F12 प्रोफाइल स्विच करें' : 'Switch Demo Industry Data & F12 Profile'}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span>{isHindi ? 'डेमो स्विच' : 'Switch Demo'}</span>
+            </button>
           )}
 
           {/* 3.2 F12 MASTER CONFIGURE BUTTON */}

@@ -150,6 +150,7 @@ export interface SerialNumberRecord {
   warrantyExpiryDate?: string;
   notes?: string;
   createdAt?: string;
+  isDemoData?: boolean;
 }
 
 export type GodownType = 'MAIN_WAREHOUSE' | 'RETAIL_SHOP' | 'POS_COUNTER' | 'COLD_STORAGE' | 'BRANCH';

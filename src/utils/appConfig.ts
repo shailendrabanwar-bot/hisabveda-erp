@@ -129,6 +129,7 @@ export type IndustryPreset =
   | 'GARMENTS_FOOTWEAR'
   | 'JEWELLERY_SHOWROOM'
   | 'RESTAURANT_CAFE'
+  | 'HOTEL_RESORT'
   | 'SCHOOL_COACHING'
   | 'WHOLESALE_DISTRIBUTOR'
   | 'MANUFACTURING_PRODUCTION'
@@ -421,6 +422,33 @@ export function applyIndustryPreset(
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
+        enableManufacturing: false,
+      };
+    case 'HOTEL_RESORT':
+      return {
+        ...base,
+        accountingWithoutInventory: false,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableJewelleryFields: false,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: false,
+        enableBarcodePrinting: false,
+        enableRetailBarcodePos: false,
+        enableRestaurantKotPos: true,
+        enableHotelRoomBooking: true,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: false,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: false,
+        enableTdsTcsAutomation: false,
+        enableBudgetingCostCenters: false,
+        enableRecurringInvoices: false,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
         enableManufacturing: false,
       };
     case 'SCHOOL_COACHING':
