@@ -632,6 +632,94 @@ function computeDeterministicBrowserHardwareId(): string {
   return isTouchOrMobileDevice() ? `HV-MOB-${hex8}` : `HV-PC-${hex8}`;
 }
 
+export async function cacheSealedEnvelopeInIndexedDB(
+  serializedEnvelope: string,
+  maxObservedTimeMs: number
+): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  await new Promise<void>((resolve) => {
+    try {
+      const req = indexedDB.open(HARDWARE_ID_INDEXED_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HARDWARE_ID_INDEXED_DB_STORE)) {
+          db.createObjectStore(HARDWARE_ID_INDEXED_DB_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(HARDWARE_ID_INDEXED_DB_STORE, 'readwrite');
+          const store = tx.objectStore(HARDWARE_ID_INDEXED_DB_STORE);
+          store.put(
+            {
+              serializedEnvelope,
+              maxObservedTimeMs,
+              updatedAtIso: new Date().toISOString(),
+            },
+            'sealed_license_envelope'
+          );
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => {
+            db.close();
+            resolve();
+          };
+        } catch {
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function readSealedEnvelopeFromIndexedDB(): Promise<{
+  serializedEnvelope: string | null;
+  maxObservedTimeMs: number;
+}> {
+  if (typeof indexedDB === 'undefined') return { serializedEnvelope: null, maxObservedTimeMs: 0 };
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(HARDWARE_ID_INDEXED_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HARDWARE_ID_INDEXED_DB_STORE)) {
+          db.createObjectStore(HARDWARE_ID_INDEXED_DB_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(HARDWARE_ID_INDEXED_DB_STORE, 'readonly');
+          const store = tx.objectStore(HARDWARE_ID_INDEXED_DB_STORE);
+          const getReq = store.get('sealed_license_envelope');
+          getReq.onsuccess = () => {
+            const val = getReq.result;
+            db.close();
+            const serializedEnvelope = typeof val?.serializedEnvelope === 'string' ? val.serializedEnvelope : null;
+            const maxObservedTimeMs = Number(val?.maxObservedTimeMs || 0);
+            resolve({ serializedEnvelope, maxObservedTimeMs });
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve({ serializedEnvelope: null, maxObservedTimeMs: 0 });
+          };
+        } catch {
+          resolve({ serializedEnvelope: null, maxObservedTimeMs: 0 });
+        }
+      };
+      req.onerror = () => resolve({ serializedEnvelope: null, maxObservedTimeMs: 0 });
+    } catch {
+      resolve({ serializedEnvelope: null, maxObservedTimeMs: 0 });
+    }
+  });
+}
+
 export async function hydrateAndSyncDeterministicHardwareId(): Promise<{
   machineId: string;
   deviceModel: string;
@@ -639,6 +727,17 @@ export async function hydrateAndSyncDeterministicHardwareId(): Promise<{
   const machineId = getOrGenerateMachineId();
   const deviceModel = getDeviceLabelAndModel();
   await cacheHardwareIdInIndexedDB(machineId, deviceModel);
+
+  try {
+    const dbEnv = await readSealedEnvelopeFromIndexedDB();
+    if (dbEnv.serializedEnvelope && !safeReadLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY)) {
+      safeWriteLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY, dbEnv.serializedEnvelope);
+      memorySealedEnvelopeCache = dbEnv.serializedEnvelope;
+    }
+  } catch {
+    // ignore
+  }
+
   return { machineId, deviceModel };
 }
 
@@ -798,6 +897,8 @@ function decryptVaultBytesSync(cipherB64: string, machineId: string, saltHex: st
   return bytesToUtf8(plain);
 }
 
+let memorySealedEnvelopeCache: string | null = null;
+
 export function sealLicenseCacheEnvelope(
   envelope: Omit<SealedLicenseEnvelope, 'v' | 'machineId'>,
   machineId: string = getOrGenerateMachineId()
@@ -836,14 +937,19 @@ export function sealLicenseCacheEnvelope(
   const bodyJson = JSON.stringify(payload);
   const hmac = computeEnvelopeMac(normId, bodyJson);
   const serialized = JSON.stringify({ payload, hmac });
+  memorySealedEnvelopeCache = serialized;
   safeWriteLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY, serialized);
+  void cacheSealedEnvelopeInIndexedDB(serialized, payload.maxObservedTimeMs);
   return serialized;
 }
 
 export function readSealedLicenseCacheEnvelope(
   machineId: string = getOrGenerateMachineId()
 ): { exists: boolean; tampered: boolean; envelope: SealedLicenseEnvelope | null } {
-  const raw = safeReadLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY);
+  let raw = safeReadLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY);
+  if (!raw && memorySealedEnvelopeCache) {
+    raw = memorySealedEnvelopeCache;
+  }
   if (!raw) {
     return { exists: false, tampered: false, envelope: null };
   }
@@ -1114,6 +1220,21 @@ export function checkAndAdvanceClockWatermark(
 
   const nextHighWater = Math.max(previousHighWater, nowMs);
   safeWriteLocalStorage(CLOCK_WATERMARK_STORAGE_KEY, String(nextHighWater));
+
+  const currentEnv = readSealedLicenseCacheEnvelope(machineId);
+  if (currentEnv.envelope) {
+    const updatedPayload = {
+      ...currentEnv.envelope,
+      maxObservedTimeMs: Math.max(currentEnv.envelope.maxObservedTimeMs, nextHighWater),
+    };
+    const bodyJson = JSON.stringify(updatedPayload);
+    const hmac = computeEnvelopeMac(machineId, bodyJson);
+    const serialized = JSON.stringify({ payload: updatedPayload, hmac });
+    memorySealedEnvelopeCache = serialized;
+    safeWriteLocalStorage(LICENSE_ENVELOPE_STORAGE_KEY, serialized);
+    void cacheSealedEnvelopeInIndexedDB(serialized, nextHighWater);
+  }
+
   return {
     clockTampered: false,
     highWaterMs: nextHighWater,
@@ -1251,7 +1372,7 @@ export function resolveEditionFromPayload(
 export function resolveValidityFromPayload(
   payload: Pick<SignedLicensePayloadV3, 'validity' | 'plan' | 'issuedAtMs' | 'expiresAtMs'>
 ): LicenseValidity {
-  if (payload.validity === 'TRIAL' || payload.validity === 'ANNUAL' || payload.validity === 'LIFETIME') {
+  if (payload.validity === 'TRIAL' || payload.validity === 'ANNUAL' || payload.validity === 'THREE_YEARS' || payload.validity === 'LIFETIME') {
     return payload.validity;
   }
   if (payload.plan === 'TRIAL') return 'TRIAL';
@@ -1260,6 +1381,7 @@ export function resolveValidityFromPayload(
       ? (payload.expiresAtMs - payload.issuedAtMs) / 86400000
       : 0;
   if (payload.plan === 'PRO_PERPETUAL' || spanDays >= 3650) return 'LIFETIME';
+  if (spanDays >= 1000 && spanDays <= 1200) return 'THREE_YEARS';
   return 'ANNUAL';
 }
 
@@ -1296,9 +1418,11 @@ export function formatLicenseEditionBadge(
   const valShort =
     validity === 'LIFETIME'
       ? 'Lifetime License'
-      : validity === 'TRIAL'
-        ? '7-Day Trial'
-        : 'Annual License (1 Year)';
+      : validity === 'THREE_YEARS'
+        ? '3 Years License'
+        : validity === 'TRIAL'
+          ? '7-Day Trial'
+          : 'Annual License (1 Year)';
   return `${ed.label} — ${valShort}`;
 }
 
@@ -1984,8 +2108,9 @@ export function getTrialStatus(
     const healedLicense: LicenseInfo | null =
       hasValidVerifiedCert && license ? { ...license, vaultTampered: false } : null;
     if (consumedCheck.tampered) {
-      writeConsumedActivationsRegistry([], currentMachineId);
-      consumedCheck = { tampered: false, entries: [] };
+      // Never wipe consumedSerials during mobile auto-heal
+      writeConsumedActivationsRegistry(consumedCheck.entries, currentMachineId);
+      consumedCheck = { tampered: false, entries: consumedCheck.entries };
     }
     sealLicenseCacheEnvelope(
       {

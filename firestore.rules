@@ -189,7 +189,7 @@ service cloud.firestore {
         && data.licenseId.size() >= 1
         && data.licenseId.size() <= 128
         && (!('edition' in data) || (data.edition is string && data.edition in ['STARTER', 'BUSINESS', 'ENTERPRISE']))
-        && (!('validity' in data) || (data.validity is string && data.validity in ['TRIAL', 'ANNUAL', 'LIFETIME']))
+        && (!('validity' in data) || (data.validity is string && data.validity in ['TRIAL', 'ANNUAL', 'THREE_YEARS', 'LIFETIME']))
         && data.oldHwid is string
         && data.oldHwid.size() <= 128
         && data.newHwid is string
@@ -246,7 +246,7 @@ service cloud.firestore {
         && data.edition is string
         && data.edition in ['STARTER', 'BUSINESS', 'ENTERPRISE']
         && data.validity is string
-        && data.validity in ['TRIAL', 'ANNUAL', 'LIFETIME']
+        && data.validity in ['TRIAL', 'ANNUAL', 'THREE_YEARS', 'LIFETIME']
         && data.amountInr is number
         && data.amountInr >= 0
         && data.amountInr <= 500000
@@ -566,7 +566,7 @@ service cloud.firestore {
       allow create, update: if isValidId(settingId)
         && (
           (settingId == 'checkoutPayment' && isSuperAdminEmail() && isValidCheckoutPaymentConfig(incoming(), settingId)) ||
-          (settingId == 'taxRulesConfig' && (isSuperAdminEmail() || isSignedIn()))
+          (settingId == 'taxRulesConfig' && isSuperAdminEmail())
         );
       allow delete: if false;
     }
@@ -610,7 +610,7 @@ service cloud.firestore {
         && data.licenseType is string
         && data.licenseType in ['TRIAL', 'STANDARD_ANNUAL', 'PRO_PERPETUAL', 'ENTERPRISE', 'REVOKED']
         && (!('licenseEdition' in data) || (data.licenseEdition is string && data.licenseEdition in ['STARTER', 'BUSINESS', 'ENTERPRISE']))
-        && (!('licenseValidity' in data) || (data.licenseValidity is string && data.licenseValidity in ['TRIAL', 'ANNUAL', 'LIFETIME']))
+        && (!('licenseValidity' in data) || (data.licenseValidity is string && data.licenseValidity in ['TRIAL', 'ANNUAL', 'THREE_YEARS', 'LIFETIME']))
         && (!('licenseMode' in data) || (data.licenseMode is string && data.licenseMode in ['SINGLE_USER', 'MULTI_USER']))
         && data.status is string
         && data.status in ['ACTIVE', 'EXPIRED', 'REVOKED']
@@ -861,6 +861,7 @@ service cloud.firestore {
       allow get: if isValidId(leadId) && isSuperAdminEmail();
       allow list: if isSuperAdminEmail();
       allow create: if isValidId(leadId)
+        && isSignedIn()
         && isValidWebsiteLead(incoming(), leadId);
       allow update: if false;
       allow delete: if isValidId(leadId) && isSuperAdminEmail();
@@ -940,7 +941,7 @@ service cloud.firestore {
         && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
       allow update: if isValidCompanyId(companyId)
         && isVerifiedSignedIn()
-        && isTenantOwner(companyId)
+        && isCompanyReader(companyId)
         && isValidCompanyDoc(incoming(), companyId)
         && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
         && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
@@ -1005,7 +1006,7 @@ service cloud.firestore {
           && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
-          && isTenantOwner(companyId)
+          && isCompanyReader(companyId)
           && isValidDataShard(incoming(), companyId, shardId)
           && (
             hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) ||
@@ -1013,7 +1014,7 @@ service cloud.firestore {
           );
         allow update: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
-          && isTenantOwner(companyId)
+          && isCompanyReader(companyId)
           && isValidDataShard(incoming(), companyId, shardId)
           && incoming().id == existing().id
           && incoming().companyId == existing().companyId
@@ -1027,7 +1028,7 @@ service cloud.firestore {
           );
         allow delete: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
-          && isTenantOwner(companyId)
+          && isCompanyReader(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
       }
 

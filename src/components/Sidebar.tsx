@@ -463,29 +463,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
 
-          {/* Quick Search inside Drawer */}
-          <div className="p-2.5 border-b border-[var(--border-sidebar)] bg-[var(--bg-sidebar-card)] shrink-0">
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-slate-200 absolute left-3 pointer-events-none" />
-              <input
-                type="text"
-                value={menuSearch}
-                onChange={(e) => setMenuSearch(e.target.value)}
-                placeholder={isHindi ? 'मेनू खोजें (सेल, स्टॉक, जीएसटी)...' : 'Search module...'}
-                className="w-full bg-[var(--bg-sidebar)] text-white text-xs rounded-xl pl-8 pr-8 py-2 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
-              />
-              {menuSearch && (
-                <button
-                  type="button"
-                  onClick={() => setMenuSearch('')}
-                  className="absolute right-2.5 text-slate-200 hover:text-white p-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* Scrollable List with Smooth Native Touch Scrolling & Compact Mirror Buttons */}
           <div 
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 space-y-1 pb-24 touch-pan-y box-border"
@@ -616,29 +593,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           desktopCollapsed ? 'md:w-[68px]' : 'md:w-56 lg:w-60 xl:w-64'
         }`}
       >
-        {/* Quick Menu Filter + Collapse Toggle on Desktop */}
-        <div className={`hv-sidebar-card px-2 py-2 border-b shrink-0 flex items-center gap-1.5 ${desktopCollapsed ? 'justify-center' : ''}`}>
-          {!desktopCollapsed && (
-            <div className="relative flex items-center flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-slate-200 absolute left-2.5 pointer-events-none" />
-              <input
-                type="text"
-                value={menuSearch}
-                onChange={(e) => setMenuSearch(e.target.value)}
-                placeholder={isHindi ? 'मेनू खोजें...' : 'Quick menu search...'}
-                className="w-full bg-[var(--bg-sidebar)] text-white text-xs rounded-lg pl-8 pr-6 py-1.5 border border-[var(--border-sidebar)] focus:outline-none focus:border-indigo-400"
-              />
-              {menuSearch && (
-                <button
-                  type="button"
-                  onClick={() => setMenuSearch('')}
-                  className="absolute right-2 text-slate-200 hover:text-white p-0.5 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
+        {/* Collapse Toggle on Desktop */}
+        <div className={`hv-sidebar-card px-2 py-2 border-b shrink-0 flex items-center ${desktopCollapsed ? 'justify-center' : 'justify-end'}`}>
           <button
             type="button"
             onClick={toggleDesktopCollapse}

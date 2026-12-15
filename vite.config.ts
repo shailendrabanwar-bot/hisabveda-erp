@@ -19,7 +19,7 @@ export default defineConfig(() => {
   const builtAtIso = new Date(Number(buildTimestamp) || Date.now()).toISOString();
 
   return {
-    base: isElectronBuild ? './' : '/',
+    base: './',
     define: {
       __HISABVEDA_DESKTOP_BUILD__: JSON.stringify(isElectronBuild),
       __HISABVEDA_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),

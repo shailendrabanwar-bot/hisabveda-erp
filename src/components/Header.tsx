@@ -51,6 +51,7 @@ import {
   Factory
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole, CustomerNotificationItem } from '../types';
+import { StatutoryDueDateAlerts } from './Tax/StatutoryDueDateAlerts';
 import { EditionEntitlements, TrialStatus } from '../utils/license';
 import { formatSyncTimestamp } from '../utils/mobileSummarySync';
 import { fetchLiveTaxCirculars, syncTaxRulesFromCloud } from '../utils/taxRulesEngine';
@@ -1030,19 +1031,6 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Plus className="w-3.5 h-3.5 text-amber-200 shrink-0" />
               <span>{isHindi ? 'नया' : 'New'}</span>
-            </button>
-          )}
-
-          {/* Feedback Icon Trigger on Mobile Header */}
-          {onOpenFeedback && (
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              className="p-1.5 sm:p-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 rounded-xl border border-[var(--border-subtle)] cursor-pointer shrink-0"
-              title={isHindi ? 'फीडबैक व सुझाव भेजें' : 'Feedback & Review'}
-              aria-label={isHindi ? 'फीडबैक भेजें' : 'Send Feedback'}
-            >
-              <MessageSquareHeart className="w-4 h-4" />
             </button>
           )}
 

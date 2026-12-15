@@ -286,36 +286,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* 4 Quick-Action Cards (2-Col Compact on Mobile, 4-Col on Desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
+      {/* 4 Compact Horizontal Action Strips */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
         {/* Card 1: + New Sales Invoice (F8) */}
         <div
           onClick={() => {
             if (perms.canCreateEditTransactions) onOpenQuickModal('invoice');
           }}
-          className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-2 sm:gap-3 shadow-sm group ${
+          className={`p-2 sm:p-3 rounded-xl border transition-all duration-200 flex items-center justify-between gap-2 shadow-sm group ${
             perms.canCreateEditTransactions
-              ? 'bg-gradient-to-br from-emerald-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-emerald-500/40 hover:border-emerald-500 cursor-pointer md:hover:-translate-y-0.5'
+              ? 'bg-gradient-to-r from-emerald-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-emerald-500/40 hover:border-emerald-500 cursor-pointer'
               : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
           }`}
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
-              <Receipt className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
+              <Receipt className="w-4 h-4" />
             </div>
-            <span className="font-mono text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-md hv-pill-emerald border">
-              F8
-            </span>
-          </div>
-          <div>
-            <div className="text-xs sm:text-base font-black text-[var(--text-primary)] group-hover:text-emerald-500 transition flex items-center gap-1 leading-tight">
-              <span>{isHindi ? '+ बिक्री बिल' : '+ Sales Invoice'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-0 md:group-hover:opacity-100 transition hidden sm:inline" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-[var(--text-primary)] group-hover:text-emerald-500 transition truncate">
+                {isHindi ? '+ बिक्री बिल' : '+ Sales Invoice'}
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)] truncate">GST Tax Invoice</p>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-1">
-              {isHindi ? 'जीएसटी इनवॉइस / POS बिल' : 'GST Tax Invoice & POS'}
-            </p>
           </div>
+          <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded hv-pill-emerald border shrink-0">
+            F8
+          </span>
         </div>
 
         {/* Card 2: + Purchase Bill (F9) */}
@@ -325,97 +322,80 @@ export const Dashboard: React.FC<DashboardProps> = ({
               onNavigateTab('purchases');
             }
           }}
-          className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-2 sm:gap-3 shadow-sm group ${
+          className={`p-2 sm:p-3 rounded-xl border transition-all duration-200 flex items-center justify-between gap-2 shadow-sm group ${
             perms.canCreateEditVouchers && isNavTabEnabled('purchases', effectiveConfig)
-              ? 'bg-gradient-to-br from-amber-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-amber-500/40 hover:border-amber-500 cursor-pointer md:hover:-translate-y-0.5'
+              ? 'bg-gradient-to-r from-amber-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-amber-500/40 hover:border-amber-500 cursor-pointer'
               : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
           }`}
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-amber-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
-              <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
+              <ShoppingBag className="w-4 h-4" />
             </div>
-            <span className="font-mono text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-md hv-pill-amber border">
-              F9
-            </span>
-          </div>
-          <div>
-            <div className="text-xs sm:text-base font-black text-[var(--text-primary)] group-hover:text-amber-500 transition flex items-center gap-1 leading-tight">
-              <span>{isHindi ? '+ खरीद बिल' : '+ Purchase Bill'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-0 md:group-hover:opacity-100 transition hidden sm:inline" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-[var(--text-primary)] group-hover:text-amber-500 transition truncate">
+                {isHindi ? '+ खरीद बिल' : '+ Purchase Bill'}
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)] truncate">Vendor Bill & Stock</p>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-1">
-              {isHindi ? 'सप्लायर बिल व स्टॉक आवक' : 'Vendor Bill & Stock In'}
-            </p>
           </div>
+          <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded hv-pill-amber border shrink-0">
+            F9
+          </span>
         </div>
 
         {/* Card 3: + Receipt / Payment (F5/F6) */}
-        <div
-          className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-2 sm:gap-3 shadow-sm ${
-            perms.canCreateEditVouchers
-              ? 'bg-gradient-to-br from-indigo-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-indigo-500/40'
-              : 'opacity-70 cursor-not-allowed bg-[var(--bg-surface)] border-[var(--border-primary)]'
-          }`}
-        >
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-indigo-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
-              <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
+        <div className="p-2 sm:p-3 rounded-xl border bg-gradient-to-r from-indigo-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-indigo-500/40 shadow-sm flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
+              <CreditCard className="w-4 h-4" />
             </div>
-            <div className="flex items-center gap-1 font-mono text-[9px] sm:text-xs font-black">
-              <span className="px-1 py-0.5 rounded hv-pill-indigo border">F6</span>
-              <span className="px-1 py-0.5 rounded hv-pill-rose border">F5</span>
-            </div>
-          </div>
-          <div>
-            <div className="text-xs sm:text-base font-black text-[var(--text-primary)] leading-tight">
-              <span>{isHindi ? 'रसीद / पेमेंट' : 'Receipt / Pay'}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1 sm:gap-1.5 mt-1.5">
-              <button
-                type="button"
-                onClick={() => onOpenQuickModal('receipt')}
-                className="min-h-[30px] sm:min-h-[34px] px-1.5 py-1 bg-emerald-600/15 hover:bg-emerald-600 text-emerald-600 hover:text-white rounded-lg border border-emerald-500/30 text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-0.5 cursor-pointer"
-                title="Customer Receipt Inflow (F6)"
-              >
-                <ArrowUpRight className="w-3 h-3 shrink-0" />
-                <span>{isHindi ? 'रसीद' : 'In'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenQuickModal('payment')}
-                className="min-h-[30px] sm:min-h-[34px] px-1.5 py-1 bg-rose-600/15 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg border border-rose-500/30 text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-0.5 cursor-pointer"
-                title="Vendor / Expense Payment (F5)"
-              >
-                <ArrowDownLeft className="w-3 h-3 shrink-0" />
-                <span>{isHindi ? 'पेमेंट' : 'Out'}</span>
-              </button>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-[var(--text-primary)] truncate">
+                {isHindi ? 'रसीद / पेमेंट' : 'Receipt / Pay'}
+              </div>
+              <div className="flex items-center gap-1 mt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenQuickModal('receipt')}
+                  className="px-1.5 py-0.5 bg-emerald-600/15 hover:bg-emerald-600 text-emerald-600 hover:text-white rounded text-[10px] font-bold transition cursor-pointer"
+                >
+                  {isHindi ? 'रसीद' : 'In'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenQuickModal('payment')}
+                  className="px-1.5 py-0.5 bg-rose-600/15 hover:bg-rose-600 text-rose-600 hover:text-white rounded text-[10px] font-bold transition cursor-pointer"
+                >
+                  {isHindi ? 'पेमेंट' : 'Out'}
+                </button>
+              </div>
             </div>
           </div>
+          <span className="font-mono text-[9px] font-black px-1.5 py-0.5 rounded hv-pill-indigo border shrink-0">
+            F5/F6
+          </span>
         </div>
 
         {/* Card 4: View Reports & GST (Alt+G) */}
         <div
           onClick={() => onNavigateTab('statements')}
-          className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-2 sm:gap-3 shadow-sm group bg-gradient-to-br from-purple-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-purple-500/40 hover:border-purple-500 cursor-pointer md:hover:-translate-y-0.5"
+          className="p-2 sm:p-3 rounded-xl border transition-all duration-200 flex items-center justify-between gap-2 shadow-sm group bg-gradient-to-r from-purple-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] border-purple-500/40 hover:border-purple-500 cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-purple-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
-              <BarChart2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-purple-600 text-white hv-keep-white flex items-center justify-center shadow-sm shrink-0">
+              <BarChart2 className="w-4 h-4" />
             </div>
-            <span className="font-mono text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-md hv-pill-purple border">
-              Alt+G
-            </span>
-          </div>
-          <div>
-            <div className="text-xs sm:text-base font-black text-[var(--text-primary)] group-hover:text-purple-500 transition flex items-center gap-1 leading-tight">
-              <span>{isHindi ? 'रिपोर्ट्स व GST' : 'Reports & GST'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-0 md:group-hover:opacity-100 transition hidden sm:inline" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-[var(--text-primary)] group-hover:text-purple-500 transition truncate">
+                {isHindi ? 'रिपोर्ट्स व GST' : 'Reports & GST'}
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)] truncate">P&L & GSTR</p>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-1">
-              {isHindi ? 'P&L, बैलेंस शीट व GSTR-1' : 'P&L, Balance Sheet & GST'}
-            </p>
           </div>
+          <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded hv-pill-purple border shrink-0">
+            Alt+G
+          </span>
         </div>
       </div>
 
@@ -531,21 +511,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Card 1: Total Sales */}
         <div 
           onClick={() => onNavigateTab('invoices')}
-          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-indigo-500 cursor-pointer rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm relative overflow-hidden group transition md:hover:-translate-y-0.5"
+          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-indigo-500 cursor-pointer rounded-xl p-2 sm:p-3 shadow-sm relative overflow-hidden group transition"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
+            <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
               {isHindi ? 'कुल बिक्री' : 'Total Sales'}
             </span>
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl hv-pill-indigo border flex items-center justify-center shrink-0">
-              <TrendingUp className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <div className="w-7 h-7 rounded-lg hv-pill-indigo border flex items-center justify-center shrink-0">
+              <TrendingUp className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1.5 sm:mt-3">
-            <div className="text-base sm:text-xl md:text-2xl font-bold text-[var(--text-primary)] tracking-tight tabular-nums truncate">
+          <div className="mt-1 sm:mt-1.5">
+            <div className="text-sm sm:text-lg font-bold text-[var(--text-primary)] tracking-tight tabular-nums truncate">
               {formatCurrency(summary.totalSales, currency)}
             </div>
-            <div className="flex items-center gap-1 mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-emerald-500 font-semibold truncate">
+            <div className="flex items-center gap-1 mt-0.5 text-[10px] text-emerald-500 font-semibold truncate">
               <ArrowUpRight className="w-3 h-3 shrink-0" />
               <span className="truncate">{isHindi ? 'सभी इनवॉइस देखें' : 'View invoices'}</span>
             </div>
@@ -555,21 +535,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Card 2: Net Profit / Loss */}
         <div 
           onClick={() => onNavigateTab('statements')}
-          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-emerald-500 cursor-pointer rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm relative overflow-hidden group transition md:hover:-translate-y-0.5"
+          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-emerald-500 cursor-pointer rounded-xl p-2 sm:p-3 shadow-sm relative overflow-hidden group transition"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
+            <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
               {isHindi ? 'शुद्ध लाभ' : 'Net Profit'}
             </span>
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl hv-pill-emerald border flex items-center justify-center shrink-0">
-              <DollarSign className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <div className="w-7 h-7 rounded-lg hv-pill-emerald border flex items-center justify-center shrink-0">
+              <DollarSign className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1.5 sm:mt-3">
-            <div className={`text-base sm:text-xl md:text-2xl font-bold tracking-tight tabular-nums truncate ${summary.netProfit >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+          <div className="mt-1 sm:mt-1.5">
+            <div className={`text-sm sm:text-lg font-bold tracking-tight tabular-nums truncate ${summary.netProfit >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
               {formatCurrency(summary.netProfit, currency)}
             </div>
-            <div className="flex items-center gap-1 mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-emerald-500 font-semibold truncate">
+            <div className="flex items-center gap-1 mt-0.5 text-[10px] text-emerald-500 font-semibold truncate">
               <ArrowUpRight className="w-3 h-3 shrink-0" />
               <span className="truncate">{isHindi ? 'P&L रिपोर्ट देखें' : 'P&L Statement'}</span>
             </div>
@@ -579,22 +559,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Card 3: Cash & Bank Balance */}
         <div 
           onClick={() => setShowCashBankModal(true)}
-          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-blue-500 cursor-pointer rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm relative overflow-hidden group transition md:hover:-translate-y-0.5"
+          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-blue-500 cursor-pointer rounded-xl p-2 sm:p-3 shadow-sm relative overflow-hidden group transition"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
+            <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
               {isHindi ? 'कैश व बैंक' : 'Cash & Bank'}
             </span>
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl hv-pill-blue border flex items-center justify-center shrink-0">
-              <Landmark className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <div className="w-7 h-7 rounded-lg hv-pill-blue border flex items-center justify-center shrink-0">
+              <Landmark className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1.5 sm:mt-3">
-            <div className="text-base sm:text-xl md:text-2xl font-bold text-[var(--text-primary)] tracking-tight tabular-nums truncate">
+          <div className="mt-1 sm:mt-1.5">
+            <div className="text-sm sm:text-lg font-bold text-[var(--text-primary)] tracking-tight tabular-nums truncate">
               {formatCurrency(summary.cashAndBankBalance, currency)}
             </div>
-            <div className="flex items-center justify-between mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] text-blue-500 font-semibold gap-1">
-              <span className="truncate">{isHindi ? 'खाता विवरण देखें' : 'View breakdown'}</span>
+            <div className="flex items-center justify-between mt-0.5 text-[10px] text-blue-500 font-semibold gap-1">
+              <span className="truncate">{isHindi ? 'खाता विवरण' : 'Breakdown'}</span>
               <ExternalLink className="w-3 h-3 shrink-0" />
             </div>
           </div>
@@ -603,22 +583,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Card 4: Tax Liabilities (GST/VAT & TDS) */}
         <div 
           onClick={() => onNavigateTab('tax')}
-          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-amber-500 cursor-pointer rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm relative overflow-hidden group transition md:hover:-translate-y-0.5"
+          className="bg-[var(--bg-surface)] border border-[var(--border-primary)] hover:border-amber-500 cursor-pointer rounded-xl p-2 sm:p-3 shadow-sm relative overflow-hidden group transition"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
+            <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider line-clamp-1">
               {isHindi ? 'GST / TDS देय' : 'Tax Payable'}
             </span>
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl hv-pill-amber border flex items-center justify-center shrink-0">
-              <FileCheck2 className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <div className="w-7 h-7 rounded-lg hv-pill-amber border flex items-center justify-center shrink-0">
+              <FileCheck2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1.5 sm:mt-3">
-            <div className="text-base sm:text-xl md:text-2xl font-bold text-amber-500 tracking-tight tabular-nums truncate">
+          <div className="mt-1 sm:mt-1.5">
+            <div className="text-sm sm:text-lg font-bold text-amber-500 tracking-tight tabular-nums truncate">
               {formatCurrency(summary.totalTaxPayable, currency)}
             </div>
-            <div className="flex items-center justify-between mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] text-amber-500 font-semibold">
-              <span className="truncate">{isHindi ? 'GST एवं TDS रिपोर्ट' : 'GST & TDS Returns'}</span>
+            <div className="flex items-center justify-between mt-0.5 text-[10px] text-amber-500 font-semibold">
+              <span className="truncate">{isHindi ? 'GST व TDS रिटर्न' : 'GST & TDS'}</span>
             </div>
           </div>
         </div>
