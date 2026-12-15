@@ -257,7 +257,7 @@ async function startServer() {
 
   // Smart Gemini model selector: uses AI Studio's active models first, supports optional GEMINI_MODEL override for external hosts (Render/Cloud Run),
   // and caches 404 NOT_FOUND models for 6 hours so subsequent requests skip directly to the working model with zero extra latency.
-  const BASE_GEMINI_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+    const BASE_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   const unsupportedGeminiModels = new Map<string, number>();
   function getOrderedGeminiModels(): string[] {
     const envModel = process.env.GEMINI_MODEL?.trim();
