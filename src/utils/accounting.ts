@@ -1125,11 +1125,11 @@ export function resolveAccountClassification(
   const isGenuineSuspenseName =
     accNameLow.includes('suspense') || (acc.id || '').toLowerCase().includes('suspense');
 
+  const isItcId = (acc.id || '').toLowerCase().startsWith('acc_itc_');
   const isItcAssetLedger =
-    acc.category === 'ASSET' &&
-    ((acc.id || '').toLowerCase().startsWith('acc_itc_') ||
-      accNameLow.includes('input') ||
-      accNameLow.includes('itc'));
+    isItcId ||
+    (acc.category === 'ASSET' &&
+      (accNameLow.includes('input') || accNameLow.includes('itc')));
 
   let category: AccountCategory = acc.category || 'EXPENSE';
   if (inferredCategory) {
@@ -1140,6 +1140,9 @@ export function resolveAccountClassification(
     ) {
       category = inferredCategory;
     }
+  }
+  if (isItcId) {
+    category = 'ASSET';
   }
   // If account was tagged under Suspense previously solely because custom group wasn't resolved, promote it cleanly
   if (acc.category === 'EQUITY' && (acc.mainGroup || '').toLowerCase().includes('profit')) {
@@ -1277,16 +1280,6 @@ export function getEffectiveAccountCategory(
   accountGroups?: AccountGroup[]
 ): AccountCategory {
   if (!acc) return 'EXPENSE';
-  const idLow = (acc.id || '').toLowerCase();
-  const nameLow = (acc.name || '').toLowerCase();
-  if (
-    idLow.startsWith('acc_itc_') ||
-    nameLow.includes('input tax credit') ||
-    nameLow.includes('input tax') ||
-    (nameLow.includes('itc') && !nameLow.includes('receipt'))
-  ) {
-    return 'LIABILITY';
-  }
   return resolveAccountClassification(acc, accountGroups).category;
 }
 
@@ -1329,16 +1322,6 @@ export function resolveBalanceSheetSide(
   accountGroups?: AccountGroup[]
 ): 'ASSET' | 'LIABILITY' | 'EQUITY' | null {
   if (!acc) return null;
-  const idLow = (acc.id || '').toLowerCase();
-  const nameLow = (acc.name || '').toLowerCase();
-  if (
-    idLow.startsWith('acc_itc_') ||
-    nameLow.includes('input tax credit') ||
-    nameLow.includes('input tax') ||
-    (nameLow.includes('itc') && !nameLow.includes('receipt'))
-  ) {
-    return 'LIABILITY';
-  }
   const cls = resolveAccountClassification(acc, accountGroups);
   if (cls.category === 'EQUITY') return 'EQUITY';
   if (cls.category !== 'ASSET' && cls.category !== 'LIABILITY') return null;
@@ -2346,8 +2329,9 @@ export function getFinancialSummary(
     }
   }
 
-  const debtorsBal = accountBalances.get('acc_debtors')?.netBalance || 0;
-  totalReceivables = Math.max(totalReceivables, debtorsBal);
+  const debtorsEntry = accountBalances.get('acc_debtors');
+  const debtorsDrBal = debtorsEntry && debtorsEntry.balanceType === 'DR' ? debtorsEntry.netBalance : 0;
+  totalReceivables = Math.max(totalReceivables, debtorsDrBal);
 
   const creditorsBal = accountBalances.get('acc_creditors')?.netBalance || 0;
   let totalPayables = creditorsBal;
@@ -2496,17 +2480,130 @@ export function getFinancialSummary(
  */
 export function performFinancialYearShift(data: AppData, newFYStart: string): { newCompany: CompanyDetails; newAccounts: Account[]; newParties: PartyMaster[] } {
   const accountBalances = calculateAccountBalances(data);
+  const allMergedAccounts = mergeAccountsWithBalancesMap(data, accountBalances);
+  const closingStock = calculateClosingStock(data);
+  const summary = getFinancialSummary(data, { balancesMap: accountBalances, closingStock });
+  const netProfit = Math.round((summary.netProfit || 0) * 100) / 100;
+  const round2Val = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
-  // 1. Carried Forward Accounts with updated Opening Balances
-  const newAccounts: Account[] = data.accounts.map(acc => {
+  // 1. Carried Forward Accounts:
+  //    - Nominal Accounts (REVENUE / EXPENSE) NEVER carry forward; reset openingBalance to 0.
+  //    - Real Accounts (ASSET / LIABILITY / EQUITY) carry forward closing balances.
+  const newAccounts: Account[] = allMergedAccounts.map(acc => {
+    if (acc.isGroup) {
+      return { ...acc, openingBalance: 0 };
+    }
+    const effCat = getEffectiveAccountCategory(acc, data.accountGroups);
+    if (effCat === 'REVENUE' || effCat === 'EXPENSE') {
+      return {
+        ...acc,
+        openingBalance: 0,
+        balanceType: effCat === 'REVENUE' ? 'CR' : 'DR',
+      };
+    }
     const bal = accountBalances.get(acc.id);
     if (!bal) return { ...acc };
     return {
       ...acc,
-      openingBalance: Math.round(bal.netBalance * 100) / 100,
-      balanceType: bal.balanceType
+      openingBalance: round2Val(bal.netBalance),
+      balanceType: bal.balanceType,
     };
   });
+
+  // 1b. Carry forward Inventory Closing Stock as Opening Stock of the new FY
+  const stockAccNameSet = new Set(['stock-in-hand', 'stock in hand', 'opening stock']);
+  const invIdx = newAccounts.findIndex(a => !a.isGroup && a.id === 'acc_inventory');
+  const namedStockIndices = newAccounts
+    .map((a, idx) =>
+      !a.isGroup &&
+      a.id !== 'acc_inventory' &&
+      a.category === 'ASSET' &&
+      stockAccNameSet.has((a.name || '').toLowerCase().trim())
+        ? idx
+        : -1
+    )
+    .filter(idx => idx >= 0);
+
+  const primaryStockIdx = invIdx >= 0 ? invIdx : (namedStockIndices.length > 0 ? namedStockIndices[0] : -1);
+  const absClosingStock = round2Val(Math.abs(closingStock));
+  const closingStockBalType: 'DR' | 'CR' = closingStock >= 0 ? 'DR' : 'CR';
+
+  if (primaryStockIdx >= 0) {
+    newAccounts[primaryStockIdx] = {
+      ...newAccounts[primaryStockIdx],
+      openingBalance: absClosingStock,
+      balanceType: closingStockBalType,
+    };
+    for (const idx of namedStockIndices) {
+      if (idx !== primaryStockIdx) {
+        newAccounts[idx] = { ...newAccounts[idx], openingBalance: 0, balanceType: 'DR' };
+      }
+    }
+  } else if (absClosingStock > 0.001) {
+    newAccounts.push({
+      id: 'acc_inventory',
+      code: '1200',
+      name: 'Stock in Hand / Inventory',
+      category: 'ASSET',
+      subCategory: 'Current Assets',
+      mainGroup: 'Current Assets',
+      openingBalance: absClosingStock,
+      balanceType: closingStockBalType,
+      isSystem: true,
+    });
+  }
+
+  // 1c. Transfer closing Net Profit / Loss into Retained Earnings / Reserves & Surplus / Primary Equity account
+  if (Math.abs(netProfit) > 0.0001) {
+    const findEquityTargetIdx = (): number => {
+      const byRetainedEarningsId = newAccounts.findIndex(a => !a.isGroup && a.id === 'acc_retained_earnings');
+      if (byRetainedEarningsId >= 0) return byRetainedEarningsId;
+
+      const byRetainedId = newAccounts.findIndex(a => !a.isGroup && a.id === 'acc_retained');
+      if (byRetainedId >= 0) return byRetainedId;
+
+      const byReserveName = newAccounts.findIndex(a => {
+        if (a.isGroup || getEffectiveAccountCategory(a, data.accountGroups) !== 'EQUITY') return false;
+        const text = `${a.name || ''} ${a.subCategory || ''} ${a.mainGroup || ''}`.toLowerCase();
+        return text.includes('retained') || text.includes('reserve') || text.includes('surplus') || text.includes('profit & loss');
+      });
+      if (byReserveName >= 0) return byReserveName;
+
+      const byCapitalId = newAccounts.findIndex(a => !a.isGroup && a.id === 'acc_capital');
+      if (byCapitalId >= 0) return byCapitalId;
+
+      const anyEquity = newAccounts.findIndex(
+        a => !a.isGroup && getEffectiveAccountCategory(a, data.accountGroups) === 'EQUITY' && a.id !== 'acc_drawings'
+      );
+      if (anyEquity >= 0) return anyEquity;
+
+      return newAccounts.findIndex(a => !a.isGroup && getEffectiveAccountCategory(a, data.accountGroups) === 'EQUITY');
+    };
+
+    const eqIdx = findEquityTargetIdx();
+    if (eqIdx >= 0) {
+      const targetAcc = newAccounts[eqIdx];
+      const existingSignedCr = targetAcc.balanceType === 'CR' ? targetAcc.openingBalance : -targetAcc.openingBalance;
+      const nextSignedCr = round2Val(existingSignedCr + netProfit);
+      newAccounts[eqIdx] = {
+        ...targetAcc,
+        openingBalance: round2Val(Math.abs(nextSignedCr)),
+        balanceType: nextSignedCr >= 0 ? 'CR' : 'DR',
+      };
+    } else {
+      newAccounts.push({
+        id: 'acc_retained_earnings',
+        code: '3020',
+        name: 'Retained Earnings',
+        category: 'EQUITY',
+        subCategory: 'Reserve & Surplus',
+        mainGroup: 'Reserves & Surplus',
+        openingBalance: round2Val(Math.abs(netProfit)),
+        balanceType: netProfit >= 0 ? 'CR' : 'DR',
+        isSystem: true,
+      });
+    }
+  }
 
   // 2. Carried Forward Parties with updated Opening Balances
   const partyOutstandingsMap = calculateAllPartyOutstandings(data);
@@ -2521,7 +2618,7 @@ export function performFinancialYearShift(data: AppData, newFYStart: string): { 
     };
     return {
       ...p,
-      openingBalance: Math.round(out.netBalance * 100) / 100,
+      openingBalance: round2Val(out.netBalance),
       openingBalanceType: out.balanceType,
       balanceType: out.balanceType
     };
@@ -3024,6 +3121,8 @@ export function buildAccountOrPartyLedgerStatement(
       }
     }
 
+    const partyStmtSettlementCtx = buildSettlementLookupContext(data);
+
     // 1. Sales Invoices for Party (Exclude Cancelled & Delivery Challans)
     for (const inv of data.invoices || []) {
       if (isNonAccountingInvoice(inv)) continue;
@@ -3051,15 +3150,26 @@ export function buildAccountOrPartyLedgerStatement(
           partyReceiptRefs.has(inv.invoiceNumber) ||
           partyReceiptVouchers.some(v => v.narration && v.narration.includes(inv.invoiceNumber));
         if (!hasReceiptVch) {
+          const settlement = resolveSalesInvoiceSettlement(data, inv, partyStmtSettlementCtx);
+          const resolvedNames = Array.from(
+            new Set(settlement.legs.map(l => l.account?.name).filter(Boolean))
+          );
+          const fallbackAcc = inv.paymentAccountId ? accountById.get(inv.paymentAccountId) : undefined;
+          const fallbackName =
+            (fallbackAcc && isCashOrBankLedger(fallbackAcc) ? fallbackAcc.name : undefined) ||
+            (isBankPaymentMode(inv.paymentMode) || isBankPaymentMode(inv.advanceNote)
+              ? resolveBankLedgerAccount(data, inv.paymentAccountId, inv.paymentMode, partyStmtSettlementCtx).name
+              : resolveCashLedgerAccount(data, inv.paymentAccountId, partyStmtSettlementCtx).name);
+          const settledLedgerLabel = resolvedNames.length > 0 ? resolvedNames.join(' / ') : fallbackName;
           rawLines.push({
             id: `inv_pay_${inv.id}`,
             date: d,
             voucherNo: `REC-${inv.invoiceNumber}`,
             voucherType: 'Payment Received',
-            opposingLedger: 'By Cash/Bank Account',
-            narration: `Payment received against Sales Invoice #${inv.invoiceNumber}`,
+            opposingLedger: `By ${settledLedgerLabel}`,
+            narration: `Payment received via ${settledLedgerLabel} against Sales Invoice #${inv.invoiceNumber}`,
             bankRef: '',
-            particulars: `Receipt against Invoice #${inv.invoiceNumber}`,
+            particulars: `Receipt via ${settledLedgerLabel} against Invoice #${inv.invoiceNumber}`,
             debit: 0,
             credit: inv.amountPaid,
             sourceType: 'SALES_INVOICE',
@@ -3098,15 +3208,26 @@ export function buildAccountOrPartyLedgerStatement(
           partyPaymentRefs.has(billRef) ||
           partyPaymentVouchers.some(v => v.narration && v.narration.includes(pur.billNumber));
         if (!hasPaymentVch) {
+          const purSettlement = resolvePurchaseBillSettlement(data, pur, partyStmtSettlementCtx);
+          const resolvedPurNames = Array.from(
+            new Set(purSettlement.legs.map(l => l.account?.name).filter(Boolean))
+          );
+          const fallbackAcc = pur.paymentAccountId ? accountById.get(pur.paymentAccountId) : undefined;
+          const fallbackName =
+            (fallbackAcc && isCashOrBankLedger(fallbackAcc) ? fallbackAcc.name : undefined) ||
+            (isBankPaymentMode(pur.paymentMode)
+              ? resolveBankLedgerAccount(data, pur.paymentAccountId, pur.paymentMode, partyStmtSettlementCtx).name
+              : resolveCashLedgerAccount(data, pur.paymentAccountId, partyStmtSettlementCtx).name);
+          const settledLedgerLabel = resolvedPurNames.length > 0 ? resolvedPurNames.join(' / ') : fallbackName;
           rawLines.push({
             id: `pur_pay_${pur.id}`,
             date: d,
             voucherNo: `PAY-${pur.billNumber}`,
             voucherType: 'Vendor Payment',
-            opposingLedger: 'To Cash/Bank Account',
-            narration: `Payment made against Purchase Bill #${billRef}`,
+            opposingLedger: `To ${settledLedgerLabel}`,
+            narration: `Payment made via ${settledLedgerLabel} against Purchase Bill #${billRef}`,
             bankRef: '',
-            particulars: `Payment paid against Bill #${billRef}`,
+            particulars: `Payment paid via ${settledLedgerLabel} against Bill #${billRef}`,
             debit: pur.amountPaid,
             credit: 0,
             sourceType: 'PURCHASE_BILL',
