@@ -348,12 +348,13 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
   const settlementCtx = buildSettlementLookupContext(data);
 
   // 1. Process Vouchers (Journal, Payment, Receipt, Contra)
-  for (const vch of data.vouchers) {
-    if ((vch as any).isOptional || (vch as any).isCancelled) continue;
+  for (const vch of (Array.isArray(data.vouchers) ? data.vouchers : [])) {
+    if (!vch || (vch as any).isOptional || (vch as any).isCancelled) continue;
     let vchDr = 0;
     let vchCr = 0;
-    for (const line of vch.entries) {
-      if (!line.accountId) continue;
+    const entries = Array.isArray(vch.entries) ? vch.entries : [];
+    for (const line of entries) {
+      if (!line || !line.accountId) continue;
       let existing = map.get(line.accountId);
       if (!existing) {
         // Resolve legacy vouchers where a Party ID (e.g. pty_*) was posted directly as accountId
@@ -2959,7 +2960,8 @@ export function buildAccountOrPartyLedgerStatement(
   const rawLines: RawLine[] = [];
 
   const getVoucherOpposing = (vch: Voucher, currentAccountId: string, isCurrentDebit: boolean): string => {
-    const oppositeEntries = (vch.entries || []).filter(e => {
+    const vEntries = Array.isArray(vch?.entries) ? vch.entries : [];
+    const oppositeEntries = vEntries.filter(e => {
       const resolvedId = resolveVoucherLineAccountId(e.accountId, vch.type, accountById, partyById);
       if (resolvedId === currentAccountId) return false;
       return isCurrentDebit ? (e.credit || 0) > 0 : (e.debit || 0) > 0;
@@ -2979,7 +2981,7 @@ export function buildAccountOrPartyLedgerStatement(
     let counterStr = names.join(', ');
     if (!counterStr && vch.partyName) counterStr = vch.partyName;
     if (!counterStr) {
-      const others = (vch.entries || []).filter(e => {
+      const others = vEntries.filter(e => {
         const resolvedId = resolveVoucherLineAccountId(e.accountId, vch.type, accountById, partyById);
         return resolvedId !== currentAccountId;
       });
@@ -3109,9 +3111,11 @@ export function buildAccountOrPartyLedgerStatement(
     }
 
     // 3. Vouchers for Party
-    for (const vch of data.vouchers || []) {
+    for (const vch of (Array.isArray(data.vouchers) ? data.vouchers : [])) {
+      if (!vch) continue;
+      const vEntries = Array.isArray(vch.entries) ? vch.entries : [];
       const partyHeaderMatch = matchesParty(vch.partyId, vch.partyName);
-      const explicitPartyLine = (vch.entries || []).find(
+      const explicitPartyLine = vEntries.find(
         e =>
           e.accountId === pId ||
           ((!e.accountId || !accountById.has(e.accountId)) &&
@@ -3123,7 +3127,7 @@ export function buildAccountOrPartyLedgerStatement(
 
       const d = normDate(vch.date);
       const bankRef = vch.bankReferenceNo || (vch as any).utrNumber || (vch as any).chequeNo || '';
-      const otherEntries = (vch.entries || []).map(e => e.accountName).filter(Boolean).join(', ');
+      const otherEntries = vEntries.map(e => e.accountName).filter(Boolean).join(', ');
       const isReceipt = vch.type === 'RECEIPT';
       const isPayment = vch.type === 'PAYMENT';
 
@@ -3137,7 +3141,7 @@ export function buildAccountOrPartyLedgerStatement(
         debitAmt = explicitPartyLine.debit || 0;
         creditAmt = explicitPartyLine.credit || 0;
       } else {
-        const controlLine = (vch.entries || []).find(
+        const controlLine = vEntries.find(
           e => e.accountId === 'acc_debtors' || e.accountId === 'acc_creditors'
         );
         if (controlLine) {
@@ -3202,7 +3206,8 @@ export function buildAccountOrPartyLedgerStatement(
       const bankRef = vch.bankReferenceNo || (vch as any).utrNumber || (vch as any).chequeNo || '';
       let vchDr = 0;
       let vchCr = 0;
-      for (const line of vch.entries || []) {
+      const vEntries = Array.isArray(vch.entries) ? vch.entries : [];
+      for (const line of vEntries) {
         const dr = Number(line.debit) || 0;
         const cr = Number(line.credit) || 0;
         if (line.accountId) {

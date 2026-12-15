@@ -22,6 +22,60 @@ export interface IndustryDemoPackage {
   godowns?: Godown[];
 }
 
+const ACC_BANK = { id: 'acc_bank', name: 'Bank Account', code: '1020' };
+const ACC_CASH = { id: 'acc_cash', name: 'Cash in Hand', code: '1010' };
+const ACC_DEBTORS = { id: 'acc_debtors', name: 'Sundry Debtors (Receivables)', code: '1100' };
+const ACC_CREDITORS = { id: 'acc_creditors', name: 'Sundry Creditors (Payables)', code: '2010' };
+
+function createBalancedVoucher(params: {
+  id: string;
+  voucherNumber: string;
+  type: 'RECEIPT' | 'PAYMENT' | 'JOURNAL' | 'CONTRA';
+  date: string;
+  partyId?: string;
+  partyName?: string;
+  paymentMode: 'BANK_TRANSFER' | 'CASH' | 'UPI';
+  bankAccountId?: string;
+  amount: number;
+  narration: string;
+  debitAccount: { id: string; name: string; code: string };
+  creditAccount: { id: string; name: string; code: string };
+}): Voucher {
+  return {
+    id: params.id,
+    voucherNumber: params.voucherNumber,
+    type: params.type,
+    date: params.date,
+    partyId: params.partyId,
+    partyName: params.partyName,
+    paymentMode: params.paymentMode,
+    bankAccountId: params.bankAccountId || (params.paymentMode === 'CASH' ? 'acc_cash' : 'acc_bank'),
+    totalAmount: params.amount,
+    narration: params.narration,
+    entries: [
+      {
+        id: `${params.id}_dr`,
+        accountId: params.debitAccount.id,
+        accountName: params.debitAccount.name,
+        accountCode: params.debitAccount.code,
+        debit: params.amount,
+        credit: 0,
+        narration: params.narration,
+      },
+      {
+        id: `${params.id}_cr`,
+        accountId: params.creditAccount.id,
+        accountName: params.creditAccount.name,
+        accountCode: params.creditAccount.code,
+        debit: 0,
+        credit: params.amount,
+        narration: params.narration,
+      },
+    ],
+    isDemoData: true,
+  } as Voucher;
+}
+
 export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPackage> = {
   JEWELLERY_SHOWROOM: {
     preset: 'JEWELLERY_SHOWROOM',
@@ -155,16 +209,43 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
       {
         id: 'demo_pur_jwl_1',
         billNumber: 'PUR/2026/089',
+        supplierInvoiceNo: 'RJ-BULL-089',
         date: '2026-04-02',
+        dueDate: '2026-04-12',
+        partyId: 'demo_party_supplier_rajesh',
+        partyName: 'M/s Rajesh Jewellers Bullion Syndicate',
+        partyGstin: '27AAAAA0000A1Z5',
+        partyState: 'Maharashtra',
         supplierId: 'demo_party_supplier_rajesh',
         supplierName: 'M/s Rajesh Jewellers Bullion Syndicate',
         supplierGstin: '27AAAAA0000A1Z5',
         items: [
-          { itemId: 'demo_item_gold_chain', itemName: '22K Solid Gold Interlocked Chain', hsnSacCode: '7113', quantity: 10, unit: 'GMS', price: 110000, amount: 1100000, gstRate: 3 }
+          {
+            id: 'item_pur_jwl_1',
+            itemId: 'demo_item_gold_chain',
+            itemName: '22K Solid Gold Interlocked Chain',
+            hsnSacCode: '7113',
+            quantity: 10,
+            unit: 'GMS',
+            rate: 110000,
+            price: 110000,
+            discountPercent: 0,
+            amount: 1100000,
+            totalAmount: 1133000,
+            taxRate: 3,
+            taxAmount: 33000,
+          }
         ],
+        subtotal: 1100000,
         subTotal: 1100000,
         taxAmount: 33000,
+        totalTax: 33000,
+        cgstAmount: 16500,
+        sgstAmount: 16500,
+        igstAmount: 0,
+        grandTotal: 1133000,
         totalAmount: 1133000,
+        amountPaid: 500000,
         status: 'PAID',
         isDemoData: true,
       } as any
@@ -173,32 +254,75 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
       {
         id: 'demo_inv_jwl_1',
         invoiceNumber: 'INV/2026-27/001',
+        invoiceType: 'TAX_INVOICE',
         date: '2026-04-05',
+        dueDate: '2026-04-15',
         partyId: 'demo_party_cust_sunita',
         partyName: 'Mrs. Sunita Ramesh Sharma',
         partyGstin: '',
+        partyAddress: 'Andheri West, Mumbai, MH',
+        partyState: 'Maharashtra',
+        placeOfSupply: 'Maharashtra',
         items: [
-          { itemId: 'demo_item_gold_chain', itemName: '22K Solid Gold Interlocked Chain', hsnSacCode: '7113', quantity: 20.5, unit: 'GMS', price: 125000, amount: 1250000, gstRate: 3, makingCharge: 30750 }
+          {
+            id: 'item_inv_jwl_1',
+            itemId: 'demo_item_gold_chain',
+            itemName: '22K Solid Gold Interlocked Chain',
+            hsnSacCode: '7113',
+            quantity: 20.5,
+            unit: 'GMS',
+            rate: 125000,
+            price: 125000,
+            discountPercent: 0,
+            amount: 1250000,
+            totalAmount: 1319172.50,
+            taxRate: 3,
+            taxAmount: 38422.50,
+            makingCharge: 30750,
+          }
         ],
+        subtotal: 1280750,
         subTotal: 1280750,
         taxAmount: 38422.50,
+        totalTax: 38422.50,
+        cgstAmount: 19211.25,
+        sgstAmount: 19211.25,
+        igstAmount: 0,
+        grandTotal: 1319172.50,
         totalAmount: 1319172.50,
+        amountPaid: 1319172.50,
         status: 'PAID',
+        paymentMode: 'Bank Transfer',
         isDemoData: true,
       } as any
     ],
     vouchers: [
-      {
+      createBalancedVoucher({
         id: 'demo_vch_jwl_1',
-        voucherNumber: 'REC/2026/001',
-        voucherType: 'receipt',
+        voucherNumber: 'RCT/JWL/2026/001',
+        type: 'RECEIPT',
         date: '2026-04-05',
         partyId: 'demo_party_cust_sunita',
         partyName: 'Mrs. Sunita Ramesh Sharma',
+        paymentMode: 'BANK_TRANSFER',
         amount: 1319172.50,
-        narration: 'Received via RTGS against Tax Invoice INV/2026-27/001',
-        isDemoData: true,
-      } as any
+        narration: 'RTGS payment received from Mrs. Sunita Ramesh Sharma against Tax Invoice INV/2026-27/001',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_jwl_2',
+        voucherNumber: 'PAY/JWL/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-02',
+        partyId: 'demo_party_supplier_rajesh',
+        partyName: 'M/s Rajesh Jewellers Bullion Syndicate',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 500000,
+        narration: 'RTGS advance payment to M/s Rajesh Jewellers Bullion Syndicate against Bill PUR/2026/089',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
     ]
   },
 
@@ -389,7 +513,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_med_1',
+        voucherNumber: 'RCT/MED/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-04',
+        partyId: 'demo_party_walkin_med',
+        partyName: 'Walk-in Hospital Patient / OPD',
+        paymentMode: 'CASH',
+        amount: 196,
+        narration: 'Cash collected at dispensary counter for medicine bill INV/2026-27/002',
+        debitAccount: ACC_CASH,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_med_2',
+        voucherNumber: 'PAY/MED/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-03',
+        partyId: 'demo_party_pharma_dist',
+        partyName: 'Apex Pharma Distributors & Life Sciences',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 4032,
+        narration: 'NEFT payment against medicine stock bill PUR/MED/2026/012',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   GARMENTS_FOOTWEAR: {
@@ -519,7 +670,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_gar_1',
+        voucherNumber: 'RCT/GAR/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_garment_cust',
+        partyName: 'Retail Walk-in Customer',
+        paymentMode: 'UPI',
+        amount: 1678.88,
+        narration: 'UPI QR payment received at retail POS counter for INV/2026-27/003',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_gar_2',
+        voucherNumber: 'PAY/GAR/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-01',
+        partyId: 'demo_party_garment_sup',
+        partyName: 'Apex Textile Mills & Garments Hub',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 38080,
+        narration: 'IMPS payment to Apex Textile Mills for Surat fabric lot PUR/GAR/2026/005',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   ELECTRONICS_MOBILE: {
@@ -652,7 +830,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_elec_1',
+        voucherNumber: 'RCT/ELC/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_tech_buyer',
+        partyName: 'Mr. Amitav Ghosh',
+        paymentMode: 'UPI',
+        amount: 64898.82,
+        narration: 'Card swipe / POS settlement for 5G Smartphone INV/2026-27/004',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_elec_2',
+        voucherNumber: 'PAY/ELC/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-02',
+        partyId: 'demo_party_redington',
+        partyName: 'Redington India Tech Distribution Ltd',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 148680,
+        narration: 'RTGS payment to Redington for IT stock bill PUR/ELC/2026/041',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   MANUFACTURING_PRODUCTION: {
@@ -832,7 +1037,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_mfg_1',
+        voucherNumber: 'RCT/MFG/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_corp_buyer',
+        partyName: 'Apex Infotech Solutions Corporate Office',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 58410,
+        narration: 'NEFT received from Apex Infotech against Finished Goods Invoice INV/2026-27/005',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_mfg_2',
+        voucherNumber: 'PAY/MFG/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-01',
+        partyId: 'demo_party_timber_sup',
+        partyName: 'Central Timber & Plywood Corporation',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 147500,
+        narration: 'RTGS payment against Timber raw material invoice PUR/TIMBER/2026/08',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   GENERAL_RETAIL: {
@@ -973,7 +1205,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_ret_1',
+        voucherNumber: 'RCT/RET/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_retail_walkin',
+        partyName: 'Supermarket Daily Walk-in Customer',
+        paymentMode: 'CASH',
+        amount: 304.50,
+        narration: 'Cash collected at POS billing counter for INV/2026-27/006',
+        debitAccount: ACC_CASH,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_ret_2',
+        voucherNumber: 'PAY/RET/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-02',
+        partyId: 'demo_party_fmcg_sup',
+        partyName: 'Sahyadri FMCG Super Distributors',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 30240,
+        narration: 'Cheque/NEFT clearing to Sahyadri FMCG against grocery bill PUR/RET/2026/015',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   WHOLESALE_DISTRIBUTOR: {
@@ -1096,7 +1355,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_wh_1',
+        voucherNumber: 'RCT/WH/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_dealer_partner',
+        partyName: 'Shree Balaji Hardware & Electricals Dealer',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 38232,
+        narration: 'RTGS clearance against B2B wholesale invoice INV/2026-27/007',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_wh_2',
+        voucherNumber: 'PAY/WH/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-02',
+        partyId: 'demo_party_supreme_ind',
+        partyName: 'Supreme Industrial Polymers Pvt Ltd',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 168150,
+        narration: 'RTGS payment for PVC Pipe wholesale consignment PUR/WHOLE/2026/09',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   RESTAURANT_CAFE: {
@@ -1219,7 +1505,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_rest_1',
+        voucherNumber: 'RCT/REST/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_dine_guest',
+        partyName: 'Dine-in Restaurant Guest (Table #4)',
+        paymentMode: 'UPI',
+        amount: 734.60,
+        narration: 'UPI settlement for Restaurant KOT bill KOT/2026-27/001',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_rest_2',
+        voucherNumber: 'PAY/REST/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-03',
+        partyId: 'demo_party_dairy_farm',
+        partyName: 'Gokul Fresh Dairy & Vegetable Farm',
+        paymentMode: 'CASH',
+        amount: 6300,
+        narration: 'Cash paid for farm fresh paneer & dairy supply PUR/FB/2026/022',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_CASH,
+      }),
+    ]
   },
 
   HOTEL_RESORT: {
@@ -1279,6 +1592,17 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
     ],
     parties: [
       {
+        id: 'demo_party_hotel_laundry_sup',
+        name: 'Sparkle Hospitality Linen & Amenities',
+        gstin: '27KKKKK1111K1Z2',
+        phone: '9820011998',
+        email: 'sparkle.linen@gmail.com',
+        address: 'Hospitality Plaza, Mumbai, MH',
+        state: 'Maharashtra',
+        stateCode: '27',
+        isDemoData: true,
+      } as any,
+      {
         id: 'demo_party_hotel_guest',
         name: 'Dr. Vikramaditya Roy',
         gstin: '',
@@ -1290,7 +1614,24 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    purchaseInvoices: [],
+    purchaseInvoices: [
+      {
+        id: 'demo_pur_hotel_1',
+        billNumber: 'PUR/HTL/2026/003',
+        date: '2026-04-02',
+        supplierId: 'demo_party_hotel_laundry_sup',
+        supplierName: 'Sparkle Hospitality Linen & Amenities',
+        supplierGstin: '27KKKKK1111K1Z2',
+        items: [
+          { itemId: 'demo_item_deluxe_room', itemName: 'Linen & Toiletries Service Supplies', hsnSacCode: '996311', quantity: 1, unit: 'SET', price: 2400, amount: 2400, gstRate: 12 }
+        ],
+        subTotal: 2400,
+        taxAmount: 288,
+        totalAmount: 2688,
+        status: 'PAID',
+        isDemoData: true,
+      } as any
+    ],
     invoices: [
       {
         id: 'demo_inv_hotel_1',
@@ -1309,7 +1650,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_hotel_1',
+        voucherNumber: 'RCT/HTL/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_hotel_guest',
+        partyName: 'Dr. Vikramaditya Roy',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 7840,
+        narration: 'Online payment received for Deluxe AC Room stay HOTEL/2026-27/001',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_hotel_2',
+        voucherNumber: 'PAY/HTL/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-02',
+        partyId: 'demo_party_hotel_laundry_sup',
+        partyName: 'Sparkle Hospitality Linen & Amenities',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 2688,
+        narration: 'Bank transfer for hotel guest amenities bill PUR/HTL/2026/003',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   SCHOOL_COACHING: {
@@ -1368,6 +1736,17 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
     ],
     parties: [
       {
+        id: 'demo_party_edu_stationery_sup',
+        name: 'Vidya Academic Books & Lab Supplies',
+        gstin: '27LLLLL2222L1Z4',
+        phone: '9820033441',
+        email: 'vidya.books@gmail.com',
+        address: 'Appa Balwant Chowk, Pune, MH',
+        state: 'Maharashtra',
+        stateCode: '27',
+        isDemoData: true,
+      } as any,
+      {
         id: 'demo_party_student_parent',
         name: 'Mr. & Mrs. Kulkarni (Parent of Aarav Kulkarni)',
         gstin: '',
@@ -1379,7 +1758,24 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    purchaseInvoices: [],
+    purchaseInvoices: [
+      {
+        id: 'demo_pur_edu_1',
+        billNumber: 'PUR/EDU/2026/007',
+        date: '2026-04-01',
+        supplierId: 'demo_party_edu_stationery_sup',
+        supplierName: 'Vidya Academic Books & Lab Supplies',
+        supplierGstin: '27LLLLL2222L1Z4',
+        items: [
+          { itemId: 'demo_item_tuition_fee', itemName: 'Class 10 CBSE Curriculum Workbooks Lot', hsnSacCode: '4901', quantity: 1, unit: 'LOT', price: 2100, amount: 2100, gstRate: 0 }
+        ],
+        subTotal: 2100,
+        taxAmount: 0,
+        totalAmount: 2100,
+        status: 'PAID',
+        isDemoData: true,
+      } as any
+    ],
     invoices: [
       {
         id: 'demo_inv_edu_1',
@@ -1398,7 +1794,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_edu_1',
+        voucherNumber: 'RCT/EDU/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-05',
+        partyId: 'demo_party_student_parent',
+        partyName: 'Mr. & Mrs. Kulkarni (Parent of Aarav Kulkarni)',
+        paymentMode: 'UPI',
+        amount: 3500,
+        narration: 'UPI fee payment for Monthly Tuition (Grade 10) receipt FEE/2026-27/001',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_edu_2',
+        voucherNumber: 'PAY/EDU/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-01',
+        partyId: 'demo_party_edu_stationery_sup',
+        partyName: 'Vidya Academic Books & Lab Supplies',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 2100,
+        narration: 'Payment for examination workbooks PUR/EDU/2026/007',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
 
   SERVICE_AGENCY: {
@@ -1458,6 +1881,17 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
     ],
     parties: [
       {
+        id: 'demo_party_cloud_hosting_sup',
+        name: 'CloudScale Infrastructure & Datacenter Ltd',
+        gstin: '27MMMMM3333M1Z6',
+        phone: '9820066778',
+        email: 'billing@cloudscale.in',
+        address: 'Cyber City, Pune, MH',
+        state: 'Maharashtra',
+        stateCode: '27',
+        isDemoData: true,
+      } as any,
+      {
         id: 'demo_party_client_startup',
         name: 'VedaTech Digital Innovations Pvt Ltd',
         gstin: '27JJJJJ9999J1Z1',
@@ -1469,7 +1903,24 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    purchaseInvoices: [],
+    purchaseInvoices: [
+      {
+        id: 'demo_pur_srv_1',
+        billNumber: 'PUR/SRV/2026/019',
+        date: '2026-04-01',
+        supplierId: 'demo_party_cloud_hosting_sup',
+        supplierName: 'CloudScale Infrastructure & Datacenter Ltd',
+        supplierGstin: '27MMMMM3333M1Z6',
+        items: [
+          { itemId: 'demo_item_software_dev', itemName: 'Managed Cloud VPS & CDN Hosting Server', hsnSacCode: '998315', quantity: 1, unit: 'MONTH', price: 2500, amount: 2500, gstRate: 18 }
+        ],
+        subTotal: 2500,
+        taxAmount: 450,
+        totalAmount: 2950,
+        status: 'PAID',
+        isDemoData: true,
+      } as any
+    ],
     invoices: [
       {
         id: 'demo_inv_srv_1',
@@ -1488,7 +1939,34 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
         isDemoData: true,
       } as any
     ],
-    vouchers: []
+    vouchers: [
+      createBalancedVoucher({
+        id: 'demo_vch_srv_1',
+        voucherNumber: 'RCT/SRV/2026/001',
+        type: 'RECEIPT',
+        date: '2026-04-06',
+        partyId: 'demo_party_client_startup',
+        partyName: 'VedaTech Digital Innovations Pvt Ltd',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 8850,
+        narration: 'NEFT received from VedaTech for Monthly GST Retainer Invoice INV/2026-27/008',
+        debitAccount: ACC_BANK,
+        creditAccount: ACC_DEBTORS,
+      }),
+      createBalancedVoucher({
+        id: 'demo_vch_srv_2',
+        voucherNumber: 'PAY/SRV/2026/001',
+        type: 'PAYMENT',
+        date: '2026-04-01',
+        partyId: 'demo_party_cloud_hosting_sup',
+        partyName: 'CloudScale Infrastructure & Datacenter Ltd',
+        paymentMode: 'BANK_TRANSFER',
+        amount: 2950,
+        narration: 'Corporate card payment for cloud servers PUR/SRV/2026/019',
+        debitAccount: ACC_CREDITORS,
+        creditAccount: ACC_BANK,
+      }),
+    ]
   },
   CUSTOM: {
     preset: 'CUSTOM',
@@ -1505,6 +1983,115 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
     vouchers: []
   }
 };
+
+/**
+ * Normalize a SalesInvoice record so every required field & items array is consistently populated
+ */
+function normalizeDemoInvoice(inv: any): SalesInvoice {
+  const rawItems = Array.isArray(inv?.items) ? inv.items : [];
+  const items = rawItems.map((it: any, idx: number) => {
+    const qty = Number(it.quantity ?? 1);
+    const rate = Number(it.rate ?? it.price ?? 0);
+    const taxRate = Number(it.taxRate ?? it.gstRate ?? 0);
+    const amount = Number(it.amount ?? qty * rate);
+    const taxAmount = Number(it.taxAmount ?? Number(((amount * taxRate) / 100).toFixed(2)));
+    const totalAmount = Number(it.totalAmount ?? Number((amount + taxAmount).toFixed(2)));
+    return {
+      ...it,
+      id: it.id || `${inv.id || 'inv'}_it_${idx + 1}`,
+      quantity: qty,
+      rate,
+      price: rate,
+      discountPercent: Number(it.discountPercent ?? 0),
+      taxRate,
+      gstRate: taxRate,
+      amount,
+      taxAmount,
+      totalAmount,
+    };
+  });
+  const subtotal = Number(inv.subtotal ?? inv.subTotal ?? items.reduce((s: number, it: any) => s + it.amount, 0));
+  const totalTax = Number(inv.totalTax ?? inv.taxAmount ?? items.reduce((s: number, it: any) => s + it.taxAmount, 0));
+  const grandTotal = Number(inv.grandTotal ?? inv.totalAmount ?? Number((subtotal + totalTax).toFixed(2)));
+  const isPaid = inv.status === 'PAID';
+  return {
+    ...inv,
+    invoiceType: inv.invoiceType || 'TAX_INVOICE',
+    dueDate: inv.dueDate || inv.date,
+    partyState: inv.partyState || 'Maharashtra',
+    placeOfSupply: inv.placeOfSupply || 'Maharashtra',
+    items,
+    subtotal,
+    subTotal: subtotal,
+    totalTax,
+    taxAmount: totalTax,
+    cgstAmount: Number(inv.cgstAmount ?? Number((totalTax / 2).toFixed(2))),
+    sgstAmount: Number(inv.sgstAmount ?? Number((totalTax / 2).toFixed(2))),
+    igstAmount: Number(inv.igstAmount ?? 0),
+    grandTotal,
+    totalAmount: grandTotal,
+    amountPaid: Number(inv.amountPaid ?? (isPaid ? grandTotal : 0)),
+    paymentMode: inv.paymentMode || 'Bank Transfer',
+  } as SalesInvoice;
+}
+
+/**
+ * Normalize a PurchaseInvoice record so every required field & items array is consistently populated
+ */
+function normalizeDemoPurchaseInvoice(pur: any): PurchaseInvoice {
+  const rawItems = Array.isArray(pur?.items) ? pur.items : [];
+  const items = rawItems.map((it: any, idx: number) => {
+    const qty = Number(it.quantity ?? 1);
+    const rate = Number(it.rate ?? it.price ?? 0);
+    const taxRate = Number(it.taxRate ?? it.gstRate ?? 0);
+    const amount = Number(it.amount ?? qty * rate);
+    const taxAmount = Number(it.taxAmount ?? Number(((amount * taxRate) / 100).toFixed(2)));
+    const totalAmount = Number(it.totalAmount ?? Number((amount + taxAmount).toFixed(2)));
+    return {
+      ...it,
+      id: it.id || `${pur.id || 'pur'}_it_${idx + 1}`,
+      quantity: qty,
+      rate,
+      price: rate,
+      discountPercent: Number(it.discountPercent ?? 0),
+      taxRate,
+      gstRate: taxRate,
+      amount,
+      taxAmount,
+      totalAmount,
+    };
+  });
+  const subtotal = Number(pur.subtotal ?? pur.subTotal ?? items.reduce((s: number, it: any) => s + it.amount, 0));
+  const totalTax = Number(pur.totalTax ?? pur.taxAmount ?? items.reduce((s: number, it: any) => s + it.taxAmount, 0));
+  const grandTotal = Number(pur.grandTotal ?? pur.totalAmount ?? Number((subtotal + totalTax).toFixed(2)));
+  const isPaid = pur.status === 'PAID';
+  const partyId = pur.partyId || pur.supplierId || '';
+  const partyName = pur.partyName || pur.supplierName || '';
+  const partyGstin = pur.partyGstin ?? pur.supplierGstin ?? '';
+  return {
+    ...pur,
+    dueDate: pur.dueDate || pur.date,
+    supplierInvoiceNo: pur.supplierInvoiceNo || pur.billNumber,
+    partyId,
+    partyName,
+    partyGstin,
+    partyState: pur.partyState || 'Maharashtra',
+    supplierId: partyId,
+    supplierName: partyName,
+    supplierGstin: partyGstin,
+    items,
+    subtotal,
+    subTotal: subtotal,
+    totalTax,
+    taxAmount: totalTax,
+    cgstAmount: Number(pur.cgstAmount ?? Number((totalTax / 2).toFixed(2))),
+    sgstAmount: Number(pur.sgstAmount ?? Number((totalTax / 2).toFixed(2))),
+    igstAmount: Number(pur.igstAmount ?? 0),
+    grandTotal,
+    totalAmount: grandTotal,
+    amountPaid: Number(pur.amountPaid ?? (isPaid ? grandTotal : 0)),
+  } as PurchaseInvoice;
+}
 
 /**
  * Switch workspace appConfig and demo dataset to the selected industry preset
@@ -1524,15 +2111,21 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
   // 2. Clean out old demo records from currentData
   const cleanData = clearDemoData(currentData);
 
-  // 3. Merge new demo package records
+  // 3. Merge new demo package records (ensuring balanced vouchers & normalized invoices/items)
   const godowns = ensureGodowns([...(cleanData.godowns || []), ...(packageDef.godowns || [])]);
   const items = [...(packageDef.items || []), ...(cleanData.items || [])];
   const parties = [...(packageDef.parties || []), ...(cleanData.parties || [])];
-  const invoices = [...(packageDef.invoices || []), ...(cleanData.invoices || [])];
-  const purchaseInvoices = [...(packageDef.purchaseInvoices || []), ...(cleanData.purchaseInvoices || [])];
-  const vouchers = [...(packageDef.vouchers || []), ...(cleanData.vouchers || [])];
-  const itemBatches = [...(packageDef.itemBatches || []), ...(packageDef.itemBatches || [])];
-  const serialNumbers = [...(packageDef.serialNumbers || []), ...(packageDef.serialNumbers || [])];
+  const invoices = [...(packageDef.invoices || []).map(normalizeDemoInvoice), ...(cleanData.invoices || [])];
+  const purchaseInvoices = [...(packageDef.purchaseInvoices || []).map(normalizeDemoPurchaseInvoice), ...(cleanData.purchaseInvoices || [])];
+  const vouchers = [
+    ...(packageDef.vouchers || []).map((v: any) => ({
+      ...v,
+      entries: Array.isArray(v?.entries) ? v.entries : [],
+    })),
+    ...(cleanData.vouchers || []),
+  ];
+  const itemBatches = [...(packageDef.itemBatches || []), ...(cleanData.itemBatches || [])];
+  const serialNumbers = [...(packageDef.serialNumbers || []), ...(cleanData.serialNumbers || [])];
   const bomRecipes = [...(packageDef.bomRecipes || []), ...(cleanData.bomRecipes || [])];
   const productionBatches = [...(packageDef.productionBatches || []), ...(cleanData.productionBatches || [])];
 
@@ -1557,17 +2150,21 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
  * Remove only records tagged with `isDemoData: true`, leaving live client data 100% intact
  */
 export function clearDemoData(currentData: AppData): AppData {
+  const isDemo = (record: any) => Boolean(
+    record && (record.isDemoData === true || (typeof record.id === 'string' && record.id.startsWith('demo_')))
+  );
+
   return {
     ...currentData,
-    items: (currentData.items || []).filter((it: any) => !it.isDemoData),
-    parties: (currentData.parties || []).filter((p: any) => !p.isDemoData),
-    invoices: (currentData.invoices || []).filter((inv: any) => !inv.isDemoData),
-    purchaseInvoices: (currentData.purchaseInvoices || []).filter((pi: any) => !pi.isDemoData),
-    vouchers: (currentData.vouchers || []).filter((v: any) => !v.isDemoData),
-    itemBatches: (currentData.itemBatches || []).filter((b: any) => !b.isDemoData),
-    serialNumbers: (currentData.serialNumbers || []).filter((s: any) => !s.isDemoData),
-    bomRecipes: (currentData.bomRecipes || []).filter((r: any) => !r.isDemoData),
-    productionBatches: (currentData.productionBatches || []).filter((pb: any) => !pb.isDemoData),
-    stockAdjustments: (currentData.stockAdjustments || []).filter((sa: any) => !sa.isDemoData),
+    items: (currentData.items || []).filter((it: any) => !isDemo(it)),
+    parties: (currentData.parties || []).filter((p: any) => !isDemo(p)),
+    invoices: (currentData.invoices || []).filter((inv: any) => !isDemo(inv)),
+    purchaseInvoices: (currentData.purchaseInvoices || []).filter((pi: any) => !isDemo(pi)),
+    vouchers: (currentData.vouchers || []).filter((v: any) => !isDemo(v)),
+    itemBatches: (currentData.itemBatches || []).filter((b: any) => !isDemo(b)),
+    serialNumbers: (currentData.serialNumbers || []).filter((s: any) => !isDemo(s)),
+    bomRecipes: (currentData.bomRecipes || []).filter((r: any) => !isDemo(r)),
+    productionBatches: (currentData.productionBatches || []).filter((pb: any) => !isDemo(pb)),
+    stockAdjustments: (currentData.stockAdjustments || []).filter((sa: any) => !isDemo(sa)),
   };
 }

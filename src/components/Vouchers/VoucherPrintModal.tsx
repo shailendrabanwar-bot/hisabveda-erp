@@ -307,7 +307,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {voucher.entries.map((entry, idx) => (
+                {(Array.isArray(voucher?.entries) ? voucher.entries : []).map((entry, idx) => (
                   <tr key={idx} className="border-b border-slate-200">
                     <td className="border border-slate-300 p-2.5 font-mono text-slate-600 font-bold">{entry.accountCode}</td>
                     <td className="border border-slate-300 p-2.5 font-semibold text-slate-800">{entry.accountName}</td>

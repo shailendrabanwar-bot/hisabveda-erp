@@ -806,7 +806,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     }
 
     for (const vch of daybookVouchers) {
-      for (const line of vch.entries || []) {
+      for (const line of (Array.isArray(vch?.entries) ? vch.entries : [])) {
         const acc = accountsById.get(line.accountId);
         if (!acc) continue;
         const dr = line.debit || 0;

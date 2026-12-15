@@ -108,30 +108,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
       return monthlyMap.get(ym)!;
     };
 
-    for (const inv of data.invoices) {
-      if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN' || !inv.date) continue;
+    for (const inv of (Array.isArray(data.invoices) ? data.invoices : [])) {
+      if (!inv || inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN' || !inv.date) continue;
       const ym = inv.date.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) {
-        ensureMonth(ym).sales += inv.grandTotal || 0;
+        ensureMonth(ym).sales += Number(inv.grandTotal ?? (inv as any).totalAmount ?? 0);
       }
     }
 
-    for (const pur of data.purchaseInvoices || []) {
-      if (pur.status === 'CANCELLED' || !pur.date) continue;
+    for (const pur of (Array.isArray(data.purchaseInvoices) ? data.purchaseInvoices : [])) {
+      if (!pur || pur.status === 'CANCELLED' || !pur.date) continue;
       const ym = pur.date.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) {
-        ensureMonth(ym).purchases += pur.grandTotal || 0;
+        ensureMonth(ym).purchases += Number(pur.grandTotal ?? (pur as any).totalAmount ?? 0);
       }
     }
 
-    for (const vch of data.vouchers) {
-      if (!vch.date) continue;
+    for (const vch of (Array.isArray(data.vouchers) ? data.vouchers : [])) {
+      if (!vch || !vch.date) continue;
       const ym = vch.date.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) {
         let vchExpense = 0;
-        for (const line of vch.entries || []) {
-          if (expenseAccountIds.has(line.accountId)) {
-            vchExpense += (line.debit || 0) - (line.credit || 0);
+        const entries = Array.isArray(vch.entries) ? vch.entries : [];
+        for (const line of entries) {
+          if (line && line.accountId && expenseAccountIds.has(line.accountId)) {
+            vchExpense += (Number(line.debit) || 0) - (Number(line.credit) || 0);
           }
         }
         if (vchExpense > 0) {
@@ -184,7 +185,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [data.invoices]
   );
   const recentPurchases = useMemo(() => sortByRecentDate<PurchaseInvoice>(data.purchaseInvoices || []).slice(0, 5), [data.purchaseInvoices]);
-  const recentVouchers = useMemo(() => sortByRecentDate<Voucher>(data.vouchers).slice(0, 5), [data.vouchers]);
+  const recentVouchers = useMemo(() => sortByRecentDate<Voucher>(Array.isArray(data.vouchers) ? data.vouchers : []).slice(0, 5), [data.vouchers]);
 
   const isFreshWorkspace =
     !data.company.name?.trim() &&
@@ -806,7 +807,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
-                      {formatCurrency(inv.grandTotal, currency)}
+                      {formatCurrency(inv.grandTotal ?? (inv as any).totalAmount ?? 0, currency)}
                     </span>
                     {perms.canExportData && (
                       <button
@@ -853,7 +854,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <td className="p-2.5 max-w-[140px] truncate text-[var(--text-primary)] font-medium">{inv.partyName}</td>
                       <td className="p-2.5 text-[var(--text-muted)]">{inv.date}</td>
                       <td className="p-2.5 text-right font-semibold text-[var(--text-primary)] tabular-nums">
-                        {formatCurrency(inv.grandTotal, currency)}
+                        {formatCurrency(inv.grandTotal ?? (inv as any).totalAmount ?? 0, currency)}
                       </td>
                       <td className="p-2.5 text-center">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -932,11 +933,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         {bill.status}
                       </span>
                     </div>
-                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate mt-0.5">{bill.partyName}</div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate mt-0.5">{bill.partyName || (bill as any).supplierName}</div>
                     <div className="text-[10px] text-[var(--text-muted)] font-mono">{bill.date}</div>
                   </div>
                   <div className="text-xs font-extrabold text-[var(--text-primary)] tabular-nums shrink-0">
-                    {formatCurrency(bill.grandTotal, currency)}
+                    {formatCurrency(bill.grandTotal ?? (bill as any).totalAmount ?? 0, currency)}
                   </div>
                 </div>
               ))
@@ -985,10 +986,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <div className="text-[10px] font-normal text-[var(--text-muted)]">{bill.supplierInvoiceNo}</div>
                         )}
                       </td>
-                      <td className="p-2.5 max-w-[140px] truncate text-[var(--text-primary)] font-medium">{bill.partyName}</td>
+                      <td className="p-2.5 max-w-[140px] truncate text-[var(--text-primary)] font-medium">{bill.partyName || (bill as any).supplierName}</td>
                       <td className="p-2.5 text-[var(--text-muted)]">{bill.date}</td>
                       <td className="p-2.5 text-right font-semibold text-[var(--text-primary)] tabular-nums">
-                        {formatCurrency(bill.grandTotal, currency)}
+                        {formatCurrency(bill.grandTotal ?? (bill as any).totalAmount ?? 0, currency)}
                       </td>
                       <td className="p-2.5 text-center">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${

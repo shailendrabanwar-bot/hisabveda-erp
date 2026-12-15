@@ -113,7 +113,7 @@ export function computeVoucherMatches(
 
     // 0. Direction & Transaction Type Compatibility
     const isStmtDebit = statementLine.type === 'DEBIT'; // Money out of bank
-    const bankEntry = selectedBankId
+    const bankEntry = selectedBankId && Array.isArray(v?.entries)
       ? v.entries.find(e => e.accountId === selectedBankId || (selectedBankName && isBankNameMatch(e.accountName, selectedBankName)))
       : undefined;
     

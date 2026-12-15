@@ -3887,7 +3887,7 @@ export default function App() {
         // Contra vouchers only involve Cash/Bank accounts, skip changing them to non-Cash/Bank
         if (v.type === 'CONTRA') return v;
 
-        const updatedEntries = v.entries.map(entry => {
+        const updatedEntries = (Array.isArray(v?.entries) ? v.entries : []).map(entry => {
           const entryAcc = prev.accounts.find(a => a.id === entry.accountId);
           const isMoneyAcc = entryAcc ? isCashOrBankLedger(entryAcc) : false;
           if (!isMoneyAcc || entry.accountId === 'acc_suspense' || entry.accountName?.toLowerCase().includes('suspense')) {

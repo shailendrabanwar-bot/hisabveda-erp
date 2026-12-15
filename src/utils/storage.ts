@@ -970,9 +970,33 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
 
     const rawVouchers = Array.isArray(parsed.vouchers) ? parsed.vouchers : baseline.vouchers;
     const sanitizedVouchers = rawVouchers.map((vch: any) => {
-      if (!vch.entries || vch.entries.length < 2) return vch;
+      if (!vch || typeof vch !== 'object') return vch;
+      let nextVch = { ...vch };
 
-      let nextVch = vch;
+      // Ensure entries is always a valid Array and auto-repair malformed vouchers
+      if (!Array.isArray(nextVch.entries)) {
+        const amt = Number(nextVch.totalAmount ?? nextVch.amount ?? 0);
+        const vType = String(nextVch.type || nextVch.voucherType || '').toUpperCase();
+        if (amt > 0 && vType === 'RECEIPT') {
+          nextVch.type = 'RECEIPT';
+          nextVch.totalAmount = amt;
+          nextVch.entries = [
+            { id: `ve_${nextVch.id || 'r'}_1`, accountId: nextVch.bankAccountId || 'acc_bank', accountName: 'Bank Account', accountCode: '1020', debit: amt, credit: 0 },
+            { id: `ve_${nextVch.id || 'r'}_2`, accountId: 'acc_debtors', accountName: 'Sundry Debtors (Receivables)', accountCode: '1100', debit: 0, credit: amt },
+          ];
+        } else if (amt > 0 && vType === 'PAYMENT') {
+          nextVch.type = 'PAYMENT';
+          nextVch.totalAmount = amt;
+          nextVch.entries = [
+            { id: `ve_${nextVch.id || 'p'}_1`, accountId: 'acc_creditors', accountName: 'Sundry Creditors (Payables)', accountCode: '2010', debit: amt, credit: 0 },
+            { id: `ve_${nextVch.id || 'p'}_2`, accountId: nextVch.bankAccountId || 'acc_bank', accountName: 'Bank Account', accountCode: '1020', debit: 0, credit: amt },
+          ];
+        } else {
+          nextVch.entries = [];
+        }
+      }
+
+      if (nextVch.entries.length < 2) return nextVch;
 
       // Migrate legacy sample vouchers vch_03 / vch_07 (bank payments mistakenly tagged as JOURNAL)
       if ((nextVch.id === 'vch_03' || nextVch.id === 'vch_07') && nextVch.type === 'JOURNAL') {
@@ -989,7 +1013,7 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
 
       // Repair legacy PAYMENT/RECEIPT entries where partyId (pty_*) was written as accountId instead of Sundry Creditors/Debtors
       if (nextVch.type === 'RECEIPT' || nextVch.type === 'PAYMENT') {
-        const hasPartyIdEntry = nextVch.entries.some((e: any) => typeof e.accountId === 'string' && e.accountId.startsWith('pty_'));
+        const hasPartyIdEntry = Array.isArray(nextVch.entries) && nextVch.entries.some((e: any) => typeof e.accountId === 'string' && e.accountId.startsWith('pty_'));
         if (hasPartyIdEntry) {
           nextVch = {
             ...nextVch,
@@ -1058,11 +1082,40 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
     });
 
     const rawInvoices = Array.isArray(parsed.invoices) ? parsed.invoices : baseline.invoices;
-    const sanitizedInvoices = rawInvoices.map((inv: any) => ({
-      ...inv,
-      isRecurring: false,
-      frequency: 'NONE'
-    }));
+    const sanitizedInvoices = rawInvoices.map((inv: any) => {
+      if (!inv || typeof inv !== 'object') return inv;
+      const items = Array.isArray(inv.items) ? inv.items : [];
+      const subtotal = Number(inv.subtotal ?? inv.subTotal ?? 0);
+      const totalTax = Number(inv.totalTax ?? inv.taxAmount ?? 0);
+      const grandTotal = Number(inv.grandTotal ?? inv.totalAmount ?? subtotal + totalTax);
+      return {
+        ...inv,
+        items,
+        subtotal,
+        totalTax,
+        grandTotal,
+        isRecurring: false,
+        frequency: 'NONE'
+      };
+    });
+
+    const rawPurchases = Array.isArray(parsed.purchaseInvoices) ? parsed.purchaseInvoices : baseline.purchaseInvoices;
+    const sanitizedPurchases = rawPurchases.map((pur: any) => {
+      if (!pur || typeof pur !== 'object') return pur;
+      const items = Array.isArray(pur.items) ? pur.items : [];
+      const subtotal = Number(pur.subtotal ?? pur.subTotal ?? 0);
+      const totalTax = Number(pur.totalTax ?? pur.taxAmount ?? 0);
+      const grandTotal = Number(pur.grandTotal ?? pur.totalAmount ?? subtotal + totalTax);
+      return {
+        ...pur,
+        items,
+        subtotal,
+        totalTax,
+        grandTotal,
+        partyName: pur.partyName || pur.supplierName || '',
+        partyId: pur.partyId || pur.supplierId || '',
+      };
+    });
 
     const merged = mergeStandardChartOfAccounts({
       ...baseline,
@@ -1085,7 +1138,7 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       parties: Array.isArray(parsed.parties) ? parsed.parties : baseline.parties,
       invoices: sanitizedInvoices,
       purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : baseline.purchaseOrders,
-      purchaseInvoices: Array.isArray(parsed.purchaseInvoices) ? parsed.purchaseInvoices : baseline.purchaseInvoices,
+      purchaseInvoices: sanitizedPurchases,
       vouchers: sanitizedVouchers,
       debitCreditNotes: Array.isArray(parsed.debitCreditNotes) ? parsed.debitCreditNotes : baseline.debitCreditNotes,
       stockAdjustments: Array.isArray(parsed.stockAdjustments) ? parsed.stockAdjustments : baseline.stockAdjustments,

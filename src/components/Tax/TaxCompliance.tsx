@@ -365,7 +365,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       let vchTaxable = 0;
       let isPurchaseOrExpense = false;
 
-      for (const entry of vch.entries) {
+      const entries = Array.isArray(vch?.entries) ? vch.entries : [];
+      for (const entry of entries) {
         if (entry.debit > 0) {
           if (entry.accountId === 'acc_itc_cgst') itcC += entry.debit;
           else if (entry.accountId === 'acc_itc_sgst') itcS += entry.debit;

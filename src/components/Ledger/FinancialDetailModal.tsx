@@ -2413,7 +2413,7 @@ const TransactionBreakdown: React.FC<TransactionBreakdownProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-primary)] bg-[var(--bg-surface)]">
-              {vch.entries.map((e, i) => (
+              {(Array.isArray(vch?.entries) ? vch.entries : []).map((e, i) => (
                 <tr
                   key={e.id || i}
                   onClick={() =>
