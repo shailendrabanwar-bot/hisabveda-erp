@@ -34,42 +34,41 @@ export const StatutoryDueDateAlerts: React.FC<StatutoryDueDateAlertsProps> = ({
 
   if (compact) {
     return (
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 text-[var(--text-primary)] shadow-md space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl hv-pill-amber border flex items-center justify-center shrink-0">
-              <BellRing className="w-5 h-5 animate-pulse" />
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-xl px-3 py-2 text-[var(--text-primary)] shadow-sm space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg hv-pill-amber border flex items-center justify-center shrink-0">
+              <BellRing className="w-3.5 h-3.5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-black uppercase tracking-wider hv-pill-amber px-2 py-0.5 rounded border">
-                  {isHindi ? 'वैधानिक रिटर्न नियत तिथि अलर्ट' : 'Statutory Return Due Date Alerts'}
+            <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-[11px] font-black uppercase tracking-wider hv-pill-amber px-1.5 py-0.5 rounded border whitespace-nowrap">
+                {isHindi ? 'वैधानिक रिटर्न अलर्ट' : 'Statutory Due Alerts'}
+              </span>
+              {overdueAlerts.length > 0 && (
+                <span className="hv-pill-rose border text-[10px] font-black px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                  {overdueAlerts.length} {isHindi ? 'विलंबित' : 'Overdue'}
                 </span>
-                {overdueAlerts.length > 0 && (
-                  <span className="hv-pill-rose border text-[10px] font-black px-2 py-0.5 rounded-full">
-                    {overdueAlerts.length} {isHindi ? 'विलंबित' : 'Overdue'}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[var(--text-secondary)] font-medium mt-0.5">
-                {isHindi 
-                  ? `GST (11/20 अगस्त) एवं TDS त्रैमासिक रिटर्न फाइलिंग नियत तिथियों की सूचना।`
-                  : `GST (11th/20th) & TDS Quarterly Returns Due Date Notifications.`}
-              </p>
+              )}
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                {isHindi
+                  ? 'GST (11/20) एवं TDS त्रैमासिक रिटर्न तिथियां'
+                  : 'GST (11th/20th) & Quarterly TDS filing calendar'}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => onNavigateTab && onNavigateTab('tax')}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-3 py-1.5 rounded-lg flex items-center gap-1 transition cursor-pointer"
+              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] px-2.5 py-1 rounded-lg flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
             >
               <span>{isHindi ? 'रिटर्न देखें' : 'View Returns'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3 h-3" />
             </button>
             <button
               onClick={() => setExpanded(!expanded)}
               className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-lg cursor-pointer"
+              title={expanded ? 'Collapse alerts' : 'Expand alerts'}
             >
               {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>

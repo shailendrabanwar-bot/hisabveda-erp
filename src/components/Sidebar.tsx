@@ -16,7 +16,6 @@ import {
   ShieldCheck,
   Database,
   X,
-  Search,
   Check,
   Sparkles,
   ScanBarcode,
@@ -117,7 +116,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const [internalOpen, setInternalOpen] = useState(false);
-  const [menuSearch, setMenuSearch] = useState('');
   const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && localStorage.getItem('hv_sidebar_collapsed_v1') === '1';
@@ -403,15 +401,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleTabClick = (tabId: NavTab) => {
     onSelectTab(tabId);
     setMenuOpen(false);
-    setMenuSearch('');
   };
-
-  const filteredItems = menuSearch.trim()
-    ? menuItems.filter(item => 
-        item.label.toLowerCase().includes(menuSearch.toLowerCase()) ||
-        item.id.toLowerCase().includes(menuSearch.toLowerCase())
-      )
-    : menuItems;
 
   return (
     <>
@@ -419,10 +409,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isMenuOpen && (
         <div
           className="md:hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex animate-fadeIn"
-          onClick={() => {
-            setMenuOpen(false);
-            setMenuSearch('');
-          }}
+          onClick={() => setMenuOpen(false)}
         >
           <div
             className="hv-sidebar w-[82vw] max-w-[300px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden overflow-x-hidden box-border"
@@ -452,10 +439,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setMenuSearch('');
-                }}
+                onClick={() => setMenuOpen(false)}
                 className="flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] bg-[var(--bg-sidebar-btn)] hover:bg-[var(--bg-sidebar-btn-hover)] text-white rounded-xl text-xs font-bold border border-[var(--border-sidebar)] transition cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5 text-rose-400" />
@@ -470,10 +454,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-1.5 py-0.5 flex items-center justify-between gap-2 min-w-0">
               <span className="truncate">{isHindi ? 'सभी सॉफ्टवेयर मॉड्यूल' : 'All ERP Modules'}</span>
-              <span className="text-indigo-300 font-mono shrink-0">({filteredItems.length})</span>
+              <span className="text-indigo-300 font-mono shrink-0">({menuItems.length})</span>
             </div>
 
-            {filteredItems.map((item) => {
+            {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -508,12 +492,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-
-            {filteredItems.length === 0 && (
-              <div className="text-center py-8 text-[var(--text-sidebar-muted)] text-sm">
-                {isHindi ? `"${menuSearch}" के नाम से कोई मेनू नहीं मिला` : `No menu matches "${menuSearch}"`}
-              </div>
-            )}
 
             {/* Naturally Scrollable Drawer Footer (unfixed so module list uses full viewport height) */}
             <div className="hv-sidebar-card mt-3 p-3 rounded-xl border border-[var(--border-sidebar)] text-xs text-center space-y-2 overflow-hidden">
@@ -609,7 +587,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Desktop Navigation List with Premium Mirror Buttons */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <nav className={`space-y-1 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'p-1.5' : 'p-2'}`}>
-            {filteredItems.map((item) => {
+            {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -646,12 +624,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-
-            {!desktopCollapsed && filteredItems.length === 0 && (
-              <div className="text-center py-8 text-[var(--text-sidebar-muted)] text-xs">
-                {isHindi ? `"${menuSearch}" के नाम से कोई मेनू नहीं` : `No menu matches "${menuSearch}"`}
-              </div>
-            )}
           </nav>
 
           {/* Desktop Footer Badge + Quick Modules Switcher */}
@@ -666,6 +638,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     title={isHindi ? 'फीडबैक व समीक्षा' : 'Feedback & Review'}
                   >
                     <MessageSquareHeart className="w-4 h-4 text-amber-300" />
+                  </button>
+                )}
+                {onOpenWebsite && (
+                  <button
+                    type="button"
+                    onClick={onOpenWebsite}
+                    className="p-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 cursor-pointer"
+                    title={isHindi ? 'आधिकारिक वेबसाइट (hisabveda.com)' : 'Official Website (hisabveda.com)'}
+                  >
+                    <Globe2 className="w-4 h-4 text-sky-300" />
                   </button>
                 )}
                 {onOpenFeaturesModal && (

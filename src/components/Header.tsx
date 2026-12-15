@@ -42,19 +42,20 @@ import {
   ToggleRight,
   Menu,
   Lock,
-  MessageSquareHeart,
   Bell,
   Clock,
   AlertTriangle,
   Trash2,
   CheckCheck,
-  Factory
+  Factory,
+  BellRing,
+  ArrowRight as ArrowRightIcon
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole, CustomerNotificationItem } from '../types';
-import { StatutoryDueDateAlerts } from './Tax/StatutoryDueDateAlerts';
+import { getStatutoryDueDates, StatutoryReturnAlert } from '../utils/dueDates';
 import { EditionEntitlements, TrialStatus } from '../utils/license';
 import { formatSyncTimestamp } from '../utils/mobileSummarySync';
-import { fetchLiveTaxCirculars, syncTaxRulesFromCloud } from '../utils/taxRulesEngine';
+import { applyTaxCircularImpact, fetchLiveTaxCirculars, syncTaxRulesFromCloud } from '../utils/taxRulesEngine';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
 import { formatCurrency, isElectronDesktopRuntime } from '../utils/storage';
@@ -185,8 +186,6 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCaClientLoader,
   onExitCaAuditorMode,
   onOpenMobileMenu,
-  onOpenWebsite,
-  onOpenFeedback,
   customerNotifications = [],
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
@@ -221,13 +220,27 @@ export const Header: React.FC<HeaderProps> = ({
   const [showMobileSearch, setShowMobileSearch] = useState(false);
 
   const [showTaxAlertsDropdown, setShowTaxAlertsDropdown] = useState(false);
-  const [notificationTab, setNotificationTab] = useState<'ALL' | 'ALERTS' | 'TAX'>('ALL');
+  const [notificationTab, setNotificationTab] = useState<'ALL' | 'ALERTS' | 'STATUTORY' | 'TAX'>('ALL');
   const [taxCircularsList, setTaxCircularsList] = useState<any[]>([]);
+  const [appliedCircularIds, setAppliedCircularIds] = useState<Record<string, boolean>>({});
   const [taxSeenCount, setTaxSeenCount] = useState<number>(() => {
     try {
       return Number(localStorage.getItem('hv_tax_circulars_seen_count') || 0);
     } catch {
       return 0;
+    }
+  });
+  const activeFyRange = getFinancialYearRange(activeFinancialYearStart || data.company.financialYearStart);
+  const activeFyCode = activeFyRange.shortLabel.replace(/^FY\s*/i, '').trim() || '2026-27';
+  const [statutoryAlerts, setStatutoryAlerts] = useState<StatutoryReturnAlert[]>(() =>
+    getStatutoryDueDates(activeFyCode)
+  );
+  const [seenStatutoryKeys, setSeenStatutoryKeys] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('hv_statutory_alerts_seen_keys');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
     }
   });
 
@@ -236,21 +249,40 @@ export const Header: React.FC<HeaderProps> = ({
     void syncTaxRulesFromCloud();
   }, []);
 
+  useEffect(() => {
+    setStatutoryAlerts(getStatutoryDueDates(activeFyCode));
+    const handleRulesUpdate = () => {
+      setStatutoryAlerts(getStatutoryDueDates(activeFyCode));
+    };
+    window.addEventListener('hv_tax_rules_updated', handleRulesUpdate);
+    return () => window.removeEventListener('hv_tax_rules_updated', handleRulesUpdate);
+  }, [activeFyCode]);
+
   const unreadCustomerCount = customerNotifications.filter(n => !n.read).length;
   const unseenTaxCount = Math.max(0, taxCircularsList.length - taxSeenCount);
-  const totalBellBadgeCount = unreadCustomerCount + unseenTaxCount;
+  const unseenStatutoryCount = statutoryAlerts.filter(
+    (a) => (a.status === 'OVERDUE' || a.status === 'DUE_SOON') && !seenStatutoryKeys.includes(`${a.id}:${a.status}`)
+  ).length;
+  const totalBellBadgeCount = unreadCustomerCount + unseenTaxCount + unseenStatutoryCount;
 
   const handleMarkAllBellNotificationsRead = () => {
     onMarkAllNotificationsRead?.();
     setTaxSeenCount(taxCircularsList.length);
+    const allStatKeys = statutoryAlerts.map((a) => `${a.id}:${a.status}`);
+    setSeenStatutoryKeys(allStatKeys);
     try {
       localStorage.setItem('hv_tax_circulars_seen_count', String(taxCircularsList.length));
+      localStorage.setItem('hv_statutory_alerts_seen_keys', JSON.stringify(allStatKeys));
     } catch {
       // ignore
     }
   };
 
-  const activeFyRange = getFinancialYearRange(activeFinancialYearStart || data.company.financialYearStart);
+  const handleApplyCircularInBell = (circId: string) => {
+    applyTaxCircularImpact(circId);
+    setAppliedCircularIds((prev) => ({ ...prev, [circId]: true }));
+  };
+
   const isAllYearsSelected = activeFyRange.fyStart === ALL_FINANCIAL_YEARS;
   const isCustomPeriodSelected = Boolean(activeFyRange.isCustomPeriod);
   const fyList: AvailableFinancialYear[] = availableFinancialYears.length > 0
@@ -303,6 +335,8 @@ export const Header: React.FC<HeaderProps> = ({
   const mobileSearchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const bellMenuRef = useRef<HTMLDivElement>(null);
+  const mobileBellMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleFSChange = () => {
@@ -331,6 +365,12 @@ export const Header: React.FC<HeaderProps> = ({
         (desktopMoreBtnRef.current && desktopMoreBtnRef.current.contains(target));
       if (!isInsideMore) {
         setShowMoreMenu(false);
+      }
+      const isInsideBell =
+        (bellMenuRef.current && bellMenuRef.current.contains(target)) ||
+        (mobileBellMenuRef.current && mobileBellMenuRef.current.contains(target));
+      if (!isInsideBell) {
+        setShowTaxAlertsDropdown(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -362,6 +402,9 @@ export const Header: React.FC<HeaderProps> = ({
         setIsSearchFocused(false);
         setShowMoreMenu(false);
         setShowMobileSearch(false);
+        setShowTaxAlertsDropdown(false);
+        setShowFyMenu(false);
+        setShowTxMenu(false);
       }
     };
     const handleClickOutside = (e: MouseEvent) => {
@@ -785,28 +828,16 @@ export const Header: React.FC<HeaderProps> = ({
               <Menu className="w-4 h-4 text-indigo-500" />
             </button>
           )}
-          {onOpenWebsite && !isCaAuditorMode ? (
-            <button
-              type="button"
-              onClick={onOpenWebsite}
-              className="shrink-0 scale-90 origin-left hidden min-[390px]:block cursor-pointer hover:opacity-90 transition rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Open Official Website (hisabveda.com)'}
-              aria-label={isHindi ? 'आधिकारिक वेबसाइट खोलें' : 'Open Official Website'}
-            >
-              <SnaLogo size="sm" showText={false} />
-            </button>
-          ) : (
-            <div className="shrink-0 scale-90 origin-left hidden min-[390px]:block">
-              <SnaLogo size="sm" showText={false} />
-            </div>
-          )}
+          <div className="shrink-0 scale-90 origin-left hidden min-[390px]:block">
+            <SnaLogo size="sm" showText={false} />
+          </div>
           <button
             type="button"
             onClick={() => {
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[92px] sm:max-w-[160px] shadow-sm ${
+            className={`flex items-center gap-1 px-2 py-1.5 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl border border-[var(--border-subtle)] text-[11px] font-bold truncate min-w-0 flex-1 max-w-[130px] sm:max-w-[190px] shadow-sm ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
@@ -826,7 +857,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowFyMenu(prev => !prev);
                 setShowMoreMenu(false);
               }}
-              className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-xl border text-[10.5px] sm:text-[11px] font-mono font-extrabold cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[10.5px] sm:text-[11px] font-mono font-extrabold cursor-pointer whitespace-nowrap shrink-0 ${
                 isCustomPeriodSelected || isAllYearsSelected
                   ? 'hv-pill-emerald'
                   : currentFyObj && currentFyObj.fyStart !== activeFyRange.fyStart
@@ -836,7 +867,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={isHindi ? 'वित्तीय वर्ष या कस्टम पीरियड चुनें' : 'Select Financial Year or Custom Period'}
             >
               <Calendar className="w-3 h-3 shrink-0 hidden min-[400px]:inline-block" />
-              <span className="truncate max-w-[58px] sm:max-w-[115px]">{activeFyRange.shortLabel}</span>
+              <span className="whitespace-nowrap">{activeFyRange.shortLabel}</span>
               <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
 
@@ -1034,6 +1065,27 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* Mobile Notification Bell */}
+          <div className="relative shrink-0" ref={mobileBellMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTaxAlertsDropdown(prev => !prev);
+                setShowMoreMenu(false);
+                setShowMobileSearch(false);
+              }}
+              className="relative p-1.5 sm:p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition cursor-pointer"
+              title={isHindi ? 'सूचनाएं व टैक्स अलर्ट्स' : 'Notifications & Tax Alerts'}
+            >
+              <Bell className="w-4 h-4 text-amber-500" />
+              {totalBellBadgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {totalBellBadgeCount > 99 ? '99+' : totalBellBadgeCount}
+                </span>
+              )}
+            </button>
+          </div>
+
           {/* Search Toggle */}
           <button
             type="button"
@@ -1041,6 +1093,7 @@ export const Header: React.FC<HeaderProps> = ({
               const next = !showMobileSearch;
               setShowMobileSearch(next);
               setShowMoreMenu(false);
+              setShowTaxAlertsDropdown(false);
               if (next) {
                 setIsSearchFocused(true);
                 setTimeout(() => mobileSearchInputRef.current?.focus(), 100);
@@ -1116,23 +1169,13 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ============================================================
           2. MAIN RESPONSIVE HEADER ROW (For md and larger screens)
           ============================================================ */}
-      <div className="hidden md:flex items-center justify-between gap-2 w-full min-w-0">
+      <div className="hidden md:flex items-center justify-between gap-2.5 w-full min-w-0">
         
-        {/* SECTION 1: BRANDING & COMPANY BADGE */}
-        <div className="flex items-center gap-2 min-w-0 shrink">
-          {onOpenWebsite && !isCaAuditorMode ? (
-            <button
-              type="button"
-              onClick={onOpenWebsite}
-              className="cursor-pointer hover:opacity-90 transition rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0 text-left"
-              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Visit Official Website (hisabveda.com)'}
-              aria-label={isHindi ? 'आधिकारिक वेबसाइट खोलें' : 'Visit Official Website'}
-            >
-              <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
-            </button>
-          ) : (
+        {/* SECTION 1: BRANDING, COMPANY NAME & FINANCIAL YEAR BADGE */}
+        <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 shrink lg:shrink-0">
+          <div className="shrink-0">
             <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
-          )}
+          </div>
 
           <div className="h-5 w-[1px] bg-[var(--border-primary)] my-auto hidden lg:block shrink-0"></div>
 
@@ -1143,17 +1186,19 @@ export const Header: React.FC<HeaderProps> = ({
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`font-bold text-[var(--text-primary)] text-xs lg:text-sm flex items-center gap-1.5 transition bg-[var(--bg-elevated)] px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-sm group min-w-0 ${
+            className={`font-bold text-[var(--text-primary)] text-xs lg:text-sm flex items-center gap-1.5 transition bg-[var(--bg-elevated)] px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-sm group min-w-0 shrink-0 ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
               rbac.canManageCompanies
-                ? (isHindi ? 'कंपनी बदलें या नई कंपनी बनाएँ' : 'Switch Company or Create New')
-                : (isHindi ? 'केवल एडमिन नई कंपनी बना या बदल सकते हैं' : 'Only Admin can create or switch companies')
+                ? `${getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')} — ${isHindi ? 'कंपनी बदलें या नई बनाएँ' : 'Switch Company or Create New'}`
+                : getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी' : 'Company')
             }
           >
             <Building2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate max-w-[115px] lg:max-w-[155px] xl:max-w-[195px]">{getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}</span>
+            <span className="truncate max-w-[145px] lg:max-w-[190px] xl:max-w-[235px]">
+              {getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}
+            </span>
             {rbac.canManageCompanies && <Plus className="w-3.5 h-3.5 text-emerald-500 shrink-0 group-hover:scale-110 transition" />}
           </button>
 
@@ -1165,8 +1210,9 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowFyMenu(prev => !prev);
                 setShowTxMenu(false);
                 setShowMoreMenu(false);
+                setShowTaxAlertsDropdown(false);
               }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-mono font-extrabold transition shadow-sm cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-mono font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
                 isCustomPeriodSelected || isAllYearsSelected
                   ? 'hv-pill-emerald'
                   : currentFyObj && currentFyObj.fyStart !== activeFyRange.fyStart
@@ -1176,7 +1222,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={isHindi ? `सक्रिय अवधि: ${activeFyRange.displayRange} (बदलने या कस्टम पीरियड चुनने के लिए क्लिक करें)` : `Active Period: ${activeFyRange.displayRange} (Click to switch FY or Select Custom Period)`}
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-[115px] lg:max-w-[150px]">{activeFyRange.label}</span>
+              <span className="whitespace-nowrap max-w-[180px] truncate">{activeFyRange.label}</span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform shrink-0 ${showFyMenu ? 'rotate-180' : ''}`} />
             </button>
 
@@ -1565,7 +1611,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenSwitchDemoModal}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs lg:text-sm font-bold transition shadow-sm cursor-pointer whitespace-nowrap hover:brightness-95"
+              className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
               title={isHindi ? 'सभी उद्योगों के लिए 1-क्लिक डेमो डेटा और F12 प्रोफाइल स्विच करें' : 'Switch Demo Industry Data & F12 Profile'}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
@@ -1578,12 +1624,12 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenConfigureModal}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-amber border rounded-xl text-xs lg:text-sm font-bold transition shadow-sm cursor-pointer whitespace-nowrap hover:brightness-95"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-amber border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
               title={isHindi ? 'F12 मास्टर कॉन्फ़िगरेशन सेटिंग्स (F12 दबाएं)' : 'F12 Master Configuration (Press F12)'}
             >
               <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'कॉन्फ़िगर' : 'Configure'}</span>
-              <span className="px-1 py-0.2 bg-black/10 rounded text-[10px] font-mono font-bold hidden lg:inline">
+              <span className="px-1 py-0.2 bg-black/10 rounded text-[10px] font-mono font-bold hidden 2xl:inline">
                 F12
               </span>
             </button>
@@ -1594,7 +1640,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenLicenseModal}
-              className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] lg:text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 ${
+              className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 ${
                 trialStatus.isTrialExpired || trialStatus.clockTampered || trialStatus.vaultTampered || trialStatus.machineMismatch
                   ? 'hv-pill-rose'
                   : 'hv-pill-amber'
@@ -1608,17 +1654,10 @@ export const Header: React.FC<HeaderProps> = ({
               }
             >
               <KeyRound className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">
-                {trialStatus.isTrialExpired
-                  ? (isHindi ? 'ट्रायल समाप्त — लाइसेंस एक्टिवेट करें' : 'Trial Expired — Activate License')
-                  : (isHindi
-                      ? `फ्री ट्रायल: ${trialStatus.daysRemaining} दिन शेष — लाइसेंस एक्टिवेट करें`
-                      : `Free Trial: ${trialStatus.daysRemaining} ${trialStatus.daysRemaining === 1 ? 'Day' : 'Days'} Left — Activate License`)}
-              </span>
-              <span className="xl:hidden">
+              <span>
                 {trialStatus.isTrialExpired
                   ? (isHindi ? 'ट्रायल समाप्त' : 'Activate')
-                  : (isHindi ? `ट्रायल: ${trialStatus.daysRemaining} दिन` : `Free Trial: ${trialStatus.daysRemaining}d — Activate`)}
+                  : (isHindi ? `ट्रायल ${trialStatus.daysRemaining}d` : `Trial ${trialStatus.daysRemaining}d`)}
               </span>
             </button>
           )}
@@ -1628,7 +1667,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenLicenseModal}
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] lg:text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 hv-pill-amber animate-pulse"
+              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 hv-pill-amber animate-pulse"
               title={
                 isHindi
                   ? `आपका लाइसेंस ${trialStatus.daysRemaining} दिन में समाप्त हो रहा है — नवीनीकरण करें`
@@ -1638,8 +1677,8 @@ export const Header: React.FC<HeaderProps> = ({
               <KeyRound className="w-3.5 h-3.5 shrink-0 text-amber-500" />
               <span>
                 {isHindi
-                  ? `लाइसेंस समाप्त: ${trialStatus.daysRemaining} दिन शेष`
-                  : `License Expires in ${trialStatus.daysRemaining}d — Renew`}
+                  ? `नवीनीकरण: ${trialStatus.daysRemaining}d`
+                  : `Renew (${trialStatus.daysRemaining}d)`}
               </span>
             </button>
           )}
@@ -1688,61 +1727,46 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* 3.3a INSTALL DESKTOP APP BUTTON (Web/PWA Desktop) */}
           {!isDesktopApp && (
-            <PWAInstallButton
-              variant="desktop-header"
-              isHindi={isHindi}
-              onOpenFullSetup={onOpenMobileModal}
-            />
+            <div className="hidden 2xl:flex shrink-0">
+              <PWAInstallButton
+                variant="desktop-header"
+                isHindi={isHindi}
+                onOpenFullSetup={onOpenMobileModal}
+              />
+            </div>
           )}
 
-          {/* 3.3b OFFICIAL WEBSITE LINK (Logged-in users) */}
-          {onOpenWebsite && !isCaAuditorMode && (
+          {/* 3.4 UNIFIED CUSTOMER NOTIFICATION CENTER, STATUTORY DUE DATES & GOVT TAX CIRCULARS BELL */}
+          <div className="relative shrink-0" ref={bellMenuRef}>
             <button
               type="button"
-              onClick={onOpenWebsite}
-              className="hidden lg:flex items-center gap-1 text-xs hv-pill-sky px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
-              title={isHindi ? 'आधिकारिक वेबसाइट खोलें (hisabveda.com)' : 'Open Official Website (hisabveda.com)'}
+              onClick={() => {
+                setShowTaxAlertsDropdown(prev => !prev);
+                setShowMoreMenu(false);
+                setShowTxMenu(false);
+                setShowFyMenu(false);
+              }}
+              className={`relative p-2 rounded-xl border transition cursor-pointer ${
+                showTaxAlertsDropdown
+                  ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500 shadow-md'
+                  : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+              }`}
+              title={isHindi ? 'सूचनाएं: वैधानिक रिटर्न तिथियां, सरकारी टैक्स परिपत्र एवं ऐप अलर्ट्स' : 'Notifications: Statutory Due Dates, Govt Tax Circulars & App Alerts'}
             >
-              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-              <span>{isHindi ? 'वेबसाइट' : 'Official Website'}</span>
-            </button>
-          )}
-
-          {/* 3.3c FEEDBACK & REVIEW BUTTON */}
-          {onOpenFeedback && (
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              className="flex items-center gap-1 text-xs hv-pill-amber px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
-              title={isHindi ? 'फीडबैक, बग रिपोर्ट या सुझाव भेजें' : 'Share Feedback, Bug Report or Review'}
-            >
-              <MessageSquareHeart className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden lg:inline">{isHindi ? 'फीडबैक' : 'Feedback'}</span>
-            </button>
-          )}
-
-          {/* 3.4 UNIFIED CUSTOMER NOTIFICATION CENTER & GOVT TAX ALERTS BELL */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowTaxAlertsDropdown(prev => !prev)}
-              className="relative p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition cursor-pointer"
-              title={isHindi ? 'सूचनाएं: मोबाइल सिंक, स्कैन एक्सपायरी, AMC व टैक्स अलर्ट्स' : 'Notifications: Sync, Scan Expiry, AMC & Govt Tax Alerts'}
-            >
-              <Bell className="w-4 h-4 text-amber-500" />
+              <Bell className={`w-4 h-4 ${showTaxAlertsDropdown ? 'text-white' : 'text-amber-500'}`} />
               {totalBellBadgeCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow">
                   {totalBellBadgeCount > 99 ? '99+' : totalBellBadgeCount}
                 </span>
               )}
             </button>
 
             {showTaxAlertsDropdown && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-[420px] bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl shadow-2xl z-50 p-3.5 space-y-3 animate-fadeIn text-xs">
+              <div className="fixed left-2.5 right-2.5 top-[56px] md:fixed md:left-auto md:right-4 md:top-[58px] md:w-[460px] bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl shadow-2xl z-50 p-3.5 space-y-3 animate-fadeIn text-xs">
                 <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2 gap-2">
                   <div className="font-extrabold flex items-center gap-2 text-[var(--text-primary)]">
                     <Bell className="w-4 h-4 text-amber-500" />
-                    <span>{isHindi ? 'सूचना केंद्र (Notifications)' : 'Notification Center'}</span>
+                    <span>{isHindi ? 'सूचना एवं कर अनुपालन केंद्र' : 'Notifications & Tax Compliance'}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {totalBellBadgeCount > 0 && (
@@ -1758,7 +1782,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowTaxAlertsDropdown(false)}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold cursor-pointer"
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold cursor-pointer p-1"
                     >
                       ✕
                     </button>
@@ -1766,34 +1790,43 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* Filter Tabs */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-0.5 text-[10px] font-bold">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-0.5 text-[10px] font-bold overflow-x-auto max-w-full">
                     <button
                       type="button"
                       onClick={() => setNotificationTab('ALL')}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      className={`px-2 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
                         notificationTab === 'ALL' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
                       }`}
                     >
-                      {isHindi ? 'सभी' : 'All'} ({customerNotifications.length + taxCircularsList.length})
+                      {isHindi ? 'सभी' : 'All'} ({customerNotifications.length + statutoryAlerts.length + taxCircularsList.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNotificationTab('ALERTS')}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                        notificationTab === 'ALERTS' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      onClick={() => setNotificationTab('STATUTORY')}
+                      className={`px-2 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                        notificationTab === 'STATUTORY' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
                       }`}
                     >
-                      {isHindi ? 'ऐप अलर्ट्स' : 'App Alerts'} ({customerNotifications.length})
+                      {isHindi ? 'नियत तिथियां' : 'Due Dates'} ({statutoryAlerts.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setNotificationTab('TAX')}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      className={`px-2 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
                         notificationTab === 'TAX' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
                       }`}
                     >
-                      {isHindi ? 'सरकारी टैक्स' : 'Govt Tax'} ({taxCircularsList.length})
+                      {isHindi ? 'सरकारी परिपत्र' : 'Circulars'} ({taxCircularsList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNotificationTab('ALERTS')}
+                      className={`px-2 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                        notificationTab === 'ALERTS' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isHindi ? 'ऐप अलर्ट' : 'App Alerts'} ({customerNotifications.length})
                     </button>
                   </div>
 
@@ -1830,7 +1863,8 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                 )}
 
-                <div className="space-y-2.5 max-h-[58vh] overflow-y-auto pr-0.5">
+                <div className="space-y-2.5 max-h-[62vh] overflow-y-auto pr-0.5">
+                  {/* 1. APP ALERTS */}
                   {(notificationTab === 'ALL' || notificationTab === 'ALERTS') && (
                     <>
                       {customerNotifications.map((item) => {
@@ -1924,31 +1958,130 @@ export const Header: React.FC<HeaderProps> = ({
                     </>
                   )}
 
-                  {(notificationTab === 'ALL' || notificationTab === 'TAX') && taxCircularsList.map(circ => (
-                    <div key={circ.id} className="p-3 hv-canvas border border-[var(--border-primary)] rounded-xl space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[var(--text-primary)]">{circ.title}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded font-mono hv-pill-amber border">{circ.category}</span>
+                  {/* 2. STATUTORY DUE DATE ALERT & COMPLIANCE CALENDAR CARDS */}
+                  {(notificationTab === 'ALL' || notificationTab === 'STATUTORY') && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-1 pt-0.5">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                          <BellRing className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'वैधानिक नियत तिथि व कैलेंडर' : 'Statutory Due Date Alert & Compliance Calendar'}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-[var(--text-muted)]">FY {activeFyCode}</span>
                       </div>
-                      <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed">{circ.impactSummary}</p>
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono">{circ.date}</span>
-                        {onNavigateTab && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowTaxAlertsDropdown(false);
-                              handleMarkAllBellNotificationsRead();
-                              onNavigateTab('tax');
-                            }}
-                            className="text-indigo-500 hover:underline font-bold text-[11px] cursor-pointer"
+
+                      {statutoryAlerts.map((alt) => {
+                        const isOverdue = alt.status === 'OVERDUE';
+                        const isDueSoon = alt.status === 'DUE_SOON';
+                        const isUnread = (isOverdue || isDueSoon) && !seenStatutoryKeys.includes(`${alt.id}:${alt.status}`);
+
+                        return (
+                          <div
+                            key={alt.id}
+                            className={`p-2.5 rounded-xl border space-y-1.5 transition ${
+                              isOverdue
+                                ? 'hv-pill-rose'
+                                : isDueSoon
+                                  ? 'hv-pill-amber'
+                                  : 'hv-elevated border-[var(--border-subtle)] text-[var(--text-primary)]'
+                            }`}
                           >
-                            {isHindi ? 'टैक्स सेंटर खोलें →' : 'Open Tax Center →'}
-                          </button>
-                        )}
-                      </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {isUnread && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                                <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                                  alt.category === 'GST' ? 'hv-pill-indigo' : 'hv-pill-emerald'
+                                }`}>
+                                  {alt.category}
+                                </span>
+                                <span className="font-bold text-[var(--text-primary)] truncate">{alt.returnName}</span>
+                              </div>
+                              <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded shrink-0 ${
+                                isOverdue ? 'bg-rose-600 text-white hv-keep-white' : isDueSoon ? 'bg-amber-400 text-slate-950' : 'hv-pill-slate border'
+                              }`}>
+                                {isOverdue ? `${Math.abs(alt.daysRemaining)}D Overdue` : `In ${alt.daysRemaining}D`}
+                              </span>
+                            </div>
+
+                            <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                              {isHindi ? alt.descriptionHi : alt.descriptionEn}
+                            </p>
+
+                            <div className="flex items-center justify-between pt-1 border-t border-[var(--border-primary)] text-[10px]">
+                              <span className="font-mono text-[var(--text-muted)]">
+                                {alt.period} · <strong className="text-amber-500">Due: {alt.dueDate}</strong>
+                              </span>
+                              {onNavigateTab && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowTaxAlertsDropdown(false);
+                                    handleMarkAllBellNotificationsRead();
+                                    onNavigateTab('tax');
+                                  }}
+                                  className="text-indigo-500 hover:underline font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span>{isHindi ? 'फाइल करें' : 'File Now'}</span>
+                                  <ArrowRightIcon className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))}
+                  )}
+
+                  {/* 3. LATEST GST & TDS GOVERNMENT CIRCULARS */}
+                  {(notificationTab === 'ALL' || notificationTab === 'TAX') && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-1 pt-0.5">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-500 flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'नवीनतम GST व TDS सरकारी परिपत्र' : 'Latest GST & TDS Government Circulars'}</span>
+                        </span>
+                      </div>
+                      {taxCircularsList.map(circ => (
+                        <div key={circ.id} className="p-2.5 hv-canvas border border-[var(--border-primary)] rounded-xl space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-bold text-[var(--text-primary)] leading-snug">{circ.title}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded font-mono hv-pill-amber border shrink-0">{circ.category}</span>
+                          </div>
+                          <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed">{circ.impactSummary}</p>
+                          <div className="flex items-center justify-between pt-1 gap-2">
+                            <span className="text-[10px] text-[var(--text-muted)] font-mono">{circ.date}</span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleApplyCircularInBell(circ.id)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                  appliedCircularIds[circ.id]
+                                    ? 'hv-pill-emerald'
+                                    : 'hv-pill-indigo hover:brightness-95'
+                                }`}
+                              >
+                                {appliedCircularIds[circ.id]
+                                  ? (isHindi ? 'लागू ✓' : 'Applied ✓')
+                                  : (isHindi ? 'नियम लागू करें' : 'Apply Rule')}
+                              </button>
+                              {onNavigateTab && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowTaxAlertsDropdown(false);
+                                    handleMarkAllBellNotificationsRead();
+                                    onNavigateTab('tax');
+                                  }}
+                                  className="text-indigo-500 hover:underline font-bold text-[11px] cursor-pointer"
+                                >
+                                  {isHindi ? 'टैक्स सेंटर →' : 'Open Tax Center →'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2465,20 +2598,20 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {onOpenWebsite && !isCaAuditorMode && (
+                  {onOpenSwitchDemoModal && (
                     <button
                       type="button"
                       onClick={() => {
-                        onOpenWebsite();
+                        onOpenSwitchDemoModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-sky border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
                       <span className="flex items-center gap-2">
-                        <Globe2 className="w-4 h-4" />
-                        <span>{isHindi ? 'आधिकारिक वेबसाइट (hisabveda.com)' : 'Official Website (hisabveda.com)'}</span>
+                        <Sparkles className="w-4 h-4 text-amber-400" />
+                        <span>{isHindi ? 'उद्योग डेमो डेटा स्विच करें' : 'Switch Demo Industry Data'}</span>
                       </span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
 
@@ -2489,23 +2622,6 @@ export const Header: React.FC<HeaderProps> = ({
                       onBeforeAction={() => setShowMoreMenu(false)}
                       onOpenFullSetup={onOpenMobileModal}
                     />
-                  )}
-
-                  {onOpenFeedback && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenFeedback();
-                        setShowMoreMenu(false);
-                      }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer hover:brightness-95"
-                    >
-                      <span className="flex items-center gap-2">
-                        <MessageSquareHeart className="w-4 h-4 shrink-0" />
-                        <span>{isHindi ? '⭐ फीडबैक और समीक्षा भेजें' : 'Feedback & Review (WhatsApp / Email)'}</span>
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    </button>
                   )}
 
                   {onOpenMobileModal && !isDesktopApp && (
