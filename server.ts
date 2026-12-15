@@ -276,51 +276,97 @@ async function startServer() {
     return false;
   }
 
-  // Helper: Local deterministic invoice text parser fallback
+   // Helper: Local deterministic invoice text parser fallback (Tally / e-Invoice / GST safe)
   function parseInvoiceTextLocallyServer(text: string) {
     const entities = extractSupplierAndBuyerFromInvoiceText(text);
     const vendorName = entities.supplierName || 'Supplier Vendor';
     const gstin = entities.supplierGstin || '';
 
+    // 1. Invoice Number (Strictly skip 'IRN' hash labels)
     let invoiceNumber = '';
-    const invNoMatch = text.match(/(?:Invoice\s*(?:No|Num|#|Ref)?|Bill\s*(?:No|Num|#|Ref)?|Tax\s*Invoice\s*No)\s*[:.-]?\s*([A-Z0-9\/-]+)/i);
-    if (invNoMatch && invNoMatch[1] && invNoMatch[1].length >= 2 && !/vendor|supplier|traders|company|limited|pvt/i.test(invNoMatch[1]) && invNoMatch[1].toLowerCase() !== vendorName.toLowerCase()) {
+    const invNoMatch = text.match(/Invoice\s*No\.?\s*(?:Dated)?\s*[:.\-]?\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i) ||
+                       text.match(/(?:Bill\s*No|Tax\s*Invoice\s*No)\.?\s*[:.\-]?\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
+    if (
+      invNoMatch &&
+      invNoMatch[1] &&
+      !/^(IRN|ACK|NO|NUM|DATED|DATE|GSTIN|UIN|PCS|NOS)$/i.test(invNoMatch[1]) &&
+      !/vendor|supplier|traders|company|limited|pvt/i.test(invNoMatch[1]) &&
+      invNoMatch[1].toLowerCase() !== vendorName.toLowerCase()
+    ) {
       invoiceNumber = invNoMatch[1].trim();
     } else {
-      invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
+      const slashInvMatch = text.match(/\b([A-Z]{1,6}\/\d{2,4}-\d{2,4}\/\d{1,8})\b/);
+      invoiceNumber = slashInvMatch ? slashInvMatch[1] : `INV-${Date.now().toString().slice(-6)}`;
     }
 
-    const dateMatch = text.match(/(?:Invoice\s*Date|Bill\s*Date|Date)\s*[:.-]?\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}|\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})/i);
+    // 2. Invoice Date (Supports 15-Dec-26 & numeric dates)
     let invoiceDate = new Date().toISOString().split('T')[0];
-    if (dateMatch) {
+    const monthsMap: Record<string, string> = {
+      jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+      jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+    };
+    const namedDateMatch = text.match(/(?:Dated|Invoice\s*Date|Ack\s*Date|Date)\s*[:.\-]?\s*(\d{1,2})[\s\-\/\.]+([A-Za-z]{3,9})[\s\-\/\.]+(\d{2,4})/i);
+    const dateMatch = text.match(/(?:Dated|Invoice\s*Date|Bill\s*Date|Date)\s*[:.-]?\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}|\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})/i);
+
+    if (namedDateMatch && monthsMap[namedDateMatch[2].toLowerCase().slice(0, 3)]) {
+      const d = namedDateMatch[1].padStart(2, '0');
+      const m = monthsMap[namedDateMatch[2].toLowerCase().slice(0, 3)];
+      const y = namedDateMatch[3].length === 2 ? `20${namedDateMatch[3]}` : namedDateMatch[3];
+      invoiceDate = `${y}-${m}-${d}`;
+    } else if (dateMatch) {
       const dStr = dateMatch[1];
       const parts = dStr.split(/[\/\-\.]/);
       if (parts.length === 3) {
         if (parts[0].length === 4) invoiceDate = `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
         else if (parts[2].length === 4) invoiceDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-        else invoiceDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+        else invoiceDate = `20${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
       }
     }
 
-    const totalMatch = text.match(/(?:Grand\s*Total|Total\s*Amount|Amount\s*Payable|Net\s*Amount|Total)\s*[:.-]?\s*₹?\s*([\d,]+(?:\.\d{2})?)/i);
-    const grandTotal = totalMatch ? parseFloat(totalMatch[1].replace(/,/g, '')) : 0;
-
+    // 3. Round Off
     const roundOffMatch = text.match(/(?:Round\s*Off|R\/O|Rounding|Roundoff)\s*[:.-]?\s*([+-]?\s*[\d,]+(?:\.\d{1,2})?)/i);
     let roundOff = 0;
     if (roundOffMatch) {
       const cleanR = roundOffMatch[1].replace(/\s/g, '').replace(/,/g, '');
-      roundOff = parseFloat(cleanR) || 0;
+      const rVal = parseFloat(cleanR) || 0;
+      if (Math.abs(rVal) < 50) roundOff = rVal;
     }
 
-    const cgstMatch = text.match(/CGST\s*[:.-]?\s*₹?\s*([\d,]+(?:\.\d{2})?)/i);
-    const sgstMatch = text.match(/SGST\s*[:.-]?\s*₹?\s*([\d,]+(?:\.\d{2})?)/i);
-    const igstMatch = text.match(/IGST\s*[:.-]?\s*₹?\s*([\d,]+(?:\.\d{2})?)/i);
-    const cgstAmount = cgstMatch ? parseFloat(cgstMatch[1].replace(/,/g, '')) : 0;
-    const sgstAmount = sgstMatch ? parseFloat(sgstMatch[1].replace(/,/g, '')) : 0;
-    const igstAmount = igstMatch ? parseFloat(igstMatch[1].replace(/,/g, '')) : 0;
-    const totalTax = cgstAmount + sgstAmount + igstAmount;
+    // 4. Extract Tally HSN Summary & Line Item (e.g., "847989 1,000.00 18% 180.00")
+    const hsnSummaryMatch = text.match(/\b(\d{4,8})\s+([\d,]+\.\d{2})\s+(\d{1,2}(?:\.\d{1,2})?)\s*%\s+([\d,]+\.\d{2})/);
+    const tallyLineMatch = text.match(/\b1\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.\+]{2,60}?)\s+(\d{4,8})\s+(\d+(?:\.\d+)?)\s*(pcs|nos|kg|mtr|box|set|unit|pkt|ltr|bag)\s+([\d,]+\.\d{2})/i);
 
-    const subtotal = grandTotal > 0 ? Math.max(0, grandTotal - totalTax - roundOff) : 0;
+    let itemName = 'Purchase Goods / Services';
+    let hsn = hsnSummaryMatch ? hsnSummaryMatch[1] : '8471';
+    let qty = 1;
+    let unit = 'PCS';
+    let rate = 0;
+    let gstPercent = hsnSummaryMatch ? Math.min(28, parseFloat(hsnSummaryMatch[3]) || 18) : 18;
+
+    if (tallyLineMatch) {
+      itemName = tallyLineMatch[1].trim();
+      hsn = tallyLineMatch[2].trim();
+      qty = parseFloat(tallyLineMatch[3]) || 1;
+      unit = tallyLineMatch[4].toUpperCase();
+      rate = parseFloat(tallyLineMatch[5].replace(/,/g, '')) || 0;
+    } else if (hsnSummaryMatch) {
+      rate = parseFloat(hsnSummaryMatch[2].replace(/,/g, '')) || 0;
+    }
+
+    if (rate <= 0) {
+      const totalMatch = text.match(/(?:Grand\s*Total|Amount\s*Payable|Net\s*Amount|Total\s+\d+\s*(?:pcs|nos|qty|units)?)\s*[:.-]?\s*[₹₹i]?\s*([\d,]+\.\d{2})/i);
+      const grandTotal = totalMatch ? parseFloat(totalMatch[1].replace(/,/g, '')) : 0;
+      const pctMatch = text.match(/\b(5|12|18|28)(?:\.00)?\s*%/);
+      if (pctMatch) gstPercent = Number(pctMatch[1]);
+      if (grandTotal > 0) {
+        rate = Math.round(((grandTotal - roundOff) / (1 + gstPercent / 100)) * 100) / 100;
+      } else {
+        rate = 1000;
+      }
+    }
+
+    const totalTax = Math.round((rate * qty * (gstPercent / 100)) * 100) / 100;
+    const grandTotal = Math.round((rate * qty + totalTax + roundOff) * 100) / 100;
 
     return {
       vendorName,
@@ -333,15 +379,16 @@ async function startServer() {
       invoiceDate,
       dueDate: invoiceDate,
       items: [{
-        description: 'Purchase Goods / Services',
-        quantity: 1,
-        unit: 'PCS',
-        rate: subtotal || grandTotal || 1000,
-        gstPercent: totalTax > 0 ? Math.round((totalTax / (subtotal || 1)) * 100) : 18
+        description: itemName,
+        hsn,
+        quantity: qty,
+        unit,
+        rate,
+        gstPercent
       }],
       additionalCharges: [],
-      roundOff: roundOff,
-      grandTotal: grandTotal || (subtotal + totalTax + roundOff),
+      roundOff,
+      grandTotal,
       notes: 'Extracted via Local Invoice Parser Engine'
     };
   }
