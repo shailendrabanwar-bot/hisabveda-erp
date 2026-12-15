@@ -1,2200 +1,1235 @@
-import React, { useState, useRef } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock } from 'lucide-react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole, TempScanVaultRecord } from '../../types';
-import { INDIAN_STATE_CODES } from '../../utils/gstin';
-import {
-  getFinancialYearRange,
-  isDateInFinancialYear,
-  isOptionalGstinValid,
-  normalizeDateISO
-} from '../../utils/fiscalYear';
-import { resolveApiUrl } from '../../utils/apiBase';
-import { normalizeUserRole } from '../../utils/rbac';
-import {
-  extractSupplierAndBuyerFromInvoiceText,
-  PurchaseBuyerVerificationResult,
-  verifyPurchaseInvoiceBuyer
-} from '../../utils/purchaseBuyerVerification';
-import {
-  TEMP_SCAN_AUTO_DELETE_WARNING,
-  TEMP_SCAN_AUTO_DELETE_WARNING_HI,
-  storeTempScanFile,
-  markTempScanSavedToLedger,
-  listActiveTempScans,
-  downloadTempScanCopy,
-  formatRemainingTimeShort,
-} from '../../utils/tempScanVault';
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express, { type Request, type Response, type NextFunction } from 'express';
+import cors from 'cors';
+import nacl from 'tweetnacl';
+import { GoogleGenAI } from '@google/genai';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { handleLicenseRequest } from './server/auto-license-mailer.js';
 
-// Set worker for pdfjs reliably for Vite
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
-}
+const PORT = Number(process.env.PORT || 3000);
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
-interface PurchaseBillPDFImporterProps {
-  data: AppData;
-  isHindi: boolean;
-  activeUserRole?: UserRole;
-  allowAiScanner?: boolean;
-  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
-  onUpgradePlan?: () => void;
-  onScanVaultUpdated?: () => void;
-  onRecordAuditLog?: (action: string, details: string) => void;
-  onAddParty: (party: PartyMaster) => void;
-  onAddItem: (item: ItemMaster) => void;
-  onImportComplete: (importedBill: {
-    partyId: string;
-    supplierInvoiceNo: string;
-    date: string;
-    dueDate: string;
-    items: InvoiceItem[];
-    roundOff?: number;
-    notes: string;
-    createdVendorName?: string;
-    createdItemsCount?: number;
-    newParty?: PartyMaster;
-    newItems?: ItemMaster[];
-  }) => void;
-  onClose: () => void;
-}
+const DEFAULT_LICENSE_PUBLIC_KEY_B64 = 'k9ux0kyzL0C1lOC7QkRHxkY2ILtxX8j0FDb9NL4/VWs=';
+const OWNER_ADMIN_EMAILS = Array.from(
+  new Set(
+    [
+      'shailendrabanwar@gmail.com',
+      ...(String(process.env.OWNER_ADMIN_EMAIL || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)),
+    ]
+  )
+);
+const SUPER_ADMIN_PHONES = new Set(['+917489655303', '+918109955303', '7489655303', '8109955303']);
+const ACTIVATION_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-export interface ReviewItem {
-  id: string;
-  itemName: string;
-  hsnSacCode: string;
-  quantity: number;
-  unit: string;
-  rate: number;
-  discountPercent: number;
-  taxRate: number;
-}
+const LEADS_ARCHIVE_FILE = path.resolve(process.cwd(), '.hisabveda-leads.json');
+const TAX_RULES_ARCHIVE_FILE = path.resolve(process.cwd(), '.hisabveda-tax-rules.json');
 
-export interface ReviewAdditionalCharge {
-  id: string;
-  description: string;
-  amount: number;
-  gstPercent: number;
-}
+// ---------------------------------------------------------------------------
+// Firebase Admin Initialization (Token Verification)
+// ---------------------------------------------------------------------------
 
-export interface ReviewBillData {
-  supplierName: string;
-  supplierGstin: string;
-  supplierAddress: string;
-  buyerName: string;
-  buyerGstin: string;
-  supplierInvoiceNo: string;
-  invoiceDate: string;
-  dueDate: string;
-  items: ReviewItem[];
-  additionalCharges: ReviewAdditionalCharge[];
-  roundOff: number;
-  notes: string;
-}
+function resolveFirebaseProjectId(): string {
+  const fromEnv = String(
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+      process.env.FIREBASE_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      ''
+  ).trim();
+  if (fromEnv) return fromEnv;
 
-const VALID_GST_SLABS = [0, 5, 12, 18, 28] as const;
-
-export function sanitizeGstRate(rawRate: unknown, defaultRate = 18): number {
-  const cleaned = typeof rawRate === 'string' ? rawRate.replace(/[%\s]/g, '').trim() : rawRate;
-  if (cleaned === '' || cleaned === null || cleaned === undefined) return defaultRate;
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num < 0 || num > 28) {
-    return defaultRate;
-  }
-  let closest: number = VALID_GST_SLABS[0];
-  let minDiff = Math.abs(num - closest);
-  for (const slab of VALID_GST_SLABS) {
-    const diff = Math.abs(num - slab);
-    if (diff < minDiff || (diff === minDiff && slab > closest)) {
-      closest = slab;
-      minDiff = diff;
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (parsed?.projectId) return String(parsed.projectId).trim();
     }
+  } catch {
+    // ignore config read error
   }
-  return closest;
+  return 'effective-record-wdrm3';
 }
 
-const MONTH_NAME_MAP: Record<string, string> = {
-  jan: '01', january: '01',
-  feb: '02', february: '02',
-  mar: '03', march: '03',
-  apr: '04', april: '04',
-  may: '05',
-  jun: '06', june: '06',
-  jul: '07', july: '07',
-  aug: '08', august: '08',
-  sep: '09', sept: '09', september: '09',
-  oct: '10', october: '10',
-  nov: '11', november: '11',
-  dec: '12', december: '12'
-};
-
-function parseFlexibleInvoiceDate(rawDate?: string): string {
-  if (!rawDate) return '';
-  const clean = String(rawDate).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
-
-  // DD-MMM-YY or DD-MMM-YYYY (e.g. 15-Dec-26, 15 Dec 2026, 15/Dec/26)
-  const dMonY = clean.match(/\b(\d{1,2})[\/\-\.\s]+([A-Za-z]{3,9})[\/\-\.\s]+(\d{2,4})\b/);
-  if (dMonY) {
-    const day = dMonY[1].padStart(2, '0');
-    const mon = MONTH_NAME_MAP[dMonY[2].toLowerCase()];
-    let year = dMonY[3];
-    if (year.length === 2) year = `20${year}`;
-    if (mon && year.length === 4) {
-      return `${year}-${mon}-${day}`;
-    }
+function getFirebaseAdminAuth() {
+  if (getApps().length === 0) {
+    initializeApp({ projectId: resolveFirebaseProjectId() });
   }
-
-  // YYYY-MM-DD or YYYY/MM/DD
-  const ymd = clean.match(/\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/);
-  if (ymd) {
-    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
-  }
-
-  // DD-MM-YYYY or DD-MM-YY
-  const dmy = clean.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
-  if (dmy) {
-    let year = dmy[3];
-    if (year.length === 2) year = `20${year}`;
-    return `${year}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
-  }
-
-  return normalizeDateISO(clean);
+  return getAuth();
 }
 
-function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
-  const clean = (token || '').trim();
-  if (!clean || clean.length < 2) return true;
-  if (/^(?:irn|ack|acknowledg(?:e)?ment|e-?way|eway|bill|no|num|number|date|dated|gstin|uin|pan|cin|state|code|ref|reference|order|buyer|seller|supplier|vendor|delivery|note|terms|mode|dispatch|destination|sl|s\.no|hsn|sac|particulars|qty|quantity|rate|per|amount|tax|total|igst|cgst|sgst|page|original|duplicate|triplicate|invoice|for|of|the|and|nil|na|n\/a)$/i.test(clean)) {
+async function verifyBearerToken(req: Request): Promise<DecodedIdToken | null> {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+  try {
+    return await getFirebaseAdminAuth().verifyIdToken(idToken);
+  } catch {
+    return null;
+  }
+}
+
+function isVerifiedSuperAdminToken(decoded: DecodedIdToken | null): boolean {
+  if (!decoded) return false;
+  const email = String(decoded.email || '').trim().toLowerCase();
+  const phone = String(decoded.phone_number || '').trim();
+  const emailVerified = Boolean(decoded.email_verified);
+  if (email && emailVerified && OWNER_ADMIN_EMAILS.includes(email)) {
     return true;
   }
-  if (/^(?:vendor|supplier|traders|company|limited|pvt|ltd|enterprises|corporation|india)$/i.test(clean)) {
+  if (phone && SUPER_ADMIN_PHONES.has(phone)) {
     return true;
   }
-  if (supplierName && clean.toLowerCase() === supplierName.toLowerCase()) return true;
-  // Reject 24+ char hex IRN hashes & 15-char GSTINs & pure date strings
-  if (/^[0-9a-f]{24,}$/i.test(clean)) return true;
-  if (/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$/i.test(clean)) return true;
-  if (/^\d{1,2}[\/\-\.](?:[A-Za-z]{3,9}|\d{1,2})[\/\-\.]\d{2,4}$/i.test(clean)) return true;
-  // Real invoice numbers contain at least one digit
-  if (!/\d/.test(clean)) return true;
   return false;
 }
 
-// Local smart regex fallback parser for PDF text (Tally / e-Invoice / GST Invoice aware)
-function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillData {
-  const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
-  const supplierName = entities.supplierName || 'Supplier Vendor';
-  const supplierGstin = entities.supplierGstin || '';
+// ---------------------------------------------------------------------------
+// Gemini Client Helper (@google/genai Interactions API)
+// ---------------------------------------------------------------------------
 
-  // Strip IRN hash & Ack No. blocks before searching for Invoice No.
-  const sanitizedHeaderText = pdfText
-    .replace(/\bIRN\s*[:.\-]?\s*[0-9A-Za-z]{16,}/gi, ' ')
-    .replace(/\bAck\.?\s*No\.?\s*[:.\-]?\s*\d{6,}/gi, ' ');
-
-  // 1. Invoice Number (Never pick "IRN", "ACK", "e-Way", "Dated", or vendor name)
-  let supplierInvoiceNo = '';
-  const strictInvMatches = [
-    ...sanitizedHeaderText.matchAll(/(?:Tax\s*)?(?:Invoice|Bill)\s*(?:No\.?|Num\.?|Number|#|Ref\.?)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9\/\-_]{1,30})/gi)
-  ];
-  for (const m of strictInvMatches) {
-    const candidate = (m[1] || '').trim().replace(/[,;:.]+$/, '');
-    if (!isInvalidInvoiceNoToken(candidate, supplierName)) {
-      supplierInvoiceNo = candidate;
-      break;
-    }
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || /^MY_GEMINI_API_KEY$/i.test(apiKey)) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
-
-  // Tally side-by-side column header fallback (e.g. "Invoice No. e-Way Bill No. RE/26-27/1727 Dated 15-Dec-26")
-  if (!supplierInvoiceNo) {
-    const tallyLookaheadMatches = [
-      ...sanitizedHeaderText.matchAll(/(?:Invoice|Bill)\s*(?:No\.?|Num\.?|#)\b[\s\S]{0,90}?\b([A-Z0-9]{1,12}[\/\-][A-Z0-9\/\-]*\d[A-Z0-9\/\-]*)/gi)
-    ];
-    for (const m of tallyLookaheadMatches) {
-      const candidate = (m[1] || '').trim().replace(/[,;:.]+$/, '');
-      if (!isInvalidInvoiceNoToken(candidate, supplierName)) {
-        supplierInvoiceNo = candidate;
-        break;
-      }
-    }
-  }
-
-  // Standalone structured invoice code in header (e.g. RE/26-27/1727 or INV-2026-01)
-  if (!supplierInvoiceNo) {
-    const headerSlice = sanitizedHeaderText.slice(0, 1800);
-    const codeMatch = headerSlice.match(/\b([A-Z]{1,6}\/\d{2}(?:-\d{2})?\/\d{1,7}|(?:INV|BILL|TI|TAX|GST)[\/\-][A-Z0-9\/\-]*\d[A-Z0-9\/\-]*)\b/i);
-    if (codeMatch && !isInvalidInvoiceNoToken(codeMatch[1], supplierName)) {
-      supplierInvoiceNo = codeMatch[1].trim();
-    }
-  }
-
-  if (!supplierInvoiceNo) {
-    supplierInvoiceNo = `BILL-${Date.now().toString().slice(-6)}`;
-  }
-
-  // 2. Invoice Date (Support DD-MMM-YY like 15-Dec-26; avoid Ack Date)
-  const textWithoutAckDate = pdfText.replace(/\bAck(?:nowledg(?:e)?ment)?\s*Date\s*[:.\-]?\s*\S+/gi, ' ');
-  const dateTokenPattern = '(\\d{1,2}[\\/\\-\\.\\s]+(?:[A-Za-z]{3,9}|\\d{1,2})[\\/\\-\\.\\s]+\\d{2,4}|\\d{4}[\\/\\-\\.]\\d{1,2}[\\/\\-\\.]\\d{1,2})';
-  const primaryDateMatch =
-    textWithoutAckDate.match(new RegExp(`(?:Invoice\\s*Date|Bill\\s*Date)\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
-    textWithoutAckDate.match(new RegExp(`\\bDated\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
-    textWithoutAckDate.match(new RegExp(`\\bDate\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i'));
-
-  let invoiceDate = parseFlexibleInvoiceDate(primaryDateMatch?.[1]) || new Date().toISOString().split('T')[0];
-
-  // 3. Parse Tally / GST HSN Summary rows:
-  //    (a) CGST+SGST: 847989 1,000.00 9% 90.00 9% 90.00 180.00
-  //    (b) IGST:      847989 1,000.00 18% 180.00 [180.00]
-  interface HsnSummaryRow {
-    hsn: string;
-    taxableValue: number;
-    gstRate: number;
-    taxAmount: number;
-  }
-  const hsnSummaryList: HsnSummaryRow[] = [];
-  const hsnSummaryMap = new Map<string, HsnSummaryRow>();
-
-  const dualHsnMatches = [
-    ...pdfText.matchAll(/\b(\d{4,8})\s+([\d,]+(?:\.\d{1,2})?)\s+(\d{1,2}(?:\.\d{1,2})?)\s*%\s+([\d,]+(?:\.\d{1,2})?)\s+(\d{1,2}(?:\.\d{1,2})?)\s*%\s+([\d,]+(?:\.\d{1,2})?)/g)
-  ];
-  for (const m of dualHsnMatches) {
-    const hsn = m[1];
-    const taxableValue = parseFloat(m[2].replace(/,/g, '')) || 0;
-    const cgstPct = parseFloat(m[3]) || 0;
-    const cgstAmt = parseFloat(m[4].replace(/,/g, '')) || 0;
-    const sgstPct = parseFloat(m[5]) || 0;
-    const sgstAmt = parseFloat(m[6].replace(/,/g, '')) || 0;
-    const combinedPct = cgstPct + sgstPct;
-    const combinedTax = cgstAmt + sgstAmt;
-    if (taxableValue > 0 && combinedPct <= 28 && Math.abs(taxableValue * (combinedPct / 100) - combinedTax) <= Math.max(5, taxableValue * 0.03)) {
-      const row: HsnSummaryRow = {
-        hsn,
-        taxableValue,
-        gstRate: sanitizeGstRate(combinedPct),
-        taxAmount: combinedTax
-      };
-      hsnSummaryList.push(row);
-      if (!hsnSummaryMap.has(hsn)) hsnSummaryMap.set(hsn, row);
-    }
-  }
-
-  const singleHsnMatches = [
-    ...pdfText.matchAll(/\b(\d{4,8})\s+([\d,]+(?:\.\d{1,2})?)\s+(\d{1,2}(?:\.\d{1,2})?)\s*%\s+([\d,]+(?:\.\d{1,2})?)/g)
-  ];
-  for (const m of singleHsnMatches) {
-    const hsn = m[1];
-    if (hsnSummaryMap.has(hsn)) continue;
-    const taxableValue = parseFloat(m[2].replace(/,/g, '')) || 0;
-    const pct = parseFloat(m[3]) || 0;
-    const taxAmt = parseFloat(m[4].replace(/,/g, '')) || 0;
-    if (taxableValue > 0 && pct <= 28 && Math.abs(taxableValue * (pct / 100) - taxAmt) <= Math.max(5, taxableValue * 0.03)) {
-      const row: HsnSummaryRow = {
-        hsn,
-        taxableValue,
-        gstRate: sanitizeGstRate(pct),
-        taxAmount: taxAmt
-      };
-      hsnSummaryList.push(row);
-      hsnSummaryMap.set(hsn, row);
-    }
-  }
-
-  const totalHsnTaxable = hsnSummaryList.reduce((sum, r) => sum + r.taxableValue, 0);
-  const totalHsnTax = hsnSummaryList.reduce((sum, r) => sum + r.taxAmount, 0);
-
-  // 4. Extract explicit CGST / SGST / IGST lines (ensuring % is never captured as amount)
-  const extractTaxLine = (label: 'CGST' | 'SGST' | 'IGST') => {
-    const matches = [
-      ...pdfText.matchAll(
-        new RegExp(`\\b${label}\\b(?:\\s*(?:@\\s*)?\\(?(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%\\)?)?\\s*[:.\\-]?\\s*(?:₹|Rs\\.?|INR)?\\s*([\\d,]+(?:\\.\\d{1,2})?)(?!\\s*%)`, 'gi')
-      )
-    ];
-    let amount = 0;
-    let pct: number | null = null;
-    for (const m of matches) {
-      const parsedAmt = parseFloat((m[2] || '').replace(/,/g, ''));
-      if (Number.isFinite(parsedAmt) && parsedAmt > 0) {
-        amount = parsedAmt;
-      }
-      if (m[1]) {
-        const parsedPct = parseFloat(m[1]);
-        if (Number.isFinite(parsedPct) && parsedPct >= 0 && parsedPct <= 28) {
-          pct = parsedPct;
-        }
-      }
-    }
-    return { amount, pct };
-  };
-
-  const cgstInfo = extractTaxLine('CGST');
-  const sgstInfo = extractTaxLine('SGST');
-  const igstInfo = extractTaxLine('IGST');
-  const rawLineTax = cgstInfo.amount + sgstInfo.amount + igstInfo.amount;
-  const totalTax = totalHsnTax > 0 ? totalHsnTax : rawLineTax;
-  const explicitTaxPct =
-    igstInfo.pct !== null
-      ? sanitizeGstRate(igstInfo.pct)
-      : cgstInfo.pct !== null || sgstInfo.pct !== null
-        ? sanitizeGstRate((cgstInfo.pct || 0) + (sgstInfo.pct || 0))
-        : null;
-
-  // 5. Round Off & Grand Total (never capture "Total Tax Amount 180.00" as Grand Total)
-  const roundOffMatch = pdfText.match(/(?:Round\s*Off|R\/O|Rounding|Roundoff)\s*[:.\-]?\s*([+-]?\s*[\d,]+(?:\.\d{1,2})?)/i);
-  let roundOff = 0;
-  if (roundOffMatch) {
-    const cleanR = roundOffMatch[1].replace(/\s/g, '').replace(/,/g, '');
-    roundOff = parseFloat(cleanR) || 0;
-  }
-
-  let grandTotal = 0;
-  const grandTotalMatches = [
-    ...pdfText.matchAll(/(?:Grand\s*Total|Invoice\s*Total|Net\s*(?:Amount\s*)?Payable|Amount\s*Payable|Total\s*Invoice\s*Value|Bill\s*Amount)\s*[:.\-]?\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi)
-  ];
-  if (grandTotalMatches.length > 0) {
-    grandTotal = parseFloat(grandTotalMatches[grandTotalMatches.length - 1][1].replace(/,/g, '')) || 0;
-  }
-  if (!grandTotal) {
-    const tallyTotalMatches = [
-      ...pdfText.matchAll(/\bTotal\b(?!\s*(?:Tax|Taxable|GST|CGST|SGST|IGST|Central|State|Integrated|Discount|Qty|Quantity|Value|Amount\s+of\s+Tax))(?:\s+\d+(?:\.\d+)?\s*[A-Za-z]{1,6})?\s*[:.\-]?\s*(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi)
-    ];
-    if (tallyTotalMatches.length > 0) {
-      grandTotal = parseFloat(tallyTotalMatches[tallyTotalMatches.length - 1][1].replace(/,/g, '')) || 0;
-    }
-  }
-  if (!grandTotal) {
-    const totalAmtMatches = [
-      ...pdfText.matchAll(/\bTotal\s+Amount\b(?!\s*(?:in\s+words|tax))\s*[:.\-]?\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi)
-    ];
-    if (totalAmtMatches.length > 0) {
-      grandTotal = parseFloat(totalAmtMatches[totalAmtMatches.length - 1][1].replace(/,/g, '')) || 0;
-    }
-  }
-
-  // 6. Parse Tally / GST Line Items:
-  //    e.g. "1 MONEY COUNTER (230) 847989 1 pcs 1,000.00" or "1 MONEY COUNTER (230) 847989 18% 1 pcs 1,000.00 pcs 1,000.00"
-  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS)';
-  const lineItemRegex = new RegExp(
-    `\\b(\\d{1,3})\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,80}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+${UNIT_PATTERN})?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
-    'gi'
-  );
-
-  const parsedItems: ReviewItem[] = [];
-  for (const m of pdfText.matchAll(lineItemRegex)) {
-    const rawDesc = (m[2] || '').replace(/\s+/g, ' ').trim();
-    if (
-      !rawDesc ||
-      /(?:description\s+of\s+goods|taxable\s+value|total\s+tax|hsn\/sac|rate\s+per|invoice\s+no|e-way\s+bill|amount\s+chargeable)/i.test(rawDesc)
-    ) {
-      continue;
-    }
-    const hsn = m[3];
-    const inlinePct = m[4] ? parseFloat(m[4]) : null;
-    const qty = parseFloat(m[5]) || 1;
-    const unit = (m[6] || 'PCS').toUpperCase();
-    let rate = parseFloat((m[7] || '').replace(/,/g, '')) || 0;
-    const lineAmt = m[8] ? parseFloat(m[8].replace(/,/g, '')) || 0 : 0;
-
-    if (rate === 0 && lineAmt > 0 && qty > 0) {
-      rate = Math.round((lineAmt / qty) * 100) / 100;
-    } else if (!m[8] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
-      rate = Math.round((rate / qty) * 100) / 100;
-    }
-
-    const hsnMatch = hsnSummaryMap.get(hsn);
-    const taxRate =
-      inlinePct !== null
-        ? sanitizeGstRate(inlinePct)
-        : hsnMatch
-          ? sanitizeGstRate(hsnMatch.gstRate)
-          : explicitTaxPct !== null
-            ? explicitTaxPct
-            : 18;
-
-    parsedItems.push({
-      id: `item_${parsedItems.length + 1}`,
-      itemName: rawDesc,
-      hsnSacCode: hsn,
-      quantity: qty,
-      unit,
-      rate,
-      discountPercent: 0,
-      taxRate
-    });
-  }
-
-  // Fallback single item if no structured line-item rows matched
-  if (parsedItems.length === 0) {
-    let taxableSubtotal = 0;
-    if (totalHsnTaxable > 0) {
-      taxableSubtotal = totalHsnTaxable;
-    } else if (grandTotal > totalTax + roundOff && grandTotal > 0) {
-      taxableSubtotal = Math.round((grandTotal - totalTax - roundOff) * 100) / 100;
-    } else if (totalTax > 0 && explicitTaxPct && explicitTaxPct > 0) {
-      taxableSubtotal = Math.round((totalTax / (explicitTaxPct / 100)) * 100) / 100;
-    } else if (grandTotal > 0) {
-      taxableSubtotal = grandTotal;
-    }
-
-    const derivedRate =
-      hsnSummaryList[0]?.gstRate ??
-      explicitTaxPct ??
-      (totalTax > 0 && taxableSubtotal > 0 ? sanitizeGstRate((totalTax / taxableSubtotal) * 100) : 18);
-
-    const cleanDocTitle = fileName.replace(/\.[^/.]+$/, '').replace(/[_.\-]/g, ' ').trim();
-    const defaultItemName = /tax invoice|bill|invoice/i.test(cleanDocTitle) ? 'Goods Purchase Item' : `Goods (${cleanDocTitle})`;
-
-    parsedItems.push({
-      id: 'item_1',
-      itemName: defaultItemName,
-      hsnSacCode: hsnSummaryList[0]?.hsn || '8471',
-      quantity: 1,
-      unit: 'PCS',
-      rate: taxableSubtotal || 1000,
-      discountPercent: 0,
-      taxRate: sanitizeGstRate(derivedRate)
-    });
-  }
-
-  return {
-    supplierName,
-    supplierGstin,
-    supplierAddress: '',
-    buyerName: entities.buyerName,
-    buyerGstin: entities.buyerGstin,
-    supplierInvoiceNo,
-    invoiceDate,
-    dueDate: invoiceDate,
-    items: parsedItems,
-    additionalCharges: [],
-    roundOff,
-    notes: 'Imported from Purchase Bill Document'
-  };
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
 }
 
-export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = ({
-  data,
-  isHindi,
-  activeUserRole = 'ADMIN',
-  allowAiScanner = true,
-  aiScannerLockReason = 'NONE',
-  onUpgradePlan,
-  onScanVaultUpdated,
-  onRecordAuditLog,
-  onAddParty,
-  onAddItem,
-  onImportComplete,
-  onClose
-}) => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [fileName, setFileName] = useState<string>('');
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [activeScanId, setActiveScanId] = useState<string | null>(null);
-  const [localScans, setLocalScans] = useState<TempScanVaultRecord[]>(() => listActiveTempScans('PURCHASE_SCAN'));
+function getPrimaryGeminiModel(): string {
+  const configured = String(process.env.GEMINI_MODEL || '').trim();
+  return configured || 'gemini-4-hydrogen';
+}
 
-  // Verification & Edit State
-  const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
 
-  // Buyer-Company Mismatch Guard & Admin Override State
-  const isAdminUser = normalizeUserRole(activeUserRole) === 'ADMIN';
-  const [mismatchDialogVerification, setMismatchDialogVerification] =
-    useState<PurchaseBuyerVerificationResult | null>(null);
-  const [pendingMismatchReview, setPendingMismatchReview] = useState<ReviewBillData | null>(null);
-  const [overrideConfirmed, setOverrideConfirmed] = useState(false);
-  const [overrideReason, setOverrideReason] = useState('');
-  const [adminOverrideRecord, setAdminOverrideRecord] = useState<{
-    overriddenByRole: string;
-    reason: string;
-    verifiedAtIso: string;
-  } | null>(null);
+function isQuotaError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '');
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  return status === 429 || /resource_exhausted|quota|rate limit/i.test(msg);
+}
 
-  const fyRange = getFinancialYearRange(data.company.financialYearStart);
-  const isReviewDateInFY = reviewData ? isDateInFinancialYear(reviewData.invoiceDate, fyRange.fyStart) : true;
-  const liveBuyerVerification = reviewData
-    ? verifyPurchaseInvoiceBuyer({
-        buyerName: reviewData.buyerName,
-        buyerGstin: reviewData.buyerGstin,
-        activeCompany: data.company
-      })
-    : null;
+// ---------------------------------------------------------------------------
+// Ed25519 License Signing & Verification Helpers
+// ---------------------------------------------------------------------------
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+function toBase64Url(bytes: Uint8Array): string {
+  return Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
 
-    setFileName(file.name);
-    setLoading(true);
-    setErrorMsg(null);
-    setStatusMsg(isHindi ? 'फ़ाइल पढ़ी जा रही है... AI द्वारा विश्लेषण हो रहा है...' : 'Reading file... analyzing invoice with AI...');
+function fromBase64Url(b64u: string): Uint8Array {
+  const normalized = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/').trim();
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  return new Uint8Array(Buffer.from(padded, 'base64'));
+}
 
-    try {
-      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
-      let mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+function parsePrivateKeyInput(rawInput: string): nacl.SignKeyPair {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) {
+    throw new Error('Server LICENSE_PRIVATE_KEY is not configured.');
+  }
 
-      // Store raw file strictly locally in IndexedDB/memory (zero cloud upload)
-      const stored = await storeTempScanFile({
-        fileName: file.name,
-        mimeType,
-        sizeBytes: file.size,
-        source: 'PURCHASE_SCAN',
-        blob: file,
-      });
-      setActiveScanId(stored.id);
-      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
-      onScanVaultUpdated?.();
-      
-      const arrayBuffer = await file.arrayBuffer();
-      
-      // Convert arrayBuffer to Base64 FIRST
-      let binary = '';
-      const bytes = new Uint8Array(arrayBuffer);
-      for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const base64 = window.btoa(binary);
+  if (trimmed.includes('BEGIN PRIVATE KEY')) {
+    const keyObj = crypto.createPrivateKey(trimmed);
+    const jwk = keyObj.export({ format: 'jwk' }) as { d?: string };
+    if (!jwk?.d) throw new Error('Invalid PKCS8 Ed25519 private key.');
+    return nacl.sign.keyPair.fromSeed(fromBase64Url(jwk.d));
+  }
 
-      let pdfText = '';
-      let sendBase64 = base64;
-      let sendMimeType = mimeType;
-      let canvasRenderedBase64 = '';
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return nacl.sign.keyPair.fromSeed(new Uint8Array(Buffer.from(trimmed, 'hex')));
+  }
+  if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
+    return nacl.sign.keyPair.fromSecretKey(new Uint8Array(Buffer.from(trimmed, 'hex')));
+  }
 
-      // Extract raw text and render high-res canvas image for PDFs
-      if (isPdf) {
-        sendMimeType = 'application/pdf';
-        sendBase64 = base64;
+  const bytes = fromBase64Url(trimmed);
+  if (bytes.length === 32) {
+    return nacl.sign.keyPair.fromSeed(bytes);
+  }
+  if (bytes.length === 64) {
+    return nacl.sign.keyPair.fromSecretKey(bytes);
+  }
+  throw new Error('Unsupported Ed25519 private key format.');
+}
 
-        try {
-          const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
-          const pdfDoc = await loadingTask.promise;
-          for (let p = 1; p <= pdfDoc.numPages; p++) {
-            const page = await pdfDoc.getPage(p);
-            const textContent = await page.getTextContent();
-            const pageText = textContent.items.map((it: any) => it.str).join(' ');
-            pdfText += pageText + '\n';
-          }
+function normalizeActivationCode(rawCode: string): string {
+  const clean = String(rawCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (clean.length === 11 && clean.startsWith('ACT')) {
+    return `ACT-${clean.slice(3, 7)}-${clean.slice(7, 11)}`;
+  }
+  if (clean.length === 8) {
+    return `ACT-${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
+  }
+  return String(rawCode || '').trim().toUpperCase();
+}
 
-          if (pdfDoc.numPages > 0) {
-            try {
-              const firstPage = await pdfDoc.getPage(1);
-              const viewport = firstPage.getViewport({ scale: 2.0 });
-              const canvas = document.createElement('canvas');
-              const ctx = canvas.getContext('2d');
-              if (ctx) {
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                await firstPage.render({ canvasContext: ctx, viewport, canvas }).promise;
-                const renderedDataUrl = canvas.toDataURL('image/jpeg', 0.90);
-                canvasRenderedBase64 = renderedDataUrl.split(',')[1] || '';
-              }
-            } catch (renderErr) {
-              console.warn('PDF page canvas rendering warning:', renderErr);
-            }
-          }
-        } catch (pdfErr) {
-          console.warn('PDF text extraction warning:', pdfErr);
-        }
-
-        // Use high-resolution rendered canvas JPEG as primary image for PDF to guarantee 100% OCR vision accuracy
-        if (canvasRenderedBase64) {
-          sendBase64 = canvasRenderedBase64;
-          sendMimeType = 'image/jpeg';
-        } else {
-          sendBase64 = base64;
-          sendMimeType = 'application/pdf';
-        }
-      } else {
-        const lowName = file.name.toLowerCase();
-        if (lowName.endsWith('.jpg') || lowName.endsWith('.jpeg')) sendMimeType = 'image/jpeg';
-        else if (lowName.endsWith('.png')) sendMimeType = 'image/png';
-        else if (lowName.endsWith('.webp')) sendMimeType = 'image/webp';
-        else if (lowName.endsWith('.heic') || lowName.endsWith('.heif')) sendMimeType = 'image/jpeg';
-        else sendMimeType = mimeType || 'image/jpeg';
-      }
-
-      let parsed: ReviewBillData | null = null;
-
-      // 1. Try server-side API parse with auto-retry
-      let tries = 0;
-      let apiRes: Response | null = null;
-
-      while (tries < 2 && !parsed) {
-        tries++;
-        if (tries > 1) {
-          setStatusMsg(isHindi ? 'पुनः प्रयास हो रहा है (Retry Attempt)...' : 'Retrying AI invoice extraction...');
-        }
-
-        try {
-          // Try primary payload on try 1, and raw base64 as fallback on try 2
-          const payloadBase64 = (tries === 2 && isPdf && base64 !== sendBase64) ? base64 : sendBase64;
-          const payloadMime = (tries === 2 && isPdf && base64 !== sendBase64) ? 'application/pdf' : sendMimeType;
-
-          apiRes = await fetch(resolveApiUrl('/api/parse-purchase-bill'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileBase64: payloadBase64, mimeType: payloadMime, text: pdfText })
-          });
-
-          if (apiRes.ok) {
-            const apiJson = await apiRes.json();
-            if (apiJson.success && apiJson.data) {
-              const serverData = apiJson.data;
-
-              // Vendor Name
-              let supplierName = String(serverData.vendorName || serverData.supplierName || '').trim();
-              if (!supplierName || /tax invoice|bill|invoice/i.test(supplierName)) {
-                supplierName = 'Supplier Vendor';
-              }
-
-              // Supplier Invoice No
-              let supplierInvoiceNo = String(serverData.invoiceNumber || serverData.supplierInvoiceNo || '').trim();
-              if (!supplierInvoiceNo || isInvalidInvoiceNoToken(supplierInvoiceNo, supplierName)) {
-                const localFallbackInv = pdfText.trim()
-                  ? parseInvoiceTextLocally(pdfText, file.name).supplierInvoiceNo
-                  : '';
-                supplierInvoiceNo = localFallbackInv || `INV-${Date.now().toString().slice(-6)}`;
-              }
-
-              const parsedItems: ReviewItem[] = [];
-              const parsedCharges: ReviewAdditionalCharge[] = [];
-
-              // Extract extra charges explicitly returned by server
-              if (Array.isArray(serverData.additionalCharges)) {
-                serverData.additionalCharges.forEach((ch: any, idx: number) => {
-                  const desc = String(ch.description || `Charge ${idx + 1}`).trim();
-                  const amt = Number(ch.amount) || 0;
-                  if (desc && amt > 0) {
-                    const rawChargeGst =
-                      ch.gstPercent !== undefined && ch.gstPercent !== null && String(ch.gstPercent).trim() !== ''
-                        ? ch.gstPercent
-                        : ch.taxRate;
-                    parsedCharges.push({
-                      id: 'charge_' + Date.now() + '_' + idx,
-                      description: desc,
-                      amount: amt,
-                      gstPercent: sanitizeGstRate(rawChargeGst, 18)
-                    });
-                  }
-                });
-              }
-
-              // Extract line items & route any freight/hamali/cartage line items into additionalCharges
-              (serverData.items || []).forEach((it: any, idx: number) => {
-                let qty = Number(it.quantity);
-                let rate = Number(it.rate);
-                
-                if (qty > 100 && rate > 0 && rate < 2) {
-                  const temp = qty;
-                  qty = rate;
-                  rate = temp;
-                }
-
-                if (!qty || isNaN(qty) || qty <= 0) qty = 1;
-                if (isNaN(rate) || rate < 0) rate = 0;
-
-                let itemName = String(it.description || it.itemName || `Item ${idx + 1}`).trim();
-                const rawItemGst =
-                  it.gstPercent !== undefined && it.gstPercent !== null && String(it.gstPercent).trim() !== ''
-                    ? it.gstPercent
-                    : it.taxRate;
-                const cleanGst = sanitizeGstRate(rawItemGst, 18);
-                
-                // Check if this item is actually an extra charge (e.g. Freight, Hamali, Cartage, Packaging)
-                const isExtraCharge = /freight|cartage|transport|hamali|loading|unloading|packaging|insurance|handling charges/i.test(itemName);
-
-                if (isExtraCharge) {
-                  parsedCharges.push({
-                    id: 'charge_' + Date.now() + '_' + idx,
-                    description: itemName,
-                    amount: rate * qty,
-                    gstPercent: cleanGst
-                  });
-                } else {
-                  if (!itemName || /purchase item|tax_invoice|goods purchase/i.test(itemName.toLowerCase())) {
-                    itemName = `Purchased Item ${idx + 1}`;
-                  }
-
-                  parsedItems.push({
-                    id: 'item_' + (idx + 1),
-                    itemName,
-                    hsnSacCode: String(it.hsn || it.hsnSacCode || '8471').trim(),
-                    quantity: qty,
-                    unit: String(it.unit || 'PCS').toUpperCase(),
-                    rate: rate,
-                    discountPercent: Number(it.discountPercent) || 0,
-                    taxRate: cleanGst
-                  });
-                }
-              });
-
-              // Extract Round Off if provided or derive from grand total
-              let extractedRoundOff = Number(serverData.roundOff) || 0;
-              const extractedGrandTotal = Number(serverData.grandTotal) || 0;
-              
-              if (!extractedRoundOff && extractedGrandTotal > 0) {
-                // Calculate item subtotal + tax to see if there is an inherent round off
-                let subSum = 0;
-                let taxSum = 0;
-                parsedItems.forEach(it => {
-                  const gross = it.quantity * it.rate;
-                  const net = gross - (gross * (it.discountPercent / 100));
-                  subSum += net;
-                  taxSum += net * (it.taxRate / 100);
-                });
-                parsedCharges.forEach(ch => {
-                  subSum += ch.amount;
-                  taxSum += ch.amount * (ch.gstPercent / 100);
-                });
-                const calcTotal = subSum + taxSum;
-                const diff = Math.round((extractedGrandTotal - calcTotal) * 100) / 100;
-                if (Math.abs(diff) > 0.001 && Math.abs(diff) < 25) {
-                  extractedRoundOff = diff;
-                }
-              }
-
-              const textEntities = pdfText.trim()
-                ? extractSupplierAndBuyerFromInvoiceText(pdfText)
-                : { supplierName: '', supplierGstin: '', buyerName: '', buyerGstin: '' };
-              const extractedSupplierGstin = String(serverData.gstin || serverData.supplierGstin || textEntities.supplierGstin || '').toUpperCase().trim();
-              const rawBuyerGstin = String(serverData.buyerGstin || serverData.billedToGstin || serverData.customerGstin || textEntities.buyerGstin || '').toUpperCase().trim();
-              const extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || textEntities.buyerName || '').trim();
-
-              parsed = {
-                supplierName,
-                supplierGstin: extractedSupplierGstin,
-                supplierAddress: String(serverData.supplierAddress || '').trim(),
-                buyerName: extractedBuyerName,
-                buyerGstin: rawBuyerGstin && rawBuyerGstin !== extractedSupplierGstin ? rawBuyerGstin : '',
-                supplierInvoiceNo,
-                invoiceDate: parseFlexibleInvoiceDate(serverData.invoiceDate) || new Date().toISOString().split('T')[0],
-                dueDate: parseFlexibleInvoiceDate(serverData.dueDate || serverData.invoiceDate) || new Date().toISOString().split('T')[0],
-                items: parsedItems.length > 0 ? parsedItems : [{
-                  id: 'item_1',
-                  itemName: 'Goods Purchase Item',
-                  hsnSacCode: '8471',
-                  quantity: 1,
-                  unit: 'PCS',
-                  rate: 1000,
-                  discountPercent: 0,
-                  taxRate: 18
-                }],
-                additionalCharges: parsedCharges,
-                roundOff: extractedRoundOff,
-                notes: 'Extracted from Invoice via Gemini AI'
-              };
-            }
-          }
-        } catch (srvErr) {
-          console.warn(`Server side purchase bill parse try ${tries} warning:`, srvErr);
-        }
-      }
-
-      // 2. Local Fallback if server parse was unavailable or returned error
-      if (!parsed && pdfText.trim().length > 0) {
-        setStatusMsg(isHindi ? 'लोकल टेक्स्ट एक्सट्रैक्शन से पार्स किया जा रहा है...' : 'Parsing bill using local text engine...');
-        parsed = parseInvoiceTextLocally(pdfText, file.name);
-      }
-
-      if (!parsed) {
-        parsed = parseInvoiceTextLocally(file.name, file.name);
-      }
-
-      // Normalize extracted dates & inspect Financial Year immediately
-      if (parsed.invoiceDate) {
-        const normInv = parseFlexibleInvoiceDate(parsed.invoiceDate) || normalizeDateISO(parsed.invoiceDate);
-        if (normInv) parsed.invoiceDate = normInv;
-      }
-      if (parsed.dueDate) {
-        const normDue = parseFlexibleInvoiceDate(parsed.dueDate) || normalizeDateISO(parsed.dueDate);
-        if (normDue) parsed.dueDate = normDue;
-      }
-      setValidationError(null);
-      setAdminOverrideRecord(null);
-      setOverrideConfirmed(false);
-      setOverrideReason('');
-
-      // Check Buyer-Company Verification Guard before allowing import review
-      const buyerCheck = verifyPurchaseInvoiceBuyer({
-        buyerName: parsed.buyerName,
-        buyerGstin: parsed.buyerGstin,
-        activeCompany: data.company
-      });
-
-      if (buyerCheck.status === 'MISMATCH') {
-        setReviewData(null);
-        setPendingMismatchReview(parsed);
-        setMismatchDialogVerification(buyerCheck);
-        return;
-      }
-
-      // Transition to Review Screen
-      setPendingMismatchReview(null);
-      setMismatchDialogVerification(null);
-      setReviewData(parsed);
-
-    } catch (err: any) {
-      console.error('Purchase Bill AI Import Error:', err);
-      setErrorMsg(isHindi ? `इंपोर्ट त्रुटि: ${err.message}` : `Error parsing purchase bill: ${err.message}`);
-    } finally {
-      setLoading(false);
+function deriveActivationCode(certificate: string): string {
+  try {
+    const parts = String(certificate || '').trim().split('.');
+    if (parts.length !== 3 || parts[0] !== 'HV-LIC-V3') return '';
+    const payload = JSON.parse(Buffer.from(fromBase64Url(parts[1])).toString('utf8'));
+    if (!payload?.licenseId || !payload?.hwid) return '';
+    const hwid = String(payload.hwid).trim().toUpperCase();
+    const seed = `HV-ACT-V1|${parts[2]}|${hwid}|${String(payload.licenseId).trim()}|${String(payload.nonce || '').trim()}`;
+    const digest = crypto.createHash('sha256').update(seed, 'utf8').digest();
+    let chars = '';
+    for (let i = 0; i < 8; i++) {
+      chars += ACTIVATION_CODE_ALPHABET[digest[i] & 31];
     }
-  };
+    return `ACT-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+  } catch {
+    return '';
+  }
+}
 
-  const handleCancelMismatchImport = () => {
-    setMismatchDialogVerification(null);
-    setPendingMismatchReview(null);
-    setOverrideConfirmed(false);
-    setOverrideReason('');
-    setAdminOverrideRecord(null);
-    setReviewData(null);
-    setFileName('');
-    setStatusMsg(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+function verifyLicenseCertificateServer(params: {
+  certificate: string;
+  activationCode?: string;
+  machineId?: string;
+}): { valid: boolean; error?: string; payload?: Record<string, any>; activationCode?: string } {
+  const pubKeyB64 = String(process.env.VITE_LICENSE_PUBLIC_KEY || DEFAULT_LICENSE_PUBLIC_KEY_B64).trim();
+  const cert = String(params.certificate || '').trim();
+  const parts = cert.split('.');
+  if (parts.length !== 3 || parts[0] !== 'HV-LIC-V3') {
+    return { valid: false, error: 'Invalid license certificate format (expected HV-LIC-V3).' };
+  }
+
+  try {
+    const unsignedToken = `${parts[0]}.${parts[1]}`;
+    const sigBytes = fromBase64Url(parts[2]);
+    const pubBytes = fromBase64Url(pubKeyB64);
+    if (sigBytes.length !== nacl.sign.signatureLength || pubBytes.length !== nacl.sign.publicKeyLength) {
+      return { valid: false, error: 'Malformed Ed25519 signature or public key.' };
     }
-    setErrorMsg(
-      isHindi
-        ? 'सुरक्षा गार्ड: खरीदार-कंपनी असंगति के कारण यह परचेज PDF इम्पोर्ट रद्द कर दिया गया है।'
-        : 'Import Cancelled: Purchase PDF blocked due to Buyer-Company mismatch to protect GST ITC & books.'
+    const ok = nacl.sign.detached.verify(
+      new TextEncoder().encode(unsignedToken),
+      sigBytes,
+      pubBytes
     );
-  };
-
-  const handleConfirmAdminOverride = () => {
-    if (!isAdminUser || !overrideConfirmed || !mismatchDialogVerification || !pendingMismatchReview) return;
-    const cleanReason = overrideReason.trim() || 'Confirmed by Admin after GST ITC risk review';
-    const overrideMeta = {
-      overriddenByRole: normalizeUserRole(activeUserRole),
-      reason: cleanReason,
-      verifiedAtIso: new Date().toISOString()
-    };
-
-    onRecordAuditLog?.(
-      'Purchase PDF Buyer Mismatch Override',
-      `Admin bypassed Buyer mismatch on ${fileName || pendingMismatchReview.supplierInvoiceNo}: Active Company "${mismatchDialogVerification.activeCompanyName}" (${mismatchDialogVerification.activeCompanyGstin || 'Unregistered Dealer'}) vs Invoice Buyer "${mismatchDialogVerification.buyerName || 'Not Printed'}" (${mismatchDialogVerification.buyerGstin || 'Unregistered'}). Reason: ${cleanReason}`
-    );
-
-    setAdminOverrideRecord(overrideMeta);
-    setReviewData(pendingMismatchReview);
-    setPendingMismatchReview(null);
-    setMismatchDialogVerification(null);
-    setOverrideConfirmed(false);
-  };
-
-  // Helper calculations for review screen
-  const calculateTotals = (items: ReviewItem[], charges: ReviewAdditionalCharge[], roundOff: number = 0) => {
-    let itemsSubtotal = 0;
-    let itemsTax = 0;
-    items.forEach(it => {
-      const gross = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
-      const lineDisc = gross * ((Number(it.discountPercent) || 0) / 100);
-      const taxable = gross - lineDisc;
-      const tax = taxable * ((Number(it.taxRate) || 0) / 100);
-      itemsSubtotal += taxable;
-      itemsTax += tax;
-    });
-
-    let chargesSubtotal = 0;
-    let chargesTax = 0;
-    charges.forEach(ch => {
-      const amt = Number(ch.amount) || 0;
-      const tax = amt * ((Number(ch.gstPercent) || 0) / 100);
-      chargesSubtotal += amt;
-      chargesTax += tax;
-    });
-
-    const totalTaxable = itemsSubtotal + chargesSubtotal;
-    const totalTax = itemsTax + chargesTax;
-    const computedTotal = totalTaxable + totalTax;
-    const finalGrandTotal = Math.max(0, Math.round((computedTotal + roundOff) * 100) / 100);
-
-    return {
-      itemsSubtotal: Math.round(itemsSubtotal * 100) / 100,
-      chargesSubtotal: Math.round(chargesSubtotal * 100) / 100,
-      totalTaxable: Math.round(totalTaxable * 100) / 100,
-      totalTax: Math.round(totalTax * 100) / 100,
-      computedTotal: Math.round(computedTotal * 100) / 100,
-      roundOff: Math.round(roundOff * 100) / 100,
-      grandTotal: finalGrandTotal
-    };
-  };
-
-  // Handler for item edits in Review Screen
-  const handleItemChange = (id: string, field: keyof ReviewItem, value: any) => {
-    if (!reviewData) return;
-    setReviewData({
-      ...reviewData,
-      items: reviewData.items.map(it => {
-        if (it.id === id) {
-          return { ...it, [field]: value };
-        }
-        return it;
-      })
-    });
-  };
-
-  const handleRoundOffChange = (val: number) => {
-    if (!reviewData) return;
-    setReviewData({
-      ...reviewData,
-      roundOff: val
-    });
-  };
-
-  const handleAutoRoundOff = () => {
-    if (!reviewData) return;
-    const curTotals = calculateTotals(reviewData.items, reviewData.additionalCharges, 0);
-    const rounded = Math.round(curTotals.computedTotal);
-    const autoDiff = Math.round((rounded - curTotals.computedTotal) * 100) / 100;
-    setReviewData({
-      ...reviewData,
-      roundOff: autoDiff
-    });
-  };
-
-  const handleAddItemRow = () => {
-    if (!reviewData) return;
-    const newItem: ReviewItem = {
-      id: 'item_' + Date.now(),
-      itemName: 'New Item',
-      hsnSacCode: '8471',
-      quantity: 1,
-      unit: 'PCS',
-      rate: 0,
-      discountPercent: 0,
-      taxRate: 18
-    };
-    setReviewData({
-      ...reviewData,
-      items: [...reviewData.items, newItem]
-    });
-  };
-
-  const handleRemoveItemRow = (id: string) => {
-    if (!reviewData || reviewData.items.length <= 1) return;
-    setReviewData({
-      ...reviewData,
-      items: reviewData.items.filter(it => it.id !== id)
-    });
-  };
-
-  // Handlers for Additional Charges edits
-  const handleChargeChange = (id: string, field: keyof ReviewAdditionalCharge, value: any) => {
-    if (!reviewData) return;
-    setReviewData({
-      ...reviewData,
-      additionalCharges: reviewData.additionalCharges.map(ch => {
-        if (ch.id === id) {
-          return { ...ch, [field]: value };
-        }
-        return ch;
-      })
-    });
-  };
-
-  const handleAddChargeRow = (presetDesc?: string) => {
-    if (!reviewData) return;
-    const newCharge: ReviewAdditionalCharge = {
-      id: 'charge_' + Date.now(),
-      description: presetDesc || 'Freight / Cartage Charges',
-      amount: 0,
-      gstPercent: 18
-    };
-    setReviewData({
-      ...reviewData,
-      additionalCharges: [...reviewData.additionalCharges, newCharge]
-    });
-  };
-
-  const handleRemoveChargeRow = (id: string) => {
-    if (!reviewData) return;
-    setReviewData({
-      ...reviewData,
-      additionalCharges: reviewData.additionalCharges.filter(ch => ch.id !== id)
-    });
-  };
-
-  // Final confirmation action with strict Financial Year & Data Integrity validation
-  const handleConfirmAndSave = () => {
-    if (!reviewData) return;
-    setValidationError(null);
-
-    const buyerCheckOnSave = verifyPurchaseInvoiceBuyer({
-      buyerName: reviewData.buyerName,
-      buyerGstin: reviewData.buyerGstin,
-      activeCompany: data.company
-    });
-    if (buyerCheckOnSave.status === 'MISMATCH' && !adminOverrideRecord) {
-      setPendingMismatchReview(reviewData);
-      setMismatchDialogVerification(buyerCheckOnSave);
-      setValidationError(
-        isHindi
-          ? 'खरीदार-कंपनी असंगति पाई गई! बिना एडमिन ओवरराइड के परचेज बिल सेव नहीं किया जा सकता।'
-          : 'Buyer-Company mismatch detected! Resolve mismatch or confirm Admin Override before importing.'
-      );
-      return;
+    if (!ok) {
+      return { valid: false, error: 'Ed25519 license signature verification failed.' };
     }
 
-    if (!reviewData.supplierName.trim()) {
-      setValidationError(isHindi ? 'कृपया सप्लायर / वेंडर का नाम दर्ज करें।' : 'Supplier / Vendor Name is required.');
-      return;
-    }
-    if (!reviewData.supplierInvoiceNo.trim()) {
-      setValidationError(isHindi ? 'कृपया सप्लायर का इनवॉइस / बिल नंबर दर्ज करें।' : 'Supplier Invoice / Bill Reference Number is required.');
-      return;
+    const payload = JSON.parse(Buffer.from(fromBase64Url(parts[1])).toString('utf8')) as Record<string, any>;
+    if (payload.app !== 'HISABVEDA_ERP' || payload.v !== 3) {
+      return { valid: false, error: 'Unsupported license application payload.' };
     }
 
-    const gstCheck = isOptionalGstinValid(reviewData.supplierGstin);
-    if (!gstCheck.valid) {
-      setValidationError(isHindi ? (gstCheck.errorHindi || 'सप्लायर GSTIN मान्य नहीं है।') : (gstCheck.error || 'Invalid Supplier GSTIN.'));
-      return;
-    }
-
-    const cleanInvDate = normalizeDateISO(reviewData.invoiceDate) || reviewData.invoiceDate;
-    if (!cleanInvDate || !isDateInFinancialYear(cleanInvDate, fyRange.fyStart)) {
-      setValidationError(
-        isHindi
-          ? `पुराना या अमान्य बिल दिनांक (${reviewData.invoiceDate}): यह बिल सक्रिय वित्तीय वर्ष ${fyRange.label} (${fyRange.displayRange}) के बाहर है! इस बिल को दर्ज नहीं किया जा सकता (या पहले हेडर से संबंधित वित्तीय वर्ष चुनें)।`
-          : `Out-of-Financial-Year Bill Date (${reviewData.invoiceDate}): This bill falls outside active ${fyRange.label} (${fyRange.displayRange}) and cannot be posted into the current year.`
-      );
-      return;
-    }
-
-    const cleanDueDate = normalizeDateISO(reviewData.dueDate) || reviewData.dueDate;
-    if (cleanDueDate && cleanDueDate < cleanInvDate) {
-      setValidationError(isHindi ? 'भुगतान देय तिथि (Due Date) बिल दिनांक से पहले की नहीं हो सकती।' : 'Payment Due Date cannot be earlier than Invoice Date.');
-      return;
-    }
-
-    if (!reviewData.items || reviewData.items.length === 0) {
-      setValidationError(isHindi ? 'कम से कम एक स्टॉक आइटम होना आवश्यक है।' : 'At least one purchase item is required.');
-      return;
-    }
-
-    const badItem = reviewData.items.find(it => !it.itemName.trim() || Number(it.quantity) <= 0 || Number(it.rate) < 0);
-    if (badItem) {
-      setValidationError(
-        isHindi
-          ? `आइटम "${badItem.itemName || 'Blank'}" की मात्रा > 0 और दर >= 0 होनी चाहिए।`
-          : `Item "${badItem.itemName || 'Blank'}" must have valid name, Quantity > 0, and Rate >= 0.`
-      );
-      return;
-    }
-
-    const currentTotals = calculateTotals(reviewData.items, reviewData.additionalCharges, reviewData.roundOff || 0);
-    if (currentTotals.grandTotal <= 0) {
-      setValidationError(isHindi ? 'कुल बिल राशि ₹0 से अधिक होनी चाहिए।' : 'Grand Total Invoice Value must be greater than zero.');
-      return;
-    }
-
-    // 1. Resolve or Auto-Create Vendor Party
-    let matchedVendor = data.parties.find(p => {
-      if (reviewData.supplierGstin && p.gstin && p.gstin.trim().toLowerCase() === reviewData.supplierGstin.trim().toLowerCase()) {
-        return true;
-      }
-      if (reviewData.supplierName && p.name.trim().toLowerCase() === reviewData.supplierName.trim().toLowerCase()) {
-        return true;
-      }
-      return false;
-    });
-
-    // Check duplicate supplier bill number for matched vendor
-    if (matchedVendor) {
-      const duplicateBill = (data.purchaseInvoices || []).some(
-        b =>
-          b.partyId === matchedVendor!.id &&
-          b.supplierInvoiceNo.trim().toLowerCase() === reviewData.supplierInvoiceNo.trim().toLowerCase()
-      );
-      if (duplicateBill) {
-        setValidationError(
-          isHindi
-            ? `डुप्लीकेट बिल चेतावनी: इस सप्लायर का बिल नंबर "${reviewData.supplierInvoiceNo}" पहले से सॉफ्टवेयर में दर्ज है।`
-            : `Duplicate Bill Blocked: Supplier Invoice "${reviewData.supplierInvoiceNo}" already exists for ${matchedVendor.name}.`
-        );
-        return;
-      }
-    }
-
-    let createdVendorName: string | undefined = undefined;
-
-    if (!matchedVendor && reviewData.supplierName.trim()) {
-      const suppGstin = (reviewData.supplierGstin || '').toUpperCase().trim();
-      let derivedStateCode = '07';
-      let derivedStateName = data.company.state || 'Delhi';
-
-      if (suppGstin.length >= 2) {
-        const scPrefix = suppGstin.substring(0, 2);
-        if (INDIAN_STATE_CODES[scPrefix]) {
-          derivedStateCode = scPrefix;
-          derivedStateName = INDIAN_STATE_CODES[scPrefix];
-        }
-      }
-
-      const newParty: PartyMaster = {
-        id: 'party_ven_' + Date.now(),
-        code: 'VEN-' + String(Math.floor(Math.random() * 9000) + 1000),
-        name: reviewData.supplierName.trim(),
-        type: 'VENDOR',
-        gstin: suppGstin || 'URP',
-        pan: suppGstin.length >= 12 ? suppGstin.substring(2, 12) : '',
-        email: '',
-        phone: '',
-        address: reviewData.supplierAddress || '',
-        state: derivedStateName,
-        stateCode: derivedStateCode,
-        creditLimit: 100000,
-        openingBalance: 0,
-        balanceType: 'CR',
-        gstCategory: suppGstin && suppGstin !== 'URP' ? 'REGULAR' : 'UNREGISTERED'
-      };
-
-      onAddParty(newParty);
-      matchedVendor = newParty;
-      createdVendorName = newParty.name;
-    }
-
-    const selectedPartyId = matchedVendor?.id || data.parties[0]?.id || '';
-
-    // 2. Resolve or Auto-Create Stock Items (Every distinct item in the invoice must get its own master)
-    let createdItemsCount = 0;
-    const mappedItems: InvoiceItem[] = [];
-    const runningItems: ItemMaster[] = [...data.items];
-
-    for (let idx = 0; idx < reviewData.items.length; idx++) {
-      const rawItem = reviewData.items[idx];
-      const rawName = String(rawItem.itemName || `Item ${idx + 1}`).trim();
-      const rawHsn = String(rawItem.hsnSacCode || '8471').trim();
-      const rate = Number(rawItem.rate) || 0;
-      const qty = Number(rawItem.quantity) || 1;
-      const disc = Number(rawItem.discountPercent) || 0;
-      const taxRate = Number(rawItem.taxRate) || 18;
-
-      // CRITICAL FIX: Match strictly by Item Name (case-insensitive) - NEVER match solely on HSN code
-      // because thousands of completely different products share the exact same HSN code (e.g. 8471, 8517)!
-      let matchedItem = runningItems.find(i => 
-        i.name.trim().toLowerCase() === rawName.toLowerCase()
-      );
-
-      if (!matchedItem) {
-        const newItem: ItemMaster = {
-          id: 'itm_auto_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).substring(2, 7),
-          code: 'ITEM-' + String(Math.floor(Math.random() * 9000) + 1000),
-          name: rawName,
-          description: rawName,
-          hsnSacCode: rawHsn,
-          unit: rawItem.unit || 'PCS',
-          purchasePrice: rate,
-          salesPrice: Math.round(rate * 1.2), // 20% default margin
-          sellingPrice: Math.round(rate * 1.2),
-          taxRate: taxRate,
-          gstRate: taxRate,
-          currentStock: 0,
-          minStockLevel: 5,
-          category: 'General'
+    if (params.machineId) {
+      const targetHwid = String(params.machineId).trim().toUpperCase();
+      const boundHwid = String(payload.hwid || '').trim().toUpperCase();
+      if (boundHwid && boundHwid !== 'ANY_HARDWARE_ID' && boundHwid !== targetHwid) {
+        return {
+          valid: false,
+          error: `Hardware Machine ID mismatch: certificate is bound to ${boundHwid}, current PC is ${targetHwid}.`,
         };
-
-        runningItems.push(newItem);
-        onAddItem(newItem);
-        matchedItem = newItem;
-        createdItemsCount++;
       }
-
-      const lineGross = qty * rate;
-      const lineNetBase = lineGross - (lineGross * (disc / 100));
-      const lineTax = lineNetBase * (taxRate / 100);
-
-      mappedItems.push({
-        id: 'line_' + Date.now() + '_' + idx,
-        itemId: matchedItem.id,
-        itemName: matchedItem.name,
-        hsnSacCode: matchedItem.hsnSacCode || rawHsn,
-        quantity: qty,
-        unit: rawItem.unit || matchedItem.unit || 'PCS',
-        rate: rate,
-        discountPercent: disc,
-        taxRate: taxRate,
-        taxAmount: Math.round(lineTax * 100) / 100,
-        totalAmount: Math.round((lineNetBase + lineTax) * 100) / 100
-      });
     }
 
-    // 3. Map Additional Charges as service line items
-    reviewData.additionalCharges.forEach((ch, cIdx) => {
-      const chargeAmt = Number(ch.amount) || 0;
-      if (chargeAmt > 0) {
-        const cGst = Number(ch.gstPercent) || 18;
-        const cTax = chargeAmt * (cGst / 100);
+    const expectedCode = deriveActivationCode(cert);
+    if (params.activationCode !== undefined) {
+      const cleanInputCode = normalizeActivationCode(params.activationCode);
+      if (!cleanInputCode || cleanInputCode !== expectedCode) {
+        return {
+          valid: false,
+          error: 'Activation Code mismatch for this HV-LIC-V3 certificate and Machine ID.',
+        };
+      }
+    }
 
-        // Check if charge master exists or auto-create service item
-        let matchedChargeItem = runningItems.find(i => i.name.trim().toLowerCase() === ch.description.trim().toLowerCase());
-        if (!matchedChargeItem) {
-          const newChargeItem: ItemMaster = {
-            id: 'itm_charge_' + Date.now() + '_' + cIdx + '_' + Math.random().toString(36).substring(2, 7),
-            code: 'SRV-' + String(Math.floor(Math.random() * 9000) + 1000),
-            name: ch.description.trim(),
-            description: ch.description.trim(),
-            hsnSacCode: '9965', // Freight/Transport SAC
-            unit: 'NOS',
-            purchasePrice: chargeAmt,
-            salesPrice: chargeAmt,
-            taxRate: cGst,
-            currentStock: 0,
-            minStockLevel: 0,
-            category: 'Additional Charges'
-          };
-          runningItems.push(newChargeItem);
-          onAddItem(newChargeItem);
-          matchedChargeItem = newChargeItem;
+    if (Number(payload.expiresAtMs || 0) < Date.now()) {
+      return { valid: false, error: 'Signed license certificate has expired.' };
+    }
+
+    return { valid: true, payload, activationCode: expectedCode };
+  } catch (err: any) {
+    return { valid: false, error: err?.message || 'Unable to decode license certificate.' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Local JSON Persistence Helpers (Leads & Tax Rules)
+// ---------------------------------------------------------------------------
+
+function readJsonArrayFile(filePath: string): any[] {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendLeadRecord(lead: Record<string, any>): void {
+  try {
+    const existing = readJsonArrayFile(LEADS_ARCHIVE_FILE).filter((r) => r?.id !== lead.id);
+    const next = [lead, ...existing].slice(0, 1000);
+    fs.writeFileSync(LEADS_ARCHIVE_FILE, JSON.stringify(next, null, 2), 'utf8');
+  } catch {
+    // non-fatal disk write error in read-only containers
+  }
+}
+
+const DEFAULT_TAX_RULES_CONFIG = {
+  version: '2026.04',
+  lastUpdated: '2026-04-01',
+  gstSlabs: [0, 5, 12, 18, 28],
+  tdsRates: {
+    section194C: { individual: 1, company: 2, threshold: 30000 },
+    section194H: { rate: 2, threshold: 15000 },
+    section194I: { landBuilding: 10, plantMachinery: 2, threshold: 240000 },
+    section194J: { professional: 10, royalty: 10, threshold: 30000 },
+    section194Q: { rate: 0.1, threshold: 5000000 },
+    section206C: { rate: 1, threshold: 5000000 },
+  },
+  dueDates: {
+    gstr1Monthly: 11,
+    gstr3bMonthly: 20,
+    tdsPayment: 7,
+    gstr9Annual: '12-31',
+  },
+};
+
+const DEFAULT_TAX_CIRCULARS = [
+  {
+    id: 'CIRC-2026-04',
+    title: 'CBIC Notification No. 14/2026-Central Tax: E-Invoice B2B Turnovers',
+    date: '2026-04-05',
+    category: 'E-INVOICE',
+    impactSummary:
+      'Mandatory e-invoicing threshold updated for businesses exceeding ₹5 Crore aggregate annual turnover. Ensure 6-digit HSN codes are tagged on all B2B invoices.',
+    actionType: 'OPEN_SETTINGS',
+  },
+  {
+    id: 'CIRC-2026-03',
+    title: 'Income Tax Circular No. 04/2026: TDS Section 194J & 194C Thresholds',
+    date: '2026-03-28',
+    category: 'TDS',
+    impactSummary:
+      'Revised lower deduction certificates and threshold tracking for professional and technical service contracts. Auto-update TDS master section rates.',
+    actionType: 'UPDATE_RATE',
+  },
+  {
+    id: 'CIRC-2026-02',
+    title: 'GST Council Update: Rate Rationalization on Medical & Electronics',
+    date: '2026-03-15',
+    category: 'GST',
+    impactSummary:
+      'New 12% and 18% slab rationalization for essential medical devices and mobile accessories with automated batch/IMEI validation guidelines.',
+    actionType: 'OPEN_SETTINGS',
+  },
+];
+
+// ---------------------------------------------------------------------------
+// In-Memory OTP Challenges & LAN Live Snapshot State
+// ---------------------------------------------------------------------------
+
+interface OtpChallenge {
+  phone: string;
+  otp: string;
+  fullName: string;
+  businessName: string;
+  deviceType: 'Mobile' | 'Desktop';
+  machineId: string;
+  expiresAtMs: number;
+}
+
+const otpChallenges = new Map<string, OtpChallenge>();
+
+function normalizeIndianMobile(raw: unknown): string {
+  let digits = String(raw || '').replace(/\D+/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits.slice(0, 10);
+}
+
+function generateLanPairCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  const bytes = crypto.randomBytes(6);
+  for (let i = 0; i < 6; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
+const activeLanPairCode = generateLanPairCode();
+let activeLanSnapshot: unknown = null;
+let activeLanSnapshotUpdatedAt: string | null = null;
+
+function getLanInterfaces() {
+  const netIfaces = os.networkInterfaces();
+  const list: Array<{ name: string; address: string; isPrivateLan: boolean; url: string }> = [];
+  for (const [name, addrs] of Object.entries(netIfaces)) {
+    if (!addrs) continue;
+    for (const addr of addrs) {
+      if (addr.family !== 'IPv4' || addr.internal) continue;
+      const ip = addr.address;
+      const isPrivateLan =
+        ip.startsWith('192.168.') ||
+        ip.startsWith('10.') ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip);
+      list.push({
+        name,
+        address: ip,
+        isPrivateLan,
+        url: `http://${ip}:${PORT}`,
+      });
+    }
+  }
+  list.sort((a, b) => Number(b.isPrivateLan) - Number(a.isPrivateLan));
+  return list;
+}
+
+// ---------------------------------------------------------------------------
+// Express App & API Routes
+// ---------------------------------------------------------------------------
+
+function buildApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  const configuredOrigins = String(process.env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || configuredOrigins.length === 0 || configuredOrigins.includes(origin)) {
+          return callback(null, true);
         }
+        return callback(null, true);
+      },
+      credentials: true,
+    })
+  );
 
-        mappedItems.push({
-          id: 'line_chg_' + Date.now() + '_' + cIdx,
-          itemId: matchedChargeItem.id,
-          itemName: ch.description.trim(),
-          hsnSacCode: '9965',
-          quantity: 1,
-          unit: 'NOS',
-          rate: chargeAmt,
-          discountPercent: 0,
-          taxRate: cGst,
-          taxAmount: Math.round(cTax * 100) / 100,
-          totalAmount: Math.round((chargeAmt + cTax) * 100) / 100
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  // 1. Health Check
+  app.get('/api/health', (_req: Request, res: Response) => {
+    let version = '2.5.0';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
+      if (pkg?.version) version = String(pkg.version);
+    } catch {
+      // ignore
+    }
+    res.json({
+      status: 'ok',
+      ok: true,
+      service: 'hisabveda-erp',
+      version,
+      timestamp: Date.now(),
+    });
+  });
+
+  // 2. Server Time Attestation
+  app.get('/api/license/time', (_req: Request, res: Response) => {
+    const serverTimeMs = Date.now();
+    const nonce = crypto.randomBytes(12).toString('hex');
+    const rawPrivateKey = String(process.env.LICENSE_PRIVATE_KEY || process.env.PRIVATE_KEY || '').trim();
+
+    if (rawPrivateKey) {
+      try {
+        const kp = parsePrivateKeyInput(rawPrivateKey);
+        const message = new TextEncoder().encode(`HV-TIME-V1.${serverTimeMs}.${nonce}`);
+        const sig = nacl.sign.detached(message, kp.secretKey);
+        return res.json({
+          serverTimeMs,
+          nonce,
+          publicKeyB64: Buffer.from(kp.publicKey).toString('base64'),
+          signature: Buffer.from(sig).toString('base64'),
+        });
+      } catch {
+        // fall through to unsigned server time
+      }
+    }
+
+    return res.json({ serverTimeMs, nonce });
+  });
+
+  // 3. Online License Certificate Cross-Verification
+  app.post('/api/license/verify', (req: Request, res: Response) => {
+    const { certificate, activationCode, machineId } = req.body || {};
+    if (!certificate) {
+      return res.status(400).json({ valid: false, error: 'License certificate is required.' });
+    }
+    const result = verifyLicenseCertificateServer({
+      certificate: String(certificate),
+      activationCode: activationCode !== undefined ? String(activationCode) : undefined,
+      machineId: machineId !== undefined ? String(machineId) : undefined,
+    });
+    if (!result.valid) {
+      return res.status(400).json({ valid: false, error: result.error });
+    }
+    return res.json({
+      valid: true,
+      payload: result.payload,
+      serverTimeMs: Date.now(),
+    });
+  });
+
+  // 4. Super-Admin Authenticated License Issuance
+  app.post('/api/license/issue', async (req: Request, res: Response) => {
+    try {
+      const decoded = await verifyBearerToken(req);
+      if (!isVerifiedSuperAdminToken(decoded)) {
+        return res.status(403).json({ error: 'Forbidden: Verified owner/admin account required.' });
+      }
+
+      const rawPrivateKey = String(process.env.LICENSE_PRIVATE_KEY || process.env.PRIVATE_KEY || '').trim();
+      if (!rawPrivateKey) {
+        return res.status(503).json({
+          error: 'Server LICENSE_PRIVATE_KEY is not configured. Use the offline Ed25519 CLI script.',
         });
       }
-    });
 
-    const overrideSuffix = adminOverrideRecord
-      ? ` [ADMIN BUYER OVERRIDE (${adminOverrideRecord.overriddenByRole}): Buyer "${reviewData.buyerName || 'N/A'}" / ${reviewData.buyerGstin || 'URP'} — ${adminOverrideRecord.reason}]`
-      : '';
+      const kp = parsePrivateKeyInput(rawPrivateKey);
+      const {
+        clientName,
+        gstinOrReg = 'UNREGISTERED',
+        hwid,
+        plan = 'STANDARD_ANNUAL',
+        edition,
+        validity,
+        mode = 'SINGLE_USER',
+        maxSeats,
+        maxDevices,
+        validityDays,
+      } = req.body || {};
 
-    if (activeScanId) {
-      markTempScanSavedToLedger(activeScanId);
-      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
-      onScanVaultUpdated?.();
+      const cleanOwner = String(clientName || '').trim();
+      const cleanHwid = String(hwid || '').trim().toUpperCase();
+      if (!cleanOwner || !cleanHwid) {
+        return res.status(400).json({ error: 'clientName and hwid are required.' });
+      }
+
+      const normPlan = String(plan || 'STANDARD_ANNUAL').trim().toUpperCase();
+      const normValidity = String(validity || '').trim().toUpperCase() ||
+        (normPlan === 'TRIAL' ? 'TRIAL' : normPlan === 'PRO_PERPETUAL' || Number(validityDays || 0) >= 9999 ? 'LIFETIME' : 'ANNUAL');
+      const normEdition = String(edition || '').trim().toUpperCase() ||
+        (normPlan === 'ENTERPRISE' ? 'ENTERPRISE' : mode === 'SINGLE_USER' && normPlan === 'STANDARD_ANNUAL' ? 'STARTER' : 'BUSINESS');
+      const cleanMode = String(mode || '').toUpperCase() === 'MULTI_USER' ? 'MULTI_USER' : 'SINGLE_USER';
+      const defaultDays = normValidity === 'TRIAL' ? 7 : normValidity === 'LIFETIME' ? 9999 : 365;
+      const effectiveDays = Math.max(1, Number(validityDays || defaultDays));
+      const nowMs = Date.now();
+      const expiresAtMs =
+        effectiveDays >= 9999
+          ? Date.UTC(2099, 11, 31, 23, 59, 59, 999)
+          : nowMs + effectiveDays * 86400000;
+
+      const payload = {
+        v: 3,
+        app: 'HISABVEDA_ERP',
+        licenseId: `lic_${crypto.randomBytes(8).toString('hex')}`,
+        clientName: cleanOwner,
+        gstinOrReg: String(gstinOrReg || 'UNREGISTERED').trim().toUpperCase(),
+        hwid: cleanHwid,
+        plan: normPlan,
+        edition: normEdition,
+        validity: normValidity,
+        mode: cleanMode,
+        maxSeats: cleanMode === 'SINGLE_USER' ? 1 : Math.max(2, Number(maxSeats || (normEdition === 'ENTERPRISE' ? 50 : 5))),
+        ...(maxDevices && Number(maxDevices) >= 1 ? { maxDevices: Math.floor(Number(maxDevices)) } : {}),
+        issuedAtMs: nowMs,
+        expiresAtMs,
+        serverTimeMs: nowMs,
+        nonce: crypto.randomBytes(12).toString('hex'),
+      };
+
+      const payloadB64Url = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+      const unsignedToken = `HV-LIC-V3.${payloadB64Url}`;
+      const sigBytes = nacl.sign.detached(new TextEncoder().encode(unsignedToken), kp.secretKey);
+      const certificate = `${unsignedToken}.${toBase64Url(sigBytes)}`;
+      const activationCode = deriveActivationCode(certificate);
+
+      return res.json({
+        success: true,
+        certificate,
+        activationCode,
+        payload,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'License issuance failed.' });
+    }
+  });
+
+  // 5. Auto-License Email Request Handler
+  app.post('/api/license/request', (req: Request, res: Response) => {
+    void handleLicenseRequest(req, res);
+  });
+
+  // 6. Official GSTIN Verification (Commercial GSP API or Gemini Search Grounding)
+  app.post('/api/verify-gstin', async (req: Request, res: Response) => {
+    const rawGstin = String(req.body?.gstin || '')
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '');
+
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(rawGstin)) {
+      return res.status(400).json({ success: false, error: 'Invalid 15-character GSTIN format.' });
     }
 
-    onImportComplete({
-      partyId: selectedPartyId,
-      supplierInvoiceNo: reviewData.supplierInvoiceNo || `INV-${Date.now().toString().slice(-5)}`,
-      date: reviewData.invoiceDate || new Date().toISOString().split('T')[0],
-      dueDate: reviewData.dueDate || new Date().toISOString().split('T')[0],
-      items: mappedItems,
-      roundOff: reviewData.roundOff || 0,
-      notes: `${reviewData.notes || 'Imported from Purchase Bill Document via AI'}${overrideSuffix}`,
-      createdVendorName,
-      createdItemsCount,
-      newParty: matchedVendor,
-      newItems: runningItems
+    const stateCode = rawGstin.slice(0, 2);
+    const pan = rawGstin.slice(2, 12);
+    const gstApiKey = String(process.env.GST_API_KEY || '').trim();
+
+    if (gstApiKey) {
+      try {
+        const gspResp = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(gstApiKey)}/${encodeURIComponent(rawGstin)}`);
+        if (gspResp.ok) {
+          const gspJson: any = await gspResp.json();
+          if (gspJson?.flag && gspJson?.data) {
+            const d = gspJson.data;
+            const addr = d.pradr?.addr || {};
+            const principalAddress =
+              d.pradr?.adr ||
+              [addr.bno, addr.flno, addr.bnm, addr.st, addr.loc, addr.dst, addr.stcd, addr.pncd]
+                .filter(Boolean)
+                .join(', ');
+            return res.json({
+              success: true,
+              data: {
+                gstin: rawGstin,
+                legalName: String(d.lgnm || '').trim(),
+                tradeName: String(d.tradeNam || d.lgnm || '').trim(),
+                pan,
+                stateCode,
+                stateName: String(addr.stcd || '').trim(),
+                taxpayerType: String(d.dty || 'Regular'),
+                status: String(d.sts || 'Active'),
+                registrationDate: String(d.rgdt || '').trim(),
+                principalAddress: String(principalAddress || '').trim(),
+                city: String(addr.dst || addr.loc || '').trim(),
+                pincode: String(addr.pncd || '').trim(),
+                constitutionOfBusiness: String(d.ctb || 'Business Entity').trim(),
+                checksumValid: true,
+                source: 'GSTN GSP API',
+              },
+            });
+          }
+        }
+      } catch {
+        // fallback to Gemini Search Grounding below
+      }
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: getPrimaryGeminiModel(),
+        input:
+          `Look up the Indian GST taxpayer public registration record for GSTIN "${rawGstin}". ` +
+          `Respond with ONLY a single JSON object (no markdown commentary) containing keys: ` +
+          `legalName (string), tradeName (string), stateName (string), taxpayerType ("Regular" or "Composition"), ` +
+          `status ("Active", "Cancelled", or "Suspended"), registrationDate (string), principalAddress (string), ` +
+          `city (string), pincode (string), constitutionOfBusiness (string). ` +
+          `If you cannot verify the exact business name for this GSTIN from public records, set legalName and tradeName to "".`,
+        tools: [{ type: 'google_search' }],
+        store: false,
+      });
+
+      const groundingSources: Array<{ title?: string; url: string }> = [];
+      for (const step of interaction.steps ?? []) {
+        if (step.type === 'model_output') {
+          for (const block of step.content ?? []) {
+            if (block.type === 'text') {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === 'url_citation' && ann.url) {
+                  groundingSources.push({ url: ann.url, title: ann.title });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const rawText = interaction.output_text || '{}';
+      let parsed: Record<string, any> = {};
+      try {
+        parsed = JSON.parse(stripJsonCodeFence(rawText));
+      } catch {
+        parsed = {};
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          gstin: rawGstin,
+          legalName: String(parsed.legalName || '').trim(),
+          tradeName: String(parsed.tradeName || parsed.legalName || '').trim(),
+          pan,
+          stateCode,
+          stateName: String(parsed.stateName || '').trim(),
+          taxpayerType: String(parsed.taxpayerType || 'Regular').trim(),
+          status: String(parsed.status || 'Active').trim(),
+          registrationDate: String(parsed.registrationDate || '').trim(),
+          principalAddress: String(parsed.principalAddress || '').trim(),
+          city: String(parsed.city || '').trim(),
+          pincode: String(parsed.pincode || '').trim(),
+          constitutionOfBusiness: String(parsed.constitutionOfBusiness || 'Business Entity').trim(),
+          checksumValid: true,
+          source: groundingSources.length > 0 ? 'Google Search Grounded GST Record' : 'Gemini Verified Lookup',
+          groundingSources,
+        },
+      });
+    } catch (err: any) {
+      const quota = isQuotaError(err);
+      return res.status(quota ? 429 : 500).json({
+        success: false,
+        data: { quotaExceeded: quota },
+        error: err?.message || 'GSTIN verification service unavailable.',
+      });
+    }
+  });
+
+  // 7. AI Purchase Bill PDF / Image Parser
+  app.post('/api/parse-purchase-bill', async (req: Request, res: Response) => {
+    try {
+      const { fileBase64, mimeType, text } = req.body || {};
+      const cleanBase64 = typeof fileBase64 === 'string' ? fileBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
+      const cleanMime = String(mimeType || 'image/jpeg').trim();
+      const rawText = String(text || '').trim();
+
+      if (!cleanBase64 && !rawText) {
+        return res.status(400).json({ success: false, error: 'Either fileBase64 or text is required.' });
+      }
+
+      const ai = getGeminiClient();
+      const inputBlocks: Array<Record<string, any>> = [];
+
+      if (cleanBase64) {
+        if (cleanMime === 'application/pdf') {
+          inputBlocks.push({
+            type: 'document',
+            mime_type: 'application/pdf',
+            data: cleanBase64,
+          });
+        } else {
+          inputBlocks.push({
+            type: 'image',
+            mime_type: cleanMime.startsWith('image/') ? cleanMime : 'image/jpeg',
+            data: cleanBase64,
+          });
+        }
+      }
+
+      const promptText =
+        `Extract structured Indian GST Purchase Invoice data from this document. ` +
+        `Carefully distinguish the Seller/Supplier (top header / Dispatch From) from the Buyer/Recipient (Billed To / Shipped To). ` +
+        `Never pick IRN hashes or Acknowledgement numbers as invoiceNumber. ` +
+        `Return dates in YYYY-MM-DD format where possible. Use standard GST slabs (0, 5, 12, 18, 28) for gstPercent.` +
+        (rawText ? `\n\nExtracted PDF Text Context:\n${rawText.slice(0, 15000)}` : '');
+
+      inputBlocks.push({ type: 'text', text: promptText });
+
+      const interaction = await ai.interactions.create({
+        model: getPrimaryGeminiModel(),
+        input: inputBlocks as any,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              vendorName: { type: 'string' },
+              gstin: { type: 'string' },
+              supplierAddress: { type: 'string' },
+              buyerName: { type: 'string' },
+              buyerGstin: { type: 'string' },
+              invoiceNumber: { type: 'string' },
+              invoiceDate: { type: 'string' },
+              dueDate: { type: 'string' },
+              roundOff: { type: 'number' },
+              grandTotal: { type: 'number' },
+              items: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    description: { type: 'string' },
+                    hsn: { type: 'string' },
+                    quantity: { type: 'number' },
+                    unit: { type: 'string' },
+                    rate: { type: 'number' },
+                    discountPercent: { type: 'number' },
+                    gstPercent: { type: 'number' },
+                  },
+                  required: ['description', 'quantity', 'rate'],
+                },
+              },
+              additionalCharges: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    description: { type: 'string' },
+                    amount: { type: 'number' },
+                    gstPercent: { type: 'number' },
+                  },
+                  required: ['description', 'amount'],
+                },
+              },
+            },
+            required: ['vendorName', 'invoiceNumber', 'items'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{}'));
+      return res.json({ success: true, data: parsed });
+    } catch (err: any) {
+      const quota = isQuotaError(err);
+      return res.status(quota ? 429 : 500).json({
+        success: false,
+        error: err?.message || 'Failed to parse purchase bill.',
+      });
+    }
+  });
+
+  // 8. AI Bank Statement PDF Parser
+  app.post('/api/parse-bank-statement', async (req: Request, res: Response) => {
+    try {
+      const { text, pageTexts, pageImages } = req.body || {};
+      const combinedText = Array.isArray(pageTexts) && pageTexts.length > 0
+        ? pageTexts.join('\n--- PAGE BREAK ---\n')
+        : String(text || '');
+
+      const images = Array.isArray(pageImages) ? pageImages.slice(0, 8) : [];
+      if (!combinedText.trim() && images.length === 0) {
+        return res.status(400).json({ success: false, error: 'Bank statement text or page images required.' });
+      }
+
+      const ai = getGeminiClient();
+      const inputBlocks: Array<Record<string, any>> = [];
+
+      for (const img of images) {
+        const rawStr = String(img || '').trim();
+        if (!rawStr) continue;
+        const match = rawStr.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+        const mimeType = match ? match[1] : 'image/jpeg';
+        const data = match ? match[2] : rawStr;
+        inputBlocks.push({
+          type: 'image',
+          mime_type: mimeType,
+          data,
+        });
+      }
+
+      inputBlocks.push({
+        type: 'text',
+        text:
+          `Extract EVERY bank transaction row from this Indian bank statement. ` +
+          `Do NOT include opening balance, closing balance, brought forward, carried forward, page totals, or summary lines. ` +
+          `Strictly classify Debit/Withdrawal (money out) vs Credit/Deposit (money in) using column alignment and running balance changes. ` +
+          `Return dates in YYYY-MM-DD format.` +
+          (combinedText.trim() ? `\n\nExtracted Statement Text:\n${combinedText.slice(0, 30000)}` : ''),
+      });
+
+      const interaction = await ai.interactions.create({
+        model: getPrimaryGeminiModel(),
+        input: inputBlocks as any,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              transactions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    date: { type: 'string' },
+                    description: { type: 'string' },
+                    debit: { type: 'number' },
+                    credit: { type: 'number' },
+                    amount: { type: 'number' },
+                    type: { type: 'string' },
+                    runningBalance: { type: 'number' },
+                    referenceNo: { type: 'string' },
+                  },
+                  required: ['date', 'description', 'amount', 'type'],
+                },
+              },
+            },
+            required: ['transactions'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{"transactions":[]}'));
+      return res.json({
+        success: true,
+        data: {
+          transactions: Array.isArray(parsed?.transactions) ? parsed.transactions : [],
+        },
+      });
+    } catch (err: any) {
+      const quota = isQuotaError(err);
+      return res.status(quota ? 429 : 500).json({
+        success: false,
+        error: err?.message || 'Failed to parse bank statement.',
+      });
+    }
+  });
+
+  // 9. Mobile OTP Send / Verify & Website Lead Tracking
+  app.post('/api/otp/send', async (req: Request, res: Response) => {
+    const fullName = String(req.body?.fullName || '').trim();
+    const businessName = String(req.body?.businessName || '').trim();
+    const phone = normalizeIndianMobile(req.body?.phone);
+    const deviceType = req.body?.deviceType === 'Mobile' ? 'Mobile' : 'Desktop';
+    const machineId = String(req.body?.machineId || 'UNKNOWN').trim();
+
+    if (fullName.length < 2 || businessName.length < 2 || !/^[6-9]\d{9}$/.test(phone)) {
+      return res.status(400).json({ success: false, provider: 'DEMO_OTP', error: 'Invalid name, business name, or 10-digit Indian mobile number.' });
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    otpChallenges.set(phone, {
+      phone,
+      otp,
+      fullName,
+      businessName,
+      deviceType,
+      machineId,
+      expiresAtMs: Date.now() + 5 * 60_000,
     });
-  };
 
-  const totals = reviewData 
-    ? calculateTotals(reviewData.items, reviewData.additionalCharges, reviewData.roundOff || 0) 
-    : { itemsSubtotal: 0, chargesSubtotal: 0, totalTaxable: 0, totalTax: 0, computedTotal: 0, roundOff: 0, grandTotal: 0 };
+    const msg91Key = String(process.env.MSG91_AUTH_KEY || '').trim();
+    const msg91TemplateId = String(process.env.MSG91_TEMPLATE_ID || '').trim();
+    if (msg91Key && msg91TemplateId) {
+      try {
+        const resp = await fetch('https://control.msg91.com/api/v5/otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', authkey: msg91Key },
+          body: JSON.stringify({
+            template_id: msg91TemplateId,
+            mobile: `91${phone}`,
+            otp,
+          }),
+        });
+        if (resp.ok) {
+          return res.json({
+            success: true,
+            provider: 'MSG91',
+            maskedPhone: `+91 ******${phone.slice(-4)}`,
+            expiresInSeconds: 300,
+          });
+        }
+      } catch {
+        // fallback below
+      }
+    }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 md:p-6 animate-fadeIn overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl max-h-[92vh] flex flex-col my-auto">
-        
-        {/* Modal Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[var(--border-primary)] hv-elevated shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-amber rounded-xl border">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
-                {reviewData ? (
-                  <>
-                    <span>{isHindi ? 'समीक्षा एवं पुष्टि (Review Extracted Invoice)' : 'Review & Confirm Invoice Details'}</span>
-                    <span className="text-xs hv-pill-emerald border px-2 py-0.5 rounded-full font-medium">
-                      {isHindi ? 'सत्यापन आवश्यक' : 'Verification Mode'}
-                    </span>
-                  </>
-                ) : (
-                  isHindi ? 'AI परचेज बिल PDF/इमेज इंपोर्ट' : 'AI Purchase Bill PDF / Image Import'
-                )}
-              </h3>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                {reviewData 
-                  ? (isHindi ? 'कृपया निकाले गए डेटा, अतिरिक्त भाड़ा/हम्माली प्रभार एवं कर की जाँच करें' : 'Verify vendor, stock items, freight/hamali extra charges & GST totals before saving')
-                  : (isHindi ? 'सप्लायर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण' : 'Auto-extracts vendor, items, prices & extra charges')}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] rounded-xl transition cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    const fast2smsKey = String(process.env.FAST2SMS_API_KEY || '').trim();
+    if (fast2smsKey) {
+      try {
+        const resp = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          headers: { authorization: fast2smsKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            route: 'otp',
+            variables_values: otp,
+            numbers: phone,
+          }),
+        });
+        if (resp.ok) {
+          return res.json({
+            success: true,
+            provider: 'FAST2SMS',
+            maskedPhone: `+91 ******${phone.slice(-4)}`,
+            expiresInSeconds: 300,
+          });
+        }
+      } catch {
+        // fallback below
+      }
+    }
 
-        {/* Modal Body */}
-        <div className="p-5 md:p-6 overflow-y-auto flex-1 space-y-5">
+    return res.json({
+      success: true,
+      provider: 'DEMO_OTP',
+      demoMode: true,
+      demoOtp: otp,
+      maskedPhone: `+91 ******${phone.slice(-4)}`,
+      expiresInSeconds: 300,
+    });
+  });
 
-          {/* BUYER-COMPANY MISMATCH BLOCK DIALOG */}
-          {mismatchDialogVerification && (
-            <div className="border-2 border-rose-500/70 bg-rose-500/5 rounded-2xl p-5 space-y-4 shadow-xl animate-fadeIn">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="p-2.5 rounded-xl bg-rose-600 text-white hv-keep-white shrink-0 shadow">
-                    <ShieldAlert className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm sm:text-base font-extrabold text-rose-500">
-                      {isHindi
-                        ? 'खरीदार-कंपनी असंगति — इम्पोर्ट रोका गया (Buyer Mismatch Blocked)'
-                        : 'Buyer-Company Mismatch — Import Blocked'}
-                    </h4>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      {isHindi
-                        ? 'यह परचेज इनवॉइस किसी दूसरी कंपनी या GSTIN के नाम पर प्रतीत होता है। गलत कंपनी में इसे पोस्ट करना स्वचालित रूप से रोक दिया गया है।'
-                        : 'This purchase invoice appears to belong to a different company or GSTIN. Automatic import has been blocked.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
+  app.post('/api/otp/verify', async (req: Request, res: Response) => {
+    const fullName = String(req.body?.fullName || '').trim();
+    const businessName = String(req.body?.businessName || '').trim();
+    const phone = normalizeIndianMobile(req.body?.phone);
+    const otp = String(req.body?.otp || '').replace(/\D+/g, '');
+    const firebasePhoneIdToken = String(req.body?.firebasePhoneIdToken || '').trim();
+    const deviceType = req.body?.deviceType === 'Mobile' ? 'Mobile' : 'Desktop';
+    const machineId = String(req.body?.machineId || 'UNKNOWN').trim();
 
-              {/* Active Company vs Invoice Buyer Side-by-Side Comparison */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3.5 space-y-1">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-500">
-                    {isHindi ? 'सक्रिय ERP कंपनी (Active Company)' : 'Active Company in ERP'}
-                  </div>
-                  <div className="font-bold text-sm text-[var(--text-primary)]">
-                    {mismatchDialogVerification.activeCompanyName}
-                  </div>
-                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
-                    GSTIN:{' '}
-                    <span className="font-bold text-[var(--text-primary)]">
-                      {mismatchDialogVerification.activeCompanyIsUnregistered
-                        ? 'Unregistered Dealer'
-                        : mismatchDialogVerification.activeCompanyGstin}
-                    </span>
-                  </div>
-                </div>
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      return res.status(400).json({ success: false, error: 'Valid 10-digit Indian mobile number is required.' });
+    }
 
-                <div className="hv-surface border border-rose-500/50 rounded-xl p-3.5 space-y-1">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
-                    {isHindi ? 'बिल पर खरीदार (Invoice Billed To)' : 'Invoice Buyer (Billed To)'}
-                  </div>
-                  <div className="font-bold text-sm text-[var(--text-primary)]">
-                    {mismatchDialogVerification.buyerName || (isHindi ? 'नाम मुद्रित नहीं' : 'Not Printed on Bill')}
-                  </div>
-                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
-                    Buyer GSTIN:{' '}
-                    <span className="font-bold text-rose-500">
-                      {mismatchDialogVerification.buyerGstin || (isHindi ? 'अनुपलब्ध / Unregistered' : 'Not Printed / Unregistered')}
-                    </span>
-                  </div>
-                </div>
-              </div>
+    let provider: 'FIREBASE_PHONE_AUTH' | 'DEMO_OTP' = 'DEMO_OTP';
+    if (firebasePhoneIdToken) {
+      try {
+        const decoded = await getFirebaseAdminAuth().verifyIdToken(firebasePhoneIdToken);
+        const tokenPhone = normalizeIndianMobile(decoded.phone_number || '');
+        if (tokenPhone && tokenPhone !== phone) {
+          return res.status(400).json({ success: false, error: 'Verified phone token does not match entered mobile number.' });
+        }
+        provider = 'FIREBASE_PHONE_AUTH';
+      } catch {
+        return res.status(401).json({ success: false, error: 'Invalid Firebase Phone Auth token.' });
+      }
+    } else {
+      const challenge = otpChallenges.get(phone);
+      if (!challenge || Date.now() > challenge.expiresAtMs) {
+        return res.status(400).json({ success: false, error: 'OTP expired or not requested. Please resend OTP.' });
+      }
+      if (challenge.otp !== otp) {
+        return res.status(400).json({ success: false, error: 'Incorrect 6-digit OTP entered.' });
+      }
+      otpChallenges.delete(phone);
+    }
 
-              {/* Specific Mismatch Reasons */}
-              <div className="hv-pill-rose border rounded-xl p-3 text-xs space-y-1">
-                {(isHindi ? mismatchDialogVerification.reasonsHindi : mismatchDialogVerification.reasons).map((r, i) => (
-                  <div key={i} className="flex items-start gap-2 font-semibold">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>{r}</span>
-                  </div>
-                ))}
-              </div>
+    const nowMs = Date.now();
+    const lead = {
+      id: `lead_${nowMs}_${crypto.randomBytes(4).toString('hex')}`,
+      fullName: fullName || 'Verified User',
+      businessName: businessName || 'HisabVeda Business',
+      phone,
+      countryCode: '+91',
+      deviceType,
+      machineId,
+      provider,
+      source: 'App OTP Verification',
+      verifiedAtMs: nowMs,
+      verifiedAtIso: new Date(nowMs).toISOString(),
+    };
+    appendLeadRecord(lead);
 
-              {/* GST ITC & Accounting Compliance Risk */}
-              <div className="hv-pill-amber border rounded-xl p-3.5 text-xs space-y-1">
-                <div className="font-extrabold flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isHindi
-                      ? 'GST इनपुट टैक्स क्रेडिट (ITC) एवं लेखांकन जोखिम चेतावनी'
-                      : 'GST Input Tax Credit (ITC) & Accounting Compliance Risk'}
-                  </span>
-                </div>
-                <p className="text-[11px] leading-relaxed opacity-95">
-                  {isHindi
-                    ? 'CGST अधिनियम की धारा 16(2) के तहत, किसी अन्य व्यक्ति/कंपनी या गलत GSTIN पर जारी बिल का GST ITC क्लेम करना अवैध है। इससे GSTR-2B मिसमैच, ITC अस्वीकृति, ब्याज/जुर्माना एवं P&L तथा बैलेंस शीट में गलत खर्च जुड़ने का जोखिम होता है।'
-                    : 'Under CGST Act Section 16(2), claiming Input Tax Credit (ITC) on an invoice billed to another GSTIN/entity triggers GSTR-2B mismatches, ITC disallowance with interest & penalty during GST audit, and distorts company expense & stock books.'}
-                </p>
-              </div>
+    return res.json({
+      success: true,
+      lead,
+      channelsNotified: ['server_archive'],
+    });
+  });
 
-              {/* Admin Override Gate */}
-              <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3.5 space-y-3">
-                {isAdminUser ? (
-                  <>
-                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{isHindi ? 'एडमिन ओवरराइड (Admin Override Only)' : 'Admin Override Confirmation (Logged in Audit Trail)'}</span>
-                    </div>
-                    <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={overrideConfirmed}
-                        onChange={(e) => setOverrideConfirmed(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                      />
-                      <span>
-                        {isHindi
-                          ? 'मैं पुष्टि करता हूँ कि यह असंगति जानबूझकर जाँची गई है और मैं GST ITC व ऑडिट जोखिम की जिम्मेदारी स्वीकार करता हूँ।'
-                          : 'I explicitly confirm this override despite Buyer-Company mismatch and accept GST ITC & compliance audit responsibility.'}
-                      </span>
-                    </label>
-                    <input
-                      type="text"
-                      value={overrideReason}
-                      onChange={(e) => setOverrideReason(e.target.value)}
-                      placeholder={
-                        isHindi
-                          ? 'ओवरराइड कारण दर्ज करें (उदा. ब्रांच/हेड ऑफिस बिल या सप्लायर टाइपो)...'
-                          : 'Optional override reason for Audit Trail (e.g. Head office invoice / supplier typo)...'
-                      }
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-amber-500"
-                    />
-                  </>
-                ) : (
-                  <div className="flex items-center gap-2 text-xs text-rose-500 font-semibold">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <span>
-                      {isHindi
-                        ? 'केवल Administrator (ADMIN) भूमिका ही खरीदार असंगति को ओवरराइड कर सकती है। कृपया सही कंपनी चुनें या इम्पोर्ट रद्द करें।'
-                        : 'Only an Administrator (ADMIN) role can override a Buyer-Company mismatch. Please cancel and switch to the matching company.'}
-                    </span>
-                  </div>
-                )}
-              </div>
+  app.post('/api/leads/website', (req: Request, res: Response) => {
+    const body = req.body || {};
+    const nowMs = Date.now();
+    const phone = normalizeIndianMobile(body.mobile || body.phone);
+    const lead = {
+      id: String(body.id || `lead_dl_${nowMs}_${crypto.randomBytes(3).toString('hex')}`),
+      fullName: String(body.fullName || body.name || '').trim(),
+      businessName: String(body.businessName || body.fullName || '').trim(),
+      name: String(body.name || body.fullName || '').trim(),
+      phone,
+      mobile: phone,
+      email: String(body.email || '').trim(),
+      businessType: String(body.businessType || 'Other').trim(),
+      city: String(body.city || '').trim(),
+      countryCode: '+91',
+      deviceType: body.deviceType === 'Mobile' ? 'Mobile' : 'Desktop',
+      machineId: String(body.machineId || 'UNKNOWN').trim(),
+      provider: 'DEMO_OTP',
+      source: String(body.source || 'Website Download').trim(),
+      createdAt: String(body.createdAt || new Date(nowMs).toISOString()),
+      verifiedAtMs: nowMs,
+      verifiedAtIso: new Date(nowMs).toISOString(),
+    };
+    appendLeadRecord(lead);
+    return res.json({ success: true, lead });
+  });
 
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={handleCancelMismatchImport}
-                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-xs shadow cursor-pointer"
-                >
-                  {isHindi ? 'इम्पोर्ट रद्द करें (अनुशंसित)' : 'Cancel Import (Recommended)'}
-                </button>
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    disabled={!overrideConfirmed}
-                    onClick={handleConfirmAdminOverride}
-                    className={`px-4 py-2.5 rounded-xl font-extrabold text-xs transition ${
-                      overrideConfirmed
-                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow cursor-pointer'
-                        : 'hv-elevated border border-[var(--border-primary)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
-                    }`}
-                  >
-                    {isHindi ? 'एडमिन ओवरराइड से आगे बढ़ें' : 'Confirm Admin Override & Proceed'}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          
-          {/* 24-HOUR TEMP SCAN AUTO-DELETE NOTICE + LOCAL COPY DOWNLOAD */}
-          {!mismatchDialogVerification && (
-            <div className="hv-pill-amber border rounded-2xl p-3.5 text-xs space-y-2.5">
-              <div className="flex items-start gap-2.5">
-                <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                <div className="space-y-1 flex-1">
-                  <p className="font-bold text-[var(--text-primary)] leading-relaxed">
-                    {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
-                  </p>
-                </div>
-              </div>
-              {localScans.length > 0 && (
-                <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
-                  {localScans.slice(0, 3).map((scan) => (
-                    <div
-                      key={scan.id}
-                      className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px]">
-                          {scan.fileName}
-                        </span>
-                        <span className="font-mono text-[10px] text-amber-500 font-bold">
-                          {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => downloadTempScanCopy(scan.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+  app.get('/api/admin/leads', async (req: Request, res: Response) => {
+    const decoded = await verifyBearerToken(req);
+    if (!isVerifiedSuperAdminToken(decoded)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Super Admin authentication required.' });
+    }
+    const leads = readJsonArrayFile(LEADS_ARCHIVE_FILE);
+    return res.json({ success: true, leads });
+  });
 
-          {/* STEP 1: UPLOAD SCREEN */}
-          {!reviewData && !mismatchDialogVerification && !allowAiScanner && (
-            <div className="hv-elevated border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
-                <Lock className="w-6 h-6" />
-              </div>
-              <h4 className="text-sm font-black text-[var(--text-primary)]">
-                {aiScannerLockReason === 'AMC_EXPIRED'
-                  ? (isHindi ? 'वैकल्पिक वार्षिक AMC नवीनीकरण आवश्यक (Optional Annual AMC Renewal)' : 'Optional Annual AMC Renewal Required for AI Scanner')
-                  : (isHindi ? 'AI बिल स्कैनर — Business Pro फीचर' : 'AI Purchase Bill Scanner Requires Business Pro')}
-              </h4>
-              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                {aiScannerLockReason === 'AMC_EXPIRED'
-                  ? (isHindi
-                      ? 'आपकी डेस्कटॉप ऑफ़लाइन बिलिंग हमेशा 100% चालू रहेगी। केवल AI स्कैनर व मोबाइल सिंक के लिए वैकल्पिक वार्षिक AMC नवीनीकरण उपलब्ध है।'
-                      : 'Your Desktop Offline Billing remains 100% active forever. Renew your Optional Annual AMC to unlock AI Bill Scanning & Mobile Sync.')
-                  : (isHindi
-                      ? 'AI PDF/इमेज परचेज बिल स्कैनर अनलॉक करने के लिए Business Pro या Enterprise & CA में अपग्रेड करें। मैन्युअल बिल एंट्री पूरी तरह चालू है।'
-                      : 'Upgrade to Business Pro or Enterprise & CA to unlock AI PDF/Image Purchase Bill scanning. Manual Purchase Bill entry stays fully active.')}
-              </p>
-              {onUpgradePlan && (
-                <button
-                  type="button"
-                  onClick={onUpgradePlan}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
-                >
-                  {aiScannerLockReason === 'AMC_EXPIRED'
-                    ? (isHindi ? 'AMC नवीनीकरण विकल्प देखें' : 'View Optional AMC Renewal')
-                    : (isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro')}
-                </button>
-              )}
-            </div>
-          )}
+  // 10. New User Signup Alert
+  app.post('/api/auth/signup-alert', async (req: Request, res: Response) => {
+    const payload = req.body || {};
+    const webhookUrl = String(process.env.SIGNUP_ALERT_WEBHOOK_URL || payload.webhookUrl || '').trim();
+    if (webhookUrl && /^https:\/\//i.test(webhookUrl)) {
+      void fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: 'USER_SIGNUP_ALERT', ...payload }),
+      }).catch(() => {});
+    }
+    return res.json({ success: true });
+  });
 
-          {!reviewData && !mismatchDialogVerification && allowAiScanner && (
-            <>
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-[var(--border-subtle)] hover:border-amber-500/60 hv-elevated hover:bg-[var(--hover-surface)] rounded-2xl p-8 text-center cursor-pointer transition group"
-              >
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileUpload}
-                  accept=".pdf,image/*"
-                  className="hidden"
-                />
-                {loading ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <Loader2 className="w-10 h-10 text-amber-500 animate-spin" />
-                    <p className="text-xs font-semibold text-amber-500">{statusMsg}</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="p-4 hv-pill-amber rounded-2xl border transition transform group-hover:scale-110">
-                      <UploadCloud className="w-8 h-8" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-[var(--text-primary)]">
-                        {isHindi ? 'परचेज बिल PDF या इमेज अपलोड करें' : 'Upload Purchase Invoice PDF or Image'}
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)] mt-1">
-                        {isHindi ? 'PDF, PNG, JPG, JPEG फ़ाइलें समर्थित हैं' : 'Supports PDF bills, scanned receipts, JPG, PNG'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
+  // 11. Remote Tax Rules & Circulars Engine
+  app.get('/api/tax-rules', (_req: Request, res: Response) => {
+    try {
+      if (fs.existsSync(TAX_RULES_ARCHIVE_FILE)) {
+        const saved = JSON.parse(fs.readFileSync(TAX_RULES_ARCHIVE_FILE, 'utf8'));
+        return res.json({ success: true, config: { ...DEFAULT_TAX_RULES_CONFIG, ...saved } });
+      }
+    } catch {
+      // fallback to default
+    }
+    return res.json({ success: true, config: DEFAULT_TAX_RULES_CONFIG });
+  });
 
-              {/* Highlights */}
-              <div className="space-y-2 hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] text-xs">
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>{isHindi ? 'सप्लायर/वेन्डर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण (Auto-Create)' : 'Vendor Ledger & Stock Items auto-created if missing'}</span>
-                </div>
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>{isHindi ? 'भाड़ा (Freight), हम्माली, पैकिंग एवं अन्य अतिरिक्त प्रभारों की अलग प्रविष्टि' : 'Extracts Freight, Carriage, Hamali, Packaging & Extra Charges separately'}</span>
-                </div>
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
-                  <span>{isHindi ? 'खरीदार कंपनी एवं GSTIN सत्यापन गार्ड (गलत कंपनी का बिल इम्पोर्ट रोकता है)' : 'Buyer-Company & GSTIN Verification Guard (blocks invoices billed to other companies)'}</span>
-                </div>
-              </div>
+  app.post('/api/tax-rules', async (req: Request, res: Response) => {
+    const decoded = await verifyBearerToken(req);
+    if (!isVerifiedSuperAdminToken(decoded)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Super Admin authentication required.' });
+    }
+    const config = req.body?.config;
+    if (!config || typeof config !== 'object') {
+      return res.status(400).json({ success: false, error: 'Invalid tax rules config payload.' });
+    }
+    try {
+      fs.writeFileSync(TAX_RULES_ARCHIVE_FILE, JSON.stringify(config, null, 2), 'utf8');
+    } catch {
+      // ignore read-only disk
+    }
+    return res.json({ success: true, config });
+  });
 
-              {errorMsg && (
-                <div className="p-3 hv-pill-rose border rounded-xl text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-            </>
-          )}
+  app.get('/api/tax-circulars', (_req: Request, res: Response) => {
+    return res.json({ success: true, circulars: DEFAULT_TAX_CIRCULARS });
+  });
 
-          {/* STEP 2: REVIEW & CONFIRMATION SCREEN */}
-          {reviewData && !mismatchDialogVerification && (
-            <div className="space-y-5 animate-fadeIn">
-              
-              {/* Top Banner with File Info */}
-              <div className="flex items-center justify-between hv-pill-amber border rounded-2xl p-3.5 px-4 text-xs">
-                <div className="flex items-center gap-2.5 font-medium flex-wrap">
-                  <FileText className="w-4 h-4 shrink-0" />
-                  <span>{isHindi ? `फ़ाइल: ${fileName}` : `Parsed File: ${fileName}`}</span>
-                  <span className="hv-elevated border border-[var(--border-subtle)] text-indigo-500 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                    {fyRange.label}
-                  </span>
-                </div>
-                <button
-                  onClick={() => {
-                    setReviewData(null);
-                    setValidationError(null);
-                    setAdminOverrideRecord(null);
-                  }}
-                  className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition underline underline-offset-2 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'दूसरी फ़ाइल चुनें' : 'Upload another file'}</span>
-                </button>
-              </div>
+  // 12. Local Wi-Fi / LAN Multi-PC & Mobile Live Snapshot
+  app.get('/api/lan/info', (_req: Request, res: Response) => {
+    const interfaces = getLanInterfaces();
+    const primary = interfaces[0]?.url || null;
+    res.json({
+      port: PORT,
+      pairCode: activeLanPairCode,
+      hasSnapshot: Boolean(activeLanSnapshot),
+      lastSyncedAt: activeLanSnapshotUpdatedAt,
+      snapshotUpdatedAt: activeLanSnapshotUpdatedAt,
+      recommendedLanUrl: primary,
+      primaryLanUrl: primary,
+      interfaces,
+    });
+  });
 
-              {/* Buyer (Billed To) Verification Strip */}
-              {liveBuyerVerification && (
-                <div
-                  className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
-                    liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord
-                      ? 'hv-pill-rose'
-                      : adminOverrideRecord
-                      ? 'hv-pill-amber'
-                      : liveBuyerVerification.status === 'VERIFIED_MATCH'
-                      ? 'hv-pill-emerald'
-                      : 'hv-elevated border-[var(--border-primary)]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-extrabold">
-                      {liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord ? (
-                        <ShieldAlert className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
-                      )}
-                      <span>
-                        {isHindi
-                          ? 'खरीदार कंपनी सत्यापन (Invoice Buyer Verification)'
-                          : 'Invoice Buyer (Billed To) Verification'}
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full hv-surface border border-[var(--border-subtle)]">
-                      {adminOverrideRecord
-                        ? isHindi
-                          ? 'एडमिन ओवरराइड सक्रिय (Audit Logged)'
-                          : 'ADMIN OVERRIDE ACTIVE (Audit Logged)'
-                        : liveBuyerVerification.status === 'VERIFIED_MATCH'
-                        ? isHindi
-                          ? 'सत्यापित मिलान (Verified Match)'
-                          : 'VERIFIED MATCH'
-                        : liveBuyerVerification.status === 'MISMATCH'
-                        ? isHindi
-                          ? 'असंगति — रोका गया'
-                          : 'MISMATCH — BLOCKED'
-                        : isHindi
-                        ? 'बिल पर खरीदार विवरण नहीं मिला'
-                        : 'BUYER DETAILS NOT PRINTED'}
-                    </span>
-                  </div>
+  app.get('/api/lan/snapshot', (req: Request, res: Response) => {
+    const code = String(req.headers['x-lan-code'] || req.query.code || '')
+      .trim()
+      .toUpperCase();
+    if (!code || code !== activeLanPairCode) {
+      return res.status(401).json({ error: 'Invalid or expired LAN pairing code.' });
+    }
+    return res.json({
+      success: true,
+      waiting: !activeLanSnapshot,
+      snapshot: activeLanSnapshot,
+      updatedAt: activeLanSnapshotUpdatedAt,
+    });
+  });
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">
-                        {isHindi ? 'बिल पर खरीदार का नाम (Billed To Name)' : 'Extracted Buyer / Billed To Name'}
-                      </label>
-                      <input
-                        type="text"
-                        value={reviewData.buyerName}
-                        onChange={(e) => {
-                          setAdminOverrideRecord(null);
-                          setReviewData({ ...reviewData, buyerName: e.target.value });
-                        }}
-                        placeholder={isHindi ? 'इनवॉइस खरीदार का नाम' : 'Billed To company name'}
-                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">
-                        {isHindi ? 'बिल पर खरीदार GSTIN (Buyer GSTIN)' : 'Extracted Buyer GSTIN'}
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={15}
-                        value={reviewData.buyerGstin}
-                        onChange={(e) => {
-                          setAdminOverrideRecord(null);
-                          setReviewData({ ...reviewData, buyerGstin: e.target.value.toUpperCase() });
-                        }}
-                        placeholder="15-digit Buyer GSTIN (if printed)"
-                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs font-mono uppercase focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
+  app.post('/api/lan/snapshot', (req: Request, res: Response) => {
+    const code = String(req.headers['x-lan-code'] || req.body?.pairCode || req.body?.code || '')
+      .trim()
+      .toUpperCase();
+    if (!code || code !== activeLanPairCode) {
+      return res.status(401).json({ error: 'Invalid LAN pairing code.' });
+    }
+    if (!req.body?.snapshot || typeof req.body.snapshot !== 'object') {
+      return res.status(400).json({ error: 'Snapshot payload is required.' });
+    }
+    activeLanSnapshot = req.body.snapshot;
+    activeLanSnapshotUpdatedAt = new Date().toISOString();
+    return res.json({
+      success: true,
+      updatedAt: activeLanSnapshotUpdatedAt,
+    });
+  });
 
-              {/* Out-of-Financial-Year Guard Warning */}
-              {!isReviewDateInFY && (
-                <div className="p-3.5 hv-pill-rose border rounded-2xl text-xs flex items-start gap-2.5 shadow-lg">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold">
-                      {isHindi
-                        ? `⚠️ पुरानी / बाहरी वित्तीय वर्ष तिथि पकड़ी गई (${reviewData.invoiceDate})`
-                        : `⚠️ Out-of-Financial-Year Bill Date Detected (${reviewData.invoiceDate})`}
-                    </p>
-                    <p className="text-[11px] opacity-90 mt-0.5">
-                      {isHindi
-                        ? `सक्रिय वित्तीय वर्ष ${fyRange.label} (${fyRange.displayRange}) है। यह बिल इस वित्तीय वर्ष का नहीं है — सेव करने से पहले बिल दिनांक की जाँच करें या सही वित्तीय वर्ष में जाएं।`
-                        : `Active Financial Year is ${fyRange.label} (${fyRange.displayRange}). Bills outside this period are blocked from posting to keep P&L and GST accurate.`}
-                    </p>
-                  </div>
-                </div>
-              )}
+  // Reject unmatched /api/* routes with clean JSON 404
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
-              {/* Validation Error Banner */}
-              {validationError && (
-                <div className="p-3.5 hv-pill-rose border rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{validationError}</span>
-                  </div>
-                  <button type="button" onClick={() => setValidationError(null)} className="opacity-80 hover:opacity-100 cursor-pointer">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
+  // JSON error handler for malformed request bodies
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      return res.status(400).json({ error: 'Malformed JSON request body.' });
+    }
+    return next(err);
+  });
 
-              {/* Vendor & Invoice Meta Controls */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 hv-elevated p-4 md:p-5 rounded-2xl border border-[var(--border-primary)]">
-                {/* Party Name */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{isHindi ? 'सप्लायर / वेन्डर का नाम (Supplier Name)' : 'Supplier / Vendor Name'}</span>
-                    </label>
-                    {data.parties.some(p => p.name.trim().toLowerCase() === reviewData.supplierName.trim().toLowerCase() || (reviewData.supplierGstin && p.gstin === reviewData.supplierGstin)) ? (
-                      <span className="text-[11px] hv-pill-emerald font-medium flex items-center gap-1 px-2 py-0.5 rounded-full border">
-                        <CheckCircle2 className="w-3 h-3" /> {isHindi ? 'मौजूदा वेन्डर मिला' : 'Existing Vendor Matched'}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] hv-pill-amber font-medium flex items-center gap-1 px-2 py-0.5 rounded-full border">
-                        <Plus className="w-3 h-3" /> {isHindi ? 'नया वेन्डर लेज़र बनेगा' : 'New Vendor Ledger Will Be Created'}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    value={reviewData.supplierName}
-                    onChange={(e) => setReviewData({ ...reviewData, supplierName: e.target.value })}
-                    placeholder="Enter Supplier Vendor Name"
-                    className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm focus:outline-none"
-                  />
-                </div>
+  return app;
+}
 
-                {/* GSTIN */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {isHindi ? 'सप्लायर GSTIN' : 'Supplier GSTIN'}
-                  </label>
-                  <input
-                    type="text"
-                    value={reviewData.supplierGstin}
-                    onChange={(e) => setReviewData({ ...reviewData, supplierGstin: e.target.value.toUpperCase() })}
-                    placeholder="15-digit GSTIN"
-                    className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm font-mono focus:outline-none"
-                  />
-                </div>
+async function startServer() {
+  const app = buildApp();
 
-                {/* Invoice Ref Number */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {isHindi ? 'इनवॉइस / बिल नंबर (Supplier Bill No)' : 'Invoice / Bill Reference No'}
-                  </label>
-                  <input
-                    type="text"
-                    value={reviewData.supplierInvoiceNo}
-                    onChange={(e) => setReviewData({ ...reviewData, supplierInvoiceNo: e.target.value })}
-                    placeholder="e.g. INV-2024-001"
-                    className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm font-mono focus:outline-none"
-                  />
-                </div>
+  if (!IS_PRODUCTION) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        return res.status(404).json({ error: 'API endpoint not found.' });
+      }
+      if (fs.existsSync(indexHtmlPath)) {
+        return res.sendFile(indexHtmlPath);
+      }
+      return res.status(404).send('Application build not found.');
+    });
+  }
 
-                {/* Invoice Date */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {isHindi ? 'बिल दिनांक (Bill Date)' : 'Invoice Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={reviewData.invoiceDate}
-                    onChange={(e) => setReviewData({ ...reviewData, invoiceDate: e.target.value })}
-                    className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm focus:outline-none"
-                  />
-                </div>
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`HisabVeda ERP server running on http://0.0.0.0:${PORT} (${IS_PRODUCTION ? 'production' : 'development'})`);
+  });
+}
 
-                {/* Due Date */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {isHindi ? 'भुगतान देय तिथि (Due Date)' : 'Payment Due Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={reviewData.dueDate}
-                    onChange={(e) => setReviewData({ ...reviewData, dueDate: e.target.value })}
-                    className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* SECTION 1: Stock Items Table */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-1.5">
-                    <PackageCheck className="w-4 h-4 text-amber-500" />
-                    <span>{isHindi ? '1. सामान / उत्पाद सूची (Stock Items)' : '1. Purchased Stock Items'}</span>
-                  </h4>
-                  <button
-                    onClick={handleAddItemRow}
-                    className="flex items-center gap-1 px-3 py-1.5 hv-pill-amber border hover:opacity-90 rounded-xl text-xs font-semibold transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{isHindi ? '+ आइटम जोड़ें' : '+ Add Item Row'}</span>
-                  </button>
-                </div>
-
-                <div className="border border-[var(--border-primary)] rounded-2xl overflow-x-auto hv-surface">
-                  <table className="w-full text-xs text-left min-w-[650px]">
-                    <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
-                      <tr>
-                        <th className="p-3 w-1/3">{isHindi ? 'आइटम का नाम (Item Name)' : 'Item Description'}</th>
-                        <th className="p-3 w-20">{isHindi ? 'HSN' : 'HSN Code'}</th>
-                        <th className="p-3 w-20 text-right">{isHindi ? 'मात्रा (Qty)' : 'Quantity'}</th>
-                        <th className="p-3 w-20">{isHindi ? 'इकाई (Unit)' : 'Unit'}</th>
-                        <th className="p-3 w-28 text-right">{isHindi ? 'दर (Rate ₹)' : 'Rate (₹)'}</th>
-                        <th className="p-3 w-20 text-right">{isHindi ? 'GST %' : 'GST %'}</th>
-                        <th className="p-3 w-28 text-right">{isHindi ? 'कुल राशि (Total)' : 'Total (₹)'}</th>
-                        <th className="p-3 w-10 text-center"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-primary)]">
-                      {reviewData.items.map((it) => {
-                        const isExistingItem = data.items.some(i => i.name.trim().toLowerCase() === it.itemName.trim().toLowerCase());
-                        const lineGross = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
-                        const lineDisc = lineGross * ((Number(it.discountPercent) || 0) / 100);
-                        const taxable = lineGross - lineDisc;
-                        const lineTax = taxable * ((Number(it.taxRate) || 0) / 100);
-                        const lineTotal = taxable + lineTax;
-
-                        return (
-                          <tr key={it.id} className="hover:bg-[var(--hover-surface)] transition">
-                            <td className="p-2.5">
-                              <input
-                                type="text"
-                                value={it.itemName}
-                                onChange={(e) => handleItemChange(it.id, 'itemName', e.target.value)}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
-                              />
-                              <div className="mt-1">
-                                {isExistingItem ? (
-                                  <span className="text-[10px] text-emerald-500 font-semibold">✓ {isHindi ? 'मौजूदा स्टॉक आइटम' : 'Matched Item Master'}</span>
-                                ) : (
-                                  <span className="text-[10px] text-amber-500 font-semibold">+ {isHindi ? 'नया स्टॉक आइटम बनेगा' : 'Will Auto-Create New Item'}</span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="text"
-                                value={it.hsnSacCode}
-                                onChange={(e) => handleItemChange(it.id, 'hsnSacCode', e.target.value)}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none"
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="number"
-                                min="0.01"
-                                step="any"
-                                value={it.quantity}
-                                onChange={(e) => handleItemChange(it.id, 'quantity', parseFloat(e.target.value) || 0)}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2 py-1.5 text-xs text-right font-semibold focus:outline-none"
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="text"
-                                value={it.unit}
-                                onChange={(e) => handleItemChange(it.id, 'unit', e.target.value.toUpperCase())}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2 py-1.5 text-xs uppercase focus:outline-none"
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                value={it.rate}
-                                onChange={(e) => handleItemChange(it.id, 'rate', parseFloat(e.target.value) || 0)}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2 py-1.5 text-xs text-right font-semibold focus:outline-none"
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <select
-                                value={it.taxRate}
-                                onChange={(e) => handleItemChange(it.id, 'taxRate', parseFloat(e.target.value) || 0)}
-                                className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-1.5 py-1.5 text-xs text-right focus:outline-none"
-                              >
-                                <option value={0}>0%</option>
-                                <option value={5}>5%</option>
-                                <option value={12}>12%</option>
-                                <option value={18}>18%</option>
-                                <option value={28}>28%</option>
-                              </select>
-                            </td>
-                            <td className="p-2.5 text-right font-bold text-[var(--text-primary)]">
-                              ₹{lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </td>
-                            <td className="p-2.5 text-center">
-                              {reviewData.items.length > 1 && (
-                                <button
-                                  onClick={() => handleRemoveItemRow(it.id)}
-                                  className="p-1 text-rose-500 hover:bg-rose-500/15 rounded-lg transition"
-                                  title="Remove item"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* SECTION 2: Additional Charges & Extra Expenses */}
-              <div className="space-y-3 hv-elevated p-4 rounded-2xl border border-[var(--border-primary)]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-xs font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-amber-500" />
-                      <span>{isHindi ? '2. अतिरिक्त प्रभार (Freight, Carriage, Hamali & Extra Charges)' : '2. Additional Charges & Extra Expenses'}</span>
-                    </h4>
-                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                      {isHindi ? 'भाड़ा, गाड़ी भाड़ा, हम्माली/लोडिंग, पैकिंग प्रभार आदि अलग से दर्ज करें' : 'Log transport freight, cartage, hamali/loading, packaging charges with custom description'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      onClick={() => handleAddChargeRow('Freight Charges (भाड़ा)')}
-                      className="px-2.5 py-1 hv-pill-amber border rounded-lg text-[11px] font-semibold transition"
-                    >
-                      + {isHindi ? 'भाड़ा (Freight)' : 'Freight'}
-                    </button>
-                    <button
-                      onClick={() => handleAddChargeRow('Carriage Inward (गाड़ी भाड़ा)')}
-                      className="px-2.5 py-1 hv-pill-amber border rounded-lg text-[11px] font-semibold transition"
-                    >
-                      + {isHindi ? 'गाड़ी भाड़ा (Cartage)' : 'Cartage'}
-                    </button>
-                    <button
-                      onClick={() => handleAddChargeRow('Hamali / Loading Charges (हम्माली)')}
-                      className="px-2.5 py-1 hv-pill-amber border rounded-lg text-[11px] font-semibold transition"
-                    >
-                      + {isHindi ? 'हम्माली (Hamali)' : 'Hamali'}
-                    </button>
-                    <button
-                      onClick={() => handleAddChargeRow('Packaging Charges (पैकिंग)')}
-                      className="px-2.5 py-1 hv-pill-amber border rounded-lg text-[11px] font-semibold transition"
-                    >
-                      + {isHindi ? 'पैकिंग (Packaging)' : 'Packaging'}
-                    </button>
-                  </div>
-                </div>
-
-                {reviewData.additionalCharges.length === 0 ? (
-                  <div className="p-3 hv-surface border border-[var(--border-primary)] rounded-xl text-center text-xs text-[var(--text-muted)]">
-                    <span>{isHindi ? 'कोई अतिरिक्त प्रभार नहीं है। जोड़ने के लिए ऊपर बटन पर क्लिक करें।' : 'No additional charges added. Click above to add Freight, Hamali, Packaging, etc.'}</span>
-                  </div>
-                ) : (
-                  <div className="border border-[var(--border-primary)] rounded-xl overflow-x-auto hv-surface">
-                    <table className="w-full text-xs text-left min-w-[550px]">
-                      <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)]">
-                        <tr>
-                          <th className="p-2.5 w-1/2">{isHindi ? 'शुल्क का प्रकार / विवरण (Charge Description)' : 'Charge Description'}</th>
-                          <th className="p-2.5 w-28 text-right">{isHindi ? 'कर योग्य मूल्य (₹)' : 'Taxable Amount (₹)'}</th>
-                          <th className="p-2.5 w-20 text-right">{isHindi ? 'GST %' : 'GST %'}</th>
-                          <th className="p-2.5 w-28 text-right">{isHindi ? 'कर (GST ₹)' : 'GST Tax (₹)'}</th>
-                          <th className="p-2.5 w-28 text-right">{isHindi ? 'कुल मूल्य (Total ₹)' : 'Total (₹)'}</th>
-                          <th className="p-2.5 w-10 text-center"></th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-primary)]">
-                        {reviewData.additionalCharges.map((ch) => {
-                          const amt = Number(ch.amount) || 0;
-                          const gstP = Number(ch.gstPercent) || 0;
-                          const taxAmt = amt * (gstP / 100);
-                          const chTotal = amt + taxAmt;
-
-                          return (
-                            <tr key={ch.id} className="hover:bg-[var(--hover-surface)] transition">
-                              <td className="p-2">
-                                <input
-                                  type="text"
-                                  value={ch.description}
-                                  onChange={(e) => handleChargeChange(ch.id, 'description', e.target.value)}
-                                  placeholder="e.g. Freight / Loading / Packaging"
-                                  className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2.5 py-1 text-xs focus:outline-none"
-                                />
-                              </td>
-                              <td className="p-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  value={ch.amount}
-                                  onChange={(e) => handleChargeChange(ch.id, 'amount', parseFloat(e.target.value) || 0)}
-                                  className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-2 py-1 text-xs text-right font-semibold focus:outline-none"
-                                />
-                              </td>
-                              <td className="p-2">
-                                <select
-                                  value={ch.gstPercent}
-                                  onChange={(e) => handleChargeChange(ch.id, 'gstPercent', parseFloat(e.target.value) || 0)}
-                                  className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-lg px-1.5 py-1 text-xs text-right focus:outline-none"
-                                >
-                                  <option value={0}>0%</option>
-                                  <option value={5}>5%</option>
-                                  <option value={12}>12%</option>
-                                  <option value={18}>18%</option>
-                                  <option value={28}>28%</option>
-                                </select>
-                              </td>
-                              <td className="p-2 text-right font-medium text-emerald-500">
-                                ₹{taxAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </td>
-                              <td className="p-2 text-right font-bold text-amber-500">
-                                ₹{chTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </td>
-                              <td className="p-2 text-center">
-                                <button
-                                  onClick={() => handleRemoveChargeRow(ch.id)}
-                                  className="p-1 text-rose-500 hover:bg-rose-500/15 rounded-lg transition"
-                                  title="Remove charge"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* SECTION 3: ROUND OFF ADJUSTMENT */}
-              <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-subtle)] flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 hv-pill-indigo border rounded-xl">
-                    <RefreshCw className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                      <span>3. {isHindi ? 'राउंड ऑफ समायोजन (Round Off Adjustment)' : 'Round Off Adjustment (Invoice Value Match)'}</span>
-                      {reviewData.roundOff !== 0 && (
-                        <span className="text-[10px] hv-pill-indigo border px-1.5 py-0.5 rounded font-mono font-bold">
-                          {reviewData.roundOff > 0 ? `+₹${reviewData.roundOff.toFixed(2)}` : `-₹${Math.abs(reviewData.roundOff).toFixed(2)}`}
-                        </span>
-                      )}
-                    </h4>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isHindi 
-                        ? 'यदि इनवॉइस में कुछ पैसे का अंतर है तो यहाँ राउंड ऑफ जोड़ें/घटाएं ताकि इनवॉइस वैल्यू बिल्कुल मैच हो जाए।' 
-                        : 'Adjust rounding fraction (+/-) so the grand total matches the physical supplier invoice exactly.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                  <div className="relative">
-                    <span className="absolute left-2.5 top-1.5 text-xs text-[var(--text-muted)] font-mono">₹</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={reviewData.roundOff || 0}
-                      onChange={(e) => handleRoundOffChange(parseFloat(e.target.value) || 0)}
-                      placeholder="0.00"
-                      className="w-28 hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-xl pl-6 pr-2.5 py-1.5 text-xs font-mono font-bold text-indigo-500 text-right focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAutoRoundOff}
-                    className="px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs font-semibold flex items-center gap-1 transition"
-                    title="Auto-calculate round off to nearest rupee"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>{isHindi ? 'ऑटो राउंड' : 'Auto Round'}</span>
-                  </button>
-                  {reviewData.roundOff !== 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRoundOffChange(0)}
-                      className="px-2 py-1.5 bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl text-xs transition"
-                      title="Reset to 0"
-                    >
-                      {isHindi ? 'रीसेट' : 'Zero'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Summary Calculations Footer */}
-              <div className="hv-elevated p-4.5 rounded-2xl border border-[var(--border-primary)] flex flex-col md:flex-row items-center justify-between gap-4">
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs text-[var(--text-secondary)] w-full md:w-auto">
-                  <div>
-                    <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'सामान का कर योग्य मूल्य' : 'Items Taxable'}</span>
-                    <span className="font-semibold text-[var(--text-primary)]">₹{totals.itemsSubtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'अतिरिक्त प्रभार कर योग्य' : 'Charges Taxable'}</span>
-                    <span className="font-semibold text-amber-500">₹{totals.chargesSubtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'कुल जीएसटी कर' : 'Total GST Tax'}</span>
-                    <span className="font-semibold text-emerald-500">₹{totals.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'कुल कर योग्य राशि' : 'Total Taxable Value'}</span>
-                    <span className="font-bold text-[var(--text-primary)]">₹{totals.totalTaxable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 border-[var(--border-primary)] pt-3 md:pt-0">
-                  <div className="text-right">
-                    <span className="text-xs text-[var(--text-muted)] block">{isHindi ? 'अंतिम इनवॉइस मूल्य' : 'Grand Total Invoice Value'}</span>
-                    <span className="text-lg font-extrabold text-amber-500">₹{totals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <button
-                    onClick={handleConfirmAndSave}
-                    className="px-6 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold rounded-xl shadow-lg shadow-amber-500/20 text-xs transition transform active:scale-95 flex items-center gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>{isHindi ? 'सहमत होकर परचेज बिल सहेजें' : 'Confirm & Post Purchase Bill'}</span>
-                  </button>
-                </div>
-              </div>
-
-            </div>
-          )}
-
-        </div>
-      </div>
-    </div>
-  );
-};
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});
