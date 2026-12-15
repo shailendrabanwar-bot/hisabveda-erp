@@ -204,6 +204,21 @@ export function computeNameSimilarity(nameA: string, nameB: string): number {
     return 98;
   }
 
+  // Guard against false merges on distinct leading acronyms (e.g. "lnct" vs "jnct")
+  // or distinct leading words (e.g. "narendra" vs "dharmendra").
+  if (tokA.length >= 2 && tokB.length >= 2) {
+    const firstA = tokA[0];
+    const firstB = tokB[0];
+    if (firstA !== firstB) {
+      if (firstA.length <= 5 && firstB.length <= 5) {
+        return 0;
+      }
+      if (levenshtein(firstA, firstB, 1) > 1) {
+        return 0;
+      }
+    }
+  }
+
   // Only perform edit-distance check on reasonably sized keys to prevent short-code false positives
   const maxLen = Math.max(keyA.length, keyB.length);
   if (maxLen < 6) return 0;
@@ -283,13 +298,14 @@ interface PreparedNameMeta extends ConflictSignature {
   tokJoined: string;
   sortedTokensKey: string;
   tokensLen: number;
+  firstTok: string;
 }
 
 function prepareNameMeta(name: string): PreparedNameMeta {
   const sig = computeConflictSignature(name);
   const key = canonicalLedgerKey(name);
   if (!key) {
-    return { ...sig, key: '', tokJoined: '', sortedTokensKey: '', tokensLen: 0 };
+    return { ...sig, key: '', tokJoined: '', sortedTokensKey: '', tokensLen: 0, firstTok: '' };
   }
   const tok = canonicalTokens(name);
   const tokJoined = tok.length > 0 ? tok.join('') : '';
@@ -300,6 +316,7 @@ function prepareNameMeta(name: string): PreparedNameMeta {
     tokJoined,
     sortedTokensKey,
     tokensLen: tok.length,
+    firstTok: tok[0] || '',
   };
 }
 
@@ -308,6 +325,15 @@ function computeSimilarityFromMeta(a: PreparedNameMeta, b: PreparedNameMeta): nu
   if (a.key === b.key) return 100;
   if (a.tokJoined && b.tokJoined && a.tokJoined === b.tokJoined) {
     return 98;
+  }
+
+  if (a.tokensLen >= 2 && b.tokensLen >= 2 && a.firstTok && b.firstTok && a.firstTok !== b.firstTok) {
+    if (a.firstTok.length <= 5 && b.firstTok.length <= 5) {
+      return 0;
+    }
+    if (levenshtein(a.firstTok, b.firstTok, 1) > 1) {
+      return 0;
+    }
   }
 
   const maxLen = Math.max(a.key.length, b.key.length);

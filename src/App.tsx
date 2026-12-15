@@ -86,7 +86,9 @@ import {
   pruneEmptySystemLedgers
 } from './utils/ledgerDeduplicator';
 import {
+  filterTallyPayloadByCutoffDate,
   mergeTallyCompanyInfoSafely,
+  resolveTallyImportCutoffDate,
   TallyImportCommitPayload,
   TallyLastImportBatch,
 } from './utils/tallyXmlImporter';
@@ -5162,7 +5164,12 @@ export default function App() {
   // Handler: Import Accounting ERP XML Data Payload
   const handleImportTallyData = (payload: TallyImportCommitPayload) => {
     if (!requirePermission(rbac.canImportData, 'ERP XML इम्पोर्ट करना', 'import ERP XML data')) return;
-    const cleanPayload: TallyImportCommitPayload = JSON.parse(JSON.stringify(payload));
+    const rawCleanPayload: TallyImportCommitPayload = JSON.parse(JSON.stringify(payload));
+    const cutoffDateIso = resolveTallyImportCutoffDate(data.company, rawCleanPayload);
+    const { filteredPayload: cleanPayload, skippedPriorCount } = filterTallyPayloadByCutoffDate(
+      rawCleanPayload,
+      cutoffDateIso
+    );
     const savedSnap = savePreImportSnapshot(
       data,
       cleanPayload.fileName || 'ERP_Import.xml',
@@ -5339,7 +5346,7 @@ export default function App() {
       const audited = logAuditAction(
         updated,
         'ERP XML Data Imported',
-        `Imported ERP XML (${batchRecord.fileName}): ${cleanPayload.parties.length} Parties, ${cleanPayload.accounts.length} Ledgers, ${cleanPayload.items.length} Items, ${cleanPayload.invoices.length} Sales Bills, ${cleanPayload.purchaseInvoices.length} Purchase Bills, ${cleanPayload.vouchers.length} Vouchers, ${cleanPayload.debitCreditNotes.length} Debit/Credit Notes.${prunedEmptyCount > 0 ? ` Cleaned ${prunedEmptyCount} empty ₹0 default template ledgers.` : ''}`
+        `Imported ERP XML (${batchRecord.fileName}): ${cleanPayload.parties.length} Parties, ${cleanPayload.accounts.length} Ledgers, ${cleanPayload.items.length} Items, ${cleanPayload.invoices.length} Sales Bills, ${cleanPayload.purchaseInvoices.length} Purchase Bills, ${cleanPayload.vouchers.length} Vouchers, ${cleanPayload.debitCreditNotes.length} Debit/Credit Notes.${skippedPriorCount > 0 ? ` Excluded ${skippedPriorCount} prior-period entries before cut-off (${cutoffDateIso}).` : ''}${prunedEmptyCount > 0 ? ` Cleaned ${prunedEmptyCount} empty ₹0 default template ledgers.` : ''}`
       );
       saveAppData(audited, sessionUser?.id);
       return audited;
@@ -5378,8 +5385,8 @@ export default function App() {
 
     setToastMessage(
       isHindi
-        ? `⚡ ERP XML इम्पोर्ट पूर्ण! कुल ${totalImported} नए रिकॉर्ड${totalUpdated > 0 ? ` व ${totalUpdated} स्टॉक/लेज़र अपडेट` : ''}${hasCmpUpdates ? ` (कंपनी: ${cleanPayload.companyInfo?.name || 'अपडेटेड'})` : ''} सहेजे गए। (प्री-इम्पोर्ट स्नैपशॉट सुरक्षित)`
-        : `⚡ ERP XML Import Complete! Saved ${totalImported} records${totalUpdated > 0 ? ` & updated ${totalUpdated} stock/ledger balances` : ''}${hasCmpUpdates ? ` (Company Profile updated)` : ''} cleanly. Pre-import snapshot saved.`
+        ? `⚡ ERP XML इम्पोर्ट पूर्ण! कुल ${totalImported} नए रिकॉर्ड${totalUpdated > 0 ? ` व ${totalUpdated} स्टॉक/लेज़र अपडेट` : ''}${skippedPriorCount > 0 ? ` (कट-ऑफ ${cutoffDateIso} से पहले के ${skippedPriorCount} पुराने वाउचर स्किप)` : ''}${hasCmpUpdates ? ` (कंपनी: ${cleanPayload.companyInfo?.name || 'अपडेटेड'})` : ''} सहेजे गए। (प्री-इम्पोर्ट स्नैपशॉट सुरक्षित)`
+        : `⚡ ERP XML Import Complete! Saved ${totalImported} records${totalUpdated > 0 ? ` & updated ${totalUpdated} stock/ledger balances` : ''}${skippedPriorCount > 0 ? ` (excluded ${skippedPriorCount} prior entries before ${cutoffDateIso})` : ''}${hasCmpUpdates ? ` (Company Profile updated)` : ''} cleanly. Pre-import snapshot saved.`
     );
     setTimeout(() => setToastMessage(null), 5500);
   };
@@ -5649,7 +5656,7 @@ export default function App() {
         };
       });
 
-      const updated: AppData = {
+      let updated: AppData = {
         ...prev,
         accounts: [...(prev.accounts || []), ...(cleanPayload.accounts || [])],
         parties: [...(prev.parties || []), ...(cleanPayload.parties || [])],
@@ -5658,6 +5665,12 @@ export default function App() {
         purchaseInvoices: [...(cleanPayload.purchaseInvoices || []), ...(prev.purchaseInvoices || [])],
         vouchers: [...(cleanPayload.vouchers || []), ...(prev.vouchers || [])],
       };
+
+      (cleanPayload.parties || []).forEach(pty => {
+        if (pty.gstin && pty.gstin !== 'URP') {
+          updated = syncPartyDetailsAcrossAppData(updated, pty);
+        }
+      });
 
       const audited = logAuditAction(
         updated,

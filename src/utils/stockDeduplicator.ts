@@ -1,5 +1,6 @@
 import { AppData, ItemMaster, SalesInvoice, PurchaseInvoice, DebitCreditNote, PurchaseOrder, StockAdjustmentRecord, StockTransfer, ItemBatch } from '../types';
 import { savePreImportSnapshot } from './storage';
+import { isServiceInventoryItem } from './inventoryValuation';
 
 export interface StockMergeCluster {
   id: string;
@@ -41,7 +42,7 @@ export function normalizeStockItemName(name: string): string {
 
   s = s
     .replace(/[&,+\/\-_]/g, ' ')
-    .replace(/\b(ms|ss|gi|di|dia|mm|nb|pc|pcs|nos|no|unit|units|grade|class)\b/gi, ' ')
+    .replace(/\b(dia|mm|nb|pc|pcs|nos|no|unit|units|grade|class)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -66,7 +67,7 @@ export function computeStockItemSimilarity(nameA: string, nameB: string): number
 }
 
 export function findStockSmartMergeClusters(data: AppData): StockMergeCluster[] {
-  const items = data.items || [];
+  const items = (data.items || []).filter(item => !isServiceInventoryItem(item));
   if (items.length < 2) return [];
 
   const clusters: StockMergeCluster[] = [];
@@ -75,8 +76,10 @@ export function findStockSmartMergeClusters(data: AppData): StockMergeCluster[] 
   const sortedItems = [...items].sort((a, b) => {
     const stockA = Number(a.currentStock || 0);
     const stockB = Number(b.currentStock || 0);
-    if (stockA < 0 && stockB >= 0) return -1;
-    if (stockB < 0 && stockA >= 0) return 1;
+    const tierA = stockA > 0 ? 0 : stockA === 0 ? 1 : 2;
+    const tierB = stockB > 0 ? 0 : stockB === 0 ? 1 : 2;
+    if (tierA !== tierB) return tierA - tierB;
+    if (stockA !== stockB) return stockB - stockA;
     return a.name.localeCompare(b.name);
   });
 
@@ -93,7 +96,9 @@ export function findStockSmartMergeClusters(data: AppData): StockMergeCluster[] 
       if (assignedIds.has(other.id)) continue;
 
       const sim = computeStockItemSimilarity(primary.name, other.name);
-      const isExactCode = primary.code && other.code && primary.code === other.code;
+      const codeA = (primary.code || '').trim().toLowerCase();
+      const codeB = (other.code || '').trim().toLowerCase();
+      const isExactCode = Boolean(codeA && codeB && codeA === codeB);
       const isEquivalentDimension = normalizeStockItemName(primary.name) === normalizeStockItemName(other.name);
 
       if (isExactCode || isEquivalentDimension || sim >= 0.72) {
@@ -161,6 +166,9 @@ export function executeStockSmartMerge(data: AppData, payload: ExecuteStockMerge
     openingStockValue: Math.round(totalOpenVal * 100) / 100,
     currentStock: Math.round((Number(primaryItem.currentStock || 0) + duplicateItems.reduce((s, d) => s + Number(d.currentStock || 0), 0)) * 1000) / 1000,
   };
+  delete updatedPrimaryItem.closingStockValue;
+  delete updatedPrimaryItem.importedClosingQty;
+  delete updatedPrimaryItem.importedPurchasePrice;
 
   const mapId = (itemId?: string): string => (itemId && dupSet.has(itemId) ? primaryItemId : itemId || '');
 

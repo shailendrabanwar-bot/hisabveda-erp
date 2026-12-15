@@ -115,6 +115,7 @@ export interface TallyImportCommitPayload {
   fileName?: string;
   companyInfo?: Partial<CompanyDetails>;
   confirmCompanyNameOverwrite?: boolean;
+  cutoffDate?: string;
   accountGroups?: AccountGroup[];
   accounts: Account[];
   parties: PartyMaster[];
@@ -130,6 +131,97 @@ export interface TallyImportCommitPayload {
   pruneEmptyAccountIds?: string[];
   minDate?: string;
   maxDate?: string;
+}
+
+export function resolveTallyImportCutoffDate(
+  activeCompany: CompanyDetails,
+  payload: Pick<TallyImportCommitPayload, 'cutoffDate' | 'companyInfo' | 'confirmCompanyNameOverwrite'>
+): string {
+  const explicitCutoff = normalizeDateISO(payload.cutoffDate);
+  if (explicitCutoff) return explicitCutoff;
+
+  const hasCmpUpdates = Boolean(payload.companyInfo && Object.keys(payload.companyInfo).length > 0);
+  const mergedCompany = hasCmpUpdates
+    ? mergeTallyCompanyInfoSafely(activeCompany, payload.companyInfo, Boolean(payload.confirmCompanyNameOverwrite))
+    : mergeTallyCompanyInfoSafely(activeCompany);
+
+  const activeBooksIso = normalizeDateISO(activeCompany?.booksBeginningFrom);
+  const mergedBooksIso = normalizeDateISO(mergedCompany?.booksBeginningFrom);
+
+  if (hasConfiguredCompanyProfile(activeCompany) && activeBooksIso) {
+    if (mergedBooksIso && mergedBooksIso > activeBooksIso) {
+      return mergedBooksIso;
+    }
+    return activeBooksIso;
+  }
+
+  return mergedBooksIso || activeBooksIso;
+}
+
+export function filterTallyPayloadByCutoffDate(
+  payload: TallyImportCommitPayload,
+  cutoffDate?: string
+): {
+  filteredPayload: TallyImportCommitPayload;
+  cutoffDateIso: string;
+  skippedPriorCount: number;
+} {
+  const cutoffDateIso = normalizeDateISO(cutoffDate);
+  if (!cutoffDateIso) {
+    return {
+      filteredPayload: payload,
+      cutoffDateIso: '',
+      skippedPriorCount: 0,
+    };
+  }
+
+  const isOnOrAfterCutoff = (dateStr?: string): boolean => {
+    const iso = normalizeDateISO(dateStr);
+    return Boolean(iso && iso >= cutoffDateIso);
+  };
+
+  const rawInvoices = payload.invoices || [];
+  const rawPurchases = payload.purchaseInvoices || [];
+  const rawVouchers = payload.vouchers || [];
+  const rawNotes = payload.debitCreditNotes || [];
+
+  const invoices = rawInvoices.filter(inv => isOnOrAfterCutoff(inv.date));
+  const purchaseInvoices = rawPurchases.filter(pinv => isOnOrAfterCutoff(pinv.date));
+  const vouchers = rawVouchers.filter(v => isOnOrAfterCutoff(v.date));
+  const debitCreditNotes = rawNotes.filter(n => isOnOrAfterCutoff(n.date));
+
+  const skippedPriorCount =
+    (rawInvoices.length - invoices.length) +
+    (rawPurchases.length - purchaseInvoices.length) +
+    (rawVouchers.length - vouchers.length) +
+    (rawNotes.length - debitCreditNotes.length);
+
+  let minDate: string | undefined;
+  let maxDate: string | undefined;
+  const collectDate = (d?: string) => {
+    const iso = normalizeDateISO(d);
+    if (!iso) return;
+    if (!minDate || iso < minDate) minDate = iso;
+    if (!maxDate || iso > maxDate) maxDate = iso;
+  };
+  invoices.forEach(inv => collectDate(inv.date));
+  purchaseInvoices.forEach(pinv => collectDate(pinv.date));
+  vouchers.forEach(v => collectDate(v.date));
+  debitCreditNotes.forEach(n => collectDate(n.date));
+
+  return {
+    filteredPayload: {
+      ...payload,
+      invoices,
+      purchaseInvoices,
+      vouchers,
+      debitCreditNotes,
+      minDate,
+      maxDate,
+    },
+    cutoffDateIso,
+    skippedPriorCount,
+  };
 }
 
 export function mergeTallyCompanyInfoSafely(

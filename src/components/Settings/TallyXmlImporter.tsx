@@ -38,6 +38,7 @@ import {
   decodeTallyXmlBuffer,
   generateSampleTallyXml,
   parseTallyXmlString,
+  resolveTallyImportCutoffDate,
   TallyImportCommitPayload,
   TallyImportOptions,
   TallyLastImportBatch,
@@ -114,6 +115,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
     includeNotes: true,
     skipEmptyDefaultLedgers: true,
   });
+  const [cutoffDateOverride, setCutoffDateOverride] = useState<string>('');
 
   const tallyImportedCounts = useMemo(() => countTallyImportedRecords(data), [data]);
   const dupAudit = useMemo(() => findDuplicateLedgersAndParties(data), [data]);
@@ -157,6 +159,16 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
       parsedResult.debitCreditNotes.length
     );
   }, [parsedResult]);
+
+  const effectiveCutoffDate = useMemo(
+    () =>
+      resolveTallyImportCutoffDate(data.company, {
+        cutoffDate: cutoffDateOverride || undefined,
+        companyInfo: options.updateCompanyInfo ? parsedResult?.companyInfo : undefined,
+        confirmCompanyNameOverwrite,
+      }),
+    [data.company, cutoffDateOverride, options.updateCompanyInfo, parsedResult?.companyInfo, confirmCompanyNameOverwrite]
+  );
 
   const detectedFyHint = useMemo(() => {
     if (!parsedResult?.stats.minDate) return null;
@@ -326,6 +338,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
       fileName: fileName || 'Accounting_XML_Import.xml',
       ...(sanitizedCompanyInfo ? { companyInfo: sanitizedCompanyInfo } : {}),
       confirmCompanyNameOverwrite: Boolean(confirmCompanyNameOverwrite),
+      ...(effectiveCutoffDate ? { cutoffDate: effectiveCutoffDate } : {}),
       ...(parsedResult.accountGroups?.length ? { accountGroups: parsedResult.accountGroups } : {}),
       accounts: parsedResult.accounts,
       parties: parsedResult.parties,
@@ -934,6 +947,37 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
               ) : null}
             </span>
           </label>
+
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0">
+              <p className="font-semibold text-[var(--text-primary)] truncate">
+                {isHindi ? 'कट-ऑफ तिथि (Cut-Off Date)' : 'Cut-Off Date (Books Beginning From)'}
+              </p>
+              <p className="text-[10px] text-[var(--text-muted)] truncate">
+                {isHindi
+                  ? 'इस तिथि से पहले के वाउचर स्किप होंगे (डबल काउंटिंग बचाव)'
+                  : 'Transactions before this date are skipped'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <input
+                type="date"
+                value={effectiveCutoffDate || ''}
+                onChange={(e) => setCutoffDateOverride(e.target.value)}
+                className="px-2 py-1 rounded-lg hv-elevated border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)]"
+              />
+              {cutoffDateOverride && (
+                <button
+                  type="button"
+                  onClick={() => setCutoffDateOverride('')}
+                  title={isHindi ? 'डिफ़ॉल्ट रीसेट करें' : 'Reset to company default'}
+                  className="px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  ↺
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
