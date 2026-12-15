@@ -1,7 +1,7 @@
 import { AppData, Account, AccountCategory, AccountGroup, ItemMaster, JournalEntryLine, SalesInvoice, PurchaseInvoice, Voucher, BankStatementLine, PartyMaster, CompanyDetails } from '../types';
 import { AppConfiguration } from './appConfig';
 import { getFinancialYearRange, getFinancialYearStartForDate, isDateInFinancialYear, normalizeDateISO } from './fiscalYear';
-import { calculateInventoryValuationReport } from './inventoryValuation';
+import { calculateInventoryValuationReport, isServiceInventoryItem } from './inventoryValuation';
 
 export interface AccountBalance {
   account: Account;
@@ -139,6 +139,7 @@ export function getItemClosingStockValue(
   item: ItemMaster,
   dataOrLookup?: AppData | ItemInwardPurchaseLookup
 ): number {
+  if (isServiceInventoryItem(item)) return 0;
   const qty = Number(item.currentStock ?? 0);
   const rateEditedByUser =
     item.importedPurchasePrice !== undefined &&
@@ -155,7 +156,7 @@ export function getItemClosingStockValue(
   }
 
   if (rateEditedByUser) {
-    const editedPrice = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+    const editedPrice = Math.max(0, Number(item.purchasePrice) || Number(item.salesPrice) || 0);
     return Math.round(qty * editedPrice * 100) / 100;
   }
 
@@ -188,17 +189,16 @@ export function getItemClosingStockValue(
   }
 
   let wacRate = 0;
-  const totalQtyPool = openingQty + inwardQty;
-  const totalValPool = openingVal + inwardVal;
-  if (totalQtyPool > 0.0001) {
-    wacRate = totalValPool / totalQtyPool;
-  } else if (openingQty !== 0 && openingVal !== 0) {
-    wacRate = Math.abs(openingVal / openingQty);
+  if (openingQty > 0.0001 && openingVal > 0.0001 && inwardQty > 0.0001 && inwardVal > 0.0001) {
+    wacRate = (openingVal + inwardVal) / (openingQty + inwardQty);
   } else if (inwardQty > 0.0001 && inwardVal > 0.0001) {
     wacRate = inwardVal / inwardQty;
+  } else if (openingQty !== 0 && openingVal !== 0) {
+    wacRate = Math.abs(openingVal / openingQty);
   } else {
-    wacRate = lastPurRate || Number(item.purchasePrice || item.importedPurchasePrice || 0);
+    wacRate = Math.abs(lastPurRate || Number(item.purchasePrice || item.importedPurchasePrice || 0));
   }
+  wacRate = Math.max(0, wacRate);
 
   return Math.round(qty * wacRate * 100) / 100;
 }
@@ -277,6 +277,13 @@ export function getEffectiveOpeningStock(data: AppData): number {
 export function calculateClosingStock(data: AppData, manualOverride?: number): number {
   if (typeof manualOverride === 'number' && Number.isFinite(manualOverride)) {
     return Math.round(manualOverride * 100) / 100;
+  }
+  if (
+    data.company?.closingStockValuationMode === 'MANUAL' &&
+    typeof data.company?.manualClosingStock === 'number' &&
+    Number.isFinite(data.company.manualClosingStock)
+  ) {
+    return Math.round(data.company.manualClosingStock * 100) / 100;
   }
   if (!data.items || data.items.length === 0) return 0;
   const report = calculateInventoryValuationReport(data, 'WAC');

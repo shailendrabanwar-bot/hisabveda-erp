@@ -8,6 +8,7 @@ import {
   StockTransfer,
   StockTransferLine,
 } from '../types';
+import { isServiceInventoryItem } from './inventoryValuation';
 
 export const DEFAULT_MAIN_GODOWN_ID = 'gdw_main';
 
@@ -609,6 +610,7 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
 }): { items: ItemMaster[]; itemBatches: ItemBatch[] } {
   const godowns = ensureGodowns(params.godowns);
   const fallbackGodownId = resolveDefaultGodownId(godowns);
+  const itemById = new Map((params.items || []).map((i) => [i.id, i]));
 
   // Key: itemId -> Map<godownId, delta>
   const itemGodownDeltas = new Map<string, Map<string, number>>();
@@ -626,6 +628,8 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
   if (params.previousInvoice && params.previousInvoice.status !== 'CANCELLED' && !params.previousInvoice.skipStockDeduction) {
     const invGodown = params.previousInvoice.godownId || fallbackGodownId;
     for (const line of params.previousInvoice.items || []) {
+      const masterItem = line.itemId ? itemById.get(line.itemId) : undefined;
+      if (isServiceInventoryItem(masterItem) || isServiceInventoryItem(line)) continue;
       const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
       if (!qty) continue;
       const lineGodown = line.godownId || invGodown;
@@ -640,6 +644,8 @@ export function applySalesInvoiceStockAndBatchChanges(params: {
   if (params.nextInvoice && params.nextInvoice.status !== 'CANCELLED' && !params.nextInvoice.skipStockDeduction) {
     const invGodown = params.nextInvoice.godownId || fallbackGodownId;
     for (const line of params.nextInvoice.items || []) {
+      const masterItem = line.itemId ? itemById.get(line.itemId) : undefined;
+      if (isServiceInventoryItem(masterItem) || isServiceInventoryItem(line)) continue;
       const qty = Number(line.stockDeductionQty ?? line.quantity) || 0;
       if (!qty) continue;
       const lineGodown = line.godownId || invGodown;
@@ -686,6 +692,7 @@ export function applyPurchaseBillStockAndBatchChanges(params: {
 }): { items: ItemMaster[]; itemBatches: ItemBatch[] } {
   const godowns = ensureGodowns(params.godowns);
   const fallbackGodownId = resolveDefaultGodownId(godowns);
+  const itemById = new Map((params.items || []).map((i) => [i.id, i]));
 
   const itemGodownDeltas = new Map<string, Map<string, number>>();
   const addItemDelta = (itemId: string, godownId: string, delta: number) => {
@@ -701,6 +708,8 @@ export function applyPurchaseBillStockAndBatchChanges(params: {
   if (params.previousBill && params.previousBill.status !== 'CANCELLED') {
     const billGodown = params.previousBill.godownId || fallbackGodownId;
     for (const line of params.previousBill.items || []) {
+      const masterItem = line.itemId ? itemById.get(line.itemId) : undefined;
+      if (isServiceInventoryItem(masterItem) || isServiceInventoryItem(line)) continue;
       const qty = Number(line.quantity) || 0;
       if (!qty) continue;
       const lineGodown = line.godownId || billGodown;
@@ -739,6 +748,8 @@ export function applyPurchaseBillStockAndBatchChanges(params: {
     const billGodownObj = godowns.find((g) => g.id === billGodownId);
 
     for (const line of params.nextBill.items || []) {
+      const masterItem = line.itemId ? itemById.get(line.itemId) : undefined;
+      if (isServiceInventoryItem(masterItem) || isServiceInventoryItem(line)) continue;
       const qty = Number(line.quantity) || 0;
       if (!qty) continue;
       const lineGodownId = line.godownId || billGodownId;
@@ -748,7 +759,6 @@ export function applyPurchaseBillStockAndBatchChanges(params: {
       const batchNo = (line.batchNumber || '').trim();
       if (batchNo || line.expiryDate) {
         const effectiveBatchNo = batchNo || `LOT-${params.nextBill.billNumber || 'PB'}`;
-        const masterItem = (params.items || []).find((i) => i.id === line.itemId);
 
         const existingIdx = nextBatches.findIndex(
           (b) =>

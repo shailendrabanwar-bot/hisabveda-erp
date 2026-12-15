@@ -38,6 +38,7 @@ export interface ItemMaster {
   id: string;
   code: string;
   name: string;
+  itemType?: 'GOODS' | 'SERVICE';
   description: string;
   hsnSacCode: string;
   unit: string; // Pcs, Kg, Box, Service, Mtr, Box

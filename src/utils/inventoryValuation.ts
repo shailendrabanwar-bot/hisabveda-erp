@@ -77,6 +77,33 @@ interface IndexedPurchaseLine {
 
 const normInvItemName = (s?: string): string => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+const SERVICE_ITEM_NAME_REGEX =
+  /(?:^|[^a-z])(?:refill|reffll|refilling|installation|fixing|testing|repair|repairing|consultancy|consultation|audit|charges|labour|photography|rent)(?:$|[^a-z])/i;
+
+/**
+ * Returns true when an ItemMaster or invoice/bill line represents a non-stock Service item
+ * (explicit itemType === 'SERVICE', SAC code starting with '99', Service unit, or service keywords).
+ */
+export function isServiceInventoryItem(
+  item?: {
+    itemType?: 'GOODS' | 'SERVICE' | string;
+    hsnSacCode?: string;
+    name?: string;
+    itemName?: string;
+    unit?: string;
+  } | null
+): boolean {
+  if (!item) return false;
+  if (item.itemType === 'SERVICE') return true;
+  const sac = String(item.hsnSacCode || '').trim();
+  if (sac.startsWith('99')) return true;
+  const label = String(item.name || item.itemName || '').trim();
+  if (label && SERVICE_ITEM_NAME_REGEX.test(label)) return true;
+  const unitLower = String(item.unit || '').trim().toLowerCase();
+  if (unitLower === 'service' || unitLower === 'services') return true;
+  return false;
+}
+
 function computeItemInwardFromEntries(
   item: ItemMaster,
   entries: IndexedPurchaseLine[]
@@ -102,15 +129,16 @@ function computeItemInwardFromEntries(
   }
 
   let wacRate = 0;
-  if (openingUnits + inwardUnits > 0.0001) {
+  if (openingUnits > 0.0001 && openingCost > 0.0001 && inwardUnits > 0.0001 && inwardCost > 0.0001) {
     wacRate = (openingCost + inwardCost) / (openingUnits + inwardUnits);
-  } else if (openingUnits !== 0 && openingCost !== 0) {
-    wacRate = Math.abs(openingCost / openingUnits);
   } else if (inwardUnits > 0.0001 && inwardCost > 0.0001) {
     wacRate = inwardCost / inwardUnits;
+  } else if (openingUnits !== 0 && openingCost !== 0) {
+    wacRate = Math.abs(openingCost / openingUnits);
   } else {
-    wacRate = lastPurchaseRate || Number(item.purchasePrice || item.importedPurchasePrice || 0);
+    wacRate = Math.abs(lastPurchaseRate || Number(item.purchasePrice || item.importedPurchasePrice || 0));
   }
+  wacRate = Math.max(0, wacRate);
 
   return { wacRate, inwardUnits, inwardCost };
 }
@@ -120,7 +148,31 @@ function computeItemFIFOFromEntries(
   entries: IndexedPurchaseLine[]
 ): { rate: number; valuation: number } {
   const currentStock = Number(item.currentStock || 0);
-  if (currentStock === 0) return { rate: Number(item.purchasePrice || 0), valuation: 0 };
+  if (currentStock === 0) return { rate: Math.max(0, Number(item.purchasePrice || 0)), valuation: 0 };
+
+  if (currentStock < 0) {
+    const sortedDesc = [...entries].sort((a, b) => {
+      const timeDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
+      return timeDiff !== 0 ? timeDiff : b.uid - a.uid;
+    });
+    let lastPurchaseRate = 0;
+    for (const e of sortedDesc) {
+      const candidate = e.qty > 0 && e.netLineCost > 0 ? e.netLineCost / e.qty : e.rate;
+      if (candidate > 0) {
+        lastPurchaseRate = candidate;
+        break;
+      }
+    }
+    const openingFallback =
+      Number(item.openingStock || 0) !== 0 && Number(item.openingStockValue || 0) !== 0
+        ? Math.abs(Number(item.openingStockValue) / Number(item.openingStock))
+        : 0;
+    const positiveRate = Math.max(
+      0,
+      Math.abs(lastPurchaseRate || Number(item.purchasePrice || item.importedPurchasePrice || openingFallback || 0))
+    );
+    return { rate: positiveRate, valuation: currentStock * positiveRate };
+  }
 
   const batches: Array<{ date: string; qty: number; rate: number }> = entries.map(e => ({
     date: e.date,
@@ -152,7 +204,7 @@ function computeItemFIFOFromEntries(
     totalValuation += remainingNeeded * (Number(item.purchasePrice) || 0);
   }
 
-  const effectiveRate = currentStock !== 0 ? totalValuation / currentStock : Number(item.purchasePrice || 0);
+  const effectiveRate = currentStock !== 0 ? Math.max(0, totalValuation / currentStock) : Math.max(0, Number(item.purchasePrice || 0));
   return { rate: effectiveRate, valuation: totalValuation };
 }
 
@@ -214,7 +266,7 @@ export function calculateInventoryValuationReport(
   data: AppData,
   method: ValuationMethod = 'COST'
 ): InventoryValuationReportData {
-  const items = data.items || [];
+  const items = (data.items || []).filter(item => !isServiceInventoryItem(item));
   let totalCostValuation = 0;
   let totalSalesValuation = 0;
   let totalStockUnits = 0;
@@ -309,8 +361,8 @@ export function calculateInventoryValuationReport(
     let valuationAmount = 0;
 
     if (method === 'SALES') {
-      effectiveRate = salesRate;
-      valuationAmount = stock * salesRate;
+      effectiveRate = Math.max(0, salesRate);
+      valuationAmount = stock * effectiveRate;
     } else if (method === 'WAC') {
       const rateEditedByUser =
         item.importedPurchasePrice !== undefined &&
@@ -324,15 +376,15 @@ export function calculateInventoryValuationReport(
         !rateEditedByUser
       ) {
         valuationAmount = Number(item.closingStockValue);
-        effectiveRate = Math.abs(stock) > 0.0001 ? valuationAmount / stock : inwardInfo.wacRate;
+        effectiveRate = Math.abs(stock) > 0.0001 ? Math.max(0, Math.abs(valuationAmount / stock)) : inwardInfo.wacRate;
       } else if (rateEditedByUser) {
-        effectiveRate = Number(item.purchasePrice) || Number(item.salesPrice) || 0;
+        effectiveRate = Math.max(0, Math.abs(Number(item.purchasePrice) || Number(item.salesPrice) || 0));
         valuationAmount = stock * effectiveRate;
       } else {
         const outwardQtyRaw = openingQtyRaw + inwardInfo.inwardUnits - stock;
         if (Math.abs(stock) > 0.0001 && Math.abs(inwardInfo.inwardUnits) <= 0.0001 && Math.abs(outwardQtyRaw) <= 0.0001 && hasExplicitOpeningVal) {
           valuationAmount = openingValueRaw;
-          effectiveRate = valuationAmount / stock;
+          effectiveRate = Math.max(0, Math.abs(valuationAmount / stock));
         } else {
           effectiveRate = inwardInfo.wacRate;
           valuationAmount = stock * effectiveRate;
@@ -340,11 +392,11 @@ export function calculateInventoryValuationReport(
       }
     } else if (method === 'FIFO') {
       const fifo = computeItemFIFOFromEntries(item, mergedEntries);
-      effectiveRate = fifo.rate;
+      effectiveRate = Math.max(0, fifo.rate);
       valuationAmount = fifo.valuation;
     } else {
-      effectiveRate = costRate;
-      valuationAmount = stock * costRate;
+      effectiveRate = Math.max(0, costRate);
+      valuationAmount = stock * effectiveRate;
     }
 
     const cleanStock = Math.round((Number(stock) || 0) * 1000) / 1000;

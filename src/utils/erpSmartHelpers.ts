@@ -10,6 +10,7 @@ import {
 import { INDIAN_STATE_CODES } from './gstin';
 import { calculatePartyOutstanding } from './accounting';
 import { getItemStockInGodown } from './inventoryBatches';
+import { isServiceInventoryItem } from './inventoryValuation';
 import { AppConfiguration } from './appConfig';
 
 export type PriceTier = 'RETAIL' | 'WHOLESALE' | 'MRP';
@@ -259,6 +260,7 @@ export function evaluateCartNegativeStock(
   reqByItem.forEach((reqQty, itemId) => {
     const master = masterItems.find((i) => i.id === itemId);
     if (!master) return;
+    if (isServiceInventoryItem(master)) return;
     const unitLower = (master.unit || '').toLowerCase();
     if (unitLower.includes('service') || unitLower.includes('hr') || unitLower.includes('month')) return;
 

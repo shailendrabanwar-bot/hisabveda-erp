@@ -18,6 +18,8 @@ import {
   computeBatchStatus,
 } from './utils/inventoryBatches';
 import { applyProductionBatchToAppData } from './utils/manufacturing';
+import { isServiceInventoryItem } from './utils/inventoryValuation';
+import { resolveNegativeStockPolicy } from './utils/erpSmartHelpers';
 import {
   applyPurchaseBillSerialChanges,
   applySalesInvoiceSerialChanges,
@@ -2886,11 +2888,13 @@ export default function App() {
             const newItemId = (line.itemId && !catalogItems.some(i => i.id === line.itemId))
               ? line.itemId
               : ('itm_bill_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).substring(2, 7));
+            const isServiceLine = isServiceInventoryItem(line);
 
             const newItem: ItemMaster = {
               id: newItemId,
               code: 'ITEM-' + String(Math.floor(Math.random() * 9000) + 1000),
               name: lineName,
+              itemType: isServiceLine ? 'SERVICE' : 'GOODS',
               description: lineName,
               hsnSacCode: line.hsnSacCode || '8471',
               unit: line.unit || 'PCS',
@@ -2901,15 +2905,15 @@ export default function App() {
               taxRate: line.taxRate !== undefined ? line.taxRate : 18,
               gstRate: line.taxRate !== undefined ? line.taxRate : 18,
               currentStock: 0,
-              minStockLevel: 5,
-              category: 'Purchases',
+              minStockLevel: isServiceLine ? 0 : 5,
+              category: isServiceLine ? 'Services' : 'Purchases',
               defaultGodownId: destGodownId,
               godownStocks: { [destGodownId]: 0 },
-              trackBatchExpiry: Boolean(line.batchNumber || line.expiryDate),
+              trackBatchExpiry: isServiceLine ? false : Boolean(line.batchNumber || line.expiryDate),
               brand: line.brand,
               modelVariant: line.modelVariant,
               warrantyMonths: line.warrantyMonths,
-              trackSerialImei: Boolean(line.serialEntries && line.serialEntries.length > 0),
+              trackSerialImei: isServiceLine ? false : Boolean(line.serialEntries && line.serialEntries.length > 0),
             };
             catalogItems.push(newItem);
             return { ...line, itemId: newItemId, godownId: line.godownId || destGodownId };
@@ -4738,15 +4742,18 @@ export default function App() {
       const godownsList = ensureGodowns(prev.godowns);
       const targetGid = godownId || item.defaultGodownId || resolveDefaultGodownId(godownsList);
       const targetGodown = godownsList.find(g => g.id === targetGid);
+      const negativeStockMode = resolveNegativeStockPolicy(prev.company, loadAppConfig());
       const oldQty = Number(item.currentStock || 0);
-      const cleanNewQty = Math.round((Number(newQuantity) || 0) * 1000) / 1000;
+      const rawNewQty = Math.round((Number(newQuantity) || 0) * 1000) / 1000;
+      const cleanNewQty = negativeStockMode === 'BLOCK' ? Math.max(0, rawNewQty) : rawNewQty;
       const diff = Math.round((cleanNewQty - oldQty) * 1000) / 1000;
 
       const updatedItems = prev.items.map(i => {
         if (i.id !== itemId) return i;
         const nextMap = reconcileGodownStocksMap(i, godownsList);
         const curGodownQty = Number(nextMap[targetGid]) || 0;
-        nextMap[targetGid] = Math.max(0, Math.round((curGodownQty + diff) * 1000) / 1000);
+        const rawGodownNext = Math.round((curGodownQty + diff) * 1000) / 1000;
+        nextMap[targetGid] = negativeStockMode === 'BLOCK' ? Math.max(0, rawGodownNext) : rawGodownNext;
         if (cleanNewQty === 0) {
           Object.keys(nextMap).forEach((gid) => {
             nextMap[gid] = 0;
@@ -4800,6 +4807,7 @@ export default function App() {
     setData(prev => {
       const godownsList = ensureGodowns(prev.godowns);
       const defaultGid = resolveDefaultGodownId(godownsList);
+      const negativeStockMode = resolveNegativeStockPolicy(prev.company, loadAppConfig());
       const today = new Date().toISOString().split('T')[0];
       const adjByItem = new Map(adjustments.map(a => [a.itemId, a]));
       const newRecords: StockAdjustmentRecord[] = [];
@@ -4812,10 +4820,12 @@ export default function App() {
         const targetGid = req.godownId || item.defaultGodownId || defaultGid;
         const targetGodown = godownsList.find(g => g.id === targetGid);
         const oldQty = Number(item.currentStock || 0);
-        const cleanNewQty = Math.round((Number(req.newQuantity) || 0) * 1000) / 1000;
+        const rawNewQty = Math.round((Number(req.newQuantity) || 0) * 1000) / 1000;
+        const cleanNewQty = negativeStockMode === 'BLOCK' ? Math.max(0, rawNewQty) : rawNewQty;
         const diff = Math.round((cleanNewQty - oldQty) * 1000) / 1000;
         const nextMap = reconcileGodownStocksMap(item, godownsList);
-        nextMap[targetGid] = Math.max(0, Math.round(((Number(nextMap[targetGid]) || 0) + diff) * 1000) / 1000);
+        const rawGodownNext = Math.round(((Number(nextMap[targetGid]) || 0) + diff) * 1000) / 1000;
+        nextMap[targetGid] = negativeStockMode === 'BLOCK' ? Math.max(0, rawGodownNext) : rawGodownNext;
         if (cleanNewQty === 0) {
           Object.keys(nextMap).forEach((gid) => {
             nextMap[gid] = 0;
