@@ -1169,12 +1169,15 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ============================================================
           2. MAIN RESPONSIVE HEADER ROW (For md and larger screens)
           ============================================================ */}
-      <div className="hidden md:flex items-center justify-between gap-2.5 w-full min-w-0">
+      <div className="hidden md:flex items-center justify-between gap-1.5 xl:gap-2 w-full max-w-full min-w-0">
         
         {/* SECTION 1: BRANDING, COMPANY NAME & FINANCIAL YEAR BADGE */}
-        <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 shrink lg:shrink-0">
-          <div className="shrink-0">
+        <div className="flex items-center gap-1.5 lg:gap-2 min-w-0 shrink">
+          <div className="shrink-0 hidden lg:block">
             <SnaLogo size="sm" showText={true} softwareVersion={softwareVersion} />
+          </div>
+          <div className="shrink-0 lg:hidden">
+            <SnaLogo size="sm" showText={false} softwareVersion={softwareVersion} />
           </div>
 
           <div className="h-5 w-[1px] bg-[var(--border-primary)] my-auto hidden lg:block shrink-0"></div>
@@ -1186,7 +1189,7 @@ export const Header: React.FC<HeaderProps> = ({
               if (rbac.canManageCompanies && onOpenCompanyManager) onOpenCompanyManager();
             }}
             disabled={!rbac.canManageCompanies}
-            className={`font-bold text-[var(--text-primary)] text-xs lg:text-sm flex items-center gap-1.5 transition bg-[var(--bg-elevated)] px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-sm group min-w-0 shrink-0 ${
+            className={`font-bold text-[var(--text-primary)] text-xs xl:text-sm flex items-center gap-1.5 transition bg-[var(--bg-elevated)] px-2 xl:px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-sm group min-w-0 shrink overflow-hidden ${
               rbac.canManageCompanies ? 'hover:bg-[var(--hover-surface)] cursor-pointer' : 'cursor-default'
             }`}
             title={
@@ -1196,14 +1199,14 @@ export const Header: React.FC<HeaderProps> = ({
             }
           >
             <Building2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate max-w-[145px] lg:max-w-[190px] xl:max-w-[235px]">
+            <span className="truncate max-w-[95px] md:max-w-[115px] lg:max-w-[130px] xl:max-w-[165px] 2xl:max-w-[215px]">
               {getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}
             </span>
             {rbac.canManageCompanies && <Plus className="w-3.5 h-3.5 text-emerald-500 shrink-0 group-hover:scale-110 transition" />}
           </button>
 
           {/* Financial Year & Custom Period Switcher Dropdown */}
-          <div className="relative shrink-0" ref={fyMenuRef}>
+          <div className="relative min-w-0 shrink" ref={fyMenuRef}>
             <button
               type="button"
               onClick={() => {
@@ -1212,7 +1215,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowMoreMenu(false);
                 setShowTaxAlertsDropdown(false);
               }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-mono font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl border text-xs font-mono font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap max-w-full overflow-hidden ${
                 isCustomPeriodSelected || isAllYearsSelected
                   ? 'hv-pill-emerald'
                   : currentFyObj && currentFyObj.fyStart !== activeFyRange.fyStart
@@ -1222,7 +1225,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={isHindi ? `सक्रिय अवधि: ${activeFyRange.displayRange} (बदलने या कस्टम पीरियड चुनने के लिए क्लिक करें)` : `Active Period: ${activeFyRange.displayRange} (Click to switch FY or Select Custom Period)`}
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap max-w-[180px] truncate">{activeFyRange.label}</span>
+              <span className="whitespace-nowrap max-w-[95px] lg:max-w-[125px] xl:max-w-[150px] 2xl:max-w-[180px] truncate">{activeFyRange.label}</span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform shrink-0 ${showFyMenu ? 'rotate-180' : ''}`} />
             </button>
 
@@ -1404,9 +1407,9 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* SECTION 2: GLOBAL SEARCH BAR (FLEXIBLE & COMPACT) */}
-        <div className="flex-1 min-w-[130px] max-w-[240px] lg:max-w-xs xl:max-w-sm mx-1 relative" ref={searchContainerRef}>
+        <div className="flex-1 min-w-[75px] lg:min-w-[105px] max-w-[175px] lg:max-w-[210px] xl:max-w-[250px] 2xl:max-w-sm mx-0.5 lg:mx-1 relative" ref={searchContainerRef}>
           <div className="relative flex items-center">
-            <Search className="w-4 h-4 absolute left-3 text-[var(--text-muted)] pointer-events-none" />
+            <Search className="w-3.5 h-3.5 lg:w-4 lg:h-4 absolute left-2.5 lg:left-3 text-[var(--text-muted)] pointer-events-none" />
             <input
               ref={searchInputRef}
               type="text"
@@ -1417,7 +1420,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setIsSearchFocused(true);
               }}
               placeholder={isHindi ? 'इनवॉइस, पार्टी, सामग्री, खाता खोजें...' : 'Search Invoices, Parties, Items, Ledgers...'}
-              className="w-full bg-[var(--bg-elevated)] text-[var(--text-primary)] text-sm rounded-xl pl-9 pr-12 py-1.5 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition shadow-inner"
+              className="w-full bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs lg:text-sm rounded-xl pl-8 lg:pl-9 pr-7 xl:pr-12 py-1.5 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition shadow-inner"
             />
             {searchQuery ? (
               <button
@@ -1426,13 +1429,13 @@ export const Header: React.FC<HeaderProps> = ({
                   onSearchChange('');
                   searchInputRef.current?.focus();
                 }}
-                className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded cursor-pointer"
+                className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded cursor-pointer"
                 title={isHindi ? 'सर्च हटाएं' : 'Clear search'}
               >
                 <X className="w-4 h-4" />
               </button>
             ) : (
-              <span className="absolute right-2.5 text-[11px] text-[var(--text-muted)] font-mono bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] pointer-events-none hidden xl:inline">
+              <span className="absolute right-2 text-[11px] text-[var(--text-muted)] font-mono bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] pointer-events-none hidden xl:inline">
                 Ctrl+K
               </span>
             )}
@@ -1443,23 +1446,24 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* SECTION 3: TOP RIGHT EXECUTIVE COMMAND HUB (CLEAN, NON-DUPLICATE & FIT TO SCREEN) */}
-        <div className="flex items-center gap-1.5 justify-end text-sm shrink-0">
+        <div className="flex items-center gap-1 xl:gap-1.5 justify-end text-xs xl:text-sm shrink-0 min-w-0">
 
           {/* 3.1 PRIMARY ACTION: TRANSACTIONS DROPDOWN (+ लेन-देन) */}
           {canCreateAnyQuickTx && (
-            <div className="relative" ref={txMenuRef}>
+            <div className="relative shrink-0" ref={txMenuRef}>
               <button
                 type="button"
                 onClick={() => {
                   setShowTxMenu(!showTxMenu);
                   setShowMoreMenu(false);
                 }}
-                className="flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-600 hover:from-indigo-500 hover:to-indigo-400 text-white hv-keep-white font-extrabold text-xs lg:text-sm rounded-xl shadow-md shadow-indigo-600/30 border border-indigo-400/50 transition-all cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 lg:gap-1.5 px-2 xl:px-2.5 py-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-600 hover:from-indigo-500 hover:to-indigo-400 text-white hv-keep-white font-extrabold text-xs xl:text-sm rounded-xl shadow-md shadow-indigo-600/30 border border-indigo-400/50 transition-all cursor-pointer whitespace-nowrap"
                 title={isHindi ? 'नया लेन-देन दर्ज करें (इनवॉइस, जर्नल, पेमेंट, रसीद)' : 'Create New Transaction (Invoice, Journal, Payment, Receipt)'}
               >
-                <Plus className="w-4 h-4 text-amber-200 shrink-0" />
-                <span>{isHindi ? '+ लेन-देन' : '+ Transactions'}</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showTxMenu ? 'rotate-180' : ''}`} />
+                <Plus className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-amber-200 shrink-0" />
+                <span className="hidden lg:inline">{isHindi ? '+ लेन-देन' : '+ Transactions'}</span>
+                <span className="lg:hidden">{isHindi ? 'नया' : 'New'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 shrink-0 ${showTxMenu ? 'rotate-180' : ''}`} />
               </button>
 
               {showTxMenu && (
@@ -1611,7 +1615,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenSwitchDemoModal}
-              className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
+              className="hidden min-[1720px]:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-indigo border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
               title={isHindi ? 'सभी उद्योगों के लिए 1-क्लिक डेमो डेटा और F12 प्रोफाइल स्विच करें' : 'Switch Demo Industry Data & F12 Profile'}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
@@ -1624,12 +1628,12 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenConfigureModal}
-              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 hv-pill-amber border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
+              className="hidden xl:flex items-center gap-1 px-2 py-1.5 hv-pill-amber border rounded-xl text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95"
               title={isHindi ? 'F12 मास्टर कॉन्फ़िगरेशन सेटिंग्स (F12 दबाएं)' : 'F12 Master Configuration (Press F12)'}
             >
               <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'कॉन्फ़िगर' : 'Configure'}</span>
-              <span className="px-1 py-0.2 bg-black/10 rounded text-[10px] font-mono font-bold hidden 2xl:inline">
+              <span className="px-1 py-0.2 bg-black/10 rounded text-[10px] font-mono font-bold hidden min-[1640px]:inline">
                 F12
               </span>
             </button>
@@ -1640,7 +1644,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenLicenseModal}
-              className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 ${
+              className={`hidden xl:flex items-center gap-1 px-2 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 ${
                 trialStatus.isTrialExpired || trialStatus.clockTampered || trialStatus.vaultTampered || trialStatus.machineMismatch
                   ? 'hv-pill-rose'
                   : 'hv-pill-amber'
@@ -1667,7 +1671,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenLicenseModal}
-              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 hv-pill-amber animate-pulse"
+              className="hidden xl:flex items-center gap-1 px-2 py-1.5 rounded-xl border text-xs font-extrabold transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 hv-pill-amber animate-pulse"
               title={
                 isHindi
                   ? `आपका लाइसेंस ${trialStatus.daysRemaining} दिन में समाप्त हो रहा है — नवीनीकरण करें`
@@ -1686,17 +1690,17 @@ export const Header: React.FC<HeaderProps> = ({
           {/* 3.3 CLOUD LIVE SYNC / LOCAL MODE STATUS PILL */}
           {isCaAuditorMode ? (
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border hv-pill-emerald text-xs font-bold shadow-sm whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl border hv-pill-emerald text-xs font-bold shadow-sm whitespace-nowrap shrink-0"
               title={isHindi ? 'CA ऑडिटर रीड-ओनली सत्र (डिस्क/क्लाउड पर कोई परिवर्तन नहीं)' : 'CA Auditor Read-Only Session (Zero Disk/Cloud Writes)'}
             >
               <Eye className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline">{isHindi ? 'रीड-ओनली ऑडिट' : 'Read-Only Viewer'}</span>
+              <span className="hidden min-[1640px]:inline">{isHindi ? 'रीड-ओनली ऑडिट' : 'Read-Only Viewer'}</span>
             </div>
           ) : (
             <button
               type="button"
               onClick={onOpenCloudSyncModal || onRefreshData}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer text-xs lg:text-sm font-bold shadow-sm whitespace-nowrap hover:brightness-95 ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border transition cursor-pointer text-xs font-bold shadow-sm whitespace-nowrap shrink-0 hover:brightness-95 ${
                 cloudSyncStatus === 'local'
                   ? 'hv-pill-amber'
                   : cloudSyncStatus === 'error'
@@ -1710,7 +1714,7 @@ export const Header: React.FC<HeaderProps> = ({
               }
             >
               <Cloud className="w-4 h-4 shrink-0" />
-              <span className="hidden 2xl:inline">
+              <span className="hidden min-[1640px]:inline">
                 {cloudSyncStatus === 'local'
                   ? (isHindi ? 'डिवाइस मोड' : 'Local Only')
                   : (isHindi ? 'क्लाउड सिंक' : 'Cloud Sync')}
@@ -1727,7 +1731,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* 3.3a INSTALL DESKTOP APP BUTTON (Web/PWA Desktop) */}
           {!isDesktopApp && (
-            <div className="hidden 2xl:flex shrink-0">
+            <div className="hidden min-[1720px]:flex shrink-0">
               <PWAInstallButton
                 variant="desktop-header"
                 isHindi={isHindi}
@@ -2090,7 +2094,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* 3.5 LANGUAGE SWITCHER */}
           <button
             onClick={onToggleHindi}
-            className="flex items-center gap-1 text-xs lg:text-sm hv-pill-indigo px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
+            className="flex items-center gap-1 text-xs hv-pill-indigo px-2 xl:px-2.5 py-1.5 rounded-xl border transition cursor-pointer font-bold whitespace-nowrap shrink-0 hover:brightness-95"
             title={isHindi ? 'Switch to English' : 'हिंदी भाषा में बदलें'}
           >
             <Globe2 className="w-3.5 h-3.5 shrink-0" />
@@ -2098,7 +2102,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* 3.6 USER PROFILE PILL & SWITCH USER / LOCK TRIGGER */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={isCaAuditorMode || (!rbac.canManageUsersAndPin && !isDesktopApp)}
@@ -2110,7 +2114,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onLockSession();
                 }
               }}
-              className={`px-2.5 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs lg:text-sm flex items-center gap-1.5 text-[var(--text-primary)] transition shadow-sm whitespace-nowrap shrink-0 ${
+              className={`px-2 py-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs flex items-center gap-1.5 text-[var(--text-primary)] transition shadow-sm whitespace-nowrap shrink-0 ${
                 isCaAuditorMode || (!rbac.canManageUsersAndPin && !isDesktopApp)
                   ? 'cursor-default'
                   : 'hover:bg-[var(--hover-surface)] cursor-pointer'
@@ -2124,7 +2128,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="w-5 h-5 rounded-lg bg-indigo-600 text-white hv-keep-white flex items-center justify-center text-xs font-bold shrink-0">
                 {(activeUser?.name || 'A').trim().charAt(0).toUpperCase() || 'A'}
               </div>
-              <span className="hidden xl:inline font-semibold max-w-[90px] truncate">{(activeUser?.name || 'Admin').trim().split(' ')[0] || 'Admin'}</span>
+              <span className="hidden 2xl:inline font-semibold max-w-[85px] truncate">{(activeUser?.name || 'Admin').trim().split(' ')[0] || 'Admin'}</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-bold border ${roleMeta.badgeColor}`}>
                 {effectiveRole}
               </span>
@@ -2134,11 +2138,11 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onLockSession}
-                className="px-2.5 py-1.5 hv-pill-amber border rounded-xl font-bold text-xs flex items-center gap-1 transition hover:brightness-95 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2 py-1.5 hv-pill-amber border rounded-xl font-bold text-xs flex items-center gap-1 transition hover:brightness-95 cursor-pointer whitespace-nowrap shrink-0"
                 title={isHindi ? 'ऑपरेटर बदलें / स्क्रीन लॉक करें' : 'Switch User / Lock'}
               >
                 <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden 2xl:inline">{isHindi ? 'यूज़र बदलें / लॉक' : 'Switch / Lock'}</span>
+                <span className="hidden min-[1640px]:inline">{isHindi ? 'यूज़र बदलें / लॉक' : 'Switch / Lock'}</span>
               </button>
             )}
           </div>
@@ -2155,7 +2159,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowMoreMenu(prev => !prev);
                 setShowTxMenu(false);
               }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border font-bold text-xs lg:text-sm transition cursor-pointer shadow-sm whitespace-nowrap ${
+              className={`flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-xl border font-bold text-xs xl:text-sm transition cursor-pointer shadow-sm whitespace-nowrap shrink-0 ${
                 showMoreMenu 
                   ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500 shadow-indigo-600/30' 
                   : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border-[var(--border-subtle)]'
@@ -2164,7 +2168,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <SlidersHorizontal className={`w-4 h-4 shrink-0 ${showMoreMenu ? 'text-white' : 'text-indigo-500'}`} />
               <span>{isHindi ? 'विकल्प' : 'More'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showMoreMenu ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 shrink-0 ${showMoreMenu ? 'rotate-180' : ''}`} />
             </button>
           </div>
 
@@ -2184,7 +2188,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div
             ref={morePanelRef}
-            className="absolute top-full left-3 right-3 mt-2 md:left-auto md:right-5 md:w-96 bg-[var(--bg-surface)] backdrop-blur-2xl border border-[var(--border-subtle)] rounded-3xl shadow-2xl z-50 p-4 space-y-4 animate-fadeIn text-sm max-h-[calc(100dvh-5.5rem)] overflow-y-auto text-[var(--text-primary)]"
+            className="absolute top-full left-3 right-3 mt-2 md:left-auto md:right-5 md:w-96 bg-[var(--bg-surface)] backdrop-blur-2xl border border-[var(--border-subtle)] rounded-3xl shadow-2xl z-50 p-4 space-y-4 animate-fadeIn text-sm max-h-[calc(100dvh-5.5rem)] overflow-y-auto overflow-x-hidden box-border text-[var(--text-primary)]"
           >
                 {/* Header */}
                 <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
@@ -2449,13 +2453,13 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* 3. SECURITY & LICENSING */}
                 {rbac.canManageUsersAndPin && (
-                  <div className="space-y-2 bg-[var(--bg-elevated)] p-3 rounded-2xl border border-[var(--border-primary)]">
-                    <div className="text-xs font-bold text-emerald-500 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>{isHindi ? 'सुरक्षा एवं लाइसेंस स्थिति' : 'Security & License Status'}</span>
+                  <div className="space-y-2 bg-[var(--bg-elevated)] p-3 rounded-2xl border border-[var(--border-primary)] min-w-0 overflow-hidden">
+                    <div className="text-xs font-bold text-emerald-500 flex items-center gap-1.5 min-w-0">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{isHindi ? 'सुरक्षा एवं लाइसेंस स्थिति' : 'Security & License Status'}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2 pt-1 min-w-0">
                       {/* License Modal Trigger */}
                       <button
                         type="button"
@@ -2463,16 +2467,16 @@ export const Header: React.FC<HeaderProps> = ({
                           onOpenLicenseModal();
                           setShowMoreMenu(false);
                         }}
-                        className={`p-2.5 rounded-xl border flex flex-col items-start justify-center transition cursor-pointer hover:brightness-95 ${
+                        className={`w-full min-w-0 overflow-hidden p-2.5 rounded-xl border flex flex-col items-start justify-center transition cursor-pointer hover:brightness-95 ${
                           data.license?.isLicensed
                             ? 'hv-pill-emerald'
                             : 'hv-pill-amber'
                         }`}
                       >
-                        <span className="text-[11px] font-semibold">{isHindi ? 'लाइसेंस स्टेटस:' : 'License:'}</span>
-                        <span className="text-xs font-extrabold flex items-center gap-1 mt-0.5 text-left">
-                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
+                        <span className="text-[11px] font-semibold max-w-full truncate">{isHindi ? 'लाइसेंस स्टेटस:' : 'License:'}</span>
+                        <span className="text-[11px] sm:text-xs font-extrabold flex items-start gap-1 mt-0.5 text-left w-full min-w-0 overflow-hidden">
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span className="min-w-0 flex-1 break-words leading-tight line-clamp-2">
                             {trialStatus?.isLicensed
                               ? (trialStatus.editionBadge || 'PRO ACTIVE')
                               : trialStatus
@@ -2490,12 +2494,12 @@ export const Header: React.FC<HeaderProps> = ({
                           else onOpenSecurityModal();
                           setShowMoreMenu(false);
                         }}
-                        className="p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] flex flex-col items-start justify-center text-[var(--text-primary)] transition cursor-pointer"
+                        className="w-full min-w-0 overflow-hidden p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] flex flex-col items-start justify-center text-[var(--text-primary)] transition cursor-pointer"
                       >
-                        <span className="text-[11px] text-[var(--text-muted)] font-semibold">{isHindi ? 'मास्टर पिन:' : 'Master PIN:'}</span>
-                        <span className="text-xs font-bold text-amber-500 flex items-center gap-1 mt-0.5">
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>{isHindi ? 'पिन बदलें' : 'Change PIN'}</span>
+                        <span className="text-[11px] text-[var(--text-muted)] font-semibold max-w-full truncate">{isHindi ? 'मास्टर पिन:' : 'Master PIN:'}</span>
+                        <span className="text-xs font-bold text-amber-500 flex items-center gap-1 mt-0.5 w-full min-w-0 overflow-hidden">
+                          <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate text-left">{isHindi ? 'पिन बदलें' : 'Change PIN'}</span>
                         </span>
                       </button>
                     </div>
@@ -2507,11 +2511,11 @@ export const Header: React.FC<HeaderProps> = ({
                           onOpenCustomerPortal();
                           setShowMoreMenu(false);
                         }}
-                        className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
+                        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-indigo border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
                           <KeyRound className="w-4 h-4 shrink-0" />
-                          <span>{isHindi ? 'कस्टमर पोर्टल, लाइसेंस & रसीदें' : 'Customer Portal, Licenses & Receipts'}</span>
+                          <span className="min-w-0 truncate text-left">{isHindi ? 'कस्टमर पोर्टल, लाइसेंस & रसीदें' : 'Customer Portal, Licenses & Receipts'}</span>
                         </span>
                         <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
@@ -2524,13 +2528,13 @@ export const Header: React.FC<HeaderProps> = ({
                           onOpenAdminLicenseGenerator();
                           setShowMoreMenu(false);
                         }}
-                        className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
+                        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-amber border text-xs font-extrabold transition cursor-pointer hover:brightness-95"
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
                           <KeyRound className="w-4 h-4 shrink-0" />
-                          <span>{isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर (HV-LIC-V3)' : 'Super Admin License Generator (HV-LIC-V3)'}</span>
+                          <span className="min-w-0 truncate text-left">{isHindi ? 'सुपर एडमिन लाइसेंस जनरेटर (HV-LIC-V3)' : 'Super Admin License Generator (HV-LIC-V3)'}</span>
                         </span>
-                        <span className="text-[10px] font-mono bg-black/15 px-1.5 py-0.5 rounded border border-current/25">
+                        <span className="text-[10px] font-mono bg-black/15 px-1.5 py-0.5 rounded border border-current/25 shrink-0 max-w-full">
                           ADMIN
                         </span>
                       </button>
@@ -2539,7 +2543,7 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
 
                 {/* 4. FEATURES, SHORTCUTS, MOBILE APP & PREVIEW */}
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1.5 pt-1 min-w-0">
                   {canOpenConfig && (onOpenFeaturesModal || onOpenConfigureModal) && (
                     <button
                       type="button"
@@ -2548,13 +2552,13 @@ export const Header: React.FC<HeaderProps> = ({
                         else if (onOpenConfigureModal) onOpenConfigureModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-cyan border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-cyan border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <ToggleRight className="w-4 h-4" />
-                        <span>{isHindi ? '⚡ सॉफ्टवेयर फीचर्स ऑन/ऑफ (POS, No-Inventory)' : '⚡ Enable / Disable Features (POS, Accounts-Only)'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <ToggleRight className="w-4 h-4 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? '⚡ सॉफ्टवेयर फीचर्स ऑन/ऑफ (POS, No-Inventory)' : '⚡ Enable / Disable Features (POS, Accounts-Only)'}</span>
                       </span>
-                      <span className="text-[10px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
+                      <span className="text-[10px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25 shrink-0">
                         {effectiveConfig.accountingWithoutInventory ? 'ACC ONLY' : 'F12'}
                       </span>
                     </button>
@@ -2567,13 +2571,13 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenUserManual();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-sky border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-sky border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <HelpCircle className="w-4 h-4" />
-                        <span>{isHindi ? 'उपयोगकर्ता गाइड (User Manual / How-To)' : 'User Manual & Step-by-Step Guide'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <HelpCircle className="w-4 h-4 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? 'उपयोगकर्ता गाइड (User Manual / How-To)' : 'User Manual & Step-by-Step Guide'}</span>
                       </span>
-                      <span className="text-[11px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
+                      <span className="text-[11px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25 shrink-0">
                         {isHindi ? 'गाइड' : 'Help'}
                       </span>
                     </button>
@@ -2586,13 +2590,13 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenShortcutsModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <Keyboard className="w-4 h-4" />
-                        <span>{isHindi ? '⌨️ कीबोर्ड शॉर्टकट गाइड (Alt+K / ?)' : 'Keyboard Shortcuts Guide (Alt+K / ?)'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <Keyboard className="w-4 h-4 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? '⌨️ कीबोर्ड शॉर्टकट गाइड (Alt+K / ?)' : 'Keyboard Shortcuts Guide (Alt+K / ?)'}</span>
                       </span>
-                      <span className="text-[11px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
+                      <span className="text-[11px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25 shrink-0">
                         Alt+K
                       </span>
                     </button>
@@ -2605,13 +2609,13 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenSwitchDemoModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-amber-400" />
-                        <span>{isHindi ? 'उद्योग डेमो डेटा स्विच करें' : 'Switch Demo Industry Data'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? 'उद्योग डेमो डेटा स्विच करें' : 'Switch Demo Industry Data'}</span>
                       </span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   )}
 
@@ -2631,13 +2635,13 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenMobileModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <Smartphone className="w-4 h-4" />
-                        <span>{isHindi ? '🖥️📱 डेस्कटॉप व मोबाइल ऐप इंस्टॉल (Logo Shortcut)' : 'Desktop Shortcut, QR & APK Setup'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <Smartphone className="w-4 h-4 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? '🖥️📱 डेस्कटॉप व मोबाइल ऐप इंस्टॉल (Logo Shortcut)' : 'Desktop Shortcut, QR & APK Setup'}</span>
                       </span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   )}
 
@@ -2648,13 +2652,13 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenUpdateModal();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-indigo border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <RotateCcw className="w-4 h-4 text-indigo-400" />
-                        <span>{isHindi ? 'सॉफ्टवेयर अपडेट चेक करें (Check Updates)' : 'Check for Software Updates'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <RotateCcw className="w-4 h-4 text-indigo-400 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? 'सॉफ्टवेयर अपडेट चेक करें (Check Updates)' : 'Check for Software Updates'}</span>
                       </span>
-                      <span className="text-[10px] font-mono bg-black/10 px-1.5 py-0.5 rounded border border-current/25">
+                      <span className="text-[10px] font-mono bg-black/10 px-1.5 py-0.5 rounded border border-current/25 shrink-0">
                         v{softwareVersion || '3.0'}
                       </span>
                     </button>
@@ -2666,19 +2670,19 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenCaClientLoader();
                         setShowMoreMenu(false);
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
-                        <Download className="w-4 h-4" />
-                        <span>{isHindi ? 'अन्य क्लाइंट फ़ाइल खोलें (.hvbackup / .json)' : 'Load Another Client File (.hvbackup / .json)'}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span className="min-w-0 truncate text-left">{isHindi ? 'अन्य क्लाइंट फ़ाइल खोलें (.hvbackup / .json)' : 'Load Another Client File (.hvbackup / .json)'}</span>
                       </span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   )}
                 </div>
 
                 {/* 5. SYSTEM ACTIONS & LOGOUT */}
-                <div className="pt-2 border-t border-[var(--border-primary)] space-y-2">
+                <div className="pt-2 border-t border-[var(--border-primary)] space-y-2 min-w-0">
                   {!isCaAuditorMode && (isDesktopApp || Boolean(data.pinRequired && data.securityPin)) && (
                     <button
                       type="button"
@@ -2686,23 +2690,23 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         onLockSession();
                       }}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer hover:brightness-95"
+                      className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer hover:brightness-95"
                     >
-                      <span className="flex items-center gap-2">
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
                         <Lock className="w-4 h-4 shrink-0" />
-                        <span>
+                        <span className="min-w-0 truncate text-left">
                           {isDesktopApp
                             ? (isHindi ? 'ऑपरेटर बदलें / लॉक स्क्रीन खोलें' : 'Switch User / Lock')
                             : (isHindi ? 'सॉफ़्टवेयर PIN लॉक करें' : 'Lock Session (PIN)')}
                         </span>
                       </span>
-                      <span className="text-[10px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25">
+                      <span className="text-[10px] font-mono bg-black/10 px-2 py-0.5 rounded border border-current/25 shrink-0 max-w-full">
                         {effectiveRole}
                       </span>
                     </button>
                   )}
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
                     {rbac.canResetWorkspace ? (
                       <button
                         type="button"
@@ -2710,14 +2714,14 @@ export const Header: React.FC<HeaderProps> = ({
                           onResetSampleData();
                           setShowMoreMenu(false);
                         }}
-                        className="p-2 text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="p-2 text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer min-w-0"
                         title={isHindi ? 'डेमो डेटा रीसेट करें' : 'Reset Sample Data'}
                       >
-                        <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
-                        <span>{isHindi ? 'डेमो रीसेट' : 'Reset Demo'}</span>
+                        <RotateCcw className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        <span className="truncate">{isHindi ? 'डेमो रीसेट' : 'Reset Demo'}</span>
                       </button>
                     ) : (
-                      <span className={`text-[11px] font-mono px-2 py-1 rounded border ${roleMeta.badgeColor}`}>
+                      <span className={`text-[11px] font-mono px-2 py-1 rounded border truncate max-w-full ${roleMeta.badgeColor}`}>
                         {effectiveRole}
                       </span>
                     )}

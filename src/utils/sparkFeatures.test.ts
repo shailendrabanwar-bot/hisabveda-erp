@@ -26,6 +26,7 @@ import {
   listActiveTempScans,
   markTempScanSavedToLedger,
   purgeExpiredTempScans,
+  purgeTempScansBySource,
   storeTempScanFile,
 } from './tempScanVault.ts';
 import {
@@ -335,6 +336,44 @@ test('TempScanVault starts 24h auto-delete timer upon ledger save, emits 2h warn
     assert.equal(purged.length, 1);
     assert.equal(purged[0].id, rec.id);
     assert.equal(listActiveTempScans('PURCHASE_SCAN', tExpired).length, 0);
+  });
+});
+
+test('purgeTempScansBySource clears purchase scan accumulation without removing bank statement scans', async () => {
+  await withMockLocalStorage(async () => {
+    const t0 = Date.UTC(2026, 11, 15, 10, 0, 0);
+    await storeTempScanFile({
+      fileName: 'bill-1.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 12000,
+      source: 'PURCHASE_SCAN',
+      nowMs: t0,
+    });
+    const activePurchase = await storeTempScanFile({
+      fileName: 'bill-2.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 15000,
+      source: 'PURCHASE_SCAN',
+      nowMs: t0 + 1000,
+    });
+    const bankScan = await storeTempScanFile({
+      fileName: 'bank.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 22000,
+      source: 'BANK_STATEMENT',
+      nowMs: t0 + 2000,
+    });
+
+    const removedPrevious = await purgeTempScansBySource('PURCHASE_SCAN', activePurchase.id);
+    assert.equal(removedPrevious, 1);
+    assert.equal(listActiveTempScans('PURCHASE_SCAN', t0 + 3000).length, 1);
+    assert.equal(listActiveTempScans('PURCHASE_SCAN', t0 + 3000)[0].id, activePurchase.id);
+
+    const removedAll = await purgeTempScansBySource('PURCHASE_SCAN');
+    assert.equal(removedAll, 1);
+    assert.equal(listActiveTempScans('PURCHASE_SCAN', t0 + 4000).length, 0);
+    assert.equal(listActiveTempScans('BANK_STATEMENT', t0 + 4000).length, 1);
+    assert.equal(listActiveTempScans('BANK_STATEMENT', t0 + 4000)[0].id, bankScan.id);
   });
 });
 

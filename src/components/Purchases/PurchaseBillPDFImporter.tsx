@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -21,8 +21,8 @@ import {
   TEMP_SCAN_AUTO_DELETE_WARNING,
   TEMP_SCAN_AUTO_DELETE_WARNING_HI,
   storeTempScanFile,
-  markTempScanSavedToLedger,
-  listActiveTempScans,
+  deleteTempScanById,
+  purgeTempScansBySource,
   downloadTempScanCopy,
   formatRemainingTimeShort,
 } from '../../utils/tempScanVault';
@@ -491,7 +491,37 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const [fileName, setFileName] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
-  const [localScans, setLocalScans] = useState<TempScanVaultRecord[]>(() => listActiveTempScans('PURCHASE_SCAN'));
+  const activeScanIdRef = useRef<string | null>(null);
+  const [localScans, setLocalScans] = useState<TempScanVaultRecord[]>([]);
+
+  const purgeCurrentPurchaseScan = useCallback(async () => {
+    const currentId = activeScanIdRef.current;
+    activeScanIdRef.current = null;
+    setActiveScanId(null);
+    setLocalScans([]);
+    if (currentId) {
+      await deleteTempScanById(currentId);
+    }
+    await purgeTempScansBySource('PURCHASE_SCAN');
+    onScanVaultUpdated?.();
+  }, [onScanVaultUpdated]);
+
+  useEffect(() => {
+    void purgeTempScansBySource('PURCHASE_SCAN').then((purgedCount) => {
+      if (purgedCount > 0) {
+        onScanVaultUpdated?.();
+      }
+    });
+    return () => {
+      const leftoverId = activeScanIdRef.current;
+      if (leftoverId) {
+        activeScanIdRef.current = null;
+        void deleteTempScanById(leftoverId);
+        void purgeTempScansBySource('PURCHASE_SCAN');
+        onScanVaultUpdated?.();
+      }
+    };
+  }, [onScanVaultUpdated]);
 
   // Verification & Edit State
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
@@ -533,6 +563,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
       let mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
 
+      // Replace any previous unsaved scan so temporary PDFs never accumulate in browser storage
+      await purgeCurrentPurchaseScan();
+
       // Store raw file strictly locally in IndexedDB/memory (zero cloud upload)
       const stored = await storeTempScanFile({
         fileName: file.name,
@@ -541,8 +574,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         source: 'PURCHASE_SCAN',
         blob: file,
       });
+      activeScanIdRef.current = stored.id;
       setActiveScanId(stored.id);
-      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
+      setLocalScans([stored]);
       onScanVaultUpdated?.();
       
       const arrayBuffer = await file.arrayBuffer();
@@ -842,6 +876,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   };
 
   const handleCancelMismatchImport = () => {
+    void purgeCurrentPurchaseScan();
     setMismatchDialogVerification(null);
     setPendingMismatchReview(null);
     setOverrideConfirmed(false);
@@ -1267,10 +1302,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       ? ` [ADMIN BUYER OVERRIDE (${adminOverrideRecord.overriddenByRole}): Buyer "${reviewData.buyerName || 'N/A'}" / ${reviewData.buyerGstin || 'URP'} — ${adminOverrideRecord.reason}]`
       : '';
 
-    if (activeScanId) {
-      markTempScanSavedToLedger(activeScanId);
-      setLocalScans(listActiveTempScans('PURCHASE_SCAN'));
-      onScanVaultUpdated?.();
+    if (activeScanIdRef.current || activeScanId) {
+      void purgeCurrentPurchaseScan();
     }
 
     onImportComplete({
@@ -1323,7 +1356,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={() => {
+              void purgeCurrentPurchaseScan();
+              onClose();
+            }}
             className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] rounded-xl transition cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -1490,45 +1526,43 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             </div>
           )}
           
-          {/* 24-HOUR TEMP SCAN AUTO-DELETE NOTICE + LOCAL COPY DOWNLOAD */}
-          {!mismatchDialogVerification && (
+          {/* ACTIVE UNSAVED TEMP SCAN NOTICE + LOCAL COPY DOWNLOAD (Hidden unless an active unsaved scan is currently open) */}
+          {!mismatchDialogVerification && activeScanId && localScans.length > 0 && (
             <div className="hv-pill-amber border rounded-2xl p-3.5 text-xs space-y-2.5">
               <div className="flex items-start gap-2.5">
                 <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                <div className="space-y-1 flex-1">
+                <div className="space-y-1 flex-1 min-w-0">
                   <p className="font-bold text-[var(--text-primary)] leading-relaxed">
                     {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
                   </p>
                 </div>
               </div>
-              {localScans.length > 0 && (
-                <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
-                  {localScans.slice(0, 3).map((scan) => (
-                    <div
-                      key={scan.id}
-                      className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px]">
-                          {scan.fileName}
-                        </span>
-                        <span className="font-mono text-[10px] text-amber-500 font-bold">
-                          {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => downloadTempScanCopy(scan.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
-                      </button>
+              <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
+                {localScans.slice(0, 1).map((scan) => (
+                  <div
+                    key={scan.id}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px]">
+                        {scan.fileName}
+                      </span>
+                      <span className="font-mono text-[10px] text-amber-500 font-bold">
+                        {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => downloadTempScanCopy(scan.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1641,9 +1675,15 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
                 <button
                   onClick={() => {
+                    void purgeCurrentPurchaseScan();
                     setReviewData(null);
                     setValidationError(null);
                     setAdminOverrideRecord(null);
+                    setFileName('');
+                    setErrorMsg(null);
+                    if (fileInputRef.current) {
+                      fileInputRef.current.value = '';
+                    }
                   }}
                   className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition underline underline-offset-2 cursor-pointer"
                 >

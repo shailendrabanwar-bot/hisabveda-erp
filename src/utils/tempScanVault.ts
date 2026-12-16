@@ -259,6 +259,28 @@ export async function deleteTempScanById(scanId: string): Promise<boolean> {
   return true;
 }
 
+export async function purgeTempScansBySource(
+  source: 'PURCHASE_SCAN' | 'BANK_STATEMENT',
+  keepScanId?: string
+): Promise<number> {
+  const existing = safeReadMetaStore();
+  const toDelete: TempScanVaultRecord[] = [];
+  const remaining: TempScanVaultRecord[] = [];
+
+  for (const rec of existing) {
+    if (rec.source === source && (!keepScanId || rec.id !== keepScanId)) {
+      toDelete.push(rec);
+    } else {
+      remaining.push(rec);
+    }
+  }
+
+  if (toDelete.length === 0) return 0;
+  safeWriteMetaStore(remaining);
+  await Promise.all(toDelete.map((rec) => deleteBlobFromVault(rec.id)));
+  return toDelete.length;
+}
+
 export async function downloadTempScanCopy(scanId: string): Promise<boolean> {
   const existing = safeReadMetaStore();
   const rec = existing.find((r) => r.id === scanId);
