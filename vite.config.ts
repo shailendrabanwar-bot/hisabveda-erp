@@ -21,7 +21,7 @@ export default defineConfig(({ mode, command }) => {
 
   return {
     base: './',
-    esbuild: isProd ? { drop: ['console', 'debugger'] } : undefined,
+    esbuild: isProd ? { drop: ['debugger'] } : undefined,
     define: {
       __HISABVEDA_DESKTOP_BUILD__: JSON.stringify(isElectronBuild),
       __HISABVEDA_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),

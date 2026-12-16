@@ -74,7 +74,7 @@ test('Production hardening: Vite build disables sourcemaps & console/debugger, E
   const updateModal = fs.readFileSync(path.join(root, 'src/components/Settings/SoftwareUpdateModal.tsx'), 'utf8');
 
   assert.ok(viteConfig.includes('sourcemap: false'));
-  assert.ok(viteConfig.includes("drop: ['console', 'debugger']"));
+  assert.ok(viteConfig.includes("drop: ['debugger']"));
 
   assert.ok(mainJs.includes('devTools: false'));
   assert.ok(mainJs.includes('app.isPackaged'));

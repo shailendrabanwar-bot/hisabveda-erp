@@ -2451,7 +2451,6 @@ function createWindow() {
     if (app.isPackaged) {
       const isDevToolsShortcut =
         key === 'F12' ||
-        key === 'U' ||
         ((input.control || input.meta) && (key === 'U' || key === 'I' || key === 'J' || key === 'C' || key === 'R')) ||
         ((input.control || input.meta) && input.shift && (key === 'I' || key === 'J' || key === 'C')) ||
         (process.platform === 'darwin' && input.meta && input.alt && (key === 'I' || key === 'J' || key === 'C'));
