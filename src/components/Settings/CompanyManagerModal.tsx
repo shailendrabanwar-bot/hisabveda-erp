@@ -37,6 +37,11 @@ import {
   validateMandatoryCompanyProfile,
 } from '../../utils/companyProfile';
 import { formatCurrency } from '../../utils/storage';
+import {
+  INDUSTRY_PROFILE_OPTIONS,
+  IndustryPreset,
+  getIndustryProfileOption,
+} from '../../utils/appConfig';
 
 interface CompanyManagerModalProps {
   data: AppData;
@@ -91,6 +96,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [currency, setCurrency] = useState<Currency>('INR');
   const [numberFormat, setNumberFormat] = useState<NumberFormatMode>('INDIAN');
   const [businessType, setBusinessType] = useState<BusinessType>('GENERAL');
+  const [industryPreset, setIndustryPreset] = useState<IndustryPreset | ''>('');
 
   // Statutory & Feature Toggles
   const [gstEnabled, setGstEnabled] = useState<boolean>(true);
@@ -184,6 +190,33 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     }
   };
 
+  const handleIndustryPresetChange = (rawPreset: string) => {
+    const nextPreset = rawPreset as IndustryPreset | '';
+    setIndustryPreset(nextPreset);
+    setCreateError(null);
+    if (!nextPreset || nextPreset === 'CUSTOM') return;
+
+    const opt = getIndustryProfileOption(nextPreset);
+    if (!opt) return;
+
+    setBusinessType(opt.defaultBusinessType);
+    setBatchGodownEnabled(opt.defaultBatchGodown);
+
+    if (isIndia) {
+      if (!opt.defaultGstEnabled) {
+        setGstEnabled(false);
+        setGstRegistrationType('UNREGISTERED');
+        setGstin('');
+        setCessEnabled(false);
+        setEwayBillEnabled(false);
+      } else {
+        setGstEnabled(true);
+        setGstRegistrationType((prev) => (prev === 'UNREGISTERED' ? 'REGULAR' : prev));
+        setEwayBillEnabled(true);
+      }
+    }
+  };
+
   const handleImageFileUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
     setter: (val: string) => void,
@@ -216,6 +249,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setCurrency('INR');
     setNumberFormat('INDIAN');
     setBusinessType('GENERAL');
+    setIndustryPreset('');
     setGstEnabled(true);
     setGstRegistrationType('REGULAR');
     setCompositionTaxRate(1);
@@ -255,6 +289,15 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     if (!rbac.canManageCompanies) return;
     setCreateError(null);
 
+    if (!industryPreset) {
+      setCreateError(
+        isHindi
+          ? 'मॉड्यूल और डिफ़ॉल्ट सेटिंग्स ऑटो-कॉन्फ़िगर करने के लिए कृपया Industry Type * चुनें।'
+          : 'Please select an Industry Type * to auto-configure active modules, units, and F12 settings.'
+      );
+      return;
+    }
+
     if (!financialYearStart || !booksBeginningFrom) {
       setCreateError(
         isHindi
@@ -278,6 +321,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       currency,
       numberFormat,
       businessType,
+      industryPreset,
       isConfigured: true,
       gstEnabled: !isUnregistered,
       gstRegistrationType: effectiveRegType,
@@ -699,33 +743,70 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 </div>
               </div>
 
-              <div className="pt-1">
-                <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                  {isHindi ? 'व्यवसाय का प्रकार (Business Type)' : 'Business Type / Mode'}
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setBusinessType('GENERAL')}
-                    className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
-                      businessType === 'GENERAL'
-                        ? 'hv-pill-indigo border-indigo-500'
-                        : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+              <div className="pt-1 space-y-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi
+                      ? 'उद्योग का प्रकार / इंडस्ट्री प्रोफ़ाइल (Industry Type) *'
+                      : 'Industry Type (Auto-Configures Modules, Units & F12 Settings) *'}
+                  </label>
+                  <select
+                    required
+                    value={industryPreset}
+                    onChange={(e) => handleIndustryPresetChange(e.target.value)}
+                    className={`w-full hv-input border rounded-xl p-2.5 font-bold focus:border-indigo-500 outline-none cursor-pointer ${
+                      !industryPreset ? 'border-amber-500/60' : ''
                     }`}
                   >
-                    {isHindi ? 'जनरल ट्रेडिंग / सेवाएँ (General Trading)' : 'General Trading / Wholesale / Services'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBusinessType('RESTAURANT')}
-                    className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
-                      businessType === 'RESTAURANT'
-                        ? 'hv-pill-emerald border-emerald-500'
-                        : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {isHindi ? 'होटल एवं रेस्टोरेंट (Restaurant POS & KOT)' : 'Hotel & Restaurant (Table POS & KOT Mode)'}
-                  </button>
+                    <option value="">
+                      {isHindi ? '-- उद्योग चुनें (Industry Type चुनना अनिवार्य है) * --' : '-- Select Industry Type * --'}
+                    </option>
+                    {INDUSTRY_PROFILE_OPTIONS.map((opt, idx) => (
+                      <option key={opt.id} value={opt.id}>
+                        {idx + 1}. {isHindi ? `${opt.labelHi} (${opt.labelEn})` : opt.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                  {industryPreset && getIndustryProfileOption(industryPreset) && (
+                    <p className="mt-1.5 text-[11px] font-semibold text-emerald-500 flex flex-wrap items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isHindi
+                          ? `ऑटो-सेटअप: ${getIndustryProfileOption(industryPreset)?.summaryHi} • डिफ़ॉल्ट यूनिट: ${getIndustryProfileOption(industryPreset)?.defaultUnit}`
+                          : `Auto-Setup: ${getIndustryProfileOption(industryPreset)?.summaryEn} • Default Unit: ${getIndustryProfileOption(industryPreset)?.defaultUnit}`}
+                      </span>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'व्यवसाय का प्रकार (Business Type / Mode)' : 'Business Type / Mode'}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setBusinessType('GENERAL')}
+                      className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
+                        businessType === 'GENERAL'
+                          ? 'hv-pill-indigo border-indigo-500'
+                          : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {isHindi ? 'जनरल ट्रेडिंग / सेवाएँ (General Trading)' : 'General Trading / Wholesale / Services'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBusinessType('RESTAURANT')}
+                      className={`py-2.5 px-3 rounded-xl border text-left font-bold transition cursor-pointer ${
+                        businessType === 'RESTAURANT'
+                          ? 'hv-pill-emerald border-emerald-500'
+                          : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {isHindi ? 'होटल एवं रेस्टोरेंट (Restaurant POS & KOT)' : 'Hotel & Restaurant (Table POS & KOT Mode)'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -22,7 +22,14 @@ import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import { sanitizeCompanyNameCandidate, validateMandatoryCompanyProfile } from '../../utils/companyProfile';
 import { TallyXmlImporter } from './TallyXmlImporter';
 import { TallyImportCommitPayload } from '../../utils/tallyXmlImporter';
-import { applyIndustryPreset, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
+import {
+  INDUSTRY_PROFILE_OPTIONS,
+  IndustryPreset,
+  buildAppConfigForCompany,
+  getIndustryProfileOption,
+  loadAppConfig,
+  saveAppConfig,
+} from '../../utils/appConfig';
 
 interface FirstTimeCompanyWizardProps {
   data: AppData;
@@ -81,12 +88,13 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
   const [businessType, setBusinessType] = useState<BusinessType>(
     data.company?.businessType || 'GENERAL'
   );
-  const [selectedIndustryPreset, setSelectedIndustryPreset] = useState<'GENERAL_RETAIL' | 'JEWELLERY_SHOWROOM' | 'RESTAURANT_CAFE' | 'SCHOOL_COACHING'>(() => {
+  const [selectedIndustryPreset, setSelectedIndustryPreset] = useState<IndustryPreset>(() => {
+    if (data.company?.industryPreset && data.company.industryPreset !== 'CUSTOM') {
+      return data.company.industryPreset;
+    }
     if (data.company?.businessType === 'RESTAURANT') return 'RESTAURANT_CAFE';
     const loadedPreset = loadAppConfig().industryPreset;
-    if (loadedPreset === 'JEWELLERY_SHOWROOM') return 'JEWELLERY_SHOWROOM';
-    if (loadedPreset === 'SCHOOL_COACHING') return 'SCHOOL_COACHING';
-    return 'GENERAL_RETAIL';
+    return loadedPreset && loadedPreset !== 'CUSTOM' ? loadedPreset : 'GENERAL_RETAIL';
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [showTallyModal, setShowTallyModal] = useState(false);
@@ -171,6 +179,7 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
     const effectivePan =
       validation.cleanGstin.length >= 12 ? validation.cleanGstin.slice(2, 12) : data.company?.pan || '';
 
+    const selectedOpt = getIndustryProfileOption(selectedIndustryPreset);
     const configuredCompany: CompanyDetails = {
       ...data.company,
       id: data.company?.id || `cmp_${Date.now()}`,
@@ -190,9 +199,11 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       financialYearStart: financialYearStart || '2026-04-01',
       booksBeginningFrom: financialYearStart || '2026-04-01',
       businessType,
+      industryPreset: selectedIndustryPreset,
       gstEnabled: !isUnregistered,
       gstRegistrationType: isUnregistered ? 'UNREGISTERED' : effectiveGstRegType,
       ewayBillEnabled: !isUnregistered,
+      batchGodownEnabled: selectedOpt?.defaultBatchGodown ?? false,
       currency: data.company?.currency || 'INR',
       country: data.company?.country || 'India',
       numberFormat: data.company?.numberFormat || 'INDIAN',
@@ -200,29 +211,16 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
     };
 
     const currentCfg = loadAppConfig();
-    if (businessType === 'RESTAURANT') {
-      const nextCfg = applyIndustryPreset(currentCfg, 'RESTAURANT_CAFE');
-      saveAppConfig({
-        ...nextCfg,
-        enableRestaurantKotPos: enableRestaurantKot,
-        enableHotelRoomBooking: enableHotelRooms,
-      });
-    } else if (selectedIndustryPreset === 'JEWELLERY_SHOWROOM') {
-      const nextCfg = applyIndustryPreset(currentCfg, 'JEWELLERY_SHOWROOM');
-      saveAppConfig({
-        ...nextCfg,
-        enableJewelleryFields: true,
-      });
-    } else if (selectedIndustryPreset === 'SCHOOL_COACHING') {
-      const nextCfg = applyIndustryPreset(currentCfg, 'SCHOOL_COACHING');
-      saveAppConfig(nextCfg);
-    } else if (enableHotelRooms || enableRestaurantKot) {
-      saveAppConfig({
-        ...currentCfg,
-        enableRestaurantKotPos: enableRestaurantKot,
-        enableHotelRoomBooking: enableHotelRooms,
-      });
-    }
+    const baseCfg = buildAppConfigForCompany(currentCfg, configuredCompany);
+    saveAppConfig({
+      ...baseCfg,
+      enableRestaurantKotPos:
+        selectedIndustryPreset === 'RESTAURANT_CAFE' || selectedIndustryPreset === 'HOTEL_RESORT'
+          ? enableRestaurantKot || true
+          : enableRestaurantKot,
+      enableHotelRoomBooking:
+        selectedIndustryPreset === 'HOTEL_RESORT' ? true : enableHotelRooms,
+    });
 
     onCompleteCreateCompany(configuredCompany);
   };
@@ -320,6 +318,48 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
               />
               <Building2 className="w-4 h-4 text-indigo-500 absolute left-3.5 top-3.5" />
             </div>
+          </div>
+
+          {/* 1b. Industry Type (All 12 Profiles) */}
+          <div>
+            <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+              {isHindi ? 'उद्योग का प्रकार (Industry Type) *' : 'Industry Type (Auto-Configures Modules & Defaults) *'}
+            </label>
+            <select
+              required
+              value={selectedIndustryPreset}
+              onChange={(e) => {
+                const nextPreset = e.target.value as IndustryPreset;
+                if (!allowAllIndustryPresets && nextPreset !== 'GENERAL_RETAIL') {
+                  setFormError(
+                    isHindi
+                      ? 'विशेष इंडस्ट्री प्रसेट के लिए Business Pro प्लान आवश्यक है।'
+                      : 'Specialized industry presets require Business Pro Edition.'
+                  );
+                  return;
+                }
+                setSelectedIndustryPreset(nextPreset);
+                const opt = getIndustryProfileOption(nextPreset);
+                if (opt) {
+                  setBusinessType(opt.defaultBusinessType);
+                  setEnableRestaurantKot(opt.id === 'RESTAURANT_CAFE' || opt.id === 'HOTEL_RESORT');
+                  setEnableHotelRooms(opt.id === 'HOTEL_RESORT');
+                }
+                setFormError(null);
+              }}
+              className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold outline-none cursor-pointer"
+            >
+              {INDUSTRY_PROFILE_OPTIONS.map((opt, idx) => (
+                <option
+                  key={opt.id}
+                  value={opt.id}
+                  disabled={!allowAllIndustryPresets && opt.id !== 'GENERAL_RETAIL'}
+                >
+                  {idx + 1}. {isHindi ? opt.labelHi : opt.labelEn}
+                  {!allowAllIndustryPresets && opt.id !== 'GENERAL_RETAIL' ? ' (PRO)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* 2. State & State Code (Crucial for CGST/SGST vs IGST) */}

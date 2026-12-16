@@ -1,8 +1,11 @@
+import type { CompanyDetails, IndustryPreset } from '../types';
 import {
   APP_VERSION,
   GITHUB_RELEASES_LATEST_PAGE_URL,
   WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
 } from './version';
+
+export type { IndustryPreset };
 export interface AppConfiguration {
   // General & Accounting
   negativeCashWarning: boolean;
@@ -123,20 +126,157 @@ export interface AppConfiguration {
   signupAlertWebhookUrl?: string;
 }
 
-export type IndustryPreset =
-  | 'MEDICAL_PHARMACY'
-  | 'GENERAL_RETAIL'
-  | 'ELECTRONICS_MOBILE'
-  | 'GARMENTS_FOOTWEAR'
-  | 'JEWELLERY_SHOWROOM'
-  | 'RESTAURANT_CAFE'
-  | 'HOTEL_RESORT'
-  | 'SCHOOL_COACHING'
-  | 'WHOLESALE_DISTRIBUTOR'
-  | 'MANUFACTURING_PRODUCTION'
-  | 'SERVICE_AGENCY'
-  | 'HOUSING_SOCIETY'
-  | 'CUSTOM';
+export interface IndustryProfileOption {
+  id: Exclude<IndustryPreset, 'CUSTOM'>;
+  labelEn: string;
+  labelHi: string;
+  summaryEn: string;
+  summaryHi: string;
+  defaultBusinessType: 'GENERAL' | 'RESTAURANT';
+  defaultUnit: string;
+  defaultBatchGodown: boolean;
+  defaultGstEnabled: boolean;
+}
+
+export const INDUSTRY_PROFILE_OPTIONS: IndustryProfileOption[] = [
+  {
+    id: 'WHOLESALE_DISTRIBUTOR',
+    labelEn: 'General Trading / Wholesale / Distribution',
+    labelHi: 'जनरल ट्रेडिंग / थोक / डिस्ट्रीब्यूशन',
+    summaryEn: 'Multi-godown, wholesale pricing, E-Way Bill & batch/expiry',
+    summaryHi: 'मल्टी-गोदाम, थोक दरें, ई-वे बिल व बैच ट्रैकिंग',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'PCS',
+    defaultBatchGodown: true,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'GENERAL_RETAIL',
+    labelEn: 'Kirana, General Retail & Supermarket',
+    labelHi: 'किराना, जनरल रिटेल एवं सुपरमार्केट',
+    summaryEn: 'Barcode POS, MRP/discounts & batch/expiry tracking',
+    summaryHi: 'बारकोड POS, MRP/छूट और बैच/एक्सपायरी ट्रैकिंग',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'PCS',
+    defaultBatchGodown: true,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'MEDICAL_PHARMACY',
+    labelEn: 'Medical / Pharmacy & Chemist',
+    labelHi: 'मेडिकल / फार्मेसी एवं केमिस्ट',
+    summaryEn: 'FEFO Batch/Expiry, Drug License & Doctor/Patient fields',
+    summaryHi: 'FEFO बैच/एक्सपायरी, ड्रग लाइसेंस व डॉक्टर/मरीज विवरण',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'BOX',
+    defaultBatchGodown: true,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'JEWELLERY_SHOWROOM',
+    labelEn: 'Jewellery & Gold/Silver Showroom',
+    labelHi: 'ज्वेलरी एवं सोना/चाँदी शोरूम',
+    summaryEn: 'HUID Hallmarking, Gross/Net Wt, Making Charges & GMS unit',
+    summaryHi: 'HUID हॉलमार्क, ग्रॉस/नेट वज़न, मेकिंग चार्ज व GMS यूनिट',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'GMS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'GARMENTS_FOOTWEAR',
+    labelEn: 'Garments, Textiles & Footwear',
+    labelHi: 'गारमेंट्स, टेक्सटाइल एवं फुटवियर',
+    summaryEn: 'Size/Color variants, Barcode tags & Retail POS',
+    summaryHi: 'साइज/रंग वेरिएंट, बारकोड टैग व रिटेल POS',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'PCS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'ELECTRONICS_MOBILE',
+    labelEn: 'Electronics, Mobile & Appliances',
+    labelHi: 'इलेक्ट्रॉनिक्स, मोबाइल एवं उपकरण',
+    summaryEn: 'IMEI / Serial Number warranty tracking & Barcode POS',
+    summaryHi: 'IMEI / सीरियल नंबर वारंटी ट्रैकिंग व बारकोड POS',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'PCS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'MANUFACTURING_PRODUCTION',
+    labelEn: 'Manufacturing & Production Unit',
+    labelHi: 'मैन्युफैक्चरिंग एवं प्रोडक्शन यूनिट',
+    summaryEn: 'BOM Recipes, Raw Material consumption & Finished Goods',
+    summaryHi: 'BOM रेसिपी, कच्चा माल खपत व तैयार माल उत्पादन',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'PCS',
+    defaultBatchGodown: true,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'RESTAURANT_CAFE',
+    labelEn: 'Restaurant, Cafe & Bakery (F&B / Table POS)',
+    labelHi: 'रेस्तरां, कैफे एवं बेकरी (F&B / टेबल POS)',
+    summaryEn: 'Table POS, KOT kitchen tickets & FSSAI menu billing',
+    summaryHi: 'टेबल POS, KOT किचन टिकट व FSSAI मेन्यू बिलिंग',
+    defaultBusinessType: 'RESTAURANT',
+    defaultUnit: 'NOS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'HOTEL_RESORT',
+    labelEn: 'Hotel, Resort & Lodge',
+    labelHi: 'होटल, रिसॉर्ट एवं लॉज',
+    summaryEn: 'Room Booking, Front Desk & Restaurant KOT POS',
+    summaryHi: 'रूम बुकिंग, फ्रंट डेस्क एवं रेस्तरां KOT POS',
+    defaultBusinessType: 'RESTAURANT',
+    defaultUnit: 'NOS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'SCHOOL_COACHING',
+    labelEn: 'School, College & Coaching Institute',
+    labelHi: 'स्कूल, कॉलेज एवं कोचिंग संस्थान',
+    summaryEn: 'Recurring Fee bills, WhatsApp receipts & Student ledgers',
+    summaryHi: 'फीस बिल, व्हाट्सऐप रसीद और छात्र बहीखाता',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'NOS',
+    defaultBatchGodown: false,
+    defaultGstEnabled: false,
+  },
+  {
+    id: 'SERVICE_AGENCY',
+    labelEn: 'Service Agency, CA, Consultant & Freelancer',
+    labelHi: 'सर्विस एजेंसी, CA, कंसल्टेंट एवं फ्रीलांसर',
+    summaryEn: 'Accounts-only SAC billing, TDS automation & Recurring bills',
+    summaryHi: 'बिना स्टॉक SAC सेवा बिलिंग, TDS व आवर्ती चालान',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'SERVICE',
+    defaultBatchGodown: false,
+    defaultGstEnabled: true,
+  },
+  {
+    id: 'HOUSING_SOCIETY',
+    labelEn: 'Housing Society & Apartment (RWA)',
+    labelHi: 'हाउसिंग सोसाइटी एवं अपार्टमेंट (RWA)',
+    summaryEn: 'Society Maintenance, Wings/Flats, Parking & RWA GST toggle',
+    summaryHi: 'सोसाइटी मेंटेनेंस, विंग/फ्लैट, पार्किंग व RWA GST टॉगल',
+    defaultBusinessType: 'GENERAL',
+    defaultUnit: 'SERVICE',
+    defaultBatchGodown: false,
+    defaultGstEnabled: false,
+  },
+];
+
+export function getIndustryProfileOption(preset?: IndustryPreset | string | null): IndustryProfileOption | undefined {
+  if (!preset || preset === 'CUSTOM') return undefined;
+  return INDUSTRY_PROFILE_OPTIONS.find((opt) => opt.id === preset);
+}
 
 export const DEFAULT_WINDOWS_INSTALLER_URL = WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
 
@@ -268,6 +408,8 @@ export function applyIndustryPreset(
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -290,11 +432,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
         enableManufacturing: false,
+        defaultUnit: 'BOX',
       };
     case 'GENERAL_RETAIL':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -317,11 +462,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
         enableManufacturing: false,
+        defaultUnit: 'PCS',
       };
     case 'ELECTRONICS_MOBILE':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: true,
         enableSizeColorVariants: false,
@@ -344,11 +492,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'PCS',
       };
     case 'GARMENTS_FOOTWEAR':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: true,
@@ -371,11 +522,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'PCS',
       };
     case 'JEWELLERY_SHOWROOM':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -404,6 +558,8 @@ export function applyIndustryPreset(
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: false,
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -413,7 +569,7 @@ export function applyIndustryPreset(
         enableBarcodePrinting: false,
         enableRetailBarcodePos: false,
         enableRestaurantKotPos: true,
-        enableHotelRoomBooking: Boolean(current.enableHotelRoomBooking),
+        enableHotelRoomBooking: false,
         enableDoctorPatientFields: false,
         enableTransporterVehicleDetails: false,
         enableGstCompliance: true,
@@ -426,11 +582,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
         enableManufacturing: false,
+        defaultUnit: 'NOS',
       };
     case 'HOTEL_RESORT':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -453,11 +612,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'NOS',
       };
     case 'SCHOOL_COACHING':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -481,11 +643,14 @@ export function applyIndustryPreset(
         enableWhatsAppInvoice: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'NOS',
       };
     case 'WHOLESALE_DISTRIBUTOR':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: true,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -508,11 +673,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: true,
         enableManufacturing: false,
+        defaultUnit: 'PCS',
       };
     case 'MANUFACTURING_PRODUCTION':
       return {
         ...base,
         accountingWithoutInventory: false,
+        enableHousingSociety: false,
+        enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -535,11 +703,14 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: true,
+        defaultUnit: 'PCS',
       };
     case 'SERVICE_AGENCY':
       return {
         ...base,
         accountingWithoutInventory: true,
+        enableHousingSociety: false,
+        enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
@@ -562,6 +733,7 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'SERVICE',
       };
     case 'HOUSING_SOCIETY':
       return {
@@ -597,12 +769,55 @@ export function applyIndustryPreset(
         enableAiComplianceCopilotModule: true,
         maintainBatches: false,
         enableManufacturing: false,
+        defaultUnit: 'SERVICE',
       };
     case 'CUSTOM':
     default:
       return base;
   }
-};
+}
+
+export function buildAppConfigForCompany(
+  current: AppConfiguration,
+  company: Partial<
+    Pick<
+      CompanyDetails,
+      | 'industryPreset'
+      | 'businessType'
+      | 'gstEnabled'
+      | 'ewayBillEnabled'
+      | 'tdsTcsEnabled'
+      | 'batchGodownEnabled'
+      | 'negativeStockMode'
+    >
+  >
+): AppConfiguration {
+  const targetPreset: IndustryPreset =
+    company.industryPreset ||
+    (company.businessType === 'RESTAURANT' ? 'RESTAURANT_CAFE' : 'GENERAL_RETAIL');
+  const presetCfg = applyIndustryPreset(current, targetPreset);
+  const gstActive = company.gstEnabled !== false;
+  const ewayActive = gstActive && (typeof company.ewayBillEnabled === 'boolean' ? company.ewayBillEnabled : presetCfg.enableEwayBillEinvoice);
+  const tdsActive = typeof company.tdsTcsEnabled === 'boolean' ? company.tdsTcsEnabled : presetCfg.enableTdsTcsAutomation;
+  const forceBatchGodown = company.batchGodownEnabled === true;
+
+  return {
+    ...presetCfg,
+    enableGstCompliance: gstActive,
+    enableEwayBillEinvoice: ewayActive,
+    enableTds: tdsActive,
+    enableTdsTcsAutomation: tdsActive,
+    maintainBatches: forceBatchGodown ? true : presetCfg.maintainBatches,
+    enableBatchExpiry: forceBatchGodown ? true : presetCfg.enableBatchExpiry,
+    enableMultiGodown: forceBatchGodown ? true : presetCfg.enableMultiGodown,
+    ...(company.negativeStockMode
+      ? {
+          negativeStockMode: company.negativeStockMode,
+          negativeStockWarning: company.negativeStockMode !== 'ALLOW',
+        }
+      : {}),
+  };
+}
 
 const CONFIG_STORAGE_KEY = 'sna_app_configuration_v1';
 

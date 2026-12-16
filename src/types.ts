@@ -1,6 +1,20 @@
 export type Currency = 'INR' | 'USD' | 'EUR' | 'GBP' | 'AED';
 export type NumberFormatMode = 'INDIAN' | 'INTERNATIONAL';
 export type CompanyGstRegistrationType = 'REGULAR' | 'COMPOSITION' | 'UNREGISTERED' | 'SEZ_EXPORT';
+export type IndustryPreset =
+  | 'MEDICAL_PHARMACY'
+  | 'GENERAL_RETAIL'
+  | 'ELECTRONICS_MOBILE'
+  | 'GARMENTS_FOOTWEAR'
+  | 'JEWELLERY_SHOWROOM'
+  | 'RESTAURANT_CAFE'
+  | 'HOTEL_RESORT'
+  | 'SCHOOL_COACHING'
+  | 'WHOLESALE_DISTRIBUTOR'
+  | 'MANUFACTURING_PRODUCTION'
+  | 'SERVICE_AGENCY'
+  | 'HOUSING_SOCIETY'
+  | 'CUSTOM';
 
 export type AccountCategory = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
 
@@ -808,6 +822,7 @@ export interface CompanyDetails {
   country?: string; // e.g., 'India', 'UAE', 'United States', 'United Kingdom'
   numberFormat?: NumberFormatMode; // 'INDIAN' (Lakhs/Crores) vs 'INTERNATIONAL' (Millions)
   businessType?: BusinessType; // 'GENERAL' (Trading/Services) vs 'RESTAURANT' (Hotel & Restaurant POS/KOT)
+  industryPreset?: IndustryPreset; // Selected Industry Profile for auto-configuring modules, units & F12 settings
   isConfigured?: boolean; // Set true once company onboarding / setup or Tally XML import is completed
   gstEnabled?: boolean; // Enable/Disable GST across billing, POS, print
   gstRegistrationType?: CompanyGstRegistrationType; // REGULAR | COMPOSITION | UNREGISTERED | SEZ_EXPORT

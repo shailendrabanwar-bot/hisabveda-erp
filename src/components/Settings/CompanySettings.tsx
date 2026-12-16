@@ -59,7 +59,14 @@ import {
 } from '../../types';
 import { exportBackupJSON, formatCurrency, PreImportSnapshot } from '../../utils/storage';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
-import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
+import {
+  AppConfiguration,
+  INDUSTRY_PROFILE_OPTIONS,
+  IndustryPreset,
+  getIndustryProfileOption,
+  loadAppConfig,
+  saveAppConfig,
+} from '../../utils/appConfig';
 import type { AppTheme } from '../Header';
 import {
   COUNTRY_PRESETS,
@@ -201,6 +208,9 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   const [confirmDeleteCompanyId, setConfirmDeleteCompanyId] = useState<string | null>(null);
   const [showQuickCreateCompany, setShowQuickCreateCompany] = useState(false);
   const [newCmpName, setNewCmpName] = useState('');
+  const [newCmpIndustryPreset, setNewCmpIndustryPreset] = useState<IndustryPreset | ''>('');
+  const [newCmpBusinessType, setNewCmpBusinessType] = useState<'GENERAL' | 'RESTAURANT'>('GENERAL');
+  const [newCmpBatchGodown, setNewCmpBatchGodown] = useState(false);
   const [newCmpCountry, setNewCmpCountry] = useState('India');
   const [newCmpCurrency, setNewCmpCurrency] = useState<Currency>('INR');
   const [newCmpNumberFormat, setNewCmpNumberFormat] = useState<NumberFormatMode>('INDIAN');
@@ -747,6 +757,40 @@ FOLDER CONTENTS:
                       className="hv-input border rounded-xl px-3 py-2 text-xs font-semibold"
                     />
                     <select
+                      required
+                      value={newCmpIndustryPreset}
+                      onChange={(e) => {
+                        const preset = e.target.value as IndustryPreset | '';
+                        setNewCmpIndustryPreset(preset);
+                        setQuickCreateError(null);
+                        const opt = getIndustryProfileOption(preset);
+                        if (opt) {
+                          setNewCmpBusinessType(opt.defaultBusinessType);
+                          setNewCmpBatchGodown(opt.defaultBatchGodown);
+                          if (newCmpCountry.toLowerCase() === 'india') {
+                            if (!opt.defaultGstEnabled) {
+                              setNewCmpGstEnabled(false);
+                              setNewCmpRegType('UNREGISTERED');
+                              setNewCmpGstin('');
+                            } else {
+                              setNewCmpGstEnabled(true);
+                              setNewCmpRegType((prev) => (prev === 'UNREGISTERED' ? 'REGULAR' : prev));
+                            }
+                          }
+                        }
+                      }}
+                      className={`hv-input border rounded-xl px-3 py-2 text-xs font-bold ${
+                        !newCmpIndustryPreset ? 'border-amber-500/60' : ''
+                      }`}
+                    >
+                      <option value="">{isHindi ? '-- Industry Type चुनें * --' : '-- Select Industry Type * --'}</option>
+                      {INDUSTRY_PROFILE_OPTIONS.map((opt, idx) => (
+                        <option key={opt.id} value={opt.id}>
+                          {idx + 1}. {isHindi ? opt.labelHi : opt.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                    <select
                       value={newCmpCountry}
                       onChange={(e) => {
                         const c = e.target.value;
@@ -938,6 +982,14 @@ FOLDER CONTENTS:
                       type="button"
                       onClick={() => {
                         setQuickCreateError(null);
+                        if (!newCmpIndustryPreset) {
+                          setQuickCreateError(
+                            isHindi
+                              ? 'मॉड्यूल और डिफ़ॉल्ट सेटिंग्स ऑटो-सेट करने के लिए कृपया Industry Type * चुनें।'
+                              : 'Please select an Industry Type * to auto-configure modules, units, and F12 settings.'
+                          );
+                          return;
+                        }
                         const isInd = newCmpCountry.toLowerCase() === 'india';
                         const stName = isInd
                           ? newCmpStateCode
@@ -951,13 +1003,15 @@ FOLDER CONTENTS:
                           country: newCmpCountry,
                           currency: newCmpCurrency,
                           numberFormat: newCmpNumberFormat,
+                          businessType: newCmpBusinessType,
+                          industryPreset: newCmpIndustryPreset,
                           gstEnabled: newCmpGstEnabled,
                           gstRegistrationType: newCmpGstEnabled ? newCmpRegType : 'UNREGISTERED',
                           compositionTaxRate: 1,
                           cessEnabled: false,
                           ewayBillEnabled: isInd && newCmpGstEnabled,
                           tdsTcsEnabled: isInd,
-                          batchGodownEnabled: false,
+                          batchGodownEnabled: newCmpBatchGodown,
                           gstin: newCmpGstEnabled ? newCmpGstin.trim().toUpperCase() : '',
                           pan:
                             newCmpGstEnabled && newCmpGstin.trim().length >= 12
@@ -995,6 +1049,9 @@ FOLDER CONTENTS:
                           stateCode: validation.normalizedStateCode,
                         });
                         setNewCmpName('');
+                        setNewCmpIndustryPreset('');
+                        setNewCmpBusinessType('GENERAL');
+                        setNewCmpBatchGodown(false);
                         setNewCmpGstin('');
                         setNewCmpStateCode('23');
                         setNewCmpStateText('');

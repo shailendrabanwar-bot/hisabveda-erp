@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { searchHsnDirectory } from '../data/hsnDirectory';
 import {
   DEFAULT_APP_CONFIG,
+  INDUSTRY_PROFILE_OPTIONS,
   applyIndustryPreset,
+  buildAppConfigForCompany,
   generateNextItemCode,
   isNavTabEnabled,
 } from './appConfig';
@@ -269,3 +271,66 @@ test('applyProductionBatchToAppData atomically converts raw materials to finishe
   assert.strictEqual(next.vouchers, initialVouchers);
   assert.strictEqual(next.accounts, initialAccounts);
 });
+
+test('INDUSTRY_PROFILE_OPTIONS includes all 12 profiles and buildAppConfigForCompany auto-configures modules and default units cleanly', () => {
+  assert.equal(INDUSTRY_PROFILE_OPTIONS.length, 12);
+  const ids = INDUSTRY_PROFILE_OPTIONS.map((o) => o.id);
+  assert.deepEqual(ids, [
+    'WHOLESALE_DISTRIBUTOR',
+    'GENERAL_RETAIL',
+    'MEDICAL_PHARMACY',
+    'JEWELLERY_SHOWROOM',
+    'GARMENTS_FOOTWEAR',
+    'ELECTRONICS_MOBILE',
+    'MANUFACTURING_PRODUCTION',
+    'RESTAURANT_CAFE',
+    'HOTEL_RESORT',
+    'SCHOOL_COACHING',
+    'SERVICE_AGENCY',
+    'HOUSING_SOCIETY',
+  ]);
+
+  const medicalCfg = buildAppConfigForCompany(DEFAULT_APP_CONFIG, {
+    industryPreset: 'MEDICAL_PHARMACY',
+    businessType: 'GENERAL',
+    gstEnabled: true,
+    batchGodownEnabled: true,
+  });
+  assert.equal(medicalCfg.enableBatchExpiry, true);
+  assert.equal(medicalCfg.maintainBatches, true);
+  assert.equal(medicalCfg.enableDoctorPatientFields, true);
+  assert.equal(medicalCfg.enableHousingSociety, false);
+  assert.equal(medicalCfg.defaultUnit, 'BOX');
+
+  const jewelleryCfg = buildAppConfigForCompany(medicalCfg, {
+    industryPreset: 'JEWELLERY_SHOWROOM',
+    businessType: 'GENERAL',
+    gstEnabled: true,
+    batchGodownEnabled: false,
+  });
+  assert.equal(jewelleryCfg.enableJewelleryFields, true);
+  assert.equal(jewelleryCfg.enableBatchExpiry, false);
+  assert.equal(jewelleryCfg.defaultUnit, 'GMS');
+
+  const restaurantCfg = buildAppConfigForCompany(jewelleryCfg, {
+    industryPreset: 'RESTAURANT_CAFE',
+    businessType: 'RESTAURANT',
+    gstEnabled: true,
+  });
+  assert.equal(restaurantCfg.enableRestaurantKotPos, true);
+  assert.equal(restaurantCfg.enableHotelRoomBooking, false);
+  assert.equal(restaurantCfg.enableJewelleryFields, false);
+  assert.equal(isNavTabEnabled('restaurant-pos', restaurantCfg), true);
+
+  const societyCfg = buildAppConfigForCompany(restaurantCfg, {
+    industryPreset: 'HOUSING_SOCIETY',
+    businessType: 'GENERAL',
+    gstEnabled: false,
+  });
+  assert.equal(societyCfg.enableHousingSociety, true);
+  assert.equal(societyCfg.accountingWithoutInventory, true);
+  assert.equal(societyCfg.enableGstCompliance, false);
+  assert.equal(isNavTabEnabled('society', societyCfg), true);
+  assert.equal(isNavTabEnabled('pos', societyCfg), false);
+});
+

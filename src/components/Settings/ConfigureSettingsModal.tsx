@@ -40,6 +40,7 @@ import {
   AppConfiguration,
   DEFAULT_APP_CONFIG,
   ErpFeaturePreset,
+  INDUSTRY_PROFILE_OPTIONS,
   IndustryPreset,
   applyErpFeaturePreset,
   applyIndustryPreset,
@@ -381,16 +382,11 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
                   {[
-                    { id: 'MEDICAL_PHARMACY', labelEn: 'Medical / Pharmacy', labelHi: 'मेडिकल / फार्मेसी स्टोर' },
-                    { id: 'GENERAL_RETAIL', labelEn: 'General Retail / Kirana', labelHi: 'किराना / सुपरमार्केट' },
-                    { id: 'ELECTRONICS_MOBILE', labelEn: 'Electronics & Mobile', labelHi: 'इलेक्ट्रॉनिक्स व मोबाइल' },
-                    { id: 'GARMENTS_FOOTWEAR', labelEn: 'Garments & Footwear', labelHi: 'गारमेंट्स व फुटवियर' },
-                    { id: 'JEWELLERY_SHOWROOM', labelEn: 'Jewellery & Gold/Silver', labelHi: 'ज्वेलरी व सोना/चाँदी' },
-                    { id: 'RESTAURANT_CAFE', labelEn: 'Restaurant / Hotel / Cafe', labelHi: 'रेस्तरां / होटल / कैफे' },
-                    { id: 'SCHOOL_COACHING', labelEn: 'School, College & Coaching', labelHi: 'स्कूल, कॉलेज व कोचिंग' },
-                    { id: 'WHOLESALE_DISTRIBUTOR', labelEn: 'Wholesale Distributor', labelHi: 'थोक विक्रेता / डिस्ट्रीब्यूटर' },
-                    { id: 'MANUFACTURING_PRODUCTION', labelEn: 'Manufacturing & Production Unit', labelHi: 'मैन्युफैक्चरिंग व प्रोडक्शन यूनिट' },
-                    { id: 'SERVICE_AGENCY', labelEn: 'Service Agency / CA', labelHi: 'सर्विस एजेंसी / CA' },
+                    ...INDUSTRY_PROFILE_OPTIONS.map((opt) => ({
+                      id: opt.id,
+                      labelEn: opt.labelEn,
+                      labelHi: opt.labelHi,
+                    })),
                     { id: 'CUSTOM', labelEn: 'Custom (Manual)', labelHi: 'कस्टम (मैनुअल नियंत्रण)' },
                   ].map((p) => {
                     const isSelected = (config.industryPreset || 'GENERAL_RETAIL') === p.id;
@@ -1075,10 +1071,16 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     className="hv-input font-bold border border-[var(--border-subtle)] rounded-lg p-2 text-xs"
                   >
                     <option value="PCS">PCS (नग / पीस)</option>
-                    <option value="KGS">KGS (किलोग्राम)</option>
-                    <option value="BOX">BOX (पेटी / बॉक्स)</option>
-                    <option value="MTR">MTR (मीटर)</option>
                     <option value="NOS">NOS (संख्या)</option>
+                    <option value="BOX">BOX (पेटी / बॉक्स)</option>
+                    <option value="PKT">PKT (पैकेट)</option>
+                    <option value="GMS">GMS (ग्राम / सोना-चाँदी)</option>
+                    <option value="KGS">KGS (किलोग्राम)</option>
+                    <option value="MTR">MTR (मीटर)</option>
+                    <option value="LTR">LTR (लीटर)</option>
+                    <option value="SET">SET (सेट)</option>
+                    <option value="PAIR">PAIR (जोड़ी)</option>
+                    <option value="SERVICE">SERVICE (सेवा / RWA)</option>
                   </select>
                 </div>
 

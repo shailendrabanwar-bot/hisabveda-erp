@@ -64,7 +64,8 @@ import {
   normalizeVoucherWithRoundOff,
   validateVoucherAccountingRules
 } from './utils/accounting';
-import { AppConfiguration, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
+import { AppConfiguration, buildAppConfigForCompany, getIndustryProfileOption, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
+import { ensureSocietyAccounts, normalizeSocietySettings } from './utils/societyManagement';
 import { resolveCompanyTaxProfile, getSafeCompanyDisplayName } from './utils/companyProfile';
 import { initialSampleData } from './data/sampleData';
 import {
@@ -3069,10 +3070,22 @@ export default function App() {
         itemBatches: data.itemBatches || [],
         serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
+        stockAdjustments: data.stockAdjustments || [],
+        bomRecipes: data.bomRecipes || [],
+        productionBatches: data.productionBatches || [],
+        societySettings: data.societySettings,
+        societyWings: data.societyWings || [],
+        societyUnits: data.societyUnits || [],
+        societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+        societyBills: data.societyBills || [],
+        societyReceipts: data.societyReceipts || [],
       }
     };
 
-    const freshBlankAccounts = createDefaultChartOfAccounts();
+    const freshBlankAccounts =
+      cmp.industryPreset === 'HOUSING_SOCIETY'
+        ? ensureSocietyAccounts(createDefaultChartOfAccounts())
+        : createDefaultChartOfAccounts();
     const targetStore = updatedStores[cmp.id || 'cmp_1'];
     const existingCompanies = data.companiesList || [{ ...data.company }];
     const updatedCompanies = existingCompanies.map(c => (c.id === cmp.id || c.name === cmp.name) ? cmp : c);
@@ -3096,6 +3109,15 @@ export default function App() {
       itemBatches: targetStore.itemBatches || [],
       serialNumbers: targetStore.serialNumbers || [],
       stockTransfers: targetStore.stockTransfers || [],
+      stockAdjustments: targetStore.stockAdjustments || [],
+      bomRecipes: targetStore.bomRecipes || [],
+      productionBatches: targetStore.productionBatches || [],
+      societySettings: targetStore.societySettings,
+      societyWings: targetStore.societyWings || [],
+      societyUnits: targetStore.societyUnits || [],
+      societyMaintenanceHeads: targetStore.societyMaintenanceHeads || [],
+      societyBills: targetStore.societyBills || [],
+      societyReceipts: targetStore.societyReceipts || [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
     } : {
@@ -3117,22 +3139,42 @@ export default function App() {
       itemBatches: [],
       serialNumbers: [],
       stockTransfers: [],
+      stockAdjustments: [],
+      bomRecipes: [],
+      productionBatches: [],
+      societySettings:
+        cmp.industryPreset === 'HOUSING_SOCIETY'
+          ? normalizeSocietySettings({
+              societyName: cmp.name,
+              gstApplicable: Boolean(cmp.gstEnabled),
+            })
+          : undefined,
+      societyWings: [],
+      societyUnits: [],
+      societyMaintenanceHeads: [],
+      societyBills: [],
+      societyReceipts: [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
     };
 
     const nextMode = cmp.negativeStockMode;
-    if (nextMode) {
-      setAppConfig((prevCfg) => {
-        const nextCfg: AppConfiguration = {
+    setAppConfig((prevCfg) => {
+      let nextCfg: AppConfiguration = prevCfg;
+      if (cmp.industryPreset && cmp.industryPreset !== prevCfg.industryPreset) {
+        nextCfg = buildAppConfigForCompany(prevCfg, cmp);
+      } else if (nextMode) {
+        nextCfg = {
           ...prevCfg,
           negativeStockMode: nextMode,
           negativeStockWarning: nextMode !== 'ALLOW',
         };
+      }
+      if (nextCfg !== prevCfg) {
         saveAppConfig(nextCfg);
-        return nextCfg;
-      });
-    }
+      }
+      return nextCfg;
+    });
 
     const updated = logAuditAction(
       nextData,
@@ -3179,6 +3221,15 @@ export default function App() {
         itemBatches: data.itemBatches || [],
         serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
+        stockAdjustments: data.stockAdjustments || [],
+        bomRecipes: data.bomRecipes || [],
+        productionBatches: data.productionBatches || [],
+        societySettings: data.societySettings,
+        societyWings: data.societyWings || [],
+        societyUnits: data.societyUnits || [],
+        societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+        societyBills: data.societyBills || [],
+        societyReceipts: data.societyReceipts || [],
       }
     };
 
@@ -3212,8 +3263,16 @@ export default function App() {
     const list = data.companiesList || [data.company];
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
 
-    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company
-    const freshAccounts = createDefaultChartOfAccounts();
+    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company (no dummy demo records)
+    const isSocietyIndustry = companyWithId.industryPreset === 'HOUSING_SOCIETY';
+    const baseAccounts = createDefaultChartOfAccounts();
+    const freshAccounts = isSocietyIndustry ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
+    const cleanSocietySettings = isSocietyIndustry
+      ? normalizeSocietySettings({
+          societyName: companyWithId.name,
+          gstApplicable: Boolean(companyWithId.gstEnabled),
+        })
+      : undefined;
 
     const blankCompanyData: AppData = {
       ...data,
@@ -3234,6 +3293,15 @@ export default function App() {
       itemBatches: [],
       serialNumbers: [],
       stockTransfers: [],
+      stockAdjustments: [],
+      bomRecipes: [],
+      productionBatches: [],
+      societySettings: cleanSocietySettings,
+      societyWings: [],
+      societyUnits: [],
+      societyMaintenanceHeads: [],
+      societyBills: [],
+      societyReceipts: [],
       companiesList: updatedList,
       companiesStores: {
         ...updatedStores,
@@ -3254,35 +3322,39 @@ export default function App() {
           itemBatches: [],
           serialNumbers: [],
           stockTransfers: [],
+          stockAdjustments: [],
+          bomRecipes: [],
+          productionBatches: [],
+          societySettings: cleanSocietySettings,
+          societyWings: [],
+          societyUnits: [],
+          societyMaintenanceHeads: [],
+          societyBills: [],
+          societyReceipts: [],
         }
       }
     };
 
     const nextProfile = resolveCompanyTaxProfile(companyWithId);
     setActiveNumberFormat(nextProfile.numberFormat);
-    setAppConfig((prevCfg) => {
-      const nextCfg: AppConfiguration = {
-        ...prevCfg,
-        enableTds: nextProfile.tdsTcsEnabled,
-        maintainBatches: nextProfile.batchGodownEnabled,
-        ...(companyWithId.negativeStockMode
-          ? {
-              negativeStockMode: companyWithId.negativeStockMode,
-              negativeStockWarning: companyWithId.negativeStockMode !== 'ALLOW',
-            }
-          : {}),
-      };
-      saveAppConfig(nextCfg);
-      return nextCfg;
-    });
+    const syncedCompanyCfg = buildAppConfigForCompany(loadAppConfig(), companyWithId);
+    saveAppConfig(syncedCompanyCfg);
+    setAppConfig(syncedCompanyCfg);
 
+    const indOpt = getIndustryProfileOption(companyWithId.industryPreset);
     const updated = logAuditAction(
       blankCompanyData,
       'New Company Created',
-      `Created fresh blank dataset for ${companyWithId.name} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
+      `Created fresh blank dataset for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
     saveAppData(updated);
+    setToastMessage(
+      isHindi
+        ? `✅ "${companyWithId.name}" तैयार हो गई है${indOpt ? ` — ${indOpt.labelHi} मॉड्यूल ऑटो-सेट हो गए हैं!` : '!'}`
+        : `✅ Created "${companyWithId.name}"${indOpt ? ` — ${indOpt.labelEn} modules & defaults auto-configured!` : '!'}`
+    );
+    setTimeout(() => setToastMessage(null), 4500);
   };
 
   const handleDeleteCompany = (companyId: string) => {
@@ -5089,18 +5161,20 @@ export default function App() {
     if (!requirePermission(rbac.canEditCompanySettings, 'कंपनी प्रोफ़ाइल बदलना', 'edit company settings')) return;
     const nextProfile = resolveCompanyTaxProfile(comp);
     setActiveNumberFormat(nextProfile.numberFormat);
-    setAppConfig((prevCfg) => {
-      const nextNegMode = comp.negativeStockMode || prevCfg.negativeStockMode;
-      const nextCfg: AppConfiguration = {
-        ...prevCfg,
-        enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : prevCfg.enableTds,
-        maintainBatches: typeof comp.batchGodownEnabled === 'boolean' ? comp.batchGodownEnabled : prevCfg.maintainBatches,
-        negativeStockMode: nextNegMode,
-        negativeStockWarning: nextNegMode !== 'ALLOW',
-      };
-      saveAppConfig(nextCfg);
-      return nextCfg;
-    });
+    const latestCfg = loadAppConfig();
+    const nextNegMode = comp.negativeStockMode || latestCfg.negativeStockMode;
+    const nextCfg: AppConfiguration = {
+      ...latestCfg,
+      enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : latestCfg.enableTds,
+      enableTdsTcsAutomation:
+        typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : latestCfg.enableTdsTcsAutomation,
+      enableGstCompliance: comp.gstEnabled !== false,
+      maintainBatches: typeof comp.batchGodownEnabled === 'boolean' ? comp.batchGodownEnabled : latestCfg.maintainBatches,
+      negativeStockMode: nextNegMode,
+      negativeStockWarning: nextNegMode !== 'ALLOW',
+    };
+    saveAppConfig(nextCfg);
+    setAppConfig(nextCfg);
     const baseComp: CompanyDetails =
       comp.name && comp.name.trim() && comp.name.trim() !== 'My Business'
         ? { ...comp, isConfigured: true }
@@ -5134,8 +5208,23 @@ export default function App() {
     }
     const existingCompanies = data.companiesList || [{ ...data.company }];
     const updatedCompanies = existingCompanies.map(c => (c.id === configuredComp.id || c.name === configuredComp.name) ? configuredComp : c);
+    const isSocietyIndustry = configuredComp.industryPreset === 'HOUSING_SOCIETY';
+    const nextAccounts = isSocietyIndustry ? ensureSocietyAccounts(data.accounts || []) : data.accounts;
+    const nextSocietySettings = isSocietyIndustry
+      ? normalizeSocietySettings({
+          ...(data.societySettings || {}),
+          societyName: configuredComp.name,
+          gstApplicable: Boolean(configuredComp.gstEnabled),
+        })
+      : data.societySettings;
     const updatedData = logAuditAction(
-      { ...data, company: configuredComp, companiesList: updatedCompanies },
+      {
+        ...data,
+        company: configuredComp,
+        accounts: nextAccounts,
+        societySettings: nextSocietySettings,
+        companiesList: updatedCompanies,
+      },
       'Company Profile Updated',
       `Updated settings for ${configuredComp.name}`
     );
