@@ -28,6 +28,8 @@ export const SOCIETY_ACCOUNT_IDS = {
   LATE_FEE_INCOME: 'acc_society_other_income',
   SINKING_FUND: 'acc_society_sinking_fund',
   REPAIR_FUND: 'acc_society_repair_fund',
+  CULTURAL_FUND: 'acc_society_cultural_fund',
+  OTHER_CHARGES: 'acc_society_other_charges',
 } as const;
 
 export const DEFAULT_SOCIETY_SETTINGS: SocietySettings = {
@@ -126,6 +128,28 @@ export function ensureSocietyAccounts(existingAccounts: Account[] = []): Account
       category: 'EQUITY',
       subCategory: 'Reserve & Surplus',
       mainGroup: 'Reserves & Surplus',
+      openingBalance: 0,
+      balanceType: 'CR',
+      isSystem: true,
+    },
+    {
+      id: SOCIETY_ACCOUNT_IDS.CULTURAL_FUND,
+      code: '4140',
+      name: 'Society Cultural & Festival Fund',
+      category: 'REVENUE',
+      subCategory: 'Indirect Revenue',
+      mainGroup: 'Indirect Incomes',
+      openingBalance: 0,
+      balanceType: 'CR',
+      isSystem: true,
+    },
+    {
+      id: SOCIETY_ACCOUNT_IDS.OTHER_CHARGES,
+      code: '4145',
+      name: 'Society Other Charges & Recoveries',
+      category: 'REVENUE',
+      subCategory: 'Indirect Revenue',
+      mainGroup: 'Indirect Incomes',
       openingBalance: 0,
       balanceType: 'CR',
       isSystem: true,
@@ -990,6 +1014,8 @@ export function buildSocietyDefaulterAgeingReport(
 
     let currentPendingBills = 0;
     let accruedLateFee = 0;
+    let culturalFundDue = 0;
+    let otherChargesDue = 0;
     let bucket0to30 = 0;
     let bucket31to60 = 0;
     let bucket61to90 = 0;
@@ -1004,6 +1030,14 @@ export function buildSocietyDefaulterAgeingReport(
       currentPendingBills = round2(currentPendingBills + pending);
       const lf = calculateLateFeeForBill(bill, settings, asOfDate);
       accruedLateFee = round2(accruedLateFee + lf.lateFeeAmount);
+
+      for (const line of bill.lines || []) {
+        if (line.linkedAccountId === SOCIETY_ACCOUNT_IDS.CULTURAL_FUND || /cultural|ganesh|navratri|festival/i.test(line.headName)) {
+          culturalFundDue = round2(culturalFundDue + pending);
+        } else if (line.linkedAccountId === SOCIETY_ACCOUNT_IDS.OTHER_CHARGES || /other/i.test(line.headName)) {
+          otherChargesDue = round2(otherChargesDue + pending);
+        }
+      }
 
       const ageDays = Math.max(0, calculateDaysBetweenDates(bill.dueDate || bill.billDate, asOfDate));
       if (ageDays > maxOverdueDays) maxOverdueDays = ageDays;
@@ -1025,6 +1059,14 @@ export function buildSocietyDefaulterAgeingReport(
     const totalDue = round2(openingArrears + currentPendingBills + accruedLateFee);
     if (totalDue <= 0.01) continue;
 
+    const vehicles = Array.isArray(unit.vehicles) ? unit.vehicles : [];
+    const twoWheelers = vehicles.filter((v) => v.vehicleType === 'TWO_WHEELER').length;
+    const fourWheelers = vehicles.filter((v) => v.vehicleType === 'FOUR_WHEELER').length;
+    const vehicleSummary =
+      vehicles.length > 0
+        ? `${vehicles.length} Total (${twoWheelers} 2W, ${fourWheelers} 4W) — ${vehicles.map((v) => v.vehicleNumber).filter(Boolean).join(', ')}`
+        : unit.vehicleNumbers || 'No Vehicles Registered';
+
     rows.push({
       unitId: unit.id,
       wingName: unit.wingName,
@@ -1032,9 +1074,13 @@ export function buildSocietyDefaulterAgeingReport(
       memberName: unit.memberName,
       mobile: unit.mobile || '',
       ownershipType: unit.ownershipType,
+      vehicles,
+      vehicleSummary,
       openingArrears,
       currentPendingBills,
       accruedLateFee,
+      culturalFundDue,
+      otherChargesDue,
       totalDue,
       bucket0to30,
       bucket31to60,

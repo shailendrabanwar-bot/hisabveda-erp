@@ -162,6 +162,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
     email: '',
     parkingSlots: 1,
     vehicleNumbers: '',
+    vehicles: [],
     openingArrears: 0,
     status: 'ACTIVE',
   });
@@ -185,7 +186,11 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
         u.unitNumber.toLowerCase().includes(q) ||
         u.memberName.toLowerCase().includes(q) ||
         u.wingName.toLowerCase().includes(q) ||
-        (u.mobile || '').toLowerCase().includes(q)
+        (u.mobile || '').toLowerCase().includes(q) ||
+        (u.vehicleNumbers || '').toLowerCase().includes(q) ||
+        (u.vehicles || []).some(
+          (v) => (v.vehicleNumber || '').toLowerCase().includes(q) || (v.parkingSlot || '').toLowerCase().includes(q)
+        )
       );
     });
   }, [units, wingFilter, ownershipFilter, memberSearch]);
@@ -477,6 +482,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       email: '',
       parkingSlots: 1,
       vehicleNumbers: '',
+      vehicles: [],
       openingArrears: 0,
       status: 'ACTIVE',
     });
@@ -496,7 +502,8 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       mobile: u.mobile,
       email: u.email,
       parkingSlots: u.parkingSlots,
-      vehicleNumbers: u.vehicleNumbers,
+      vehicleNumbers: u.vehicleNumbers || '',
+      vehicles: Array.isArray(u.vehicles) ? u.vehicles : [],
       openingArrears: u.openingArrears,
       status: u.status,
     });
@@ -2741,15 +2748,100 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block font-semibold text-[var(--text-secondary)] mb-1">Vehicle Numbers</label>
-                <input
-                  type="text"
-                  value={unitForm.vehicleNumbers}
-                  onChange={(e) => setUnitForm((p) => ({ ...p, vehicleNumbers: e.target.value }))}
-                  placeholder="e.g. MH12AB1234, MH12CD5678"
-                  className="w-full hv-input border rounded-xl px-3 py-2 text-[var(--text-primary)]"
-                />
+              <div className="sm:col-span-3 space-y-2 border border-[var(--border-subtle)] rounded-xl p-3 bg-[var(--bg-elevated)]">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-[var(--text-primary)] text-xs">
+                    🚗 Multi-Vehicle Registry (Two-Wheeler & Four-Wheeler)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnitForm((p) => ({
+                        ...p,
+                        vehicles: [
+                          ...(p.vehicles || []),
+                          {
+                            id: `veh_${Date.now()}_${Math.random()}`,
+                            vehicleType: 'TWO_WHEELER',
+                            vehicleNumber: '',
+                            parkingSlot: '',
+                          },
+                        ],
+                      }));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    + Add Vehicle
+                  </button>
+                </div>
+                {(!unitForm.vehicles || unitForm.vehicles.length === 0) ? (
+                  <p className="text-[11px] text-[var(--text-muted)] italic">
+                    No vehicles registered for this unit yet. Click Add Vehicle above.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {unitForm.vehicles.map((veh, vIdx) => (
+                      <div key={veh.id || vIdx} className="flex items-center gap-2 bg-[var(--bg-surface)] p-2 rounded-xl border">
+                        <select
+                          value={veh.vehicleType}
+                          onChange={(e) => {
+                            const val = e.target.value as 'TWO_WHEELER' | 'FOUR_WHEELER';
+                            setUnitForm((p) => {
+                              const nextV = [...(p.vehicles || [])];
+                              nextV[vIdx] = { ...nextV[vIdx], vehicleType: val };
+                              return { ...p, vehicles: nextV };
+                            });
+                          }}
+                          className="hv-input border rounded-lg px-2 py-1 text-xs"
+                        >
+                          <option value="TWO_WHEELER">🏍️ Two-Wheeler</option>
+                          <option value="FOUR_WHEELER">🚗 Four-Wheeler</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={veh.vehicleNumber}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setUnitForm((p) => {
+                              const nextV = [...(p.vehicles || [])];
+                              nextV[vIdx] = { ...nextV[vIdx], vehicleNumber: val };
+                              return { ...p, vehicles: nextV };
+                            });
+                          }}
+                          placeholder="Vehicle No (e.g. MP04AB1234)"
+                          className="flex-1 hv-input border rounded-lg px-2.5 py-1 text-xs font-mono uppercase"
+                        />
+                        <input
+                          type="text"
+                          value={veh.parkingSlot || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setUnitForm((p) => {
+                              const nextV = [...(p.vehicles || [])];
+                              nextV[vIdx] = { ...nextV[vIdx], parkingSlot: val };
+                              return { ...p, vehicles: nextV };
+                            });
+                          }}
+                          placeholder="Slot / Sticker No."
+                          className="w-32 hv-input border rounded-lg px-2.5 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUnitForm((p) => ({
+                              ...p,
+                              vehicles: (p.vehicles || []).filter((_, i) => i !== vIdx),
+                            }));
+                          }}
+                          className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                          title="Remove Vehicle"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block font-semibold text-[var(--text-secondary)] mb-1">Unit Status</label>

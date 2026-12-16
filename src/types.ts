@@ -1265,6 +1265,13 @@ export interface SocietyWing {
   isDemoData?: boolean;
 }
 
+export interface SocietyVehicle {
+  id: string;
+  vehicleType: 'TWO_WHEELER' | 'FOUR_WHEELER';
+  vehicleNumber: string;
+  parkingSlot?: string;
+}
+
 export interface SocietyUnit {
   id: string;
   wingId: string;
@@ -1281,6 +1288,7 @@ export interface SocietyUnit {
   tenantMobile?: string;
   parkingSlots: number;
   vehicleNumbers?: string;
+  vehicles?: SocietyVehicle[];
   intercomExt?: string;
   openingArrears?: number;
   linkedPartyId: string;
@@ -1441,9 +1449,13 @@ export interface SocietyDefaulterAgeingRow {
   memberName: string;
   mobile: string;
   ownershipType: 'OWNER' | 'TENANT';
+  vehicles?: SocietyVehicle[];
+  vehicleSummary?: string;
   openingArrears: number;
   currentPendingBills: number;
   accruedLateFee: number;
+  culturalFundDue?: number;
+  otherChargesDue?: number;
   totalDue: number;
   bucket0to30: number;
   bucket31to60: number;
