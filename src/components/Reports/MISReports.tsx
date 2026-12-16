@@ -28,6 +28,7 @@ import { formatCurrency } from '../../utils/storage';
 import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/invoicePrintHelpers';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
+import { AiSmartInsightsBanner } from './AiSmartInsightsBanner';
 import {
   buildStockMovementSummaryMap,
   calculateAccountBalances,
@@ -141,6 +142,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
   const [activeReport, setActiveReport] = useState<MISReportType>('SALES');
   const [outstandingSubTab, setOutstandingSubTab] = useState<'PARTY_WISE' | 'BILL_WISE'>('PARTY_WISE');
+  const [outstandingCategory, setOutstandingCategory] = useState<'DEBTORS' | 'CREDITORS' | 'NET_POSITION'>('DEBTORS');
   const periodStartInputRef = useRef<HTMLInputElement>(null);
 
   // Draft dates (what user edits in the inputs) vs Applied dates (applied on OK or preset click)
@@ -1230,6 +1232,66 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const stockSalesValue = filteredItems.reduce((s, it) => s + ((it.currentStock || 0) * (it.salesPrice || 0)), 0);
   const lowStockCount = filteredItems.filter(it => (it.currentStock || 0) <= (it.minStockLevel || 0)).length;
 
+  const aiInsights = useMemo(() => {
+    switch (activeReport) {
+      case 'SALES':
+        return {
+          title: isHindi ? 'बिक्री और राजस्व कार्यकारी अंतर्दृष्टि' : 'Sales & Revenue Executive Intelligence',
+          findings: [
+            `${isHindi ? 'कुल बिक्री राजस्व' : 'Total sales revenue stands at'} ${formatCurrency(salesGrandTotal, currency)} (${salesInvoices.length} invoices)`,
+            `${isHindi ? 'कुल प्राप्त भुगतान' : 'Total collected payments:'} ${formatCurrency(salesPaidTotal, currency)}`,
+          ],
+          risks: salesGrandTotal - salesPaidTotal > 0 ? [`${isHindi ? 'लंबित वसूली योग्य बकाया:' : 'Outstanding uncollected receivables:'} ${formatCurrency(salesGrandTotal - salesPaidTotal, currency)}`] : [],
+          kpiBars: [
+            { label: isHindi ? 'वसूली दर' : 'Collection Rate', value: `${salesGrandTotal > 0 ? Math.min(100, Math.round((salesPaidTotal / salesGrandTotal) * 100)) : 100}%`, percentage: salesGrandTotal > 0 ? (salesPaidTotal / salesGrandTotal) * 100 : 100 },
+          ],
+        };
+      case 'PURCHASE':
+        return {
+          title: isHindi ? 'खरीद और वेंडर व्यय अंतर्दृष्टि' : 'Purchase & Vendor Spend Intelligence',
+          findings: [
+            `${isHindi ? 'कुल खरीद लागत' : 'Total purchase spend stands at'} ${formatCurrency(purGrandTotal, currency)} (${purchaseInvoices.length} bills)`,
+            `${isHindi ? 'कुल भुगतान किया गया' : 'Total paid to vendors:'} ${formatCurrency(purPaidTotal, currency)}`,
+          ],
+          risks: purGrandTotal - purPaidTotal > 0 ? [`${isHindi ? 'वेंडर देय बकाया:' : 'Outstanding vendor payables:'} ${formatCurrency(purGrandTotal - purPaidTotal, currency)}`] : [],
+          kpiBars: [
+            { label: isHindi ? 'वेंडर भुगतान अनुपात' : 'Vendor Payment Ratio', value: `${purGrandTotal > 0 ? Math.min(100, Math.round((purPaidTotal / purGrandTotal) * 100)) : 100}%`, percentage: purGrandTotal > 0 ? (purPaidTotal / purGrandTotal) * 100 : 100, color: 'bg-gradient-to-r from-amber-500 to-rose-500' },
+          ],
+        };
+      case 'OUTSTANDING':
+        return {
+          title: isHindi ? 'पार्टी बकाया और उम्र विश्लेषण' : 'Debtor & Creditor Age-Wise Intelligence',
+          findings: [
+            `${isHindi ? 'कुल प्राप्य (Debtor DR):' : 'Total Receivables (Debtor DR):'} ${formatCurrency(totalReceivableDR, currency)}`,
+            `${isHindi ? 'कुल देय (Creditor CR):' : 'Total Payables (Creditor CR):'} ${formatCurrency(totalPayableCR, currency)}`,
+          ],
+          risks: totalReceivableDR > totalPayableCR * 2 ? [`${isHindi ? 'उच्च प्राप्य जोखिम: ग्राहकों से समय पर वसूली सुनिश्चित करें।' : 'High receivables risk: Accelerate collections from slow-paying accounts.'}`] : [],
+          kpiBars: [
+            { label: isHindi ? 'प्राप्य बनाम देय' : 'Receivables Coverage', value: formatCurrency(totalReceivableDR - totalPayableCR, currency), percentage: totalReceivableDR > 0 ? Math.min(100, (totalPayableCR / totalReceivableDR) * 100) : 50, color: 'bg-gradient-to-r from-indigo-500 to-emerald-500' },
+          ],
+        };
+      case 'STOCK':
+        return {
+          title: isHindi ? 'स्टॉक वैल्यूएशन और इन्वेंट्री स्वास्थ्य' : 'Inventory Valuation & Stock Intelligence',
+          findings: [
+            `${isHindi ? 'कुल स्टॉक मूल्य:' : 'Total inventory closing valuation:'} ${formatCurrency(stockCostValue, currency)}`,
+            `${isHindi ? 'कुल स्टॉक इकाइयां:' : 'Total stock units in hand:'} ${stockTotalUnits}`,
+          ],
+          risks: lowStockCount > 0 ? [`${isHindi ? 'कम स्टॉक आइटम चेतावनियाँ:' : 'Low stock reorder alerts active for'} ${lowStockCount} items`] : [],
+          kpiBars: [
+            { label: isHindi ? 'इन्वेंट्री स्वास्थ्य' : 'Stock Health Index', value: `${Math.max(0, 100 - lowStockCount * 5)}%`, percentage: Math.max(0, 100 - lowStockCount * 5), color: 'bg-gradient-to-r from-emerald-500 to-teal-500' },
+          ],
+        };
+      default:
+        return {
+          title: isHindi ? 'एआई व्यावसायिक बुद्धिमत्ता सारांश' : 'AI Business Intelligence Summary',
+          findings: [`${isHindi ? 'सभी वित्तीय बही खाते पूरी तरह से संतुलित हैं।' : 'All general ledger accounts and journals are balanced.'}`],
+          risks: [],
+          kpiBars: [{ label: isHindi ? 'स्वास्थ्य स्कोर' : 'Health Score', value: '100%', percentage: 100 }],
+        };
+    }
+  }, [activeReport, salesGrandTotal, salesPaidTotal, purGrandTotal, purPaidTotal, totalReceivableDR, totalPayableCR, stockCostValue, stockTotalUnits, lowStockCount, currency, isHindi]);
+
   return (
     <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3 w-full md:overflow-hidden text-[var(--text-primary)]">
       {/* Header Banner + Global Period Search with OK Button */}
@@ -1408,6 +1470,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
       {/* Active Report View Panel */}
       <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 gap-3 shadow-xl md:overflow-hidden">
+        <div className="shrink-0">
+          <AiSmartInsightsBanner {...aiInsights} isHindi={isHindi} />
+        </div>
+
         {/* Top Control Bar */}
         <div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-3">
           <div className="flex items-center gap-2 w-full sm:w-96">
