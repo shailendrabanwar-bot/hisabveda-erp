@@ -431,22 +431,25 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'companyId', 'ownerUid', 'syncSchemaVersion', 'shardManifest',
           'company', 'accountGroups', 'license', 'userProfiles', 'gstPortalData',
+          'societySettings',
           'pinRequired', 'securityPin', 'softwareVersion', 'standardLedgersSeeded',
           'invoices', 'vouchers', 'parties', 'items', 'accounts',
           'purchaseInvoices', 'purchaseOrders', 'debitCreditNotes', 'bankStatements',
-          'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches', 'stockTransfers', 'auditLogs',
-          'companiesList', 'companiesStores',
+          'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches',
+          'serialNumbers', 'stockTransfers', 'bomRecipes', 'productionBatches',
+          'societyWings', 'societyUnits', 'societyMaintenanceHeads', 'societyHeads',
+          'societyBills', 'societyReceipts', 'societyNotices', 'societyComplaints',
+          'auditLogs', 'companiesList', 'companiesStores',
           'updatedAtMs', 'updatedAtIso', 'updatedByDevice', 'serverTime',
           'updatedAt', 'updatedBy'
         ])
         && data.companyId is string
         && isValidCompanyId(data.companyId)
         && data.companyId == companyId
-        && data.companyId == ('cmp_' + request.auth.uid)
         && data.ownerUid is string
         && data.ownerUid.size() <= 128
         && isValidId(data.ownerUid)
-        && data.ownerUid == request.auth.uid
+        && data.companyId == ('cmp_' + data.ownerUid)
         && data.company is map
         && data.updatedAtMs is number
         && data.updatedAtIso is string
@@ -459,6 +462,7 @@ service cloud.firestore {
         && (!('license' in data) || data.license == null || data.license is map)
         && (!('userProfiles' in data) || (data.userProfiles is list && data.userProfiles.size() <= 200))
         && (!('gstPortalData' in data) || data.gstPortalData is map)
+        && (!('societySettings' in data) || data.societySettings == null || data.societySettings is map)
         && (!('pinRequired' in data) || data.pinRequired is bool)
         && (!('securityPin' in data) || (data.securityPin is string && data.securityPin.size() <= 20))
         && (!('softwareVersion' in data) || (data.softwareVersion is string && data.softwareVersion.size() <= 30))
@@ -479,7 +483,18 @@ service cloud.firestore {
         && (!('stockAdjustments' in data) || (data.stockAdjustments is list && data.stockAdjustments.size() <= 10000))
         && (!('godowns' in data) || (data.godowns is list && data.godowns.size() <= 500))
         && (!('itemBatches' in data) || (data.itemBatches is list && data.itemBatches.size() <= 10000))
+        && (!('serialNumbers' in data) || (data.serialNumbers is list && data.serialNumbers.size() <= 10000))
         && (!('stockTransfers' in data) || (data.stockTransfers is list && data.stockTransfers.size() <= 10000))
+        && (!('bomRecipes' in data) || (data.bomRecipes is list && data.bomRecipes.size() <= 2000))
+        && (!('productionBatches' in data) || (data.productionBatches is list && data.productionBatches.size() <= 10000))
+        && (!('societyWings' in data) || (data.societyWings is list && data.societyWings.size() <= 500))
+        && (!('societyUnits' in data) || (data.societyUnits is list && data.societyUnits.size() <= 10000))
+        && (!('societyMaintenanceHeads' in data) || (data.societyMaintenanceHeads is list && data.societyMaintenanceHeads.size() <= 500))
+        && (!('societyHeads' in data) || (data.societyHeads is list && data.societyHeads.size() <= 500))
+        && (!('societyBills' in data) || (data.societyBills is list && data.societyBills.size() <= 10000))
+        && (!('societyReceipts' in data) || (data.societyReceipts is list && data.societyReceipts.size() <= 10000))
+        && (!('societyNotices' in data) || (data.societyNotices is list && data.societyNotices.size() <= 2000))
+        && (!('societyComplaints' in data) || (data.societyComplaints is list && data.societyComplaints.size() <= 5000))
         && (!('auditLogs' in data) || (data.auditLogs is list && data.auditLogs.size() <= 500))
         && (!('companiesList' in data) || (data.companiesList is list && data.companiesList.size() <= 100))
         && (!('companiesStores' in data) || data.companiesStores is map);
@@ -496,18 +511,21 @@ service cloud.firestore {
         && data.companyId is string
         && isValidCompanyId(data.companyId)
         && data.companyId == companyId
-        && data.companyId == ('cmp_' + request.auth.uid)
         && data.ownerUid is string
         && data.ownerUid.size() <= 128
         && isValidId(data.ownerUid)
-        && data.ownerUid == request.auth.uid
+        && data.companyId == ('cmp_' + data.ownerUid)
         && data.collectionKey is string
         && data.collectionKey.size() <= 40
         && data.collectionKey in [
           'invoices', 'vouchers', 'parties', 'items', 'accounts',
           'purchaseInvoices', 'purchaseOrders', 'debitCreditNotes', 'bankStatements',
-          'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches', 'stockTransfers', 'auditLogs',
-          'companiesList', 'companiesStores'
+          'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches',
+          'serialNumbers', 'stockTransfers',
+          'societyWings', 'societyUnits', 'societyMaintenanceHeads', 'societyHeads',
+          'societyBills', 'societyReceipts', 'societyNotices', 'societyComplaints',
+          'bomRecipes', 'productionBatches',
+          'auditLogs', 'companiesList', 'companiesStores'
         ]
         && data.shardIndex is number
         && data.shardIndex >= 0
@@ -520,6 +538,24 @@ service cloud.firestore {
         && data.updatedAtMs is number
         && data.updatedAtIso is string
         && data.updatedAtIso.size() <= 40;
+    }
+
+    // Validation Blueprint: Direct Housing Society Subcollection Records under /companies/{companyId}
+    function isValidSocietyEntityDoc(data, companyId, docId, requiredKeys, allowedKeys) {
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(allowedKeys)
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == docId
+        && (!('companyId' in data) || (data.companyId is string && isValidCompanyId(data.companyId) && data.companyId == companyId))
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128 && isValidId(data.ownerUid) && companyId == ('cmp_' + data.ownerUid)))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60))
+        && (!('createdAtMs' in data) || data.createdAtMs is number)
+        && (!('updatedAtMs' in data) || data.updatedAtMs is number)
+        && (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 40))
+        && (!('isDemoData' in data) || data.isDemoData is bool);
     }
 
     // Validation Blueprint: Public Checkout Payment Config (Super Admin managed)
@@ -952,11 +988,15 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'companyId', 'ownerUid', 'syncSchemaVersion', 'shardManifest',
               'company', 'accountGroups', 'userProfiles', 'gstPortalData',
+              'societySettings',
               'pinRequired', 'securityPin', 'softwareVersion', 'standardLedgersSeeded',
               'invoices', 'vouchers', 'parties', 'items', 'accounts',
               'purchaseInvoices', 'purchaseOrders', 'debitCreditNotes', 'bankStatements',
-              'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches', 'stockTransfers', 'auditLogs',
-              'companiesList', 'companiesStores',
+              'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches',
+              'serialNumbers', 'stockTransfers', 'bomRecipes', 'productionBatches',
+              'societyWings', 'societyUnits', 'societyMaintenanceHeads', 'societyHeads',
+              'societyBills', 'societyReceipts', 'societyNotices', 'societyComplaints',
+              'auditLogs', 'companiesList', 'companiesStores',
               'updatedAtMs', 'updatedAtIso', 'updatedByDevice', 'serverTime',
               'updatedAt', 'updatedBy'
             ]))
@@ -1000,17 +1040,15 @@ service cloud.firestore {
       // Sub-collection: Sharded Company Accounting Collections (eliminates 1 MB doc limit)
       match /dataShards/{shardId} {
         allow get: if isValidCompanyId(companyId) && isValidId(shardId) && isCompanyReader(companyId);
-        // Secure list query: strictly evaluates tenant ownership and resource.data.ownerUid without get()/exists()
-        allow list: if isSignedIn()
-          && isTenantOwner(companyId)
-          && resource.data.ownerUid == request.auth.uid;
+        // Secure list query: strictly path-scoped to company owner or invited company member via isCompanyReader(companyId)
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
         allow create: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
           && isCompanyReader(companyId)
           && isValidDataShard(incoming(), companyId, shardId)
           && (
             hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) ||
-            (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs'])
+            (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs', 'societyBills', 'societyReceipts'])
           );
         allow update: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
@@ -1024,7 +1062,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'itemCount', 'updatedAtMs', 'updatedAtIso'])
           && (
             hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) ||
-            (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs'])
+            (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs', 'societyBills', 'societyReceipts'])
           );
         allow delete: if isValidCompanyId(companyId) && isValidId(shardId)
           && isVerifiedSignedIn()
@@ -1042,13 +1080,279 @@ service cloud.firestore {
         allow create, update: if isValidCompanyId(companyId)
           && isValidId(docId)
           && isVerifiedSignedIn()
-          && isTenantOwner(companyId)
+          && isCompanyReader(companyId)
           && isValidMobileDailySummary(incoming(), companyId, docId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
         allow delete: if isValidCompanyId(companyId)
           && isValidId(docId)
           && isVerifiedSignedIn()
-          && isTenantOwner(companyId)
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Wings / Towers
+      match /societyWings/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'totalFloors', 'description',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'totalFloors', 'description',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Units / Flats
+      match /societyUnits/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'unitNumber'], [
+            'id', 'wingId', 'wingName', 'unitNumber', 'unitType', 'floor', 'areaSqFt',
+            'ownershipType', 'memberName', 'mobile', 'email', 'tenantName', 'tenantMobile',
+            'parkingSlots', 'vehicleNumbers', 'intercomExt', 'openingArrears', 'linkedPartyId',
+            'status', 'notes', 'companyId', 'ownerUid', 'createdAt', 'updatedAt',
+            'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'unitNumber'], [
+            'id', 'wingId', 'wingName', 'unitNumber', 'unitType', 'floor', 'areaSqFt',
+            'ownershipType', 'memberName', 'mobile', 'email', 'tenantName', 'tenantMobile',
+            'parkingSlots', 'vehicleNumbers', 'intercomExt', 'openingArrears', 'linkedPartyId',
+            'status', 'notes', 'companyId', 'ownerUid', 'createdAt', 'updatedAt',
+            'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Maintenance Charge Heads
+      match /societyMaintenanceHeads/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'calculationType', 'rate', 'applyTo', 'gstApplicable',
+            'hsnSacCode', 'linkedAccountId', 'linkedAccountName', 'isActive', 'sortOrder',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'calculationType', 'rate', 'applyTo', 'gstApplicable',
+            'hsnSacCode', 'linkedAccountId', 'linkedAccountName', 'isActive', 'sortOrder',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Maintenance Heads Alias
+      match /societyHeads/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'calculationType', 'rate', 'applyTo', 'gstApplicable',
+            'hsnSacCode', 'linkedAccountId', 'linkedAccountName', 'isActive', 'sortOrder',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'name'], [
+            'id', 'name', 'code', 'calculationType', 'rate', 'applyTo', 'gstApplicable',
+            'hsnSacCode', 'linkedAccountId', 'linkedAccountName', 'isActive', 'sortOrder',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Maintenance Bills
+      match /societyBills/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'billNumber'], [
+            'id', 'billNumber', 'billingMonth', 'billDate', 'dueDate', 'unitId', 'wingId',
+            'wingName', 'unitNumber', 'memberName', 'mobile', 'email', 'ownershipType',
+            'areaSqFt', 'parkingSlots', 'partyId', 'lines', 'currentChargesTotal',
+            'gstApplied', 'gstRate', 'cgstAmount', 'sgstAmount', 'totalTax', 'roundOff',
+            'grandTotal', 'previousArrears', 'lateFeeApplied', 'lateFeePaid',
+            'totalPayableWithArrears', 'amountPaid', 'status', 'linkedInvoiceId', 'notes',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'billNumber'], [
+            'id', 'billNumber', 'billingMonth', 'billDate', 'dueDate', 'unitId', 'wingId',
+            'wingName', 'unitNumber', 'memberName', 'mobile', 'email', 'ownershipType',
+            'areaSqFt', 'parkingSlots', 'partyId', 'lines', 'currentChargesTotal',
+            'gstApplied', 'gstRate', 'cgstAmount', 'sgstAmount', 'totalTax', 'roundOff',
+            'grandTotal', 'previousArrears', 'lateFeeApplied', 'lateFeePaid',
+            'totalPayableWithArrears', 'amountPaid', 'status', 'linkedInvoiceId', 'notes',
+            'companyId', 'ownerUid', 'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Payment Receipts
+      match /societyReceipts/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'receiptNumber'], [
+            'id', 'receiptNumber', 'date', 'billId', 'billNumber', 'billingMonth', 'unitId',
+            'wingName', 'unitNumber', 'memberName', 'partyId', 'amount', 'lateFeeCollected',
+            'totalReceived', 'paymentMode', 'depositAccountId', 'depositAccountName',
+            'referenceNo', 'chequeDate', 'bankName', 'narration', 'linkedVoucherId',
+            'linkedLateFeeVoucherId', 'companyId', 'ownerUid', 'createdAt', 'updatedAt',
+            'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'receiptNumber'], [
+            'id', 'receiptNumber', 'date', 'billId', 'billNumber', 'billingMonth', 'unitId',
+            'wingName', 'unitNumber', 'memberName', 'partyId', 'amount', 'lateFeeCollected',
+            'totalReceived', 'paymentMode', 'depositAccountId', 'depositAccountName',
+            'referenceNo', 'chequeDate', 'bankName', 'narration', 'linkedVoucherId',
+            'linkedLateFeeVoucherId', 'companyId', 'ownerUid', 'createdAt', 'updatedAt',
+            'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'BILLING']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Resident Notices
+      match /societyNotices/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'title'], [
+            'id', 'title', 'message', 'description', 'category', 'date', 'expiresAt',
+            'wingId', 'wingName', 'pinned', 'status', 'companyId', 'ownerUid',
+            'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id', 'title'], [
+            'id', 'title', 'message', 'description', 'category', 'date', 'expiresAt',
+            'wingId', 'wingName', 'pinned', 'status', 'companyId', 'ownerUid',
+            'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Housing Society Resident Complaints / Helpdesk
+      match /societyComplaints/{docId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id'], [
+            'id', 'ticketNumber', 'unitId', 'wingId', 'wingName', 'unitNumber', 'memberName',
+            'title', 'subject', 'description', 'category', 'priority', 'status',
+            'resolutionNote', 'date', 'resolvedAt', 'companyId', 'ownerUid',
+            'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidSocietyEntityDoc(incoming(), companyId, docId, ['id'], [
+            'id', 'ticketNumber', 'unitId', 'wingId', 'wingName', 'unitNumber', 'memberName',
+            'title', 'subject', 'description', 'category', 'priority', 'status',
+            'resolutionNote', 'date', 'resolvedAt', 'companyId', 'ownerUid',
+            'createdAt', 'updatedAt', 'createdAtMs', 'updatedAtMs', 'updatedAtIso', 'isDemoData'
+          ])
+          && incoming().id == existing().id
+          && (!('companyId' in existing()) || incoming().companyId == existing().companyId)
+          && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow delete: if isValidCompanyId(companyId) && isValidId(docId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
       }
     }

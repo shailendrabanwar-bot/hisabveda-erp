@@ -3077,8 +3077,11 @@ export default function App() {
         societyWings: data.societyWings || [],
         societyUnits: data.societyUnits || [],
         societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+        societyHeads: data.societyHeads || data.societyMaintenanceHeads || [],
         societyBills: data.societyBills || [],
         societyReceipts: data.societyReceipts || [],
+        societyNotices: data.societyNotices || [],
+        societyComplaints: data.societyComplaints || [],
       }
     };
 
@@ -3115,9 +3118,12 @@ export default function App() {
       societySettings: targetStore.societySettings,
       societyWings: targetStore.societyWings || [],
       societyUnits: targetStore.societyUnits || [],
-      societyMaintenanceHeads: targetStore.societyMaintenanceHeads || [],
+      societyMaintenanceHeads: targetStore.societyMaintenanceHeads || targetStore.societyHeads || [],
+      societyHeads: targetStore.societyHeads || targetStore.societyMaintenanceHeads || [],
       societyBills: targetStore.societyBills || [],
       societyReceipts: targetStore.societyReceipts || [],
+      societyNotices: targetStore.societyNotices || [],
+      societyComplaints: targetStore.societyComplaints || [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
     } : {
@@ -3146,14 +3152,17 @@ export default function App() {
         cmp.industryPreset === 'HOUSING_SOCIETY'
           ? normalizeSocietySettings({
               societyName: cmp.name,
-              gstApplicable: Boolean(cmp.gstEnabled),
+              gstApplicable: Boolean(cmp.societyGstApplicable ?? cmp.gstEnabled),
             })
           : undefined,
       societyWings: [],
       societyUnits: [],
       societyMaintenanceHeads: [],
+      societyHeads: [],
       societyBills: [],
       societyReceipts: [],
+      societyNotices: [],
+      societyComplaints: [],
       companiesList: updatedCompanies,
       companiesStores: updatedStores
     };
@@ -3228,8 +3237,11 @@ export default function App() {
         societyWings: data.societyWings || [],
         societyUnits: data.societyUnits || [],
         societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+        societyHeads: data.societyHeads || data.societyMaintenanceHeads || [],
         societyBills: data.societyBills || [],
         societyReceipts: data.societyReceipts || [],
+        societyNotices: data.societyNotices || [],
+        societyComplaints: data.societyComplaints || [],
       }
     };
 
@@ -3264,19 +3276,24 @@ export default function App() {
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
 
     // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company (no dummy demo records)
-    const isSocietyIndustry = companyWithId.industryPreset === 'HOUSING_SOCIETY';
+    const isSocietyIndustry = (companyWithId.industryPreset || companyWithId.industryType) === 'HOUSING_SOCIETY';
     const baseAccounts = createDefaultChartOfAccounts();
     const freshAccounts = isSocietyIndustry ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
     const cleanSocietySettings = isSocietyIndustry
       ? normalizeSocietySettings({
           societyName: companyWithId.name,
-          gstApplicable: Boolean(companyWithId.gstEnabled),
+          gstApplicable: Boolean(companyWithId.societyGstApplicable ?? companyWithId.gstEnabled),
         })
       : undefined;
+    const normalizedCompanyWithId: CompanyDetails = {
+      ...companyWithId,
+      ...(companyWithId.industryPreset ? { industryType: companyWithId.industryPreset } : {}),
+      ...(cleanSocietySettings ? { societyGstApplicable: cleanSocietySettings.gstApplicable } : {}),
+    };
 
     const blankCompanyData: AppData = {
       ...data,
-      company: companyWithId,
+      company: normalizedCompanyWithId,
       accounts: freshAccounts,
       items: [], // BLANK ITEMS
       parties: [], // BLANK PARTIES
@@ -3300,9 +3317,12 @@ export default function App() {
       societyWings: [],
       societyUnits: [],
       societyMaintenanceHeads: [],
+      societyHeads: [],
       societyBills: [],
       societyReceipts: [],
-      companiesList: updatedList,
+      societyNotices: [],
+      societyComplaints: [],
+      companiesList: updatedList.map(c => c.id === normalizedCompanyWithId.id ? normalizedCompanyWithId : c),
       companiesStores: {
         ...updatedStores,
         [newCmpId]: {
@@ -3329,8 +3349,11 @@ export default function App() {
           societyWings: [],
           societyUnits: [],
           societyMaintenanceHeads: [],
+          societyHeads: [],
           societyBills: [],
           societyReceipts: [],
+          societyNotices: [],
+          societyComplaints: [],
         }
       }
     };
@@ -5208,22 +5231,30 @@ export default function App() {
     }
     const existingCompanies = data.companiesList || [{ ...data.company }];
     const updatedCompanies = existingCompanies.map(c => (c.id === configuredComp.id || c.name === configuredComp.name) ? configuredComp : c);
-    const isSocietyIndustry = configuredComp.industryPreset === 'HOUSING_SOCIETY';
+    const isSocietyIndustry = (configuredComp.industryPreset || configuredComp.industryType) === 'HOUSING_SOCIETY';
     const nextAccounts = isSocietyIndustry ? ensureSocietyAccounts(data.accounts || []) : data.accounts;
     const nextSocietySettings = isSocietyIndustry
       ? normalizeSocietySettings({
           ...(data.societySettings || {}),
           societyName: configuredComp.name,
-          gstApplicable: Boolean(configuredComp.gstEnabled),
+          gstApplicable: Boolean(configuredComp.societyGstApplicable ?? configuredComp.gstEnabled),
         })
       : data.societySettings;
+    const syncedCompany: CompanyDetails = {
+      ...configuredComp,
+      ...(configuredComp.industryPreset ? { industryType: configuredComp.industryPreset } : {}),
+      ...(nextSocietySettings ? { societyGstApplicable: nextSocietySettings.gstApplicable } : {}),
+    };
+    const syncedCompaniesList = updatedCompanies.map(c =>
+      (c.id === syncedCompany.id || c.name === syncedCompany.name) ? syncedCompany : c
+    );
     const updatedData = logAuditAction(
       {
         ...data,
-        company: configuredComp,
+        company: syncedCompany,
         accounts: nextAccounts,
         societySettings: nextSocietySettings,
-        companiesList: updatedCompanies,
+        companiesList: syncedCompaniesList,
       },
       'Company Profile Updated',
       `Updated settings for ${configuredComp.name}`

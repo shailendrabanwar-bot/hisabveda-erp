@@ -922,8 +922,11 @@ export function createFreshAppData(
     societyWings: [],
     societyUnits: [],
     societyMaintenanceHeads: [],
+    societyHeads: [],
     societyBills: [],
     societyReceipts: [],
+    societyNotices: [],
+    societyComplaints: [],
   };
 }
 
@@ -1124,12 +1127,31 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       };
     });
 
+    const hydratedCompanyIndustry =
+      parsed.company?.industryType || parsed.company?.industryPreset || baseline.company.industryPreset;
+    const hydratedSocietySettings = parsed.societySettings
+      ? { ...DEFAULT_SOCIETY_SETTINGS, ...parsed.societySettings }
+      : typeof parsed.company?.societyGstApplicable === 'boolean'
+        ? { ...DEFAULT_SOCIETY_SETTINGS, gstApplicable: parsed.company.societyGstApplicable }
+        : baseline.societySettings;
+    const hydratedSocietyGst =
+      typeof parsed.company?.societyGstApplicable === 'boolean'
+        ? parsed.company.societyGstApplicable
+        : hydratedSocietySettings?.gstApplicable;
+    const hydratedHeads = Array.isArray(parsed.societyMaintenanceHeads) && parsed.societyMaintenanceHeads.length > 0
+      ? parsed.societyMaintenanceHeads
+      : Array.isArray(parsed.societyHeads) && parsed.societyHeads.length > 0
+        ? parsed.societyHeads
+        : (baseline.societyMaintenanceHeads || []);
+
     const merged = mergeStandardChartOfAccounts({
       ...baseline,
       ...parsed,
       company: {
         ...baseline.company,
         ...(parsed.company || {}),
+        ...(hydratedCompanyIndustry ? { industryPreset: hydratedCompanyIndustry, industryType: hydratedCompanyIndustry } : {}),
+        ...(typeof hydratedSocietyGst === 'boolean' ? { societyGstApplicable: hydratedSocietyGst } : {}),
         name:
           sanitizeLegacyBrandName(parsed.company?.name) ||
           baseline.company.name,
@@ -1162,16 +1184,17 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       auditTrail: logs,
       standardLedgersSeeded: Boolean(parsed.standardLedgersSeeded),
       gstPortalData: parsed.gstPortalData || baseline.gstPortalData,
-      societySettings: parsed.societySettings
-        ? { ...DEFAULT_SOCIETY_SETTINGS, ...parsed.societySettings }
-        : baseline.societySettings,
+      societySettings: hydratedSocietySettings,
       societyWings: Array.isArray(parsed.societyWings) ? parsed.societyWings : (baseline.societyWings || []),
       societyUnits: Array.isArray(parsed.societyUnits) ? parsed.societyUnits : (baseline.societyUnits || []),
-      societyMaintenanceHeads: Array.isArray(parsed.societyMaintenanceHeads)
-        ? parsed.societyMaintenanceHeads
-        : (baseline.societyMaintenanceHeads || []),
+      societyMaintenanceHeads: hydratedHeads,
+      societyHeads: Array.isArray(parsed.societyHeads) && parsed.societyHeads.length > 0
+        ? parsed.societyHeads
+        : hydratedHeads,
       societyBills: Array.isArray(parsed.societyBills) ? parsed.societyBills : (baseline.societyBills || []),
       societyReceipts: Array.isArray(parsed.societyReceipts) ? parsed.societyReceipts : (baseline.societyReceipts || []),
+      societyNotices: Array.isArray(parsed.societyNotices) ? parsed.societyNotices : (baseline.societyNotices || []),
+      societyComplaints: Array.isArray(parsed.societyComplaints) ? parsed.societyComplaints : (baseline.societyComplaints || []),
     });
     return merged;
   } catch (err) {

@@ -823,6 +823,8 @@ export interface CompanyDetails {
   numberFormat?: NumberFormatMode; // 'INDIAN' (Lakhs/Crores) vs 'INTERNATIONAL' (Millions)
   businessType?: BusinessType; // 'GENERAL' (Trading/Services) vs 'RESTAURANT' (Hotel & Restaurant POS/KOT)
   industryPreset?: IndustryPreset; // Selected Industry Profile for auto-configuring modules, units & F12 settings
+  industryType?: IndustryPreset | string; // Cloud-sync compatible industry type mirror of industryPreset
+  societyGstApplicable?: boolean; // Cloud-sync mirror of societySettings.gstApplicable
   isConfigured?: boolean; // Set true once company onboarding / setup or Tally XML import is completed
   gstEnabled?: boolean; // Enable/Disable GST across billing, POS, print
   gstRegistrationType?: CompanyGstRegistrationType; // REGULAR | COMPOSITION | UNREGISTERED | SEZ_EXPORT
@@ -1258,6 +1260,8 @@ export interface SocietyWing {
   code: string;
   totalFloors?: number;
   description?: string;
+  createdAt?: string;
+  updatedAt?: string;
   isDemoData?: boolean;
 }
 
@@ -1282,6 +1286,8 @@ export interface SocietyUnit {
   linkedPartyId: string;
   status: 'ACTIVE' | 'INACTIVE';
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
   isDemoData?: boolean;
 }
 
@@ -1298,6 +1304,8 @@ export interface SocietyMaintenanceHead {
   linkedAccountName?: string;
   isActive: boolean;
   sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
   isDemoData?: boolean;
 }
 
@@ -1354,6 +1362,7 @@ export interface SocietyMaintenanceBill {
   linkedInvoiceId?: string;
   notes?: string;
   createdAt?: string;
+  updatedAt?: string;
   isDemoData?: boolean;
 }
 
@@ -1382,6 +1391,46 @@ export interface SocietyReceipt {
   linkedVoucherId?: string;
   linkedLateFeeVoucherId?: string;
   createdAt?: string;
+  updatedAt?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyNotice {
+  id: string;
+  title: string;
+  message?: string;
+  description?: string;
+  category?: string;
+  date?: string;
+  expiresAt?: string;
+  wingId?: string;
+  wingName?: string;
+  pinned?: boolean;
+  status?: 'ACTIVE' | 'ARCHIVED' | string;
+  createdAt?: string;
+  updatedAt?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyComplaint {
+  id: string;
+  ticketNumber?: string;
+  unitId?: string;
+  wingId?: string;
+  wingName?: string;
+  unitNumber?: string;
+  memberName?: string;
+  title?: string;
+  subject?: string;
+  description?: string;
+  category?: string;
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' | string;
+  status?: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | string;
+  resolutionNote?: string;
+  date?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  resolvedAt?: string;
   isDemoData?: boolean;
 }
 
@@ -1462,8 +1511,11 @@ export interface AppData {
   societyWings?: SocietyWing[];
   societyUnits?: SocietyUnit[];
   societyMaintenanceHeads?: SocietyMaintenanceHead[];
+  societyHeads?: SocietyMaintenanceHead[];
   societyBills?: SocietyMaintenanceBill[];
   societyReceipts?: SocietyReceipt[];
+  societyNotices?: SocietyNotice[];
+  societyComplaints?: SocietyComplaint[];
 }
 
 export interface MobileSummaryLowStockItem {

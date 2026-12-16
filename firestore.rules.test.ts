@@ -77,3 +77,62 @@ test('Website Download Leads: enforce valid 10-digit mobile, email format, and b
   assert.ok(rulesText.includes('allow update: if false;'));
 });
 
+test('Housing Society Cloud Sync: firestore.rules permits all society header settings and shard collectionKeys', () => {
+  for (const key of [
+    'societySettings',
+    'societyWings',
+    'societyUnits',
+    'societyMaintenanceHeads',
+    'societyHeads',
+    'societyBills',
+    'societyReceipts',
+    'societyNotices',
+    'societyComplaints',
+  ]) {
+    assert.ok(rulesText.includes(`'${key}'`), `firestore.rules must allow ${key}`);
+  }
+});
+
+test('Housing Society Subcollections: inherit company owner/member permissions under /companies/{companyId}', () => {
+  const companiesSection = rulesText.slice(rulesText.indexOf('match /companies/{companyId}'));
+
+  for (const subcol of [
+    'societyWings',
+    'societyUnits',
+    'societyMaintenanceHeads',
+    'societyHeads',
+    'societyBills',
+    'societyReceipts',
+    'societyNotices',
+    'societyComplaints',
+  ]) {
+    const marker = `match /${subcol}/{docId}`;
+    const startIdx = companiesSection.indexOf(marker);
+    assert.ok(startIdx !== -1, `firestore.rules must define ${marker} under /companies/{companyId}`);
+    const nextMatchIdx = companiesSection.indexOf('match /', startIdx + marker.length);
+    const block = nextMatchIdx === -1 ? companiesSection.slice(startIdx) : companiesSection.slice(startIdx, nextMatchIdx);
+
+    assert.ok(block.includes('allow get: if isValidCompanyId(companyId) && isValidId(docId) && isCompanyReader(companyId);'));
+    assert.ok(block.includes('allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);'));
+    assert.ok(block.includes('isVerifiedSignedIn()'));
+    assert.ok(block.includes('isValidSocietyEntityDoc('));
+    assert.ok(block.includes("hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT'"));
+    assert.ok(block.includes('incoming().id == existing().id'));
+  }
+
+  // Ensure dataShards & companies validation enforce cmp_<ownerUid> consistently for owners & invited team members
+  assert.ok(rulesText.includes("data.companyId == ('cmp_' + data.ownerUid)"));
+  const dataShardsBlock = companiesSection.slice(
+    companiesSection.indexOf('match /dataShards/{shardId}'),
+    companiesSection.indexOf('match /mobileSync/{docId}')
+  );
+  assert.ok(
+    dataShardsBlock.includes('allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);'),
+    'dataShards allow list must be path-scoped so where(ownerUid) queries succeed'
+  );
+  assert.ok(dataShardsBlock.includes('isCompanyReader(companyId)'), 'dataShards must permit invited company members');
+  assert.ok(dataShardsBlock.includes("'societyBills', 'societyReceipts'"), 'dataShards must allow BILLING writes for society bills/receipts');
+});
+
+
+

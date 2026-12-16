@@ -127,6 +127,54 @@
           "type": "array",
           "description": "Legacy v1 optional inline inter-godown stock transfers"
         },
+        "serialNumbers": {
+          "type": "array",
+          "description": "Legacy v1 optional inline IMEI/serial number records"
+        },
+        "bomRecipes": {
+          "type": "array",
+          "description": "Legacy v1 optional inline manufacturing BOM recipes"
+        },
+        "productionBatches": {
+          "type": "array",
+          "description": "Legacy v1 optional inline manufacturing production batches"
+        },
+        "societySettings": {
+          "type": "object",
+          "description": "Housing Society / RWA configuration settings (GST toggle, threshold, late fee, bank/UPI)"
+        },
+        "societyWings": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society wings/towers"
+        },
+        "societyUnits": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society flats/units/members"
+        },
+        "societyMaintenanceHeads": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society maintenance billing heads"
+        },
+        "societyHeads": {
+          "type": "array",
+          "description": "Legacy/alias optional inline Housing Society maintenance billing heads"
+        },
+        "societyBills": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society maintenance bills"
+        },
+        "societyReceipts": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society payment receipts"
+        },
+        "societyNotices": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society circular notices"
+        },
+        "societyComplaints": {
+          "type": "array",
+          "description": "Legacy v1 optional inline Housing Society resident complaints"
+        },
         "auditLogs": {
           "type": "array",
           "description": "Legacy v1 optional inline audit logs"
@@ -210,7 +258,18 @@
             "stockAdjustments",
             "godowns",
             "itemBatches",
+            "serialNumbers",
             "stockTransfers",
+            "societyWings",
+            "societyUnits",
+            "societyMaintenanceHeads",
+            "societyHeads",
+            "societyBills",
+            "societyReceipts",
+            "societyNotices",
+            "societyComplaints",
+            "bomRecipes",
+            "productionBatches",
             "auditLogs",
             "companiesList",
             "companiesStores"
@@ -659,6 +718,51 @@
         "cashBalance", "bankBalance", "receivablesTotal", "payablesTotal",
         "lowStockCount", "lowStockItems", "partyBalances90d"
       ]
+    },
+    "SocietySubcollectionDocument": {
+      "title": "Housing Society Subcollection Document",
+      "description": "Tenant-isolated Housing Society entity stored directly under /companies/{companyId}/society* subcollections with inherited company owner/member permissions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique entity document ID"
+        },
+        "companyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^cmp_[a-zA-Z0-9_\\-]+$",
+          "description": "Optional parent tenant company ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional Firebase Auth UID of the tenant owner"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Last update timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO-8601 timestamp"
+        }
+      },
+      "required": ["id"]
     },
     "LicenseDeviceBinding": {
       "title": "Hardware Device Seat Binding",
@@ -1320,6 +1424,38 @@
     "/companies/{companyId}/mobileSync/{docId}": {
       "schema": "MobileDailySummary",
       "description": "Single lightweight dailySummary document (<50 KB) powering the 5-time scheduled Mobile Owner View on Firebase Spark Plan."
+    },
+    "/companies/{companyId}/societyWings/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society wing/tower master records inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyUnits/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society flat/unit/member directory records inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyMaintenanceHeads/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society billing charge heads inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyHeads/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society billing charge heads alias subcollection inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyBills/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society monthly maintenance bills inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyReceipts/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society maintenance payment receipts inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyNotices/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society resident notices inheriting company owner/member permissions."
+    },
+    "/companies/{companyId}/societyComplaints/{docId}": {
+      "schema": "SocietySubcollectionDocument",
+      "description": "Housing Society resident helpdesk/complaint tickets inheriting company owner/member permissions."
     },
     "/licenses/{licenseId}": {
       "schema": "LicenseRecord",

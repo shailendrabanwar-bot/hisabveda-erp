@@ -20,8 +20,23 @@ import {
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
 } from '../lib/firebase';
-import { AppData, LicenseInfo, PlanTier, RegisteredDeviceEntry, UserProfile } from '../types';
-import { getStorageMode, saveAppData } from './storage';
+import {
+  AppData,
+  LicenseInfo,
+  PlanTier,
+  RegisteredDeviceEntry,
+  SocietyComplaint,
+  SocietyMaintenanceBill,
+  SocietyMaintenanceHead,
+  SocietyNotice,
+  SocietyReceipt,
+  SocietySettings,
+  SocietyUnit,
+  SocietyWing,
+  UserProfile,
+} from '../types';
+import { getStorageKey, getStorageMode, saveAppData } from './storage';
+import { DEFAULT_SOCIETY_SETTINGS } from './societyManagement';
 import {
   getBrowserDeviceType,
   getOrGenerateMachineId,
@@ -88,14 +103,32 @@ export const SHARDED_COLLECTION_KEYS = [
   'societyWings',
   'societyUnits',
   'societyMaintenanceHeads',
+  'societyHeads',
   'societyBills',
   'societyReceipts',
+  'societyNotices',
+  'societyComplaints',
+  'bomRecipes',
+  'productionBatches',
   'auditLogs',
   'companiesList',
   'companiesStores',
 ] as const;
 
 export type ShardedCollectionKey = (typeof SHARDED_COLLECTION_KEYS)[number];
+
+const SOCIETY_SYNC_ARRAY_KEYS = [
+  'societyWings',
+  'societyUnits',
+  'societyMaintenanceHeads',
+  'societyHeads',
+  'societyBills',
+  'societyReceipts',
+  'societyNotices',
+  'societyComplaints',
+] as const;
+
+type SocietySyncArrayKey = (typeof SOCIETY_SYNC_ARRAY_KEYS)[number];
 
 const MAX_ITEMS_PER_SHARD = 150;
 const MAX_SHARD_BYTES = 480_000; // Strict margin far below Firestore 1 MB (1,048,576 B) limit
@@ -127,6 +160,7 @@ function hashString(input: string): string {
 }
 
 function sanitizeForFirestore<T>(val: T): T {
+  if (val === undefined) return undefined as T;
   return JSON.parse(JSON.stringify(val));
 }
 
@@ -146,11 +180,24 @@ function sanitizeUserProfiles(profiles?: UserProfile[]): UserProfile[] {
   });
 }
 
-function sanitizeCompanyHeader(company: AppData['company'], companyId: string) {
-  const cloned = sanitizeForFirestore({ ...company, id: companyId });
+function sanitizeCompanyHeader(
+  company: AppData['company'],
+  companyId: string,
+  societySettings?: SocietySettings | null
+): AppData['company'] {
+  const baseCompany: AppData['company'] = company || ({ name: 'Hisab Veda Enterprise' } as AppData['company']);
+  const cloned: AppData['company'] = sanitizeForFirestore({ ...baseCompany, id: companyId });
   // Keep company logo bounded so root metadata doc stays compact (< 250 KB)
   if (typeof cloned.logoUrl === 'string' && cloned.logoUrl.length > 180_000) {
     cloned.logoUrl = '';
+  }
+  const resolvedIndustry = cloned.industryType || cloned.industryPreset;
+  if (resolvedIndustry) {
+    cloned.industryPreset = resolvedIndustry as any;
+    cloned.industryType = String(resolvedIndustry);
+  }
+  if (typeof cloned.societyGstApplicable !== 'boolean' && typeof societySettings?.gstApplicable === 'boolean') {
+    cloned.societyGstApplicable = societySettings.gstApplicable;
   }
   return cloned;
 }
@@ -222,7 +269,7 @@ function rebuildCompaniesStores(
   return rebuilt;
 }
 
-function buildShardsForCollection(
+export function buildShardsForCollection(
   collectionKey: ShardedCollectionKey,
   rawItems: any[]
 ): { shardId: string; shardIndex: number; items: any[]; jsonString: string }[] {
@@ -263,9 +310,166 @@ function buildShardsForCollection(
   return shards;
 }
 
+function normSyncKey(value?: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function parseSyncTimestampMs(record: Record<string, any> | undefined | null): number {
+  if (!record) return 0;
+  const candidates = [record.updatedAtMs, record.updatedAt, record.resolvedAt, record.createdAt];
+  for (const c of candidates) {
+    if (typeof c === 'number' && Number.isFinite(c) && c > 0) return c;
+    if (typeof c === 'string' && c.trim()) {
+      const parsed = Date.parse(c);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return 0;
+}
+
+function mergeDefinedFields<T extends Record<string, any>>(winner: T, fallback: T): T {
+  const merged: Record<string, any> = { ...fallback, ...winner };
+  for (const [k, v] of Object.entries(fallback)) {
+    const wVal = (winner as any)[k];
+    if (
+      (wVal === undefined || wVal === null || wVal === '') &&
+      v !== undefined &&
+      v !== null &&
+      v !== ''
+    ) {
+      merged[k] = v;
+    }
+  }
+  if (winner.isDemoData && !fallback.isDemoData) {
+    delete merged.isDemoData;
+  }
+  return merged as T;
+}
+
+function dedupeAndMergeRecords<T extends Record<string, any>>(params: {
+  remoteList: T[];
+  localList: T[];
+  getKeys: (item: T) => string[];
+  chooseWinner: (current: T, incoming: T) => T;
+  baselineIds?: Set<string>;
+  dropLocalDemoWhenRemoteHasReal?: boolean;
+  onAliasId?: (droppedId: string, keptId: string) => void;
+}): T[] {
+  const remote = Array.isArray(params.remoteList) ? params.remoteList.filter(Boolean) : [];
+  const local = Array.isArray(params.localList) ? params.localList.filter(Boolean) : [];
+  const remoteHasReal = remote.some((item) => !item.isDemoData);
+
+  const remoteById = new Set(remote.map((r) => String(r.id || '')).filter(Boolean));
+  const remoteSecondaryKeys = new Set<string>();
+  for (const r of remote) {
+    for (const k of params.getKeys(r)) {
+      if (k) remoteSecondaryKeys.add(k);
+    }
+  }
+
+  const eligibleLocal = local.filter((item) => {
+    if (params.dropLocalDemoWhenRemoteHasReal && remoteHasReal && item.isDemoData) {
+      return false;
+    }
+    const id = String(item.id || '');
+    if (params.baselineIds && id && params.baselineIds.has(id)) {
+      const keys = params.getKeys(item);
+      const stillInRemote =
+        remoteById.has(id) || keys.some((k) => k && remoteSecondaryKeys.has(k));
+      if (!stillInRemote) {
+        return false; // Intentionally deleted on another device
+      }
+    }
+    return true;
+  });
+
+  const result: T[] = [];
+  const byId = new Map<string, number>();
+  const byKey = new Map<string, number>();
+
+  const upsert = (rawItem: T) => {
+    const item = rawItem;
+    const itemId = String(item.id || '');
+    const keys = params.getKeys(item).filter(Boolean);
+
+    let existingIdx = itemId && byId.has(itemId) ? byId.get(itemId)! : undefined;
+    if (existingIdx === undefined) {
+      for (const k of keys) {
+        if (byKey.has(k)) {
+          existingIdx = byKey.get(k)!;
+          break;
+        }
+      }
+    }
+
+    if (existingIdx === undefined) {
+      const idx = result.length;
+      result.push(item);
+      if (itemId) byId.set(itemId, idx);
+      for (const k of keys) byKey.set(k, idx);
+      return;
+    }
+
+    const current = result[existingIdx];
+    const winner = params.chooseWinner(current, item);
+    result[existingIdx] = winner;
+
+    const currentId = String(current.id || '');
+    const winnerId = String(winner.id || '');
+    if (itemId && winnerId && itemId !== winnerId && params.onAliasId) {
+      params.onAliasId(itemId, winnerId);
+    }
+    if (currentId && winnerId && currentId !== winnerId && params.onAliasId) {
+      params.onAliasId(currentId, winnerId);
+    }
+
+    if (winnerId) byId.set(winnerId, existingIdx);
+    if (itemId) byId.set(itemId, existingIdx);
+    if (currentId) byId.set(currentId, existingIdx);
+    for (const k of [...params.getKeys(winner), ...keys]) {
+      if (k) byKey.set(k, existingIdx);
+    }
+  };
+
+  for (const r of remote) upsert(r);
+  for (const l of eligibleLocal) upsert(l);
+
+  return result;
+}
+
+function normalizeSocietyHeadsList(
+  primary?: SocietyMaintenanceHead[] | null,
+  alias?: SocietyMaintenanceHead[] | null
+): SocietyMaintenanceHead[] {
+  const combined = [...(Array.isArray(primary) ? primary : []), ...(Array.isArray(alias) ? alias : [])];
+  if (combined.length === 0) return [];
+  return dedupeAndMergeRecords<SocietyMaintenanceHead>({
+    remoteList: Array.isArray(primary) ? primary : [],
+    localList: Array.isArray(alias) ? alias : [],
+    getKeys: (h) => {
+      const keys: string[] = [];
+      if (normSyncKey(h.code)) keys.push(`code:${normSyncKey(h.code)}`);
+      if (normSyncKey(h.name)) keys.push(`name:${normSyncKey(h.name)}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      if (tsB > tsA) return mergeDefinedFields(b, a);
+      return mergeDefinedFields(a, b);
+    },
+  });
+}
+
 function getCollectionSourceArray(data: AppData, key: ShardedCollectionKey): any[] {
   if (key === 'companiesStores') {
     return flattenCompaniesStores(data.companiesStores);
+  }
+  if (key === 'societyMaintenanceHeads' || key === 'societyHeads') {
+    return normalizeSocietyHeadsList(data.societyMaintenanceHeads, data.societyHeads);
   }
   const val = (data as any)[key];
   return Array.isArray(val) ? val : [];
@@ -328,17 +532,57 @@ export function estimateCloudPayloadSizeKB(data: AppData): number {
   return getCloudSyncDiagnostics(data).totalDatasetKB;
 }
 
-function assembleAppDataFromShardsAndHeader(
+function hydrateCompanyAndSocietySettings(
+  targetCompanyId: string,
+  headerData: Record<string, any>
+): { company: AppData['company']; societySettings?: SocietySettings } {
+  const rawCompany: AppData['company'] = {
+    ...(headerData.company || { name: 'Hisab Veda Enterprise' }),
+    id: targetCompanyId,
+  };
+  const resolvedIndustry = rawCompany.industryType || rawCompany.industryPreset;
+  if (resolvedIndustry) {
+    rawCompany.industryPreset = resolvedIndustry as any;
+    rawCompany.industryType = String(resolvedIndustry);
+  }
+
+  const rawSettings: SocietySettings | undefined = headerData.societySettings
+    ? {
+        ...DEFAULT_SOCIETY_SETTINGS,
+        ...headerData.societySettings,
+        ...(typeof rawCompany.societyGstApplicable === 'boolean' &&
+        typeof headerData.societySettings.gstApplicable !== 'boolean'
+          ? { gstApplicable: rawCompany.societyGstApplicable }
+          : {}),
+      }
+    : typeof rawCompany.societyGstApplicable === 'boolean'
+      ? { ...DEFAULT_SOCIETY_SETTINGS, gstApplicable: rawCompany.societyGstApplicable }
+      : undefined;
+
+  if (typeof rawCompany.societyGstApplicable !== 'boolean' && typeof rawSettings?.gstApplicable === 'boolean') {
+    rawCompany.societyGstApplicable = rawSettings.gstApplicable;
+  }
+
+  return { company: rawCompany, societySettings: rawSettings };
+}
+
+export function assembleAppDataFromShardsAndHeader(
   targetCompanyId: string,
   headerData: Record<string, any>,
   shardDocs: Array<Record<string, any>>
 ): AppData {
   const isV2Sharded = Number(headerData.syncSchemaVersion || 0) >= 2 || shardDocs.length > 0;
+  const { company: hydratedCompany, societySettings: hydratedSocietySettings } =
+    hydrateCompanyAndSocietySettings(targetCompanyId, headerData);
 
   if (!isV2Sharded) {
     // Legacy v1 single-document fallback (100% backward compatible)
+    const unifiedHeads = normalizeSocietyHeadsList(
+      headerData.societyMaintenanceHeads,
+      headerData.societyHeads
+    );
     return {
-      company: { ...(headerData.company || { name: 'Hisab Veda Enterprise' }), id: targetCompanyId },
+      company: hydratedCompany,
       invoices: headerData.invoices || [],
       vouchers: headerData.vouchers || [],
       parties: headerData.parties || [],
@@ -355,13 +599,19 @@ function assembleAppDataFromShardsAndHeader(
       budgets: headerData.budgets || [],
       godowns: headerData.godowns || undefined,
       itemBatches: headerData.itemBatches || [],
+      serialNumbers: headerData.serialNumbers || [],
       stockTransfers: headerData.stockTransfers || [],
-      societySettings: headerData.societySettings || undefined,
+      bomRecipes: headerData.bomRecipes || [],
+      productionBatches: headerData.productionBatches || [],
+      societySettings: hydratedSocietySettings,
       societyWings: headerData.societyWings || [],
       societyUnits: headerData.societyUnits || [],
-      societyMaintenanceHeads: headerData.societyMaintenanceHeads || [],
+      societyMaintenanceHeads: unifiedHeads,
+      societyHeads: unifiedHeads,
       societyBills: headerData.societyBills || [],
       societyReceipts: headerData.societyReceipts || [],
+      societyNotices: headerData.societyNotices || [],
+      societyComplaints: headerData.societyComplaints || [],
       gstPortalData: headerData.gstPortalData || {},
       auditLogs: headerData.auditLogs || [],
       companiesList: headerData.companiesList || undefined,
@@ -410,9 +660,13 @@ function assembleAppDataFromShardsAndHeader(
       : headerData.companiesStores || undefined;
 
   const companiesList = readShardedArray('companiesList');
+  const unifiedHeads = normalizeSocietyHeadsList(
+    readShardedArray('societyMaintenanceHeads'),
+    readShardedArray('societyHeads')
+  );
 
   return {
-    company: { ...(headerData.company || { name: 'Hisab Veda Enterprise' }), id: targetCompanyId },
+    company: hydratedCompany,
     invoices: readShardedArray('invoices'),
     vouchers: readShardedArray('vouchers'),
     parties: readShardedArray('parties'),
@@ -431,12 +685,17 @@ function assembleAppDataFromShardsAndHeader(
     itemBatches: readShardedArray('itemBatches'),
     serialNumbers: readShardedArray('serialNumbers'),
     stockTransfers: readShardedArray('stockTransfers'),
-    societySettings: headerData.societySettings || undefined,
+    bomRecipes: readShardedArray('bomRecipes'),
+    productionBatches: readShardedArray('productionBatches'),
+    societySettings: hydratedSocietySettings,
     societyWings: readShardedArray('societyWings'),
     societyUnits: readShardedArray('societyUnits'),
-    societyMaintenanceHeads: readShardedArray('societyMaintenanceHeads'),
+    societyMaintenanceHeads: unifiedHeads,
+    societyHeads: unifiedHeads,
     societyBills: readShardedArray('societyBills'),
     societyReceipts: readShardedArray('societyReceipts'),
+    societyNotices: readShardedArray('societyNotices'),
+    societyComplaints: readShardedArray('societyComplaints'),
     auditLogs: readShardedArray('auditLogs'),
     companiesList: companiesList.length > 0 ? companiesList : undefined,
     companiesStores: rebuiltStores,
@@ -451,12 +710,445 @@ function assembleAppDataFromShardsAndHeader(
   };
 }
 
+export interface MergeCloudAppDataOptions {
+  baselineIds?: Partial<Record<SocietySyncArrayKey, Set<string>>>;
+}
+
+const lastSyncedSocietyBaseline = new Map<string, Partial<Record<SocietySyncArrayKey, Set<string>>>>();
+
+function recordSyncedSocietyBaseline(companyId: string, appData: AppData) {
+  const next: Partial<Record<SocietySyncArrayKey, Set<string>>> = {};
+  for (const key of SOCIETY_SYNC_ARRAY_KEYS) {
+    const arr = key === 'societyHeads' || key === 'societyMaintenanceHeads'
+      ? normalizeSocietyHeadsList(appData.societyMaintenanceHeads, appData.societyHeads)
+      : ((appData as any)[key] || []);
+    next[key] = new Set(
+      Array.isArray(arr)
+        ? arr.map((item: any) => String(item?.id || '')).filter(Boolean)
+        : []
+    );
+  }
+  lastSyncedSocietyBaseline.set(companyId, next);
+}
+
+function readRawLocalAppDataForUser(userId?: string | null): AppData | null {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined' || !userId) {
+    return null;
+  }
+  try {
+    const raw = localStorage.getItem(getStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as AppData) : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeLinkedRecordsById<T extends { id?: string }>(remoteArr?: T[], localArr?: T[], preserveIds?: Set<string>): T[] {
+  const remote = Array.isArray(remoteArr) ? remoteArr : [];
+  const local = Array.isArray(localArr) ? localArr : [];
+  const seen = new Set(remote.map((item) => String(item?.id || '')).filter(Boolean));
+  const extras: T[] = [];
+  for (const item of local) {
+    const id = String(item?.id || '');
+    if (!id || seen.has(id)) continue;
+    if (!preserveIds || preserveIds.has(id)) {
+      seen.add(id);
+      extras.push(item);
+    }
+  }
+  return [...remote, ...extras];
+}
+
+/**
+ * Multi-device Housing Society merge and deduplication engine.
+ * Merges remote cloud data with any concurrent/offline local edits without losing
+ * Society wings, units, maintenance heads, bills, receipts, notices, complaints,
+ * or company Housing Society configuration flags (`societyGstApplicable`, `industryType`).
+ */
+export function mergeCloudAndLocalAppData(
+  localData: AppData | null | undefined,
+  remoteData: AppData,
+  options?: MergeCloudAppDataOptions
+): AppData {
+  if (!localData) {
+    const unifiedHeads = normalizeSocietyHeadsList(
+      remoteData.societyMaintenanceHeads,
+      remoteData.societyHeads
+    );
+    const { company, societySettings } = hydrateCompanyAndSocietySettings(
+      remoteData.company?.id || '',
+      { company: remoteData.company, societySettings: remoteData.societySettings }
+    );
+    return {
+      ...remoteData,
+      company,
+      societySettings,
+      societyWings: remoteData.societyWings || [],
+      societyUnits: remoteData.societyUnits || [],
+      societyMaintenanceHeads: unifiedHeads,
+      societyHeads: unifiedHeads,
+      societyBills: remoteData.societyBills || [],
+      societyReceipts: remoteData.societyReceipts || [],
+      societyNotices: remoteData.societyNotices || [],
+      societyComplaints: remoteData.societyComplaints || [],
+    };
+  }
+
+  const baselineIds = options?.baselineIds;
+  const wingIdRemap = new Map<string, string>();
+  const unitIdRemap = new Map<string, string>();
+  const billIdRemap = new Map<string, string>();
+  const partyIdRemap = new Map<string, string>();
+
+  const remoteConfigured = Boolean(remoteData.company?.isConfigured);
+
+  // 1. Merge & dedupe Wings
+  const mergedWings = dedupeAndMergeRecords<SocietyWing>({
+    remoteList: remoteData.societyWings || [],
+    localList: localData.societyWings || [],
+    baselineIds: baselineIds?.societyWings,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (w) => {
+      const keys: string[] = [];
+      if (normSyncKey(w.name)) keys.push(`name:${normSyncKey(w.name)}`);
+      if (normSyncKey(w.code)) keys.push(`code:${normSyncKey(w.code)}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+    },
+    onAliasId: (droppedId, keptId) => {
+      if (droppedId && keptId && droppedId !== keptId) {
+        wingIdRemap.set(droppedId, keptId);
+      }
+    },
+  });
+
+  // 2. Merge & dedupe Units (remapping merged wingIds)
+  const normalizeUnitWing = (u: SocietyUnit): SocietyUnit => {
+    const remappedWingId = u.wingId && wingIdRemap.has(u.wingId) ? wingIdRemap.get(u.wingId)! : u.wingId;
+    return remappedWingId !== u.wingId ? { ...u, wingId: remappedWingId } : u;
+  };
+  const mergedUnits = dedupeAndMergeRecords<SocietyUnit>({
+    remoteList: (remoteData.societyUnits || []).map(normalizeUnitWing),
+    localList: (localData.societyUnits || []).map(normalizeUnitWing),
+    baselineIds: baselineIds?.societyUnits,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (u) => {
+      const keys: string[] = [];
+      const uNum = normSyncKey(u.unitNumber);
+      if (uNum) {
+        if (normSyncKey(u.wingName)) keys.push(`wn:${normSyncKey(u.wingName)}::${uNum}`);
+        if (normSyncKey(u.wingId)) keys.push(`wid:${normSyncKey(u.wingId)}::${uNum}`);
+      }
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      if (tsB > tsA) {
+        const res = mergeDefinedFields(b, a);
+        if (a.linkedPartyId && b.linkedPartyId && a.linkedPartyId !== b.linkedPartyId) {
+          partyIdRemap.set(a.linkedPartyId, res.linkedPartyId);
+        }
+        return res;
+      }
+      const res = mergeDefinedFields(a, b);
+      if (b.linkedPartyId && a.linkedPartyId && b.linkedPartyId !== a.linkedPartyId) {
+        partyIdRemap.set(b.linkedPartyId, res.linkedPartyId);
+      }
+      return res;
+    },
+    onAliasId: (droppedId, keptId) => {
+      if (droppedId && keptId && droppedId !== keptId) {
+        unitIdRemap.set(droppedId, keptId);
+      }
+    },
+  });
+
+  // 3. Merge & dedupe Maintenance Heads (`societyMaintenanceHeads` + `societyHeads`)
+  const remoteHeadsAll = normalizeSocietyHeadsList(remoteData.societyMaintenanceHeads, remoteData.societyHeads);
+  const localHeadsAll = normalizeSocietyHeadsList(localData.societyMaintenanceHeads, localData.societyHeads);
+  const combinedHeadBaseline =
+    baselineIds?.societyMaintenanceHeads || baselineIds?.societyHeads
+      ? new Set([
+          ...(baselineIds?.societyMaintenanceHeads || []),
+          ...(baselineIds?.societyHeads || []),
+        ])
+      : undefined;
+
+  const mergedHeads = dedupeAndMergeRecords<SocietyMaintenanceHead>({
+    remoteList: remoteHeadsAll,
+    localList: localHeadsAll,
+    baselineIds: combinedHeadBaseline,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (h) => {
+      const keys: string[] = [];
+      if (normSyncKey(h.code)) keys.push(`code:${normSyncKey(h.code)}`);
+      if (normSyncKey(h.name)) keys.push(`name:${normSyncKey(h.name)}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+    },
+  });
+
+  // 4. Merge & dedupe Maintenance Bills
+  const normalizeBillRefs = (b: SocietyMaintenanceBill): SocietyMaintenanceBill => ({
+    ...b,
+    wingId: b.wingId && wingIdRemap.has(b.wingId) ? wingIdRemap.get(b.wingId)! : b.wingId,
+    unitId: b.unitId && unitIdRemap.has(b.unitId) ? unitIdRemap.get(b.unitId)! : b.unitId,
+    partyId: b.partyId && partyIdRemap.has(b.partyId) ? partyIdRemap.get(b.partyId)! : b.partyId,
+  });
+
+  const billPaymentRank = (b: SocietyMaintenanceBill): number => {
+    if (b.status === 'PAID') return 3;
+    if (b.status === 'PARTIAL') return 2;
+    if (b.status === 'UNPAID') return 1;
+    return 0;
+  };
+
+  const mergedBills = dedupeAndMergeRecords<SocietyMaintenanceBill>({
+    remoteList: (remoteData.societyBills || []).map(normalizeBillRefs),
+    localList: (localData.societyBills || []).map(normalizeBillRefs),
+    baselineIds: baselineIds?.societyBills,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (b) => {
+      const keys: string[] = [];
+      if (normSyncKey(b.billNumber)) keys.push(`no:${normSyncKey(b.billNumber)}`);
+      if (b.status !== 'CANCELLED' && normSyncKey(b.billingMonth)) {
+        const unitKey = normSyncKey(b.unitId || `${b.wingName}_${b.unitNumber}`);
+        if (unitKey) keys.push(`mu:${normSyncKey(b.billingMonth)}::${unitKey}`);
+      }
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      if (tsA > 0 && tsB > 0 && tsA !== tsB) {
+        return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+      }
+      // Prefer whichever bill reflects higher payment collection progress
+      const paidA = Number(a.amountPaid || 0) + Number(a.lateFeePaid || 0);
+      const paidB = Number(b.amountPaid || 0) + Number(b.lateFeePaid || 0);
+      if (paidB !== paidA) {
+        return paidB > paidA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+      }
+      if (billPaymentRank(b) !== billPaymentRank(a)) {
+        return billPaymentRank(b) > billPaymentRank(a) ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+      }
+      return mergeDefinedFields(a, b);
+    },
+    onAliasId: (droppedId, keptId) => {
+      if (droppedId && keptId && droppedId !== keptId) {
+        billIdRemap.set(droppedId, keptId);
+      }
+    },
+  });
+
+  // 5. Merge & dedupe Receipts
+  const normalizeReceiptRefs = (r: SocietyReceipt): SocietyReceipt => ({
+    ...r,
+    unitId: r.unitId && unitIdRemap.has(r.unitId) ? unitIdRemap.get(r.unitId)! : r.unitId,
+    billId: r.billId && billIdRemap.has(r.billId) ? billIdRemap.get(r.billId)! : r.billId,
+    partyId: r.partyId && partyIdRemap.has(r.partyId) ? partyIdRemap.get(r.partyId)! : r.partyId,
+  });
+
+  const mergedReceipts = dedupeAndMergeRecords<SocietyReceipt>({
+    remoteList: (remoteData.societyReceipts || []).map(normalizeReceiptRefs),
+    localList: (localData.societyReceipts || []).map(normalizeReceiptRefs),
+    baselineIds: baselineIds?.societyReceipts,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (r) => {
+      const keys: string[] = [];
+      if (normSyncKey(r.receiptNumber)) keys.push(`rcpt:${normSyncKey(r.receiptNumber)}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+    },
+  });
+
+  // 6. Merge & dedupe Notices
+  const mergedNotices = dedupeAndMergeRecords<SocietyNotice>({
+    remoteList: remoteData.societyNotices || [],
+    localList: localData.societyNotices || [],
+    baselineIds: baselineIds?.societyNotices,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (n) => {
+      const keys: string[] = [];
+      const title = normSyncKey(n.title);
+      const dt = normSyncKey(n.date);
+      if (title && dt) keys.push(`notice:${dt}::${title}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+    },
+  });
+
+  // 7. Merge & dedupe Complaints
+  const complaintRank = (c: SocietyComplaint): number => {
+    const s = String(c.status || '').toUpperCase();
+    if (s === 'CLOSED') return 4;
+    if (s === 'RESOLVED') return 3;
+    if (s === 'IN_PROGRESS') return 2;
+    return 1;
+  };
+
+  const mergedComplaints = dedupeAndMergeRecords<SocietyComplaint>({
+    remoteList: (remoteData.societyComplaints || []).map((c) => ({
+      ...c,
+      wingId: c.wingId && wingIdRemap.has(c.wingId) ? wingIdRemap.get(c.wingId)! : c.wingId,
+      unitId: c.unitId && unitIdRemap.has(c.unitId) ? unitIdRemap.get(c.unitId)! : c.unitId,
+    })),
+    localList: (localData.societyComplaints || []).map((c) => ({
+      ...c,
+      wingId: c.wingId && wingIdRemap.has(c.wingId) ? wingIdRemap.get(c.wingId)! : c.wingId,
+      unitId: c.unitId && unitIdRemap.has(c.unitId) ? unitIdRemap.get(c.unitId)! : c.unitId,
+    })),
+    baselineIds: baselineIds?.societyComplaints,
+    dropLocalDemoWhenRemoteHasReal: remoteConfigured,
+    getKeys: (c) => {
+      const keys: string[] = [];
+      if (normSyncKey(c.ticketNumber)) keys.push(`tkt:${normSyncKey(c.ticketNumber)}`);
+      const title = normSyncKey(c.title || c.subject);
+      const unitKey = normSyncKey(c.unitId || c.unitNumber);
+      if (title && unitKey) keys.push(`cmp:${unitKey}::${normSyncKey(c.date)}::${title}`);
+      return keys;
+    },
+    chooseWinner: (a, b) => {
+      if (a.isDemoData && !b.isDemoData) return mergeDefinedFields(b, a);
+      if (b.isDemoData && !a.isDemoData) return mergeDefinedFields(a, b);
+      const tsA = parseSyncTimestampMs(a);
+      const tsB = parseSyncTimestampMs(b);
+      if (tsA !== tsB && tsA > 0 && tsB > 0) {
+        return tsB > tsA ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+      }
+      if (complaintRank(b) !== complaintRank(a)) {
+        return complaintRank(b) > complaintRank(a) ? mergeDefinedFields(b, a) : mergeDefinedFields(a, b);
+      }
+      return mergeDefinedFields(a, b);
+    },
+  });
+
+  // 8. Preserve linked accounting records referenced by retained Society records
+  const neededPartyIds = new Set<string>([
+    ...mergedUnits.map((u) => u.linkedPartyId).filter(Boolean),
+    ...mergedBills.map((b) => b.partyId).filter(Boolean),
+    ...mergedReceipts.map((r) => r.partyId).filter(Boolean),
+  ]);
+  const neededInvoiceIds = new Set<string>(
+    mergedBills.map((b) => String(b.linkedInvoiceId || '')).filter(Boolean)
+  );
+  const neededVoucherIds = new Set<string>([
+    ...mergedReceipts.map((r) => String(r.linkedVoucherId || '')).filter(Boolean),
+    ...mergedReceipts.map((r) => String(r.linkedLateFeeVoucherId || '')).filter(Boolean),
+  ]);
+
+  const mergedParties = mergeLinkedRecordsById(remoteData.parties, localData.parties, neededPartyIds);
+  const mergedInvoices = mergeLinkedRecordsById(remoteData.invoices, localData.invoices, neededInvoiceIds);
+  const mergedVouchers = mergeLinkedRecordsById(remoteData.vouchers, localData.vouchers, neededVoucherIds);
+
+  // 9. Merge SocietySettings & Company flags (`industryType`, `industryPreset`, `societyGstApplicable`)
+  const mergedCompany: AppData['company'] = {
+    ...localData.company,
+    ...remoteData.company,
+    id: remoteData.company?.id || localData.company?.id,
+    name: remoteData.company?.name || localData.company?.name || 'Hisab Veda Enterprise',
+  };
+  const effectiveIndustry =
+    remoteData.company?.industryType ||
+    remoteData.company?.industryPreset ||
+    localData.company?.industryType ||
+    localData.company?.industryPreset ||
+    (mergedUnits.length > 0 || mergedBills.length > 0 || mergedWings.length > 0 ? 'HOUSING_SOCIETY' : undefined);
+  if (effectiveIndustry) {
+    mergedCompany.industryPreset = effectiveIndustry as any;
+    mergedCompany.industryType = String(effectiveIndustry);
+  }
+
+  const localHasCustomSettings = Boolean(
+    localData.societySettings?.societyName?.trim() ||
+      localData.societySettings?.registrationNumber?.trim() ||
+      localData.societySettings?.upiId?.trim() ||
+      localData.societySettings?.gstApplicable
+  );
+  const remoteHasCustomSettings = Boolean(
+    remoteData.societySettings?.societyName?.trim() ||
+      remoteData.societySettings?.registrationNumber?.trim() ||
+      remoteData.societySettings?.upiId?.trim() ||
+      remoteData.societySettings?.gstApplicable !== undefined
+  );
+
+  const mergedSocietySettings: SocietySettings | undefined =
+    remoteData.societySettings || localData.societySettings || typeof mergedCompany.societyGstApplicable === 'boolean'
+      ? {
+          ...DEFAULT_SOCIETY_SETTINGS,
+          ...(localData.societySettings || {}),
+          ...(remoteData.societySettings || {}),
+          ...(localHasCustomSettings && !remoteHasCustomSettings ? localData.societySettings : {}),
+        }
+      : undefined;
+
+  if (typeof remoteData.company?.societyGstApplicable === 'boolean') {
+    mergedCompany.societyGstApplicable = remoteData.company.societyGstApplicable;
+  } else if (typeof mergedSocietySettings?.gstApplicable === 'boolean') {
+    mergedCompany.societyGstApplicable = mergedSocietySettings.gstApplicable;
+  } else if (typeof localData.company?.societyGstApplicable === 'boolean') {
+    mergedCompany.societyGstApplicable = localData.company.societyGstApplicable;
+  }
+  if (mergedSocietySettings && typeof mergedCompany.societyGstApplicable === 'boolean' && remoteData.societySettings?.gstApplicable === undefined) {
+    mergedSocietySettings.gstApplicable = mergedCompany.societyGstApplicable;
+  }
+
+  return {
+    ...remoteData,
+    company: mergedCompany,
+    parties: mergedParties,
+    invoices: mergedInvoices,
+    vouchers: mergedVouchers,
+    societySettings: mergedSocietySettings,
+    societyWings: mergedWings,
+    societyUnits: mergedUnits,
+    societyMaintenanceHeads: mergedHeads,
+    societyHeads: mergedHeads,
+    societyBills: mergedBills,
+    societyReceipts: mergedReceipts,
+    societyNotices: mergedNotices,
+    societyComplaints: mergedComplaints,
+  };
+}
+
 function buildStableHeaderSignature(data: AppData, companyId: string, manifest: Record<string, number>): string {
+  const sanitizedCompany = sanitizeCompanyHeader(data.company, companyId, data.societySettings);
   return hashString(
     JSON.stringify({
       companyId,
       shardManifest: manifest,
-      company: sanitizeCompanyHeader(data.company, companyId),
+      company: sanitizedCompany,
       accountGroups: sanitizeForFirestore(data.accountGroups || []).slice(0, 1000),
       userProfiles: sanitizeUserProfiles(data.userProfiles),
       gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
@@ -488,6 +1180,7 @@ function primeSyncCachesFromAppData(companyId: string, assembled: AppData, remot
       : seededManifest
   );
   lastPushedHeaderHashes.set(companyId, buildStableHeaderSignature(assembled, companyId, seededManifest));
+  recordSyncedSocietyBaseline(companyId, assembled);
 }
 
 /**
@@ -621,16 +1314,32 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
     // 4. Write lightweight root company header (license field is excluded per hardened firestore.rules)
     if (headerChanged || pendingOps.length > 0) {
       currentWritePath = `companies/${companyId}`;
+      const syncedSocietySettings = data.societySettings
+        ? sanitizeForFirestore({
+            ...DEFAULT_SOCIETY_SETTINGS,
+            ...data.societySettings,
+            ...(typeof data.company?.societyGstApplicable === 'boolean' &&
+            typeof data.societySettings.gstApplicable !== 'boolean'
+              ? { gstApplicable: data.company.societyGstApplicable }
+              : {}),
+          })
+        : typeof data.company?.societyGstApplicable === 'boolean'
+          ? sanitizeForFirestore({
+              ...DEFAULT_SOCIETY_SETTINGS,
+              societyName: data.company?.name || '',
+              gstApplicable: data.company.societyGstApplicable,
+            })
+          : undefined;
       const headerPayload = {
         companyId,
         ownerUid: currentUser.uid,
         syncSchemaVersion: 2,
         shardManifest: nextManifest,
-        company: sanitizeCompanyHeader(data.company, companyId),
+        company: sanitizeCompanyHeader(data.company, companyId, syncedSocietySettings),
         accountGroups: sanitizeForFirestore(data.accountGroups || []).slice(0, 1000),
         userProfiles: sanitizeUserProfiles(data.userProfiles),
         gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
-        ...(data.societySettings ? { societySettings: sanitizeForFirestore(data.societySettings) } : {}),
+        ...(syncedSocietySettings ? { societySettings: syncedSocietySettings } : {}),
         pinRequired: Boolean(data.pinRequired),
         securityPin: String(data.securityPin || '').slice(0, 20),
         softwareVersion: String(data.softwareVersion || APP_VERSION_TAG).slice(0, 30),
@@ -644,6 +1353,7 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       await setDoc(docRef, headerPayload, { merge: true });
       lastPushedHeaderHashes.set(companyId, headerHash);
     }
+    recordSyncedSocietyBaseline(companyId, data);
     return true;
   } catch (error) {
     logFirestoreError(error, OperationType.WRITE, currentWritePath);
@@ -723,11 +1433,15 @@ export function subscribeToCloudSync(
               ? await fetchShardsForCompany(targetCompanyId)
               : [];
 
-          const mergedData = assembleAppDataFromShardsAndHeader(
+          const assembledRemote = assembleAppDataFromShardsAndHeader(
             targetCompanyId,
             remoteData,
             shardDocs
           );
+          const localBaseline = readRawLocalAppDataForUser(currentUser.uid);
+          const mergedData = mergeCloudAndLocalAppData(localBaseline, assembledRemote, {
+            baselineIds: lastSyncedSocietyBaseline.get(targetCompanyId),
+          });
 
           // Prime shard & header diff caches so next local edit only writes the modified shard
           primeSyncCachesFromAppData(targetCompanyId, mergedData, remoteData);
@@ -754,9 +1468,13 @@ export function subscribeToCloudSync(
 }
 
 /**
- * Manually fetches the latest cloud data (header + sub-collection shards) on-demand for the signed-in user's company.
+ * Manually fetches the latest cloud data (header + sub-collection shards) on-demand for the signed-in user's company,
+ * and safely merges & deduplicates any concurrent local Housing Society records.
  */
-export async function pullLatestFromCloud(companyId?: string): Promise<AppData | null> {
+export async function pullLatestFromCloud(
+  companyId?: string,
+  localDataOverride?: AppData | null
+): Promise<AppData | null> {
   if (isFirestoreQuotaPaused()) return null;
   const currentUser = auth.currentUser;
   if (!currentUser || !currentUser.emailVerified) return null;
@@ -777,8 +1495,15 @@ export async function pullLatestFromCloud(companyId?: string): Promise<AppData |
     if (snap.exists()) {
       const remoteData = snap.data();
       const assembled = assembleAppDataFromShardsAndHeader(targetCompanyId, remoteData, shardDocs);
-      primeSyncCachesFromAppData(targetCompanyId, assembled, remoteData);
-      return assembled;
+      const localBaseline =
+        localDataOverride !== undefined
+          ? localDataOverride
+          : readRawLocalAppDataForUser(currentUser.uid);
+      const merged = mergeCloudAndLocalAppData(localBaseline, assembled, {
+        baselineIds: lastSyncedSocietyBaseline.get(targetCompanyId),
+      });
+      primeSyncCachesFromAppData(targetCompanyId, merged, remoteData);
+      return merged;
     }
     return null;
   } catch (e) {
