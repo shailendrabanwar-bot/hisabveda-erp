@@ -42,6 +42,7 @@ import {
 } from './fiscalYear';
 import { resolveTransactionGstDetails } from './gstAuditEngine';
 import { INDIAN_STATE_CODES, validateGSTIN } from './gstin';
+import { buildCashFlowExcelWorkbook, calculateCashFlowStatement } from './cashFlow';
 
 export type CaAuditDateMode = 'CURRENT_FY' | 'SPECIFIC_FY' | 'CUSTOM_RANGE' | 'ALL_YEARS';
 
@@ -1310,7 +1311,7 @@ function workbookToBytes(wb: XLSX.WorkBook): Uint8Array {
 }
 
 /**
- * Generates all 7 CA Audit Excel (.xlsx) workbooks and bundles them into a .zip archive.
+ * Generates all 8 CA Audit Excel (.xlsx) workbooks and bundles them into a .zip archive.
  */
 export async function buildCaAuditPackZip(
   filteredData: AppData,
@@ -2426,7 +2427,31 @@ export async function buildCaAuditPackZip(
     });
   }
 
-  // Bundle all 7 workbooks into one .zip archive
+  // =========================================================================
+  // 8. 08_Cash_Flow_Statement_AS3.xlsx
+  // =========================================================================
+  {
+    const cf = calculateCashFlowStatement(filteredData);
+    const cfWb = buildCashFlowExcelWorkbook(cf, company, options.periodLabel, generatedAt);
+    const cfRowCount =
+      cf.indirect.nonCashAdjustments.length +
+      cf.indirect.workingCapitalChanges.length +
+      cf.investing.items.length +
+      cf.financing.items.length +
+      cf.reconciliation.cashAndBankLedgers.length;
+
+    workbooks.push({
+      filename: '08_Cash_Flow_Statement_AS3.xlsx',
+      title: 'Cash Flow Statement (AS-3 / Ind AS-7)',
+      description:
+        'Three-Activity Cash Flow (Indirect AS-3 & Direct Summary) + Opening/Closing Cash & Bank Reconciliation Proof',
+      rowCount: cfRowCount,
+      sheetNames: cfWb.SheetNames,
+      bytes: workbookToBytes(cfWb),
+    });
+  }
+
+  // Bundle all 8 workbooks into one .zip archive
   const zip = new JSZip();
   for (const w of workbooks) {
     zip.file(w.filename, w.bytes);

@@ -22,6 +22,7 @@ import {
   getCurrentFinancialYearStart,
 } from '../../utils/fiscalYear';
 import { auditBooksZeroDifference } from '../../utils/accounting';
+import { calculateCashFlowStatement } from '../../utils/cashFlow';
 import { formatCurrency } from '../../utils/storage';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
@@ -144,6 +145,8 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
     };
   }, [periodData]);
 
+  const cashFlowPreview = useMemo(() => calculateCashFlowStatement(periodData), [periodData]);
+
   const auditWorkbookCatalog = useMemo(
     () => [
       {
@@ -181,8 +184,13 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
         label: isHindi ? 'कैश एवं बैंक बुक (BRS मिलान हेतु)' : 'Cash & Bank Book (For Statement Reconciliation)',
         count: `${packSummary.cashBankTxCount} cash/bank vch`,
       },
+      {
+        filename: '08_Cash_Flow_Statement_AS3.xlsx',
+        label: isHindi ? 'कैश फ्लो स्टेटमेंट (AS-3 / Ind AS-7 प्रारूप)' : 'Cash Flow Statement (AS-3 Indirect, Direct & Cash Proof)',
+        count: cashFlowPreview.reconciliation.isReconciledWithBalanceSheet ? 'Reconciled' : 'Check proof',
+      },
     ],
-    [isHindi, tallyPreview.stats.ledgerMastersCount, zeroDiffAudit.isBalanced, packSummary]
+    [isHindi, tallyPreview.stats.ledgerMastersCount, zeroDiffAudit.isBalanced, packSummary, cashFlowPreview.reconciliation.isReconciledWithBalanceSheet]
   );
 
   const handleDownloadTallyXml = () => {
@@ -216,8 +224,8 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
       triggerBinaryDownload(pack.blob, pack.filename, 'application/zip');
       setLastExportMessage(
         isHindi
-          ? `CA Audit Pack (.zip) सफलतापूर्वक डाउनलोड हुआ: ${pack.filename} (7 Excel फाइलें)`
-          : `Downloaded CA Audit Pack: ${pack.filename} with all 7 structured Excel workbooks`
+          ? `CA Audit Pack (.zip) सफलतापूर्वक डाउनलोड हुआ: ${pack.filename} (8 Excel फाइलें)`
+          : `Downloaded CA Audit Pack: ${pack.filename} with all 8 structured Excel workbooks`
       );
     } finally {
       setBusyAction(null);
@@ -600,7 +608,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
                       : '2. Complete CA Audit Pack (.zip)'}
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    7 Audit-Ready Excel Workbooks ·{' '}
+                    8 Audit-Ready Excel Workbooks ·{' '}
                     <span className="font-mono text-[var(--text-primary)]">
                       HisabVeda_CA_Audit_Pack_{resolved.fyFileToken}.zip
                     </span>
@@ -609,7 +617,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
               </div>
             </div>
 
-            {/* 7 Workbooks Manifest Table */}
+            {/* 8 Workbooks Manifest Table */}
             <div className="border border-[var(--border-primary)] rounded-lg overflow-x-auto w-full">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
@@ -665,7 +673,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
               <FolderArchive className="w-4 h-4 shrink-0" />
               <span>
                 {busyAction === 'ZIP'
-                  ? 'Building 7 Workbooks & Compressing .zip...'
+                  ? 'Building 8 Workbooks & Compressing .zip...'
                   : isHindi
                   ? 'संपूर्ण CA ऑडिट पैक (.zip) डाउनलोड करें'
                   : 'Download Complete CA Audit Pack (.zip)'}
