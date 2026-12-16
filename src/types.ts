@@ -1214,6 +1214,198 @@ export interface ProductionBatchExecutionPayload {
   effectiveUnitCost: number;
 }
 
+export type SocietyLateFeeType = 'PERCENT_PA' | 'PERCENT_MONTHLY' | 'FIXED_PER_MONTH' | 'FIXED_PER_DAY';
+export type SocietyHeadCalculationType = 'FIXED' | 'PER_SQ_FT' | 'PER_PARKING_SLOT';
+export type SocietyHeadApplyTo = 'ALL' | 'OWNER_ONLY' | 'TENANT_ONLY';
+export type SocietyPaymentMode = 'CASH' | 'UPI' | 'CHEQUE' | 'BANK_TRANSFER';
+
+export interface SocietySettings {
+  societyName?: string;
+  registrationNumber?: string;
+  gstApplicable: boolean;
+  gstThresholdMonthly: number;
+  gstRate: number;
+  defaultDueDay: number;
+  lateFeeEnabled: boolean;
+  lateFeeType: SocietyLateFeeType;
+  lateFeeValue: number;
+  lateFeeGraceDays: number;
+  billPrefix: string;
+  receiptPrefix: string;
+  defaultBankAccountId?: string;
+  upiId?: string;
+  termsAndNotes?: string;
+}
+
+export interface SocietyWing {
+  id: string;
+  name: string;
+  code: string;
+  totalFloors?: number;
+  description?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyUnit {
+  id: string;
+  wingId: string;
+  wingName: string;
+  unitNumber: string;
+  unitType: 'FLAT' | 'SHOP' | 'PENTHOUSE' | 'VILLA' | 'PLOT';
+  floor: string;
+  areaSqFt: number;
+  ownershipType: 'OWNER' | 'TENANT';
+  memberName: string;
+  mobile: string;
+  email?: string;
+  tenantName?: string;
+  tenantMobile?: string;
+  parkingSlots: number;
+  vehicleNumbers?: string;
+  intercomExt?: string;
+  openingArrears?: number;
+  linkedPartyId: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  notes?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyMaintenanceHead {
+  id: string;
+  name: string;
+  code?: string;
+  calculationType: SocietyHeadCalculationType;
+  rate: number;
+  applyTo: SocietyHeadApplyTo;
+  gstApplicable: boolean;
+  hsnSacCode?: string;
+  linkedAccountId: string;
+  linkedAccountName?: string;
+  isActive: boolean;
+  sortOrder?: number;
+  isDemoData?: boolean;
+}
+
+export interface SocietyBillLineItem {
+  id: string;
+  headId: string;
+  headName: string;
+  calculationType: SocietyHeadCalculationType;
+  quantity: number;
+  rate: number;
+  amount: number;
+  gstApplicable: boolean;
+  gstRate: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  totalTax: number;
+  totalAmount: number;
+  linkedAccountId: string;
+  hsnSacCode?: string;
+}
+
+export interface SocietyMaintenanceBill {
+  id: string;
+  billNumber: string;
+  billingMonth: string; // YYYY-MM
+  billDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  unitId: string;
+  wingId: string;
+  wingName: string;
+  unitNumber: string;
+  memberName: string;
+  mobile?: string;
+  email?: string;
+  ownershipType: 'OWNER' | 'TENANT';
+  areaSqFt: number;
+  parkingSlots: number;
+  partyId: string;
+  lines: SocietyBillLineItem[];
+  currentChargesTotal: number;
+  gstApplied: boolean;
+  gstRate: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  totalTax: number;
+  roundOff: number;
+  grandTotal: number; // Current month charges + GST + roundOff (posted to Debtors/Income)
+  previousArrears: number; // Unpaid prior dues (for bill display & net payable)
+  lateFeeApplied: number;
+  lateFeePaid: number;
+  totalPayableWithArrears: number;
+  amountPaid: number; // Principal collected against this bill
+  status: 'UNPAID' | 'PARTIAL' | 'PAID' | 'CANCELLED';
+  linkedInvoiceId?: string;
+  notes?: string;
+  createdAt?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyReceipt {
+  id: string;
+  receiptNumber: string;
+  date: string; // YYYY-MM-DD
+  billId: string;
+  billNumber: string;
+  billingMonth: string;
+  unitId: string;
+  wingName: string;
+  unitNumber: string;
+  memberName: string;
+  partyId: string;
+  amount: number; // Principal towards bill
+  lateFeeCollected: number;
+  totalReceived: number;
+  paymentMode: SocietyPaymentMode;
+  depositAccountId: string;
+  depositAccountName: string;
+  referenceNo?: string;
+  chequeDate?: string;
+  bankName?: string;
+  narration?: string;
+  linkedVoucherId?: string;
+  linkedLateFeeVoucherId?: string;
+  createdAt?: string;
+  isDemoData?: boolean;
+}
+
+export interface SocietyDefaulterAgeingRow {
+  unitId: string;
+  wingName: string;
+  unitNumber: string;
+  memberName: string;
+  mobile: string;
+  ownershipType: 'OWNER' | 'TENANT';
+  openingArrears: number;
+  currentPendingBills: number;
+  accruedLateFee: number;
+  totalDue: number;
+  bucket0to30: number;
+  bucket31to60: number;
+  bucket61to90: number;
+  bucket90Plus: number;
+  oldestDueDate: string;
+  unpaidBillsCount: number;
+  overdueDays: number;
+}
+
+export interface SocietyIncomeExpenditureReport {
+  fromDate?: string;
+  toDate?: string;
+  incomeLines: Array<{ accountId: string; accountName: string; code: string; amount: number }>;
+  expenseLines: Array<{ accountId: string; accountName: string; code: string; amount: number }>;
+  totalIncome: number;
+  totalExpense: number;
+  netSurplusDeficit: number;
+  sinkingFundBalance: number;
+  repairFundBalance: number;
+  totalSocietyReserves: number;
+  totalBilledInPeriod: number;
+  totalCollectedInPeriod: number;
+  totalPendingReceivables: number;
+}
+
 export interface AppData {
   company: CompanyDetails;
   accounts: Account[];
@@ -1251,6 +1443,12 @@ export interface AppData {
   syncSchemaVersion?: number;
   bomRecipes?: BomRecipe[];
   productionBatches?: ProductionBatchRecord[];
+  societySettings?: SocietySettings;
+  societyWings?: SocietyWing[];
+  societyUnits?: SocietyUnit[];
+  societyMaintenanceHeads?: SocietyMaintenanceHead[];
+  societyBills?: SocietyMaintenanceBill[];
+  societyReceipts?: SocietyReceipt[];
 }
 
 export interface MobileSummaryLowStockItem {

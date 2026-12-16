@@ -113,6 +113,7 @@ export interface AppConfiguration {
   enableCustomerPortalModule: boolean;
   enableAiComplianceCopilotModule: boolean;
   enableManufacturing: boolean;
+  enableHousingSociety: boolean;
 
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
@@ -134,6 +135,7 @@ export type IndustryPreset =
   | 'WHOLESALE_DISTRIBUTOR'
   | 'MANUFACTURING_PRODUCTION'
   | 'SERVICE_AGENCY'
+  | 'HOUSING_SOCIETY'
   | 'CUSTOM';
 
 export const DEFAULT_WINDOWS_INSTALLER_URL = WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
@@ -249,6 +251,7 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableCustomerPortalModule: true,
   enableAiComplianceCopilotModule: true,
   enableManufacturing: false,
+  enableHousingSociety: true,
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
@@ -560,6 +563,41 @@ export function applyIndustryPreset(
         maintainBatches: false,
         enableManufacturing: false,
       };
+    case 'HOUSING_SOCIETY':
+      return {
+        ...base,
+        accountingWithoutInventory: true,
+        enableHousingSociety: true,
+        enableBarcodePos: false,
+        enablePurchases: true,
+        enableBankReconciliation: true,
+        enableTaxCompliance: true,
+        enablePayroll: true,
+        enableBudgeting: true,
+        enableAuditLog: true,
+        enableBatchExpiry: false,
+        enableSerialImei: false,
+        enableSizeColorVariants: false,
+        enableJewelleryFields: false,
+        enableMrpAndWholesale: false,
+        enableMultiGodown: false,
+        enableBarcodePrinting: false,
+        enableRetailBarcodePos: false,
+        enableRestaurantKotPos: false,
+        enableHotelRoomBooking: false,
+        enableDoctorPatientFields: false,
+        enableTransporterVehicleDetails: false,
+        enableGstCompliance: true,
+        enableEwayBillEinvoice: false,
+        enableTdsTcsAutomation: true,
+        enableBudgetingCostCenters: true,
+        enableRecurringInvoices: true,
+        enablePayrollAttendance: true,
+        enableCustomerPortalModule: true,
+        enableAiComplianceCopilotModule: true,
+        maintainBatches: false,
+        enableManufacturing: false,
+      };
     case 'CUSTOM':
     default:
       return base;
@@ -712,6 +750,8 @@ export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean 
       return Boolean(config.enableRestaurantKotPos || config.enableHotelRoomBooking);
     case 'manufacturing':
       return Boolean(config.enableManufacturing);
+    case 'society':
+      return Boolean(config.enableHousingSociety ?? true);
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

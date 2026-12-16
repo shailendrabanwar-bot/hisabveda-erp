@@ -245,6 +245,7 @@ const ReceiptVoucherModal = lazyNamed(() => import('./components/Vouchers/Receip
 const ContraVoucherModal = lazyNamed(() => import('./components/Vouchers/ContraVoucherModal'), 'ContraVoucherModal');
 const BankReconciliation = lazyNamed(() => import('./components/BankReconciliation/BankReconciliation'), 'BankReconciliation');
 const PayrollManagement = lazyNamed(() => import('./components/Payroll/PayrollManagement'), 'PayrollManagement');
+const SocietyManagement = lazyNamed(() => import('./components/Society/SocietyManagement'), 'SocietyManagement');
 const TaxCompliance = lazyNamed(() => import('./components/Tax/TaxCompliance'), 'TaxCompliance');
 const ChartOfAccounts = lazyNamed(() => import('./components/Ledger/ChartOfAccounts'), 'ChartOfAccounts');
 const GeneralLedgerView = lazyNamed(() => import('./components/Ledger/GeneralLedgerView'), 'GeneralLedgerView');
@@ -527,6 +528,8 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
       setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
+    } else if (activeTab === 'society' && !isNavTabEnabled('society', appConfig)) {
+      setActiveTab('dashboard');
     }
   }, [activeTab, appConfig]);
 
@@ -7163,6 +7166,21 @@ export default function App() {
                 </div>
               </div>
             )
+          )}
+
+          {activeTab === 'society' && (
+            <SocietyManagement
+              data={data}
+              isHindi={isHindi}
+              permissions={rbac}
+              onUpdateData={(nextData, auditSummary) => {
+                const audited = auditSummary
+                  ? logAuditAction(nextData, 'Housing Society Updated', auditSummary)
+                  : nextData;
+                setData(audited);
+                saveAppData(audited, sessionUser?.id);
+              }}
+            />
           )}
 
           {activeTab === 'tax' && (

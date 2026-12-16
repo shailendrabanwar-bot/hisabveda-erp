@@ -1,6 +1,36 @@
-import { AppData, ItemMaster, PartyMaster, SalesInvoice, PurchaseInvoice, Voucher, ItemBatch, SerialNumberRecord, BomRecipe, ProductionBatchRecord, StockAdjustmentRecord, Godown } from '../types';
+import {
+  AppData,
+  ItemMaster,
+  PartyMaster,
+  SalesInvoice,
+  PurchaseInvoice,
+  Voucher,
+  ItemBatch,
+  SerialNumberRecord,
+  BomRecipe,
+  ProductionBatchRecord,
+  StockAdjustmentRecord,
+  Godown,
+  SocietySettings,
+  SocietyWing,
+  SocietyUnit,
+  SocietyMaintenanceHead,
+  SocietyMaintenanceBill,
+  SocietyReceipt,
+} from '../types';
 import { AppConfiguration, applyIndustryPreset, IndustryPreset, loadAppConfig } from './appConfig';
 import { ensureGodowns, resolveDefaultGodownId } from './inventoryBatches';
+import {
+  buildSocietySalesInvoiceFromBill,
+  computeUnitMaintenanceCharges,
+  createDefaultSocietyMaintenanceHeads,
+  DEFAULT_SOCIETY_SETTINGS,
+  ensureSocietyAccounts,
+  getUnitPreviousArrears,
+  recordSocietyMaintenanceReceipt,
+  SOCIETY_ACCOUNT_IDS,
+  syncUnitsWithParties,
+} from './societyManagement';
 
 export interface IndustryDemoPackage {
   preset: IndustryPreset;
@@ -20,6 +50,12 @@ export interface IndustryDemoPackage {
   bomRecipes?: BomRecipe[];
   productionBatches?: ProductionBatchRecord[];
   godowns?: Godown[];
+  societySettings?: SocietySettings;
+  societyWings?: SocietyWing[];
+  societyUnits?: SocietyUnit[];
+  societyMaintenanceHeads?: SocietyMaintenanceHead[];
+  societyBills?: SocietyMaintenanceBill[];
+  societyReceipts?: SocietyReceipt[];
 }
 
 const ACC_BANK = { id: 'acc_bank', name: 'Bank Account', code: '1020' };
@@ -1968,6 +2004,362 @@ export const ALL_INDUSTRY_DEMO_PACKAGES: Record<IndustryPreset, IndustryDemoPack
       }),
     ]
   },
+  HOUSING_SOCIETY: (() => {
+    const societySettings: SocietySettings = {
+      ...DEFAULT_SOCIETY_SETTINGS,
+      societyName: 'Emerald Heights Co-operative Housing Society Ltd.',
+      registrationNumber: 'CHS/MUM/HSG/2019/4821',
+      gstApplicable: false,
+      gstThresholdMonthly: 7500,
+      gstRate: 18,
+      defaultDueDay: 10,
+      lateFeeEnabled: true,
+      lateFeeType: 'PERCENT_PA',
+      lateFeeValue: 18,
+      lateFeeGraceDays: 5,
+      billPrefix: 'MAINT/',
+      receiptPrefix: 'SRCP/',
+      defaultBankAccountId: 'acc_bank',
+      upiId: 'emeraldheights.chs@sbi',
+    };
+
+    const societyWings: SocietyWing[] = [
+      { id: 'demo_wing_a', name: 'Wing A (Lotus)', code: 'A', totalFloors: 7, description: 'Residential Wing A', isDemoData: true },
+      { id: 'demo_wing_b', name: 'Wing B (Orchid)', code: 'B', totalFloors: 7, description: 'Residential & Commercial Front', isDemoData: true },
+    ];
+
+    const rawUnits: SocietyUnit[] = [
+      {
+        id: 'demo_unit_a101',
+        wingId: 'demo_wing_a',
+        wingName: 'Wing A (Lotus)',
+        unitNumber: 'A-101',
+        unitType: 'FLAT',
+        floor: '1',
+        areaSqFt: 1100,
+        ownershipType: 'OWNER',
+        memberName: 'Rajeshwar Kulkarni',
+        mobile: '9820112233',
+        email: 'rajeshwar.k@example.com',
+        parkingSlots: 1,
+        vehicleNumbers: 'MH02AB1101',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_a101',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_a102',
+        wingId: 'demo_wing_a',
+        wingName: 'Wing A (Lotus)',
+        unitNumber: 'A-102',
+        unitType: 'FLAT',
+        floor: '1',
+        areaSqFt: 1350,
+        ownershipType: 'TENANT',
+        memberName: 'Nitin Joshi',
+        mobile: '9820223344',
+        email: 'nitin.joshi@example.com',
+        tenantName: 'Saurabh Verma',
+        tenantMobile: '9820998811',
+        parkingSlots: 1,
+        vehicleNumbers: 'MH02CD2202',
+        openingArrears: 4500,
+        linkedPartyId: 'demo_pty_soc_a102',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_a201',
+        wingId: 'demo_wing_a',
+        wingName: 'Wing A (Lotus)',
+        unitNumber: 'A-201',
+        unitType: 'FLAT',
+        floor: '2',
+        areaSqFt: 1650,
+        ownershipType: 'OWNER',
+        memberName: 'Dr. Ananya Deshmukh',
+        mobile: '9820334455',
+        email: 'ananya.d@example.com',
+        parkingSlots: 2,
+        vehicleNumbers: 'MH02EF3303',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_a201',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_a202',
+        wingId: 'demo_wing_a',
+        wingName: 'Wing A (Lotus)',
+        unitNumber: 'A-202',
+        unitType: 'FLAT',
+        floor: '2',
+        areaSqFt: 1100,
+        ownershipType: 'OWNER',
+        memberName: 'Prakash Agarwal',
+        mobile: '9820445566',
+        email: 'prakash.a@example.com',
+        parkingSlots: 1,
+        vehicleNumbers: 'MH02GH4404',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_a202',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_b101',
+        wingId: 'demo_wing_b',
+        wingName: 'Wing B (Orchid)',
+        unitNumber: 'B-101',
+        unitType: 'FLAT',
+        floor: '1',
+        areaSqFt: 1850,
+        ownershipType: 'OWNER',
+        memberName: 'Vikramaditya Nair',
+        mobile: '9820556677',
+        email: 'vikram.nair@example.com',
+        parkingSlots: 2,
+        vehicleNumbers: 'MH02IJ5505',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_b101',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_b102',
+        wingId: 'demo_wing_b',
+        wingName: 'Wing B (Orchid)',
+        unitNumber: 'B-102',
+        unitType: 'FLAT',
+        floor: '1',
+        areaSqFt: 1450,
+        ownershipType: 'TENANT',
+        memberName: 'Kavita Mehta',
+        mobile: '9820667788',
+        email: 'kavita.m@example.com',
+        tenantName: 'Rohan Kapoor',
+        parkingSlots: 1,
+        vehicleNumbers: 'MH02KL6606',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_b102',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_b201',
+        wingId: 'demo_wing_b',
+        wingName: 'Wing B (Orchid)',
+        unitNumber: 'B-201',
+        unitType: 'PENTHOUSE',
+        floor: '7',
+        areaSqFt: 2250,
+        ownershipType: 'OWNER',
+        memberName: 'Harshvardhan Singhania',
+        mobile: '9820778899',
+        email: 'harsh.s@example.com',
+        parkingSlots: 2,
+        vehicleNumbers: 'MH02MN7707',
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_b201',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+      {
+        id: 'demo_unit_shop01',
+        wingId: 'demo_wing_b',
+        wingName: 'Wing B (Orchid)',
+        unitNumber: 'Shop-01',
+        unitType: 'SHOP',
+        floor: 'G',
+        areaSqFt: 650,
+        ownershipType: 'OWNER',
+        memberName: 'Suresh Kirana & Mart',
+        mobile: '9820889900',
+        email: 'suresh.mart@example.com',
+        parkingSlots: 0,
+        openingArrears: 0,
+        linkedPartyId: 'demo_pty_soc_shop01',
+        status: 'ACTIVE',
+        isDemoData: true,
+      },
+    ];
+
+    const societyHeads = createDefaultSocietyMaintenanceHeads(true);
+    const { units: societyUnits, parties: syncedParties } = syncUnitsWithParties(rawUnits, [], 'Maharashtra', '27');
+    const taggedParties = syncedParties.map((p) => ({ ...p, isDemoData: true } as PartyMaster));
+    const seedAccounts = ensureSocietyAccounts([
+      { id: 'acc_cash', code: '1010', name: 'Cash in Hand', category: 'ASSET', subCategory: 'Cash & Bank', openingBalance: 0, balanceType: 'DR', isSystem: true },
+      { id: 'acc_bank', code: '1020', name: 'Bank Account', category: 'ASSET', subCategory: 'Cash & Bank', openingBalance: 0, balanceType: 'DR', isSystem: true },
+      { id: 'acc_debtors', code: '1100', name: 'Sundry Debtors (Receivables)', category: 'ASSET', subCategory: 'Current Assets', openingBalance: 0, balanceType: 'DR', isSystem: true },
+      { id: 'acc_housekeeping', code: '5180', name: 'Housekeeping, Cleaning & Security Charges', category: 'EXPENSE', subCategory: 'Indirect Expenses', openingBalance: 0, balanceType: 'DR' },
+      { id: 'acc_electric', code: '5130', name: 'Electricity & Water Utility Bills', category: 'EXPENSE', subCategory: 'Indirect Expenses', openingBalance: 0, balanceType: 'DR', isSystem: true },
+    ]);
+
+    const demoBills: SocietyMaintenanceBill[] = [];
+    const demoInvoices: SalesInvoice[] = [];
+
+    const periods = [
+      { billingMonth: '2026-04', billDate: '2026-04-01', dueDate: '2026-04-10', tag: '202604' },
+      { billingMonth: '2026-05', billDate: '2026-05-01', dueDate: '2026-05-10', tag: '202605' },
+    ];
+
+    let billSeq = 0;
+    for (const per of periods) {
+      for (const unit of societyUnits) {
+        billSeq += 1;
+        const breakdown = computeUnitMaintenanceCharges(unit, societyHeads, societySettings);
+        const previousArrears = getUnitPreviousArrears(unit, demoBills, per.billingMonth);
+        const billId = `demo_soc_bill_${per.tag}_${unit.id}`;
+        const linkedInvoiceId = `demo_inv_soc_${per.tag}_${unit.id}`;
+        const billNumber = `MAINT/${per.tag}/${unit.unitNumber.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${String(billSeq).padStart(3, '0')}`;
+
+        const bill: SocietyMaintenanceBill = {
+          id: billId,
+          billNumber,
+          billingMonth: per.billingMonth,
+          billDate: per.billDate,
+          dueDate: per.dueDate,
+          unitId: unit.id,
+          wingId: unit.wingId,
+          wingName: unit.wingName,
+          unitNumber: unit.unitNumber,
+          memberName: unit.memberName,
+          mobile: unit.mobile,
+          email: unit.email,
+          ownershipType: unit.ownershipType,
+          areaSqFt: unit.areaSqFt,
+          parkingSlots: unit.parkingSlots,
+          partyId: unit.linkedPartyId,
+          lines: breakdown.lines,
+          currentChargesTotal: breakdown.currentChargesTotal,
+          gstApplied: breakdown.gstApplied,
+          gstRate: breakdown.gstRate,
+          cgstAmount: breakdown.cgstAmount,
+          sgstAmount: breakdown.sgstAmount,
+          totalTax: breakdown.totalTax,
+          roundOff: breakdown.roundOff,
+          grandTotal: breakdown.grandTotal,
+          previousArrears,
+          lateFeeApplied: 0,
+          lateFeePaid: 0,
+          totalPayableWithArrears: Math.round((breakdown.grandTotal + previousArrears) * 100) / 100,
+          amountPaid: 0,
+          status: 'UNPAID',
+          linkedInvoiceId,
+          notes: societySettings.termsAndNotes,
+          isDemoData: true,
+        };
+
+        const inv = buildSocietySalesInvoiceFromBill(
+          bill,
+          unit,
+          { accounts: seedAccounts, company: { state: 'Maharashtra' } as any },
+          societySettings
+        );
+        demoBills.push(bill);
+        demoInvoices.push({ ...inv, isDemoData: true } as SalesInvoice);
+      }
+    }
+
+    let workingState: AppData = {
+      company: { state: 'Maharashtra', stateCode: '27' } as any,
+      accounts: seedAccounts,
+      items: [],
+      parties: taggedParties,
+      invoices: demoInvoices,
+      vouchers: [
+        createBalancedVoucher({
+          id: 'demo_vch_soc_exp_1',
+          voucherNumber: 'PAY/SOC/2026/001',
+          type: 'PAYMENT',
+          date: '2026-04-12',
+          paymentMode: 'BANK_TRANSFER',
+          amount: 24000,
+          narration: 'Monthly Security Guard & Housekeeping Agency payment (April 2026)',
+          debitAccount: { id: 'acc_housekeeping', name: 'Housekeeping, Cleaning & Security Charges', code: '5180' },
+          creditAccount: ACC_BANK,
+        }),
+        createBalancedVoucher({
+          id: 'demo_vch_soc_exp_2',
+          voucherNumber: 'PAY/SOC/2026/002',
+          type: 'PAYMENT',
+          date: '2026-05-08',
+          paymentMode: 'BANK_TRANSFER',
+          amount: 14500,
+          narration: 'Common Area Electricity & Lift AMC Charges (May 2026)',
+          debitAccount: { id: 'acc_electric', name: 'Electricity & Water Utility Bills', code: '5130' },
+          creditAccount: ACC_BANK,
+        }),
+      ],
+      bankStatements: [],
+      auditLogs: [],
+      securityPin: null,
+      pinRequired: false,
+      societySettings,
+      societyWings,
+      societyUnits,
+      societyMaintenanceHeads: societyHeads,
+      societyBills: demoBills,
+      societyReceipts: [],
+    };
+
+    // Collect full April payments for 5 units & partial/May payments for 3 units so Defaulter Ageing shows realistic data
+    const receiptPlans = [
+      { billId: 'demo_soc_bill_202604_demo_unit_a101', date: '2026-04-07', mode: 'UPI' as const, depositId: 'acc_bank', ref: 'UPI-60978211', lateFee: 0, ratio: 1 },
+      { billId: 'demo_soc_bill_202604_demo_unit_a201', date: '2026-04-08', mode: 'BANK_TRANSFER' as const, depositId: 'acc_bank', ref: 'NEFT-88441209', lateFee: 0, ratio: 1 },
+      { billId: 'demo_soc_bill_202604_demo_unit_a202', date: '2026-04-09', mode: 'CASH' as const, depositId: 'acc_cash', ref: 'CASH-A202', lateFee: 0, ratio: 1 },
+      { billId: 'demo_soc_bill_202604_demo_unit_b101', date: '2026-04-06', mode: 'UPI' as const, depositId: 'acc_bank', ref: 'UPI-55210099', lateFee: 0, ratio: 1 },
+      { billId: 'demo_soc_bill_202604_demo_unit_b201', date: '2026-04-18', mode: 'CHEQUE' as const, depositId: 'acc_bank', ref: 'CHQ-409112', lateFee: 150, ratio: 1 },
+      { billId: 'demo_soc_bill_202605_demo_unit_a101', date: '2026-05-06', mode: 'UPI' as const, depositId: 'acc_bank', ref: 'UPI-77120045', lateFee: 0, ratio: 1 },
+      { billId: 'demo_soc_bill_202605_demo_unit_b101', date: '2026-05-09', mode: 'BANK_TRANSFER' as const, depositId: 'acc_bank', ref: 'IMPS-9910023', lateFee: 0, ratio: 1 },
+    ];
+
+    for (const plan of receiptPlans) {
+      const targetBill = (workingState.societyBills || []).find((b) => b.id === plan.billId);
+      if (!targetBill) continue;
+      const amt = Math.round(targetBill.grandTotal * plan.ratio * 100) / 100;
+      const res = recordSocietyMaintenanceReceipt(workingState, {
+        billId: targetBill.id,
+        amount: amt,
+        lateFeeCollected: plan.lateFee,
+        date: plan.date,
+        paymentMode: plan.mode,
+        depositAccountId: plan.depositId,
+        referenceNo: plan.ref,
+        isDemoData: true,
+      });
+      workingState = res.updatedData;
+    }
+
+    return {
+      preset: 'HOUSING_SOCIETY' as IndustryPreset,
+      titleEn: 'Housing Society & Apartment (RWA)',
+      titleHi: 'हाउसिंग सोसाइटी व अपार्टमेंट (RWA)',
+      descriptionEn: 'Wings/Flats master, Bulk Monthly Maintenance Bills, GST ₹7,500 toggle, Sinking Fund & Defaulter Ageing.',
+      descriptionHi: 'विंग/फ्लैट मास्टर, एक-क्लिक मासिक मेंटेनेंस बिल, GST ₹7,500 नियम, सिंकिंग फंड व बकाया रिमाइंडर।',
+      iconName: 'Building2',
+      configOverrides: {
+        industryPreset: 'HOUSING_SOCIETY',
+        accountingWithoutInventory: true,
+        enableHousingSociety: true,
+        enableTaxCompliance: true,
+        enableBankReconciliation: true,
+      },
+      items: [],
+      parties: workingState.parties,
+      invoices: workingState.invoices,
+      purchaseInvoices: [],
+      vouchers: workingState.vouchers,
+      societySettings: workingState.societySettings,
+      societyWings: workingState.societyWings,
+      societyUnits: workingState.societyUnits,
+      societyMaintenanceHeads: workingState.societyMaintenanceHeads,
+      societyBills: workingState.societyBills,
+      societyReceipts: workingState.societyReceipts,
+    };
+  })(),
+
   CUSTOM: {
     preset: 'CUSTOM',
     titleEn: 'Custom Business',
@@ -2128,9 +2520,20 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
   const serialNumbers = [...(packageDef.serialNumbers || []), ...(cleanData.serialNumbers || [])];
   const bomRecipes = [...(packageDef.bomRecipes || []), ...(cleanData.bomRecipes || [])];
   const productionBatches = [...(packageDef.productionBatches || []), ...(cleanData.productionBatches || [])];
+  const societyWings = [...(packageDef.societyWings || []), ...(cleanData.societyWings || [])];
+  const societyUnits = [...(packageDef.societyUnits || []), ...(cleanData.societyUnits || [])];
+  const societyMaintenanceHeads = [
+    ...(packageDef.societyMaintenanceHeads || []),
+    ...(cleanData.societyMaintenanceHeads || []),
+  ];
+  const societyBills = [...(packageDef.societyBills || []), ...(cleanData.societyBills || [])];
+  const societyReceipts = [...(packageDef.societyReceipts || []), ...(cleanData.societyReceipts || [])];
+
+  const accounts = ensureSocietyAccounts(cleanData.accounts || []);
 
   const nextData: AppData = {
     ...cleanData,
+    accounts,
     godowns,
     items,
     parties,
@@ -2141,6 +2544,12 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
     serialNumbers,
     bomRecipes,
     productionBatches,
+    ...(packageDef.societySettings ? { societySettings: { ...packageDef.societySettings } } : {}),
+    societyWings,
+    societyUnits,
+    societyMaintenanceHeads,
+    societyBills,
+    societyReceipts,
   };
 
   return { nextData, nextConfig };
@@ -2166,5 +2575,10 @@ export function clearDemoData(currentData: AppData): AppData {
     bomRecipes: (currentData.bomRecipes || []).filter((r: any) => !isDemo(r)),
     productionBatches: (currentData.productionBatches || []).filter((pb: any) => !isDemo(pb)),
     stockAdjustments: (currentData.stockAdjustments || []).filter((sa: any) => !isDemo(sa)),
+    societyWings: (currentData.societyWings || []).filter((w: any) => !isDemo(w)),
+    societyUnits: (currentData.societyUnits || []).filter((u: any) => !isDemo(u)),
+    societyMaintenanceHeads: (currentData.societyMaintenanceHeads || []).filter((h: any) => !isDemo(h)),
+    societyBills: (currentData.societyBills || []).filter((b: any) => !isDemo(b)),
+    societyReceipts: (currentData.societyReceipts || []).filter((r: any) => !isDemo(r)),
   };
 }

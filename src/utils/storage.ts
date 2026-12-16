@@ -2,6 +2,7 @@ import { Account, AccountGroup, AppData, CompanyDetails, Currency, LicenseInfo }
 import { initialSampleData } from '../data/sampleData';
 import { createDefaultMainGodown, ensureGodowns, ensureUniqueItemBarcodes } from './inventoryBatches';
 import { encryptHvBackupPayload } from './backupCrypto';
+import { DEFAULT_SOCIETY_SETTINGS } from './societyManagement';
 import {
   CLOCK_WATERMARK_STORAGE_KEY,
   getBrowserDeviceType,
@@ -916,7 +917,13 @@ export function createFreshAppData(
       gstr2bEntries: [],
       filedReturns: [],
       gstr9Adjustments: {}
-    }
+    },
+    societySettings: { ...DEFAULT_SOCIETY_SETTINGS },
+    societyWings: [],
+    societyUnits: [],
+    societyMaintenanceHeads: [],
+    societyBills: [],
+    societyReceipts: [],
   };
 }
 
@@ -1155,6 +1162,16 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       auditTrail: logs,
       standardLedgersSeeded: Boolean(parsed.standardLedgersSeeded),
       gstPortalData: parsed.gstPortalData || baseline.gstPortalData,
+      societySettings: parsed.societySettings
+        ? { ...DEFAULT_SOCIETY_SETTINGS, ...parsed.societySettings }
+        : baseline.societySettings,
+      societyWings: Array.isArray(parsed.societyWings) ? parsed.societyWings : (baseline.societyWings || []),
+      societyUnits: Array.isArray(parsed.societyUnits) ? parsed.societyUnits : (baseline.societyUnits || []),
+      societyMaintenanceHeads: Array.isArray(parsed.societyMaintenanceHeads)
+        ? parsed.societyMaintenanceHeads
+        : (baseline.societyMaintenanceHeads || []),
+      societyBills: Array.isArray(parsed.societyBills) ? parsed.societyBills : (baseline.societyBills || []),
+      societyReceipts: Array.isArray(parsed.societyReceipts) ? parsed.societyReceipts : (baseline.societyReceipts || []),
     });
     return merged;
   } catch (err) {

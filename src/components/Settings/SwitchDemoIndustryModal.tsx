@@ -197,7 +197,9 @@ export const SwitchDemoIndustryModal: React.FC<SwitchDemoIndustryModalProps> = (
 
                 <div className="pt-2 border-t border-[var(--border-primary)] flex items-center justify-between gap-2">
                   <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                    {pkg.items.length} Demo Items &bull; {pkg.purchaseInvoices.length + pkg.invoices.length} Vouchers
+                    {pkg.preset === 'HOUSING_SOCIETY'
+                      ? `${pkg.societyUnits?.length || 0} Demo Flats/Units • ${pkg.societyBills?.length || 0} Bills`
+                      : `${pkg.items.length} Demo Items • ${pkg.purchaseInvoices.length + pkg.invoices.length} Vouchers`}
                   </span>
                   <button
                     type="button"
