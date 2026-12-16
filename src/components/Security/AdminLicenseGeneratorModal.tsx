@@ -595,10 +595,10 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   <div className="hv-pill-indigo border rounded-2xl p-4 text-xs space-y-1.5">
                     <div className="font-bold flex items-center gap-2">
                       <Sparkles className="w-4 h-4" />
-                      <span>One-Time Encrypted Key Setup in Firestore</span>
+                      <span>One-Time Encrypted Key Setup in Cloud Vault</span>
                     </div>
                     <p className="text-[var(--text-secondary)] leading-relaxed">
-                      Encrypt your private key once using a 6-digit Master PIN. It will be securely stored in Firestore (<code className="font-mono">admin_vault/license_key</code>) so you can unlock it from any mobile or PC.
+                      Encrypt your private key once using a 6-digit Master PIN. It will be securely stored in your encrypted HisabVeda Secure Cloud Vault so you can unlock it from any mobile or PC.
                     </p>
                   </div>
 
@@ -665,7 +665,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     </div>
                     <p className="text-[var(--text-secondary)] leading-relaxed">
                       {hasVaultKey
-                        ? 'Enter your 6-digit Admin Master PIN to decrypt the signing key from Firestore.'
+                        ? 'Enter your 6-digit Admin Master PIN to decrypt the signing key from HisabVeda Secure Cloud Vault.'
                         : 'You can set up a secure cloud vault or paste your private key manually.'}
                     </p>
                   </div>

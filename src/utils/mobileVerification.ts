@@ -17,6 +17,7 @@ import {
 import { resolveApiUrl } from './apiBase';
 import { sendEmailJsLeadAlert } from './emailjsAlerts';
 import { getHardwareBindingInfo, getOrGenerateMachineId, isDesktopAppRuntime } from './license';
+import { sanitizeUserErrorMessage } from './errorSanitizer';
 
 export type OtpProviderMode = 'MSG91' | 'FAST2SMS' | 'DEMO_OTP' | 'FIREBASE_PHONE_AUTH';
 
@@ -462,7 +463,6 @@ export function shouldFallbackToDemoOtpForEnvironment(error: unknown, isDesktop:
 
 export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): string {
   const code = String((error as any)?.code || '').toLowerCase();
-  const rawMsg = String((error as any)?.message || '').trim();
   const host = typeof window !== 'undefined' ? window.location?.hostname : '';
 
   if (code === 'auth/invalid-phone-number') {
@@ -477,13 +477,13 @@ export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): s
   }
   if (code === 'auth/unauthorized-domain') {
     return isHindi
-      ? `यह डोमेन (${host || 'current domain'}) Firebase Authorized Domains में जोड़ना आवश्यक है।`
-      : `Domain "${host || 'current host'}" is not authorized in Firebase Phone Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      ? `यह डोमेन (${host || 'current domain'}) HisabVeda Secure Cloud सत्यापन के लिए अधिकृत नहीं है।`
+      : `Domain "${host || 'current host'}" is not yet authorized for HisabVeda Cloud Mobile Verification.`;
   }
   if (code === 'auth/operation-not-allowed') {
     return isHindi
-      ? 'Firebase Console में Phone Authentication (SMS) चालू नहीं है।'
-      : 'Phone Authentication provider is not enabled in Firebase Console → Authentication → Sign-in method.';
+      ? 'HisabVeda Secure Cloud पर मोबाइल OTP सेवा अभी सक्रिय नहीं है।'
+      : 'Mobile OTP verification is currently unavailable on HisabVeda Secure Cloud. Please try Email or Google Sign-In.';
   }
   if (code === 'auth/invalid-verification-code') {
     return isHindi
@@ -497,8 +497,8 @@ export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): s
   }
   if (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential') {
     return isHindi
-      ? 'reCAPTCHA सत्यापन विफल रहा। कृपया पेज रीलोड करें या पुनः प्रयास करें।'
-      : 'Invisible reCAPTCHA verification failed. Please retry or check domain authorization.';
+      ? 'सुरक्षा सत्यापन विफल रहा। कृपया पेज रीलोड करें या पुनः प्रयास करें।'
+      : 'Security verification failed. Please retry in a moment.';
   }
   if (code === 'auth/credential-already-in-use') {
     return isHindi
@@ -518,16 +518,19 @@ export function formatFirebasePhoneAuthError(error: unknown, isHindi = false): s
   if (code === 'auth/api-key-not-valid') {
     return getFirebaseConfigErrorMessage(isHindi) || (
       isHindi
-        ? 'Firebase API कुंजी कॉन्फ़िगरेशन अमान्य है। कृपया VITE_FIREBASE_API_KEY या firebase-applet-config.json जांचें।'
-        : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.'
+        ? 'HisabVeda Secure Cloud सेवा अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।'
+        : 'HisabVeda Secure Cloud authentication is temporarily unavailable. Please try again shortly.'
     );
   }
   if (code === 'auth/network-request-failed') {
     return isHindi
       ? 'इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जांचें।'
-      : 'Network error while contacting Firebase Phone Auth. Please check your internet connection.';
+      : 'Network error while contacting HisabVeda Secure Cloud. Please check your internet connection.';
   }
-  return rawMsg || (isHindi ? 'OTP भेजने/सत्यापित करने में त्रुटि हुई।' : 'Firebase Phone verification failed. Please try again.');
+  return sanitizeUserErrorMessage(
+    error,
+    isHindi ? 'OTP भेजने/सत्यापित करने में त्रुटि हुई।' : 'Mobile verification failed. Please try again.'
+  );
 }
 
 export async function startFirebasePhoneOtp(params: {

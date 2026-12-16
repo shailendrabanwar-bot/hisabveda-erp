@@ -12,6 +12,7 @@ import { TallyXmlImporter } from '../Settings/TallyXmlImporter';
 import { TallyImportCommitPayload, TallyLastImportBatch } from '../../utils/tallyXmlImporter';
 import { UniversalSoftwareImporter } from '../Settings/UniversalSoftwareImporter';
 import { ExternalImportCommitPayload, ExternalLastImportBatch } from '../../utils/multiSoftwareImporter';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface UtilitiesModuleProps {
   data: AppData;
@@ -95,7 +96,9 @@ export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
           : `✅ AES-256 encrypted backup (${res.fileName}) downloaded${res.passwordProtected ? ' with password lock' : ''}.`
       );
     } catch (err: any) {
-      setFileError(err?.message || (isHindi ? 'बैकअप एन्क्रिप्ट करने में त्रुटि।' : 'Failed to export encrypted backup.'));
+      setFileError(
+        sanitizeUserErrorMessage(err, isHindi ? 'बैकअप एन्क्रिप्ट करने में त्रुटि।' : 'Failed to export encrypted backup.')
+      );
     }
   };
 
@@ -123,10 +126,12 @@ export const UtilitiesModule: React.FC<UtilitiesModuleProps> = ({
         setParsedBackupData(null);
       } else {
         setFileError(
-          err?.message ||
-            (isHindi
+          sanitizeUserErrorMessage(
+            err,
+            isHindi
               ? 'बैकअप फ़ाइल पढ़ने या डिक्रिप्ट करने में असमर्थ। कृपया पासवर्ड और फ़ाइल जांचें।'
-              : 'Failed to parse or decrypt backup file. Please verify password and file integrity.')
+              : 'Failed to parse or decrypt backup file. Please verify password and file integrity.'
+          )
         );
         setParsedBackupData(null);
       }

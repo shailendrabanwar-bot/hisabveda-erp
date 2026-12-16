@@ -11,6 +11,7 @@ import {
   normalizeDateISO
 } from '../../utils/fiscalYear';
 import { resolveApiUrl } from '../../utils/apiBase';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { normalizeUserRole } from '../../utils/rbac';
 import {
   extractSupplierAndBuyerFromInvoiceText,
@@ -815,7 +816,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 }],
                 additionalCharges: parsedCharges,
                 roundOff: extractedRoundOff,
-                notes: 'Extracted from Invoice via Gemini AI'
+                notes: 'Extracted from Invoice via HisabVeda Intelligent OCR Engine'
               };
             }
           }
@@ -869,7 +870,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
     } catch (err: any) {
       console.error('Purchase Bill AI Import Error:', err);
-      setErrorMsg(isHindi ? `इंपोर्ट त्रुटि: ${err.message}` : `Error parsing purchase bill: ${err.message}`);
+      const safeErr = sanitizeUserErrorMessage(
+        err,
+        isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया फ़ाइल जांचें।' : 'Unable to parse purchase bill. Please verify the PDF or image file.'
+      );
+      setErrorMsg(isHindi ? `इंपोर्ट त्रुटि: ${safeErr}` : `Error parsing purchase bill: ${safeErr}`);
     } finally {
       setLoading(false);
     }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyUpdateAndClearBrowserCaches,
   checkForServerBuildUpdate,
+  formatBrandedVersionLabel,
   isWebPwaRuntimeSupported,
   registerPwaUpdaterServiceWorker,
 } from '../utils/appUpdater';
@@ -13,6 +14,7 @@ const FOCUS_THROTTLE_MS = 30 * 1000; // Prevent burst checks on rapid tab switch
 export function useAppUpdater(isAuthenticated = true) {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [releaseDate, setReleaseDate] = useState<string | null>(null);
   const [latestBuildKey, setLatestBuildKey] = useState<string | null>(null);
   const [dismissedBuildKey, setDismissedBuildKey] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -34,6 +36,9 @@ export function useAppUpdater(isAuthenticated = true) {
     lastCheckAtRef.current = now;
     const promise = (async () => {
       const result = await checkForServerBuildUpdate(swRegRef.current);
+      if (result.releaseDate) {
+        setReleaseDate(result.releaseDate);
+      }
       if (result.hasUpdate) {
         const key = `${result.latestVersion}::${result.serverBuildId || result.reason}`;
         setLatestVersion(result.latestVersion);
@@ -116,6 +121,8 @@ export function useAppUpdater(isAuthenticated = true) {
     updateAvailable,
     showBanner,
     latestVersion,
+    brandedVersion: latestVersion ? formatBrandedVersionLabel(latestVersion) : null,
+    releaseDate,
     isUpdating,
     dismissUpdate,
     checkNow: () => runCheck(true),

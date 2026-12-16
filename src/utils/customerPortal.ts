@@ -48,6 +48,7 @@ import {
   WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
   WINDOWS_SETUP_ZIP_NAME,
 } from './version';
+import { sanitizeReleaseNoteLines, sanitizeReleaseNotesText } from './errorSanitizer';
 
 export const OFFICIAL_RECEIPT_ISSUER = {
   documentTitle: 'Official Payment & License Receipt',
@@ -1307,7 +1308,7 @@ export function generateOrderReceiptPdf(order: PortalOrder, issuerGstin?: string
 }
 
 // ---------------------------------------------------------------------------
-// GitHub Desktop Release Metadata & Fallback Notes
+// Desktop Release Metadata & Fallback Notes
 // ---------------------------------------------------------------------------
 
 export interface DesktopReleaseNoteItem {
@@ -1326,25 +1327,25 @@ const FALLBACK_RELEASES: DesktopReleaseNoteItem[] = [
     version: APP_VERSION,
     tagName: `v${APP_VERSION}`,
     publishedAt: '2026-12-13',
-    title: `HisabVeda ERP v${APP_VERSION} — 7 Industry Presets & Live Tax Engine`,
+    title: `HisabVeda v${APP_VERSION} — Industry Presets & Live Tax Engine`,
     exeUrl: WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
     exeName: WINDOWS_SETUP_ZIP_NAME,
     notes: [
-      '7 One-Click Business Type Presets (Medical, Mobile IMEI, Garments, Hotel & Restaurant, Jewellery, Wholesale, School & Coaching).',
-      'Live Govt GST & TDS Circular Alerts with Remote Cloud Tax Rules auto-update engine.',
-      'Browser-safe Windows Setup ZIP package with Ed25519 HV-LIC-V3 licensing and SHA-512 verification.',
+      'One-Click Business Type Presets (Medical, Mobile IMEI, Garments, Hotel & Restaurant, Jewellery, Wholesale, Housing Society & Coaching).',
+      'Live Govt GST & TDS Circular Alerts with Cloud Tax Rules auto-update engine.',
+      'Windows Setup ZIP package with hardware-locked commercial licensing and SHA-512 verification.',
     ],
   },
   {
     version: '2.4.20',
     tagName: 'v2.4.20',
     publishedAt: '2026-11-24',
-    title: 'HisabVeda ERP v2.4.20 — GST Filing & Multi-Godown Stability',
-    exeUrl: `https://github.com/${GITHUB_RELEASES_REPO}/releases`,
+    title: 'HisabVeda v2.4.20 — GST Filing & Multi-Godown Stability',
+    exeUrl: WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
     exeName: 'HisabVeda-ERP-Setup-2.4.20.exe',
     notes: [
       'Enhanced GSTR-1, GSTR-2B reconciliation & E-Way Bill JSON generator.',
-      'Improved AI Purchase PDF Scanner freight & round-off ledger allocation.',
+      'Improved HisabVeda Intelligent OCR Engine freight & round-off ledger allocation.',
     ],
   },
 ];
@@ -1360,17 +1361,17 @@ export async function fetchDesktopReleasesList(): Promise<DesktopReleaseNoteItem
       });
       if (!latestRes.ok) return FALLBACK_RELEASES;
       const latest = await latestRes.json();
-      return [mapGithubReleaseToItem(latest)];
+      return [mapReleasePayloadToItem(latest)];
     }
     const list = await res.json();
     if (!Array.isArray(list) || list.length === 0) return FALLBACK_RELEASES;
-    return list.map(mapGithubReleaseToItem);
+    return list.map(mapReleasePayloadToItem);
   } catch {
     return FALLBACK_RELEASES;
   }
 }
 
-function mapGithubReleaseToItem(raw: any): DesktopReleaseNoteItem {
+function mapReleasePayloadToItem(raw: any): DesktopReleaseNoteItem {
   const tag = String(raw?.tag_name || `v${APP_VERSION}`).trim();
   const version = tag.replace(/^v/i, '') || APP_VERSION;
   const assets = Array.isArray(raw?.assets) ? raw.assets : [];
@@ -1396,23 +1397,20 @@ function mapGithubReleaseToItem(raw: any): DesktopReleaseNoteItem {
     ) ||
     assets.find((a: any) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.exe'));
 
-  const bodyLines = String(raw?.body || '')
-    .split('\n')
-    .map((line) => line.replace(/^[-*#>\s]+/, '').trim())
-    .filter((line) => line.length > 4)
-    .slice(0, 5);
+  const bodyLines = sanitizeReleaseNoteLines(String(raw?.body || '').split('\n')).slice(0, 5);
+  const cleanTitle = sanitizeReleaseNotesText(String(raw?.name || `HisabVeda v${version}`)) || `HisabVeda v${version}`;
 
   return {
     version,
     tagName: tag.startsWith('v') ? tag : `v${tag}`,
     publishedAt: raw?.published_at ? String(raw.published_at).split('T')[0] : 'Latest',
-    title: String(raw?.name || `HisabVeda ERP v${version}`),
-    exeUrl: exeAsset?.browser_download_url || raw?.html_url || WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
+    title: cleanTitle,
+    exeUrl: exeAsset?.browser_download_url || WINDOWS_SETUP_ZIP_DOWNLOAD_URL,
     exeName: exeAsset?.name || WINDOWS_SETUP_ZIP_NAME,
     exeSizeMb: typeof exeAsset?.size === 'number' ? Math.round((exeAsset.size / (1024 * 1024)) * 10) / 10 : undefined,
     notes:
       bodyLines.length > 0
         ? bodyLines
-        : ['Signed Windows NSIS installer with GST Billing, Inventory & Cloud Sync support.'],
+        : ['Signed Windows installer with GST Billing, Inventory & HisabVeda Secure Cloud Sync support.'],
   };
 }

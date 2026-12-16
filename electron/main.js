@@ -35,7 +35,7 @@ function formatReleaseNotesText(rawNotes) {
       .filter(Boolean)
       .join('\n');
   }
-  return combined
+  const cleaned = combined
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
@@ -45,8 +45,33 @@ function formatReleaseNotesText(rawNotes) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/https?:\/\/[^\s)\]]+/gi, '')
+    .replace(/\bshailendrabanwar-bot\/hisabveda-erp\b/gi, 'HisabVeda')
+    .replace(/\b[0-9a-f]{7,40}\b/g, '')
+    .replace(/\bGitHub(?:\s+Releases?)?\b/gi, 'HisabVeda Update Center')
+    .replace(/\b(Firebase|Firestore)\b/gi, 'HisabVeda Secure Cloud')
+    .replace(/\b(Google\s+AI\s+Studio|Gemini\s+AI)\b/gi, 'HisabVeda Intelligent Engine')
+    .replace(/\bRender\.com\b/gi, 'HisabVeda Cloud')
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  return cleaned;
+}
+
+function sanitizeDesktopUpdateError(errOrMsg, fallback = 'Update service temporarily unavailable. Please try again.') {
+  const raw = typeof errOrMsg === 'string' ? errOrMsg : String(errOrMsg?.message || '');
+  if (!raw.trim()) return fallback;
+  const cleaned = raw
+    .replace(/https?:\/\/[^\s)'"`]+/gi, '')
+    .replace(/[A-Za-z]:\\[^\s)'"`]+/g, '')
+    .replace(/\b(GitHub|Firebase|Firestore|electron-updater|Google\s+AI\s+Studio|Gemini|Render\.com)\b/gi, 'HisabVeda Update Server')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned.length > 220 || /Error:\s*at\s+/i.test(raw)) {
+    return fallback;
+  }
+  return cleaned;
 }
 
 const UPDATE_TIMEOUT_MS = 15000;
@@ -708,7 +733,10 @@ function registerNativeDownloadManager() {
                       activeMeta?.releaseInfo?.releasePageUrl ||
                       GITHUB_RELEASES_FALLBACK_URL,
                     downloadUrl: activeMeta?.url || '',
-                    message: `Installer downloaded, but Windows could not open it automatically: ${openErr}`,
+                    message: sanitizeDesktopUpdateError(
+                      openErr,
+                      'Installer downloaded, but Windows could not open it automatically.'
+                    ),
                   });
                 }
                 return;
@@ -777,7 +805,7 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
     return {
       started: false,
       fallbackUrl: releaseInfo?.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL,
-      error: 'No .exe installer asset was found in the latest GitHub Release. Use "Download .exe in Browser" or "Instant Update".',
+      error: 'No .exe installer asset was found on the HisabVeda Update Server. Use "Download .exe in Browser" or "Instant Update".',
     };
   }
 
@@ -913,7 +941,7 @@ autoUpdater.on('error', (err) => {
     mainWindow.webContents.send('hv:update-error', {
       fallbackUrl: resolvedFallback,
       downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
-      message: err?.message || 'Auto-update check failed',
+      message: sanitizeDesktopUpdateError(err, 'Auto-update check failed. Please use Instant Update or try again shortly.'),
     });
   }
 });
@@ -2257,7 +2285,7 @@ function registerIpcHandlers() {
       updateAvailable: false,
       currentVersion,
       fallbackUrl: GITHUB_RELEASES_FALLBACK_URL,
-      message: 'Live Firebase sync active. Use Instant Update (Reload App).',
+      message: 'HisabVeda Secure Cloud sync active. Use Instant Update (Reload App).',
       error: null,
     };
   });
@@ -2410,22 +2438,27 @@ function createWindow() {
   });
 
   // Runtime DevTools, Inspect-Element, Navigation Lockdown & Zoom Shortcuts
-  mainWindow.webContents.on('devtools-opened', () => {
-    mainWindow?.webContents.closeDevTools();
-  });
+  if (app.isPackaged) {
+    mainWindow.webContents.on('devtools-opened', () => {
+      mainWindow?.webContents.closeDevTools();
+    });
+  }
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
     const key = String(input.key || '').toUpperCase();
     const code = String(input.code || '');
-    const isDevToolsShortcut =
-      key === 'F12' ||
-      ((input.control || input.meta) && input.shift && (key === 'I' || key === 'J' || key === 'C')) ||
-      (process.platform === 'darwin' && input.meta && input.alt && (key === 'I' || key === 'J' || key === 'C')) ||
-      (app.isPackaged && (input.control || input.meta) && key === 'R');
-    if (isDevToolsShortcut) {
-      event.preventDefault();
-      return;
+    if (app.isPackaged) {
+      const isDevToolsShortcut =
+        key === 'F12' ||
+        key === 'U' ||
+        ((input.control || input.meta) && (key === 'U' || key === 'I' || key === 'J' || key === 'C' || key === 'R')) ||
+        ((input.control || input.meta) && input.shift && (key === 'I' || key === 'J' || key === 'C')) ||
+        (process.platform === 'darwin' && input.meta && input.alt && (key === 'I' || key === 'J' || key === 'C'));
+      if (isDevToolsShortcut) {
+        event.preventDefault();
+        return;
+      }
     }
 
     if ((input.control || input.meta) && !input.alt && mainWindow && !mainWindow.isDestroyed()) {

@@ -30,6 +30,7 @@ import {
 } from '../../utils/mobileVerification';
 import { isDesktopAppRuntime } from '../../utils/license';
 import { firebaseConfigStatus, getFirebaseConfigErrorMessage } from '../../lib/firebase';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface MobileOtpGateModalProps {
   isHindi?: boolean;
@@ -128,8 +129,8 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
           setResendCooldownSec(30);
           setInfoMsg(
             isHindi
-              ? `+91 ${cleanPhone} पर Firebase SMS OTP भेजा गया है। कृपया अपना SMS चेक करें।`
-              : `Real SMS OTP sent to +91 ${cleanPhone} via Firebase Phone Auth.`
+              ? `+91 ${cleanPhone} पर SMS OTP भेजा गया है। कृपया अपना SMS इनबॉक्स चेक करें।`
+              : `SMS OTP sent to +91 ${cleanPhone} via HisabVeda Secure Cloud.`
           );
           return;
         } catch (fbErr: any) {
@@ -151,7 +152,9 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
       });
 
       if (!res.success) {
-        setErrorMsg(res.error || 'Unable to send OTP. Please try again.');
+        setErrorMsg(
+          sanitizeUserErrorMessage(res.error, isHindi ? 'OTP नहीं भेजा जा सका। कृपया पुनः प्रयास करें।' : 'Unable to send OTP. Please try again.')
+        );
         return;
       }
 
@@ -210,7 +213,9 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
       });
 
       if (!result.success || !result.lead) {
-        setErrorMsg(result.error || (isHindi ? 'गलत या समय-सीमा समाप्त OTP।' : 'Invalid or expired OTP.'));
+        setErrorMsg(
+          sanitizeUserErrorMessage(result.error, isHindi ? 'गलत या समय-सीमा समाप्त OTP।' : 'Invalid or expired OTP.')
+        );
         return;
       }
 
@@ -269,7 +274,7 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-bold">
-                  {isHindi ? 'Firebase सेटअप आवश्यक है' : 'Firebase Setup Notice'}
+                  {isHindi ? 'HisabVeda Secure Cloud सूचना' : 'HisabVeda Secure Cloud Notice'}
                 </p>
                 <p className="text-[11px]">{getFirebaseConfigErrorMessage(isHindi)}</p>
               </div>
@@ -376,8 +381,8 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span>
                     {isHindi
-                      ? 'Firebase Phone Auth के माध्यम से +91 पर रियल SMS OTP भेजा जाएगा।'
-                      : 'Live SMS OTP will be sent to +91 via Firebase Phone Authentication.'}
+                      ? 'HisabVeda Secure Cloud के माध्यम से +91 पर रियल SMS OTP भेजा जाएगा।'
+                      : 'Live SMS OTP will be sent to +91 via HisabVeda Cloud Mobile Verification.'}
                   </span>
                 </p>
                 <button

@@ -206,9 +206,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     loadCachedPaymentConfig()
   );
   const [downloadSuccessNotice, setDownloadSuccessNotice] = useState<string | null>(null);
-  const [githubVersion, setGithubVersion] = useState<string>(APP_VERSION);
-  const [githubExeUrl, setGithubExeUrl] = useState<string>('');
-  const [githubAssetName, setGithubAssetName] = useState<string>(WINDOWS_SETUP_ZIP_NAME);
+  const [latestReleaseVersion, setLatestReleaseVersion] = useState<string>(APP_VERSION);
+  const [latestExeUrl, setLatestExeUrl] = useState<string>('');
+  const [latestAssetName, setLatestAssetName] = useState<string>(WINDOWS_SETUP_ZIP_NAME);
 
   useEffect(() => {
     let active = true;
@@ -234,7 +234,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       .then(data => {
         if (data && data.tag_name) {
           const cleanTag = String(data.tag_name).replace(/^v/i, '').trim();
-          if (cleanTag) setGithubVersion(cleanTag);
+          if (cleanTag) setLatestReleaseVersion(cleanTag);
           if (Array.isArray(data.assets)) {
             const setupAsset =
               data.assets.find((a: any) =>
@@ -264,14 +264,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 a.browser_download_url
               );
             if (setupAsset && setupAsset.browser_download_url) {
-              setGithubExeUrl(setupAsset.browser_download_url);
-              setGithubAssetName(setupAsset.name || WINDOWS_SETUP_ZIP_NAME);
+              setLatestExeUrl(setupAsset.browser_download_url);
+              setLatestAssetName(setupAsset.name || WINDOWS_SETUP_ZIP_NAME);
             }
           }
         }
       })
       .catch(() => {
-        // Fallback to GitHub latest releases page if offline or rate-limited
+        // Fallback to default setup archive if offline
       });
   }, []);
 
@@ -294,13 +294,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       : '';
   const resolvedExeUrl = resolveWindowsInstallerUrl(appConfig.windowsExeDownloadUrl || envInstallerUrl);
   const hasDirectExe = Boolean(
-    githubExeUrl ||
+    latestExeUrl ||
       (resolvedExeUrl && /\.(zip|exe)(\?|$)/i.test(resolvedExeUrl)) ||
       WINDOWS_SETUP_ZIP_DOWNLOAD_URL
   );
-  const windowsExeVersion = githubVersion || APP_VERSION;
+  const windowsExeVersion = latestReleaseVersion || APP_VERSION;
   const directInstallerDownloadUrl =
-    githubExeUrl || resolvedExeUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
+    latestExeUrl || resolvedExeUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
 
   // Form states for sales inquiry / checkout
   const [buyerName, setBuyerName] = useState('');
@@ -326,13 +326,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const executeExeDownload = () => {
     setDownloadSuccessNotice(
       isHindi
-        ? `धन्यवाद! आपका HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) डाउनलोड शुरू हो गया है — इंस्टॉल करने पर 15-दिन का फ्री ट्रायल अपने आप सक्रिय होगा।`
-        : `Thank You! Your HisabVeda Windows Desktop v${windowsExeVersion} (${githubAssetName}) download is starting — your 15-day Free Trial activates automatically upon launch.`
+        ? `धन्यवाद! आपका HisabVeda Windows Desktop v${windowsExeVersion} (${latestAssetName}) डाउनलोड शुरू हो गया है — इंस्टॉल करने पर 15-दिन का फ्री ट्रायल अपने आप सक्रिय होगा।`
+        : `Thank You! Your HisabVeda Windows Desktop v${windowsExeVersion} (${latestAssetName}) download is starting — your 15-day Free Trial activates automatically upon launch.`
     );
     const a = document.createElement('a');
     a.href = directInstallerDownloadUrl;
     if (hasDirectExe) {
-      a.download = githubAssetName;
+      a.download = latestAssetName;
     } else {
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -650,8 +650,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       accent: 'text-amber-600 bg-amber-50 border-amber-100',
       title: isHindi ? 'लाइव GSTIN जाँच & PIN लॉक सुरक्षा' : 'Live GSTIN Check & Re-Auth PIN Lock',
       desc: isHindi
-        ? 'पार्टी जोड़ते समय GSTIN की असली जाँच (या Govt Portal Paste), टेनेंट-आइसोलेटेड डेटाबेस और Firebase पासवर्ड-प्रोटेक्टेड PIN लॉक।'
-        : 'Verify supplier/buyer GSTIN via live lookup or Govt Portal Paste with strict company isolation and Firebase-verified PIN lock protection.'
+        ? 'पार्टी जोड़ते समय GSTIN की असली जाँच (या Govt Portal Paste), टेनेंट-आइसोलेटेड डेटाबेस और HisabVeda पासवर्ड-प्रोटेक्टेड PIN लॉक।'
+        : 'Verify supplier/buyer GSTIN via live lookup or Govt Portal Paste with strict company isolation and HisabVeda Secure Cloud PIN lock protection.'
     },
     {
       num: '06.',
@@ -3568,8 +3568,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   </div>
                   <p className="leading-relaxed text-emerald-800">
                     {isHindi
-                      ? `फ़ाइल: ${githubAssetName} (v${windowsExeVersion})। ZIP फ़ाइल को Extract करके HisabVeda Setup.exe चलाएँ — आपका 15-दिन का फ्री ट्रायल अपने आप सक्रिय हो जाएगा।`
-                      : `Installer: ${githubAssetName} (v${windowsExeVersion}). Extract the ZIP archive and run HisabVeda Setup.exe — your 15-day Free Trial activates automatically on launch.`}
+                      ? `फ़ाइल: ${latestAssetName} (v${windowsExeVersion})। ZIP फ़ाइल को Extract करके HisabVeda Setup.exe चलाएँ — आपका 15-दिन का फ्री ट्रायल अपने आप सक्रिय हो जाएगा।`
+                      : `Installer: ${latestAssetName} (v${windowsExeVersion}). Extract the ZIP archive and run HisabVeda Setup.exe — your 15-day Free Trial activates automatically on launch.`}
                   </p>
                 </div>
 

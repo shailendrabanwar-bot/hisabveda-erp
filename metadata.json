@@ -1,6 +1,6 @@
 {
   "name": "Remix Hisab Veda Accounting Software",
-  "description": "Professional GST/Tax compliance, invoice generation, voucher entries, bank reconciliation, budgeting, and real-time dashboard analytics.",
+  "description": "HisabVeda ERP — Smart GST/Tax compliance, invoicing, voucher entries, bank reconciliation, HisabVeda Intelligent OCR Engine, and HisabVeda Secure Cloud.",
   "requestFramePermissions": [
     "camera"
   ],

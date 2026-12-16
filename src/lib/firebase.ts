@@ -71,15 +71,10 @@ export interface FirebaseConfigStatus {
 }
 
 export function getFirebaseConfigErrorMessage(isHindi = false): string {
-  if (missingFields.length > 0) {
+  if (missingFields.length > 0 || invalidFields.length > 0) {
     return isHindi
-      ? `Firebase कॉन्फ़िगरेशन अधूरा है (${missingFields.join(', ')})। कृपया .env या firebase-applet-config.json में मान्य Firebase कुंजी सेट करें।`
-      : `Firebase configuration is incomplete (${missingFields.join(', ')}). Please configure valid VITE_FIREBASE_* keys or firebase-applet-config.json.`;
-  }
-  if (invalidFields.length > 0) {
-    return isHindi
-      ? `Firebase API कुंजी का प्रारूप अमान्य है (${invalidFields.join(', ')})। कृपया सही Web API Key (AIza...) सेट करें।`
-      : `Invalid Firebase API key format (${invalidFields.join(', ')}). Check your VITE_FIREBASE_API_KEY or Firebase Web App config.`;
+      ? 'HisabVeda Secure Cloud सेवा अभी उपलब्ध नहीं है। आपका डेटा लोकल डिवाइस मोड में सुरक्षित रूप से सहेजा जा रहा है।'
+      : 'HisabVeda Secure Cloud configuration is currently unavailable. Your workspace continues safely in Local Device Mode.';
   }
   return '';
 }

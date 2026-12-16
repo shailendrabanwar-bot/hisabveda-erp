@@ -1776,15 +1776,14 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       <h3 className="text-sm font-extrabold text-slate-900">
                         Recent Version Release Notes
                       </h3>
-                      <a
-                        href={GITHUB_RELEASES_LATEST_PAGE_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1"
+                      <button
+                        type="button"
+                        onClick={() => window.open(WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL, '_blank', 'noopener,noreferrer')}
+                        className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1 cursor-pointer"
                       >
-                        <span>All GitHub Releases</span>
+                        <span>Download Latest Installer</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </button>
                     </div>
                     <div className="space-y-3">
                       {releases.map((rel) => (
@@ -1795,20 +1794,19 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-extrabold text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                                {rel.tagName}
+                                HisabVeda {rel.tagName}
                               </span>
                               <span className="text-xs font-bold text-slate-900">{rel.title}</span>
                             </div>
                             <div className="flex items-center gap-3 text-[11px] text-slate-500 font-mono tabular-nums">
                               <span>{rel.publishedAt}</span>
-                              <a
-                                href={rel.exeUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-emerald-700 font-bold hover:underline"
+                              <button
+                                type="button"
+                                onClick={() => window.open(rel.exeUrl, '_blank', 'noopener,noreferrer')}
+                                className="text-emerald-700 font-bold hover:underline cursor-pointer"
                               >
-                                .exe Download
-                              </a>
+                                Download Setup
+                              </button>
                             </div>
                           </div>
                           <ul className="list-disc list-inside space-y-1 text-xs text-slate-600">
@@ -2138,7 +2136,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       ) : (
                         <div className="space-y-3">
                           <p className="text-slate-600 leading-relaxed">
-                            Your account currently uses Google Sign-In. You can request a Firebase password setup/reset link if you also want to sign in with Email &amp; Password.
+                            Your account currently uses Google Sign-In. You can request a HisabVeda Secure Cloud password setup/reset link if you also want to sign in with Email &amp; Password.
                           </p>
                           {passwordStatus && (
                             <div

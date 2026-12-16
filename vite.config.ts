@@ -5,8 +5,9 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode, command }) => {
   const isElectronBuild = process.env.VITE_ELECTRON_BUILD === 'true';
+  const isProd = mode === 'production' || command === 'build';
   let pkgVersion = '2.5.0';
   try {
     const pkgRaw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
@@ -20,6 +21,7 @@ export default defineConfig(() => {
 
   return {
     base: './',
+    esbuild: isProd ? { drop: ['console', 'debugger'] } : undefined,
     define: {
       __HISABVEDA_DESKTOP_BUILD__: JSON.stringify(isElectronBuild),
       __HISABVEDA_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
@@ -199,6 +201,7 @@ export default defineConfig(() => {
       ],
     },
     build: {
+      sourcemap: false,
       modulePreload: false,
       chunkSizeWarningLimit: 3500,
       rollupOptions: {

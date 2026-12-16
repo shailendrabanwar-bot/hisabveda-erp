@@ -40,6 +40,7 @@ import { formatCurrency } from '../../utils/storage';
 import { RolePermissions } from '../../utils/rbac';
 import { isBankLedger } from '../../utils/accounting';
 import { printDomElement } from '../../utils/printReport';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import {
   SOCIETY_ACCOUNT_IDS,
   buildSocietyDefaulterAgeingReport,
@@ -592,7 +593,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       const parsed = await parseSocietyMembersImportFile(file, wings, units);
       setImportPreview({ ...parsed, fileName: file.name });
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to read CSV/Excel file.');
+      showToast('error', sanitizeUserErrorMessage(err, 'Failed to read CSV/Excel file.'));
     } finally {
       e.target.value = '';
     }
@@ -798,7 +799,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       setShowReceiptModal(false);
       showToast('success', `Receipt ${receipt.receiptNumber} posted to Cash/Bank Ledger & Party Outstandings.`);
     } catch (err: any) {
-      showToast('error', err?.message || 'Could not save receipt.');
+      showToast('error', sanitizeUserErrorMessage(err, 'Could not save receipt.'));
     }
   };
 

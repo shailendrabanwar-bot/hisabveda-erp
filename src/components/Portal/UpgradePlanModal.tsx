@@ -20,6 +20,7 @@ import {
   OFFICIAL_RECEIPT_ISSUER,
   PORTAL_PLAN_CATALOG,
 } from '../../utils/customerPortal';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface UpgradePlanModalProps {
   isOpen: boolean;
@@ -128,7 +129,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
       });
       setCreatedOrder(order);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to submit upgrade order. Please try again.');
+      setErrorMsg(sanitizeUserErrorMessage(err, 'Unable to submit upgrade order. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -366,7 +367,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                               });
                               rzp.open();
                             } catch (err: any) {
-                              setErrorMsg(err?.message || 'Razorpay payment error');
+                              setErrorMsg(sanitizeUserErrorMessage(err, 'Payment processing error. Please try again.'));
                               setSubmitting(false);
                             }
                           }}

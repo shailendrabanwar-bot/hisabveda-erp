@@ -14,7 +14,10 @@ import {
 import {
   applyUpdateAndClearBrowserCaches,
   checkForServerBuildUpdate,
+  formatBrandedReleaseDate,
+  getSanitizedUpdateError,
 } from '../../utils/appUpdater';
+import { sanitizeReleaseNoteLines, sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, ShieldCheck, RefreshCw, X, Zap, Download, AlertCircle, ExternalLink } from 'lucide-react';
 import { AppData } from '../../types';
@@ -89,6 +92,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [downloadStalled, setDownloadStalled] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(Boolean(desktopUpdateState?.updateFailed));
   const [hostingMode, setHostingMode] = useState<string | null>(null);
+  const [releaseDate, setReleaseDate] = useState<string | null>(null);
+  const [releaseNotes, setReleaseNotes] = useState<string[]>([]);
 
   const readStoredAttemptedVersion = (): string | null => {
     try {
@@ -104,7 +109,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     }
   };
 
-  const resolveLatestGithubExeAsset = async (): Promise<{
+  const resolveLatestDesktopInstallerAsset = async (): Promise<{
     version: string | null;
     downloadUrl: string | null;
     assetName: string | null;
@@ -117,6 +122,10 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       if (res.ok) {
         const release = await res.json();
         const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
+        const formattedDate = formatBrandedReleaseDate(release?.published_at);
+        if (formattedDate) setReleaseDate(formattedDate);
+        const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
+        if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
         const assets = Array.isArray(release?.assets) ? release.assets : [];
         const exeAsset =
           assets.find(
@@ -160,7 +169,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         return { version: latestTag, downloadUrl: browserUrl, assetName };
       }
     } catch {
-      // ignore GitHub fetch error and try Electron main bridge fallback
+      // ignore update endpoint error and try desktop bridge fallback
     }
     if (isDesktop && window.hisabvedaDesktop?.getLatestReleaseInfo) {
       try {
@@ -192,7 +201,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
 
   useEffect(() => {
     if (!resolvedExeUrl) {
-      void resolveLatestGithubExeAsset();
+      void resolveLatestDesktopInstallerAsset();
     }
   }, [resolvedExeUrl]);
 
@@ -224,8 +233,10 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       setDownloadStalled(false);
       setUpdateFailed(false);
     }
-    if (desktopUpdateState.error) setStatusMessage(desktopUpdateState.error);
-  }, [desktopUpdateState]);
+    if (desktopUpdateState.error) {
+      setStatusMessage(getSanitizedUpdateError(desktopUpdateState.error, isHindi));
+    }
+  }, [desktopUpdateState, isHindi]);
 
   // 15-second stall watchdog if download stays at 0% or 0 B/s
   useEffect(() => {
@@ -258,10 +269,12 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         Boolean(info?.updateFailed) ||
         Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0 && compareSemver(ver, currentVersion) > 0);
       const failureMsg = failedPreviously
-        ? info?.message ||
-          (isHindi
-            ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें या ब्राउज़र से .exe डाउनलोड करें।`
-            : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" or download the .exe manually.`)
+        ? sanitizeUserErrorMessage(
+            info?.message,
+            isHindi
+              ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें या .zip सेटअप डाउनलोड करें।`
+              : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" or download the installer manually.`
+          )
         : null;
       setUpdateAvailable(true);
       setIsUpToDate(false);
@@ -327,7 +340,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
       if (err?.downloadUrl) {
         setResolvedExeUrl(String(err.downloadUrl));
       }
-      setStatusMessage(err?.message || 'Unable to download update automatically right now.');
+      setStatusMessage(getSanitizedUpdateError(err?.message, isHindi));
     });
     if (typeof offError === 'function') cleanups.push(offError);
 
@@ -336,13 +349,13 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     };
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
 
-  const handleOpenManualGithubDownload = async () => {
+  const handleOpenManualUpdateDownload = async () => {
     let targetUrl = resolvedExeUrl;
     if (!targetUrl) {
-      const latest = await resolveLatestGithubExeAsset();
+      const latest = await resolveLatestDesktopInstallerAsset();
       targetUrl = latest.downloadUrl;
     }
-    const finalUrl = targetUrl || GITHUB_RELEASES_LATEST_PAGE_URL;
+    const finalUrl = targetUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL;
     if (isDesktop && window.hisabvedaDesktop?.openExternalUrl) {
       await window.hisabvedaDesktop.openExternalUrl(finalUrl);
     } else {
@@ -374,14 +387,14 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (isDesktop && window.hisabvedaDesktop?.downloadUpdate) {
       let targetUrl = resolvedExeUrl;
       if (!targetUrl) {
-        const latest = await resolveLatestGithubExeAsset();
+        const latest = await resolveLatestDesktopInstallerAsset();
         targetUrl = latest.downloadUrl;
       }
       const res = await window.hisabvedaDesktop.downloadUpdate(targetUrl || undefined);
       if (!res?.started && res?.error) {
         setDownloadStalled(true);
         setUpdateFailed(true);
-        setStatusMessage(res.error);
+        setStatusMessage(getSanitizedUpdateError(res.error, isHindi));
       }
     } else {
       await handleCheckForUpdates();
@@ -396,13 +409,14 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (!isDesktop) {
       try {
         const webCheck = await checkForServerBuildUpdate();
+        if (webCheck.releaseDate) setReleaseDate(webCheck.releaseDate);
         if (webCheck.hasUpdate) {
           setWebUpdateReady(true);
           setNewVersion(webCheck.latestVersion);
           setStatusMessage(
             isHindi
-              ? `नया वेब/PWA अपडेट (${webCheck.latestVersion}) उपलब्ध है! नवीनतम फीचर्स लोड करने के लिए 'अभी अपडेट करें' पर क्लिक करें।`
-              : `New Update Available (${webCheck.latestVersion})! Click 'Update Now' to load the latest features and fixes.`
+              ? `नया अपडेट (HisabVeda ${webCheck.latestVersion}) उपलब्ध है! नवीनतम फीचर्स लोड करने के लिए 'अभी अपडेट करें' पर क्लिक करें।`
+              : `New Update Available (HisabVeda ${webCheck.latestVersion})! Click 'Update Now' to load the latest features and fixes.`
           );
           return;
         }
@@ -411,12 +425,23 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
           headers: { Accept: 'application/vnd.github.v3+json' },
         });
         if (!res.ok) {
-          throw new Error(`GitHub Releases status ${res.status}`);
+          throw new Error('Update check unavailable');
         }
         const release = await res.json();
         const latestTag = normalizeVersionTag(release?.tag_name || APP_VERSION_TAG);
+        const formattedDate = formatBrandedReleaseDate(release?.published_at);
+        if (formattedDate) setReleaseDate(formattedDate);
+        const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
+        if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
         const setupAsset = Array.isArray(release?.assets)
           ? release.assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.zip') &&
+                a.name.toLowerCase().includes('windows-setup')
+            ) ||
+            release.assets.find(
               (a: any) =>
                 a &&
                 typeof a.name === 'string' &&
@@ -427,29 +452,32 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
               (a: any) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
             )
           : null;
-        const releaseUrl = setupAsset?.browser_download_url || release?.html_url || GITHUB_RELEASES_LATEST_PAGE_URL;
+        if (setupAsset?.browser_download_url) {
+          setResolvedExeUrl(String(setupAsset.browser_download_url));
+          setResolvedExeName(String(setupAsset.name || WINDOWS_SETUP_ZIP_NAME));
+        }
 
         if (compareSemver(latestTag, currentVersion) > 0) {
           setNewVersion(latestTag);
           setStatusMessage(
             isHindi
-              ? `नया डेस्कटॉप रिलीज ${latestTag} GitHub पर उपलब्ध है (${releaseUrl}).`
-              : `New GitHub Release ${latestTag} is available! Download installer: ${releaseUrl}`
+              ? `नया डेस्कटॉप रिलीज़ HisabVeda ${latestTag}${formattedDate ? ` (${formattedDate})` : ''} उपलब्ध है। डाउनलोड करने के लिए नीचे क्लिक करें।`
+              : `New Desktop Release HisabVeda ${latestTag}${formattedDate ? ` (${formattedDate})` : ''} is available via HisabVeda Update Center.`
           );
         } else {
           setIsUpToDate(true);
           setStatusMessage(
             isHindi
-              ? `आप पहले से ही नवीनतम संस्करण (${currentVersion}) पर हैं!`
-              : `You are running the latest version (${currentVersion}) synced with GitHub Releases (${latestTag}).`
+              ? `आप पहले से ही नवीनतम संस्करण (HisabVeda ${currentVersion}) पर हैं!`
+              : `You are running the latest version (HisabVeda ${currentVersion}).`
           );
         }
       } catch {
         setIsUpToDate(true);
         setStatusMessage(
           isHindi
-            ? `वेब ऐप ${currentVersion} पर सक्रिय है। नवीनतम डेस्कटॉप रिलीज देखने के लिए GitHub Releases देखें।`
-            : `Web workspace is live on ${currentVersion}. Check ${GITHUB_RELEASES_LATEST_PAGE_URL} for Windows Desktop updates.`
+            ? `वेब कार्यक्षेत्र HisabVeda ${currentVersion} पर सक्रिय और अद्यतन है।`
+            : `Web workspace is live and up to date on HisabVeda ${currentVersion}.`
         );
       } finally {
         setChecking(false);
@@ -458,27 +486,28 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     }
 
     try {
-      const [webCheck, githubLatest] = await Promise.all([
+      const [webCheck, latestInstaller] = await Promise.all([
         checkForServerBuildUpdate(),
-        resolveLatestGithubExeAsset(),
+        resolveLatestDesktopInstallerAsset(),
       ]);
+      if (webCheck.releaseDate) setReleaseDate(webCheck.releaseDate);
 
       if (webCheck.hasUpdate) {
         setWebUpdateReady(true);
         setNewVersion(webCheck.latestVersion);
         setStatusMessage(
           isHindi
-            ? `नया लाइव अपडेट (${webCheck.latestVersion}) उपलब्ध है! तुरंत लोड करने के लिए 'Instant Update (Reload App)' पर क्लिक करें।`
-            : `New Live Update Available (${webCheck.latestVersion})! Click 'Instant Update (Reload App)' to load instantly.`
+            ? `नया लाइव अपडेट (HisabVeda ${webCheck.latestVersion}) उपलब्ध है! तुरंत लोड करने के लिए 'Instant Update (Reload App)' पर क्लिक करें।`
+            : `New Live Update Available (HisabVeda ${webCheck.latestVersion})! Click 'Instant Update (Reload App)' to load instantly.`
         );
         setChecking(false);
         return;
       }
 
       const res = await window.hisabvedaDesktop?.checkForUpdates?.();
-      const candidateVer = res?.version || githubLatest.version;
-      const candidateUrl = res?.downloadUrl || githubLatest.downloadUrl;
-      const candidateName = res?.assetName || githubLatest.assetName;
+      const candidateVer = res?.version || latestInstaller.version;
+      const candidateUrl = res?.downloadUrl || latestInstaller.downloadUrl;
+      const candidateName = res?.assetName || latestInstaller.assetName;
       if (candidateUrl) setResolvedExeUrl(candidateUrl);
       if (candidateName) setResolvedExeName(candidateName);
 
@@ -493,10 +522,12 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
           Boolean(res?.updateFailed) ||
           Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0);
         const failureMsg = failedPreviously
-          ? res?.message ||
-            (isHindi
-              ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें।`
-              : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" to install manually.`)
+          ? sanitizeUserErrorMessage(
+              res?.message,
+              isHindi
+                ? `पिछला अपडेट (${ver}) इंस्टॉल होने के बाद भी ऐप ${currentVersion} पर है। मैन्युअल रूप से पुनः प्रयास करें।`
+                : `Previous update to ${ver} did not advance installed version (still ${currentVersion}). Click "Update Failed / Retry" to install manually.`
+            )
           : null;
         setUpdateAvailable(true);
         setNewVersion(ver);
@@ -517,16 +548,16 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         setIsUpToDate(true);
         setStatusMessage(
           isHindi
-            ? `आप लाइव Firebase सिंक के साथ नवीनतम संस्करण (${currentVersion}) पर हैं!`
-            : `You are running the latest version (${currentVersion}) with live Firebase sync active.`
+            ? `आप लाइव HisabVeda Secure Cloud सिंक के साथ नवीनतम संस्करण (${currentVersion}) पर हैं!`
+            : `You are running the latest version (HisabVeda ${currentVersion}) with live HisabVeda Secure Cloud sync active.`
         );
       }
     } catch {
       setIsUpToDate(true);
       setStatusMessage(
         isHindi
-          ? `लाइव Firebase सिंक सक्रिय है (${currentVersion})।`
-          : `Live Firebase sync active (${currentVersion}). Click 'Instant Update (Reload App)' anytime.`
+          ? `HisabVeda Secure Cloud सिंक सक्रिय है (${currentVersion})।`
+          : `HisabVeda Secure Cloud sync active (${currentVersion}). Click 'Instant Update (Reload App)' anytime.`
       );
     } finally {
       setChecking(false);
@@ -565,14 +596,14 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 <span>
                   {updateAvailable
                     ? (isHindi ? 'सॉफ्टवेयर अपडेट उपलब्ध है' : 'Software Update Available')
-                    : (isHindi ? 'सॉफ्टवेयर अपडेट एवं रिलीज सेंटर' : 'Software Update & GitHub Releases Center')}
+                    : (isHindi ? 'सॉफ्टवेयर अपडेट एवं रिलीज़ केंद्र' : 'HisabVeda Update & Release Center')}
                 </span>
                 <span className="hv-pill-emerald border text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                   AUTO-UPDATER
                 </span>
               </h3>
               <p className="text-xs text-[var(--text-muted)]">
-                {isHindi ? 'GitHub Releases से कनेक्टेड ऑटो-अपडेट और सब्सक्रिप्शन सिंक' : 'Automated updates connected securely to GitHub Releases'}
+                {isHindi ? 'HisabVeda अपडेट सर्वर से सुरक्षित स्वचालित अपडेट व क्लाउड सिंक' : 'Automated updates connected securely to HisabVeda Update Center'}
               </p>
             </div>
           </div>
@@ -610,10 +641,10 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2.5">
             <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs flex-wrap">
               <Zap className="w-4 h-4 text-amber-500 animate-pulse" />
-              <span>{isHindi ? 'लाइव अपडेट स्थिति' : 'Live Sync & GitHub Releases'}</span>
+              <span>{isHindi ? 'लाइव अपडेट स्थिति' : 'Live Sync & Release Channel'}</span>
               {isDesktop && hostingMode && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  {hostingMode === 'live-web' ? 'Firebase Live Sync' : 'Offline Bundle'}
+                  {hostingMode === 'live-web' ? 'HisabVeda Secure Cloud Sync' : 'Offline Bundle'}
                 </span>
               )}
             </div>
@@ -756,22 +787,16 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                       : 'Instant Update (Reload App)'}
                   </span>
                 </button>
-                <a
-                  href={resolvedExeUrl || WINDOWS_SETUP_ZIP_DOWNLOAD_URL || GITHUB_RELEASES_LATEST_PAGE_URL}
-                  download={resolvedExeName || WINDOWS_SETUP_ZIP_NAME}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void handleOpenManualGithubDownload();
-                  }}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenManualUpdateDownload()}
                   className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>
                     {isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser'}
                   </span>
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={handleRetryDesktopDownload}
@@ -812,15 +837,32 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
             </div>
           ) : (
             <div className="space-y-2 text-xs text-[var(--text-secondary)]">
-              <p className="font-semibold text-[var(--text-primary)]">
-                {isHindi ? `नवीनतम ${APP_VERSION_TAG} रिलीज़ हाइलाइट्स:` : `HisabVeda ERP ${APP_VERSION_TAG} Release Highlights:`}
-              </p>
-              <ul className="space-y-1.5 pl-4 list-disc text-[var(--text-secondary)] text-[11px]">
-                <li>🏭 <strong>7 One-Click Industry Presets:</strong> Medical/Pharmacy, Mobile IMEI, Garments &amp; Footwear, Hotel &amp; Restaurant KOT, Jewellery (HUID/Net Wt), Wholesale &amp; School/Coaching.</li>
-                <li>💊 <strong>Batch, Mfg/Expiry &amp; Barcode Validation:</strong> FEFO stock deduction, near-expiry alerts, and strict barcode item name validation.</li>
-                <li>🏛️ <strong>Live Govt GST &amp; TDS Circular Alerts:</strong> Remote cloud tax rules auto-update engine with CBIC/Income Tax notification bell &amp; due-date alerts.</li>
-                <li>🔐 <strong>Commercial Licensing &amp; ZIP Installer:</strong> Upgraded Ed25519 HV-LIC-V3 licensing, 1-click industry demo loader, and browser-safe Windows Setup (.zip).</li>
-              </ul>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {isHindi
+                    ? `HisabVeda ${APP_VERSION_TAG} रिलीज़ हाइलाइट्स:`
+                    : `HisabVeda ${APP_VERSION_TAG} Release Highlights:`}
+                </p>
+                {releaseDate && (
+                  <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                    {isHindi ? `रिलीज़ तिथि: ${releaseDate}` : `Released: ${releaseDate}`}
+                  </span>
+                )}
+              </div>
+              {releaseNotes.length > 0 ? (
+                <ul className="space-y-1.5 pl-4 list-disc text-[var(--text-secondary)] text-[11px]">
+                  {releaseNotes.map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ul>
+              ) : (
+                <ul className="space-y-1.5 pl-4 list-disc text-[var(--text-secondary)] text-[11px]">
+                  <li>🏭 <strong>12 Industry Environment Profiles:</strong> Medical/Pharmacy, Mobile IMEI, Garments, Hotel &amp; Restaurant KOT, Jewellery, Housing Society (RWA) &amp; more.</li>
+                  <li>📄 <strong>HisabVeda Intelligent OCR Engine:</strong> Automated Purchase PDF &amp; Bank Statement parsing with smart HSN/GST classification.</li>
+                  <li>🏛️ <strong>Live Govt GST &amp; TDS Circular Alerts:</strong> Cloud tax rules auto-update engine with due-date notifications &amp; GSTR reconciliation.</li>
+                  <li>🔐 <strong>HisabVeda Secure Cloud &amp; Desktop Installer:</strong> Multi-device encrypted sync, commercial licensing, and signed Windows Setup (.zip).</li>
+                </ul>
+              )}
             </div>
           )}
         </div>

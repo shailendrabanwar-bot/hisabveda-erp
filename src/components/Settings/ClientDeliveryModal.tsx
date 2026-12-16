@@ -31,6 +31,7 @@ import { exportBackupJSON } from '../../utils/storage';
 import { downloadAndroidApkBuilderZip } from '../../utils/desktopShortcut';
 import { auth } from '../../lib/firebase';
 import { resolveApiUrl } from '../../utils/apiBase';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface ClientDeliveryModalProps {
   data: AppData;
@@ -166,7 +167,12 @@ export const ClientDeliveryModal: React.FC<ClientDeliveryModalProps> = ({
       });
       const json = await res.json();
       if (!res.ok || !json.certificate) {
-        setIssueError(json?.error || 'Use the offline Ed25519 CLI script to issue signed certificates.');
+        setIssueError(
+          sanitizeUserErrorMessage(
+            json?.error,
+            'Use the offline Ed25519 CLI script to issue signed certificates.'
+          )
+        );
         return;
       }
       setGeneratedKey(json.certificate);
@@ -212,7 +218,7 @@ export const ClientDeliveryModal: React.FC<ClientDeliveryModalProps> = ({
 
         <div class="info-card">
             <strong style="color: #cbd5e1; display: block; margin-bottom: 4px;">📌 Getting 403 Forbidden?</strong>
-            <span>If the cloud link displays 403 Forbidden, please notify your administrator (${data.company.email || 'administrator'}) to set the application sharing permissions in Google AI Studio to <strong>'Anyone with the link / Public'</strong>.</span>
+            <span>If the cloud link displays 403 Forbidden, please notify your vendor administrator (${data.company.email || 'administrator'}) to enable <strong>Public Web Access</strong> for your HisabVeda Cloud portal URL.</span>
         </div>
         <p style="font-size:11px; margin-top:20px; color:#64748b;">Hisabveda ERP ${APP_VERSION_TAG} • Invoicing • GST Compliance • Bank Audit</p>
     </div>
@@ -293,7 +299,7 @@ HOW TO LAUNCH:
 
 2. ON MOBILE PHONE OR BROWSER:
    - Open 'Hisabveda_ERP_Launcher.html' in your browser.
-   - Note: If accessing via Google Cloud preview, vendor must grant public access or provide a custom domain link.
+   - Note: If accessing via a restricted preview link, ask your vendor to provide a public custom domain link.
 ================================================================================
 `;
       trialFolder?.file("README_TRIAL_LICENSE.txt", readme);
@@ -341,7 +347,7 @@ h2 { font-size: 22px; font-weight: 800; color: #ffffff; margin-bottom: 8px; }
   <div class="device-tip">
     <strong>💡 Device Advice:</strong>
     <div>• <strong>Laptop/PC:</strong> For the best full accounting experience, open on Windows PC / Laptop.</div>
-    <div>• <strong>Mobile:</strong> If you see "403 Forbidden", Google Cloud Sandbox requires your vendor to provide a public domain or set permissions to public.</div>
+    <div>• <strong>Mobile:</strong> If you see "403 Forbidden", ask your vendor to share a public HisabVeda Cloud domain URL.</div>
   </div>
 
   <p class="footer">After 7 days, contact ${data.company.name} (${data.company.phone || 'Vendor'}) for full license key.</p>
@@ -531,14 +537,14 @@ h2 { font-size: 22px; font-weight: 800; color: #ffffff; margin-bottom: 8px; }
                         <span>{isHindi ? 'Error 403 (Forbidden) क्यों आता है और इसका सही हल:' : 'Why Error 403 (Forbidden) Occurs & True Resolution:'}</span>
                       </strong>
                       <span className="text-[10px] hv-pill-rose px-2 py-0.5 rounded-full font-mono font-bold border">
-                        GOOGLE SANDBOX SECURITY
+                        CLOUD ACCESS NOTICE
                       </span>
                     </div>
                     
                     <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
                       {isHindi 
-                        ? 'Google AI Studio का ais-pre-...run.app लिंक केवल आपके गूगल अकाउंट (ShailendraBanwar@gmail.com) के आंतरिक प्रीव्यू के लिए सुरक्षित है। Google Cloud सुरक्षा (IAP) के कारण कोई भी बाहरी ग्राहक इसे सीधे मोबाइल या ब्राउज़र पर नहीं खोल सकता (403 एरर आती है)।'
-                        : 'Google AI Studio ais-pre-...run.app URLs are internal developer preview sandboxes strictly restricted to your Google account. Google Cloud Frontend blocks external users with HTTP 403 Forbidden by design.'}
+                        ? 'निजी प्रीव्यू लिंक केवल आपके एडमिन खाते तक सीमित रहते हैं। सुरक्षा नीति के कारण कोई भी बाहरी ग्राहक इसे सीधे मोबाइल या ब्राउज़र पर नहीं खोल सकता (403 एरर आती है)।'
+                        : 'Private preview sandbox URLs are strictly restricted to your administrator account. External client browsers are blocked with HTTP 403 Forbidden unless served from a public domain.'}
                     </p>
                   </div>
                 </div>
@@ -550,19 +556,19 @@ h2 { font-size: 22px; font-weight: 800; color: #ffffff; margin-bottom: 8px; }
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] leading-normal">
                       {isHindi
-                        ? 'ऊपर "2. सेटअप डाउनलोड" टैब पर जाएँ और "डेस्कटॉप सेटअप फाइल (.html)" या ZIP पैकेज डाउनलोड करें। इसे पेनड्राइव या व्हाट्सएप से ग्राहक को दें। ग्राहक के कंप्यूटर पर यह बिना किसी गूगल एरर के तुरंत चलेगा।'
-                        : 'Go to Tab 2 "Desktop Setup File" and download the standalone setup launcher or ZIP bundle. Send to clients via Pen Drive or WhatsApp; runs directly on their PC without Google restrictions.'}
+                        ? 'ऊपर "2. सेटअप डाउनलोड" टैब पर जाएँ और "डेस्कटॉप सेटअप फाइल (.html)" या ZIP पैकेज डाउनलोड करें। इसे पेनड्राइव या व्हाट्सएप से ग्राहक को दें। ग्राहक के कंप्यूटर पर यह बिना किसी एरर के तुरंत चलेगा।'
+                        : 'Go to Tab 2 "Desktop Setup File" and download the standalone setup launcher or ZIP bundle. Send to clients via Pen Drive or WhatsApp; runs directly on their PC.'}
                     </p>
                   </div>
 
                   <div className="bg-[var(--bg-surface)] border border-indigo-500/40 p-3 rounded-xl space-y-1.5">
                     <div className="font-bold text-indigo-500 flex items-center gap-1.5 text-[11px]">
-                      <span>🌐 2. {isHindi ? 'फ्री पब्लिक होस्टिंग (Vercel / Render पर डिप्लॉय)' : 'Free Public Hosting Deployment (Vercel / Render)'}</span>
+                      <span>🌐 2. {isHindi ? 'पब्लिक क्लाउड डोमेन होस्टिंग (Custom Public Domain)' : 'Public Cloud Domain Hosting (Custom Domain)'}</span>
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] leading-normal">
                       {isHindi
-                        ? 'यदि आपको वास्तविक पब्लिक वेब लिंक चाहिए, तो कोड को GitHub से Render.com या Vercel पर 2 मिनट में फ्री होस्ट करें। फिर अपना पब्लिक डोमेन नीचे दर्ज करें ताकि ग्राहकों को लिंक से सीधा एक्सेस मिले।'
-                        : 'To share a true public link from WhatsApp, deploy this repo to Vercel or Render.com (free 2-minute deploy). Enter your custom URL below to update all share links.'}
+                        ? 'यदि आपको वास्तविक पब्लिक वेब लिंक चाहिए, तो अपने पब्लिक क्लाउड डोमेन पर होस्ट करें और नीचे अपना कस्टम डोमेन दर्ज करें ताकि ग्राहकों को लिंक से सीधा एक्सेस मिले।'
+                        : 'To share a public link via WhatsApp, configure your custom public hosting domain below to automatically update all client share links.'}
                     </p>
                   </div>
                 </div>
@@ -596,7 +602,7 @@ h2 { font-size: 22px; font-weight: 800; color: #ffffff; margin-bottom: 8px; }
                           type="url"
                           value={customBaseUrl}
                           onChange={(e) => setCustomBaseUrl(e.target.value)}
-                          placeholder="https://accounting.mycompany.com or public Vercel/Netlify URL"
+                          placeholder="https://accounting.mycompany.com"
                           className="flex-1 hv-input border rounded-lg p-2 text-xs focus:outline-none focus:border-indigo-500 font-mono"
                         />
                         <button

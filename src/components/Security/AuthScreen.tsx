@@ -30,6 +30,7 @@ import {
   ConfirmationResult
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import {
   auth,
   db,
@@ -255,18 +256,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       } else if (err?.code === 'auth/operation-not-allowed') {
         setErrorMsg(
           isHindi
-            ? 'Google साइन-इन अभी Firebase Console में सक्षम नहीं है। कृपया Authentication > Sign-in method में Google चालू करें।'
-            : 'Google Sign-In is not enabled in Firebase Console. Enable it in Authentication > Sign-in method.'
+            ? 'Google साइन-इन अभी HisabVeda Secure Cloud पर सक्षम नहीं है। कृपया ईमेल या मोबाइल OTP आज़माएँ।'
+            : 'Google Sign-In is currently unavailable in HisabVeda Secure Cloud. Please try Email or Mobile OTP.'
         );
       } else if (err?.code === 'auth/api-key-not-valid') {
         setErrorMsg(
           getFirebaseConfigErrorMessage(isHindi) ||
             (isHindi
-              ? 'Firebase API कुंजी अमान्य है। कृपया .env या firebase-applet-config.json जांचें।'
-              : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.')
+              ? 'HisabVeda Secure Cloud सेवा अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।'
+              : 'HisabVeda Secure Cloud authentication is temporarily unavailable. Please try again shortly.')
         );
       } else {
-        setErrorMsg(err?.message || (isHindi ? 'Google लॉगिन असफल रहा।' : 'Google Sign-In failed.'));
+        setErrorMsg(
+          sanitizeUserErrorMessage(err, isHindi ? 'Google लॉगिन असफल रहा।' : 'Google Sign-In failed. Please try again.')
+        );
       }
     } finally {
       setIsGoogleLoading(false);
@@ -329,8 +332,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
-            ? 'Firebase में Email/Password साइन-इन अभी चालू नहीं है (auth/operation-not-allowed)। तुरंत लॉगिन करने के लिए ऊपर दिए "Continue with Google" बटन पर क्लिक करें, या Firebase Console में Email/Password चालू करें।'
-            : 'Email/Password sign-in is disabled in Firebase Console (auth/operation-not-allowed). Click "Continue with Google" above to sign in immediately, or enable Email/Password in Firebase Console.'
+            ? 'Email/Password साइन-इन अभी सक्रिय नहीं है। तुरंत लॉगिन करने के लिए ऊपर दिए "Continue with Google" बटन पर क्लिक करें।'
+            : 'Email/Password sign-in is currently unavailable. Click "Continue with Google" above to sign in immediately.'
         );
       } else if (err?.code === 'auth/user-not-found' || err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password') {
         setErrorMsg(
@@ -342,11 +345,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setErrorMsg(
           getFirebaseConfigErrorMessage(isHindi) ||
             (isHindi
-              ? 'Firebase API कुंजी अमान्य है। कृपया .env या firebase-applet-config.json जांचें।'
-              : 'Firebase API key is invalid or misconfigured. Please check VITE_FIREBASE_API_KEY or firebase-applet-config.json.')
+              ? 'HisabVeda Secure Cloud सेवा अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।'
+              : 'HisabVeda Secure Cloud authentication is temporarily unavailable. Please try again shortly.')
         );
       } else {
-        setErrorMsg(err?.message || (isHindi ? 'लॉगिन असफल रहा। कृपया पुनः प्रयास करें।' : 'Sign-in failed. Please try again.'));
+        setErrorMsg(
+          sanitizeUserErrorMessage(err, isHindi ? 'लॉगिन असफल रहा। कृपया पुनः प्रयास करें।' : 'Sign-in failed. Please try again.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -412,13 +417,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
-            ? 'Firebase में Email/Password साइन-अप अभी चालू नहीं है (auth/operation-not-allowed)। आप "Continue with Google" से सीधे नया खाता बना सकते हैं।'
-            : 'Email/Password sign-up is disabled in Firebase Console (auth/operation-not-allowed). Use "Continue with Google" to register immediately, or enable Email/Password in Firebase Console.'
+            ? 'Email/Password साइन-अप अभी सक्रिय नहीं है। आप "Continue with Google" से सीधे नया खाता बना सकते हैं।'
+            : 'Email/Password sign-up is currently unavailable. Use "Continue with Google" to register immediately.'
         );
       } else if (err?.code === 'auth/email-already-in-use') {
         setErrorMsg(isHindi ? 'यह ईमेल पहले से पंजीकृत है। कृपया लॉगिन करें।' : 'This email is already registered. Please sign in.');
       } else {
-        setErrorMsg(err?.message || 'Registration failed. Please try again.');
+        setErrorMsg(
+          sanitizeUserErrorMessage(err, isHindi ? 'पंजीकरण असफल रहा। कृपया पुनः प्रयास करें।' : 'Registration failed. Please try again.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -448,8 +455,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
-            ? 'Firebase Console में Email/Password प्रदाता बंद होने के कारण रीसेट ईमेल नहीं भेजा जा सका। कृपया "Continue with Google" से लॉगिन करें या Firebase Console में Email/Password सक्षम करें।'
-            : 'Password reset email requires Email/Password sign-in to be enabled in Firebase Console. Use "Continue with Google" or enable Email/Password in Firebase Console.'
+            ? 'Email/Password प्रदाता बंद होने के कारण रीसेट ईमेल नहीं भेजा जा सका। कृपया "Continue with Google" से लॉगिन करें।'
+            : 'Password reset email is currently unavailable. Please sign in using "Continue with Google".'
         );
         setShowForgot(false);
       } else {
@@ -789,7 +796,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <p className="font-bold">
-                {isHindi ? 'Firebase सेटअप आवश्यक है' : 'Firebase Configuration Notice'}
+                {isHindi ? 'HisabVeda Secure Cloud सूचना' : 'HisabVeda Secure Cloud Notice'}
               </p>
               <p className="text-[11px]">{getFirebaseConfigErrorMessage(isHindi)}</p>
             </div>
@@ -806,13 +813,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <div className="text-[11px] bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-lg p-2.5 text-[var(--text-secondary)] space-y-1">
                 <p className="font-bold text-amber-500">
                   {providerDisabledNotice === 'PHONE'
-                    ? (isHindi ? 'Phone Auth (SMS OTP) कैसे चालू करें:' : 'How to enable Phone Auth (SMS OTP):')
-                    : (isHindi ? 'Email/Password कैसे चालू करें:' : 'How to enable Email/Password:')}
+                    ? (isHindi ? 'मोबाइल OTP विकल्प सूचना:' : 'Alternative Sign-In Options:')
+                    : (isHindi ? 'त्वरित साइन-इन विकल्प:' : 'Recommended Sign-In Method:')}
                 </p>
                 <p>
                   {providerDisabledNotice === 'PHONE'
-                    ? 'Firebase Console → Authentication → Sign-in method → Phone → Enable (also check Authorized domains)'
-                    : 'Firebase Console → Authentication → Sign-in method → Email/Password → Enable'}
+                    ? (isHindi ? 'कृपया ऊपर "Continue with Google" या ईमेल साइन-इन उपयोग करें।' : 'Please use "Continue with Google" or Email Sign-In while SMS gateway is offline.')
+                    : (isHindi ? 'तुरंत प्रवेश के लिए "Continue with Google" का उपयोग करें।' : 'Please use "Continue with Google" above for instant access.')}
                 </p>
               </div>
             )}
@@ -1166,7 +1173,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           )
         )}
 
-        {/* Always-mounted compact reCAPTCHA host for Firebase Phone Authentication */}
+        {/* Always-mounted compact verification host for HisabVeda Cloud Phone Authentication */}
         <div className={activeTab === 'MOBILE_OTP' ? 'space-y-1.5' : ''}>
           <div id="auth-recaptcha-container" className="min-h-[1px] flex justify-center" />
           {activeTab === 'MOBILE_OTP' && (
@@ -1174,8 +1181,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <ShieldCheck className="w-3 h-3 text-emerald-500 shrink-0" />
               <span>
                 {isHindi
-                  ? 'Firebase Phone Auth एवं Google reCAPTCHA द्वारा सुरक्षित लॉगिन'
-                  : 'Secured by Firebase Phone Auth & invisible Google reCAPTCHA'}
+                  ? 'HisabVeda Secure Cloud द्वारा सुरक्षित मोबाइल OTP लॉगिन'
+                  : 'Secured by HisabVeda Secure Cloud Mobile Verification'}
               </span>
             </p>
           )}

@@ -40,6 +40,7 @@ import {
   SOFTWARE_PRESETS,
 } from '../../utils/multiSoftwareImporter';
 import { PreImportSnapshot } from '../../utils/storage';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface UniversalSoftwareImporterProps {
   data: AppData;
@@ -161,7 +162,9 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
       } catch (err: any) {
         setWorkbook(null);
         setSelectedSheet('');
-        setParseError(err?.message || (isHindi ? 'अमान्य Excel/CSV फ़ाइल।' : 'Invalid Excel/CSV/JSON file.'));
+        setParseError(
+          sanitizeUserErrorMessage(err, isHindi ? 'अमान्य Excel/CSV फ़ाइल।' : 'Invalid Excel/CSV/JSON file.')
+        );
       }
     };
     reader.readAsArrayBuffer(file);

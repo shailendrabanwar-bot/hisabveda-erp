@@ -352,6 +352,7 @@ import {
   canManageTargetRole,
   sanitizePlainUserProfile
 } from './utils/rbac';
+import { sanitizeUserErrorMessage } from './utils/errorSanitizer';
 
 const safeGetLocalStorage = (key: string): string | null => {
   try {
@@ -1210,8 +1211,10 @@ export default function App() {
         Boolean(info?.updateFailed) ||
         Boolean(storedAttempted && compareSemver(ver, storedAttempted) <= 0 && compareSemver(ver, currentVer) > 0);
       const failureMsg = failedPreviously
-        ? info?.message ||
-          `Previous update to ${ver} did not advance installed version (still ${currentVer}). Click "Update Failed / Retry" to install manually.`
+        ? sanitizeUserErrorMessage(
+            info?.message,
+            `Previous update to ${ver} did not advance installed version (still ${currentVer}). Click "Update Failed / Retry" to install manually.`
+          )
         : null;
       setDismissedUpdateBanner(false);
       setDesktopUpdateState((prev) => ({
@@ -1267,7 +1270,7 @@ export default function App() {
       setDesktopUpdateState((prev) => ({
         ...prev,
         updateFailed: true,
-        error: err?.message || 'Auto-update error',
+        error: sanitizeUserErrorMessage(err, 'Auto-update error'),
       }));
     });
     if (typeof offError === 'function') cleanups.push(offError);
@@ -1396,7 +1399,12 @@ export default function App() {
       );
       setTimeout(() => setToastMessage(null), 4500);
     } catch (err: any) {
-      showErrorToast(err?.message || (isHindi ? 'सत्यापन ईमेल भेजने में समस्या आई।' : 'Failed to send verification email.'));
+      showErrorToast(
+        sanitizeUserErrorMessage(
+          err,
+          isHindi ? 'सत्यापन ईमेल भेजने में समस्या आई।' : 'Failed to send verification email.'
+        )
+      );
     }
   };
 
@@ -1434,8 +1442,8 @@ export default function App() {
       setCloudSyncStatus('error');
       showErrorToast(
         isHindi
-          ? '⚠️ क्लाउड डेटाबेस (Firestore) की दैनिक मुफ्त राइट सीमा पूरी हो गई है। आपका डेटा सुरक्षित रूप से लोकल डिवाइस पर सेव हो रहा है — कोटा कल रीसेट होगा।'
-          : '⚠️ Daily Firestore free-tier write quota reached. Your accounting data continues saving safely on this device and quota resets tomorrow.'
+          ? '⚠️ क्लाउड डेटाबेस (HisabVeda Secure Cloud) की दैनिक मुफ्त सीमा पूरी हो गई है। आपका डेटा सुरक्षित रूप से लोकल डिवाइस पर सेव हो रहा है — कोटा कल रीसेट होगा।'
+          : '⚠️ Daily HisabVeda Secure Cloud sync quota reached. Your accounting data continues saving safely on this device and quota resets tomorrow.'
       );
     };
 
@@ -6485,6 +6493,7 @@ export default function App() {
               setIsUnlocked(true);
             }}
             onLogout={handleLogout}
+            onRecordAuditLog={(action, desc) => handleAddAuditLog(action, desc)}
             isHindi={isHindi}
           />
         </React.Suspense>
@@ -6836,7 +6845,7 @@ export default function App() {
             <span>
               {isHindi
                 ? `ईमेल सत्यापन लंबित (${firebaseUser.email}) — आपका डेटा अभी लोकल डिवाइस मोड में सुरक्षित है। क्लाउड सिंक चालू करने के लिए ईमेल सत्यापित करें।`
-                : `Email verification pending (${firebaseUser.email}) — books are safely saved in Local Device Mode. Verify your email to enable Firestore Cloud Sync.`}
+                : `Email verification pending (${firebaseUser.email}) — books are safely saved in Local Device Mode. Verify your email to enable HisabVeda Secure Cloud Sync.`}
             </span>
           </div>
           <div className="flex items-center gap-2">

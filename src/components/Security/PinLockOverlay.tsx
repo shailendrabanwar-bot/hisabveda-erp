@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Lock, KeyRound, ShieldAlert, LogOut, ShieldCheck, Loader2, ArrowLeft } from 'lucide-react';
 import {
   EmailAuthProvider,
@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { SnaLogo } from '../SnaLogo';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 
 interface PinLockOverlayProps {
   storedPin: string;
@@ -16,6 +17,7 @@ interface PinLockOverlayProps {
   onUnlock: () => void;
   onVerifiedResetPin: (newPin: string) => void;
   onLogout: () => void;
+  onRecordAuditLog?: (action: string, description: string) => void;
 }
 
 export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
@@ -24,7 +26,8 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
   isHindi,
   onUnlock,
   onVerifiedResetPin,
-  onLogout
+  onLogout,
+  onRecordAuditLog,
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,12 +44,72 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
     currentUser?.providerData?.some((p) => p.providerId === 'google.com')
   );
 
+  const [lockoutSecondsRemaining, setLockoutSecondsRemaining] = useState<number>(() => {
+    try {
+      const until = Number(localStorage.getItem('hv_pin_lockout_until') || 0);
+      if (until > Date.now()) {
+        return Math.ceil((until - Date.now()) / 1000);
+      }
+    } catch {}
+    return 0;
+  });
+
+  useEffect(() => {
+    if (lockoutSecondsRemaining <= 0) return;
+    const interval = setInterval(() => {
+      const until = Number(localStorage.getItem('hv_pin_lockout_until') || 0);
+      const rem = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      setLockoutSecondsRemaining(rem);
+      if (rem <= 0) {
+        try {
+          localStorage.removeItem('hv_pin_lockout_until');
+          localStorage.removeItem('hv_pin_failed_attempts');
+        } catch {}
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [lockoutSecondsRemaining]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutSecondsRemaining > 0) return;
+
     if (storedPin && pin === storedPin) {
+      try {
+        localStorage.removeItem('hv_pin_failed_attempts');
+        localStorage.removeItem('hv_pin_lockout_until');
+      } catch {}
       onUnlock();
     } else {
-      setError(isHindi ? 'गलत PIN! कृपया पुनः प्रयास करें।' : 'Incorrect Security PIN! Please try again.');
+      let attempts = 1;
+      try {
+        attempts = Number(localStorage.getItem('hv_pin_failed_attempts') || 0) + 1;
+        localStorage.setItem('hv_pin_failed_attempts', String(attempts));
+      } catch {}
+
+      if (attempts >= 5) {
+        const lockoutUntil = Date.now() + 5 * 60 * 1000;
+        try {
+          localStorage.setItem('hv_pin_lockout_until', String(lockoutUntil));
+        } catch {}
+        setLockoutSecondsRemaining(300);
+        setError(
+          isHindi
+            ? 'बहुत अधिक गलत प्रयास! सुरक्षा कारणों से PIN स्क्रीन 5 मिनट के लिए लॉक कर दी गई है।'
+            : 'Too many incorrect attempts! PIN screen locked for 5 minutes due to security policy.'
+        );
+        onRecordAuditLog?.(
+          'Security Alert',
+          'Brute-force PIN lockout triggered: 5 consecutive failed Master PIN attempts detected.'
+        );
+      } else {
+        const remaining = 5 - attempts;
+        setError(
+          isHindi
+            ? `गलत पिन! ${remaining} प्रयास शेष हैं।`
+            : `Incorrect Security PIN! ${remaining} attempt(s) remaining.`
+        );
+      }
       setPin('');
     }
   };
@@ -65,7 +128,7 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
     }
 
     if (!currentUser) {
-      setError(isHindi ? 'सक्रिय लॉगिन सत्र नहीं मिला। कृपया पुनः लॉगिन करें।' : 'No active Firebase session. Please log in again.');
+      setError(isHindi ? 'सक्रिय लॉगिन सत्र नहीं मिला। कृपया पुनः लॉगिन करें।' : 'No active HisabVeda session. Please log in again.');
       return;
     }
 
@@ -74,7 +137,7 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
       if (hasPasswordProvider) {
         const emailToUse = currentUser.email || userEmail;
         if (!emailToUse || !accountPassword) {
-          setError(isHindi ? 'सत्यापन के लिए अपना खाता पासवर्ड दर्ज करें।' : 'Enter your Firebase account password to verify identity.');
+          setError(isHindi ? 'सत्यापन के लिए अपना खाता पासवर्ड दर्ज करें।' : 'Enter your HisabVeda account password to verify identity.');
           setVerifying(false);
           return;
         }
@@ -102,8 +165,10 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
         setError(isHindi ? 'Google सत्यापन पॉपअप बंद हो गया।' : 'Google verification popup was closed.');
       } else {
         setError(
-          err?.message ||
-            (isHindi ? 'पहचान सत्यापित नहीं हो सकी। कृपया पुनः प्रयास करें।' : 'Identity verification failed. Please try again.')
+          sanitizeUserErrorMessage(
+            err,
+            isHindi ? 'पहचान सत्यापित नहीं हो सकी। कृपया पुनः प्रयास करें।' : 'Identity verification failed. Please try again.'
+          )
         );
       }
     } finally {
@@ -150,15 +215,25 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
                 type="password"
                 maxLength={6}
                 value={pin}
+                disabled={lockoutSecondsRemaining > 0}
                 onChange={(e) => {
                   setPin(e.target.value);
                   setError(null);
                 }}
                 placeholder="••••"
-                className="w-full bg-[var(--bg-input)] text-[var(--text-primary)] text-center font-mono text-2xl tracking-[0.5em] border border-[var(--border-subtle)] rounded-2xl py-3 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[var(--bg-input)] text-[var(--text-primary)] text-center font-mono text-2xl tracking-[0.5em] border border-[var(--border-subtle)] rounded-2xl py-3 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
                 autoFocus
               />
             </div>
+
+            {lockoutSecondsRemaining > 0 && (
+              <div className="p-3 rounded-xl hv-pill-rose border text-xs font-bold space-y-1">
+                <div>{isHindi ? '🔒 सुरक्षा लॉकआउट सक्रिय' : '🔒 Security Lockout Active'}</div>
+                <div className="font-mono text-sm">
+                  {Math.floor(lockoutSecondsRemaining / 60)}:{String(lockoutSecondsRemaining % 60).padStart(2, '0')}
+                </div>
+              </div>
+            )}
 
             {error && (
               <p className="text-xs text-rose-500 font-semibold flex items-center justify-center gap-1">
@@ -169,7 +244,8 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
 
             <button
               type="submit"
-              className="w-full bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold py-3 rounded-2xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 text-xs uppercase tracking-wider cursor-pointer"
+              disabled={lockoutSecondsRemaining > 0}
+              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold py-3 rounded-2xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 text-xs uppercase tracking-wider cursor-pointer"
             >
               {isHindi ? 'सॉफ़्टवेयर अनलॉक करें (Unlock)' : 'Unlock Software'}
             </button>
@@ -202,7 +278,7 @@ export const PinLockOverlay: React.FC<PinLockOverlayProps> = ({
             {hasPasswordProvider && (
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  {isHindi ? 'लॉगिन अकाउंट पासवर्ड' : 'Firebase Account Password'}
+                  {isHindi ? 'लॉगिन अकाउंट पासवर्ड' : 'HisabVeda Account Password'}
                 </label>
                 <input
                   type="password"

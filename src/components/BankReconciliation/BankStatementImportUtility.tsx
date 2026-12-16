@@ -34,6 +34,7 @@ import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AppData, BankStatementLine, Account, TempScanVaultRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { isCashOrBankLedger } from '../../utils/accounting';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { 
   normalizeAndAuditBankTransactions, 
   parseTabularBankStatementText, 
@@ -672,8 +673,9 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
           : `✅ Verified: Loaded ${accepted.length} transactions for ${fyRange.label} across ${extracted.pages.length || 1} page(s)!${skipNotes.length ? ` (${skipNotes.join(', ')})` : ''}`
       );
     } catch (err: any) {
-      console.error('PDF parsing error:', err);
-      setErrorMessage(err?.message || (isHindi ? 'PDF पार्स करने में त्रुटि हुई।' : 'Failed to parse bank PDF.'));
+      setErrorMessage(
+        sanitizeUserErrorMessage(err, isHindi ? 'PDF पार्स करने में त्रुटि हुई।' : 'Failed to parse bank PDF.')
+      );
     } finally {
       setIsProcessing(false);
       setProcessingStatus('');
@@ -727,7 +729,9 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
           : `✅ Verified: Loaded ${accepted.length} entries for ${fyRange.label}!${skipNotes.length ? ` (${skipNotes.join(', ')})` : ''}`
       );
     } catch (err: any) {
-      setErrorMessage(err?.message || (isHindi ? 'शीट पार्स करने में त्रुटि हुई।' : 'Error processing spreadsheet file.'));
+      setErrorMessage(
+        sanitizeUserErrorMessage(err, isHindi ? 'शीट पार्स करने में त्रुटि हुई।' : 'Error processing spreadsheet file.')
+      );
     } finally {
       setIsProcessing(false);
       setProcessingStatus('');
@@ -765,7 +769,9 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
           : `✅ Verified: Parsed ${accepted.length} transactions for ${fyRange.label}!${skipNotes.length ? ` (${skipNotes.join(', ')})` : ''}`
       );
     } catch (err: any) {
-      setErrorMessage(err?.message || (isHindi ? 'टेक्स्ट पार्स नहीं हो सका।' : 'Failed to parse text.'));
+      setErrorMessage(
+        sanitizeUserErrorMessage(err, isHindi ? 'टेक्स्ट पार्स नहीं हो सका।' : 'Failed to parse text.')
+      );
     } finally {
       setIsProcessing(false);
       setProcessingStatus('');

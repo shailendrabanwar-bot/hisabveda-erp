@@ -24,8 +24,8 @@ import {
   auth,
   isFirestoreQuotaPaused,
   resumeFirestoreFromQuota,
-  FIREBASE_QUOTA_UPGRADE_URL,
 } from '../../lib/firebase';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { AppData } from '../../types';
 import {
   pushAppDataToCloud,
@@ -157,7 +157,10 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       );
     } catch (err: any) {
       setFeedbackMsg(
-        err?.message || (isHindi ? 'सत्यापन ईमेल भेजने में त्रुटि हुई।' : 'Could not send verification email.')
+        sanitizeUserErrorMessage(
+          err,
+          isHindi ? 'सत्यापन ईमेल भेजने में त्रुटि हुई।' : 'Could not send verification email.'
+        )
       );
     } finally {
       setIsSendingVerification(false);
@@ -235,8 +238,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       } else if (isFirestoreQuotaPaused()) {
         setFeedbackMsg(
           isHindi
-            ? '⚠️ दैनिक मुफ्त Firestore राइट सीमा पूरी हो चुकी है। कोटा कल रीसेट होगा; तब तक सभी प्रविष्टियाँ आपके डिवाइस पर सुरक्षित सेव हैं।'
-            : '⚠️ Daily free-tier Firestore write quota exceeded. Quota resets tomorrow; all entries remain safely saved locally.'
+            ? '⚠️ दैनिक मुफ्त HisabVeda Secure Cloud राइट सीमा पूरी हो चुकी है। कोटा कल रीसेट होगा; तब तक सभी प्रविष्टियाँ आपके डिवाइस पर सुरक्षित सेव हैं।'
+            : '⚠️ Daily HisabVeda Secure Cloud sync quota exceeded. Quota resets tomorrow; all entries remain safely saved locally.'
         );
       } else {
         setFeedbackMsg(isHindi ? 'चेतावनी: क्लाउड सिंक में त्रुटि हुई।' : 'Notice: Cloud sync push failed.');
@@ -303,16 +306,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
               {isFirestoreQuotaPaused() && (
                 <div className="mt-2 p-2.5 rounded-xl hv-pill-amber border text-[11px] leading-relaxed">
                   {isHindi
-                    ? 'दैनिक मुफ्त Firestore राइट कोटा पूरा हो गया है (कल स्वतः रीसेट होगा)। आपका पूरा डेटा लोकल डिवाइस पर सुरक्षित है।'
-                    : 'Daily free-tier Firestore write quota reached (resets tomorrow). Your books continue saving safely on this device.'}{' '}
-                  <a
-                    href={FIREBASE_QUOTA_UPGRADE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline font-bold"
-                  >
-                    Firebase Console
-                  </a>
+                    ? 'दैनिक मुफ्त HisabVeda Secure Cloud राइट कोटा पूरा हो गया है (कल स्वतः रीसेट होगा)। आपका पूरा डेटा लोकल डिवाइस पर सुरक्षित है।'
+                    : 'Daily HisabVeda Secure Cloud sync quota reached (resets tomorrow). Your books continue saving safely on this device.'}
                 </div>
               )}
               <p className="text-[11px] text-[var(--text-muted)]">
@@ -440,7 +435,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
                     {isHindi
                       ? `आपका खाता (${auth.currentUser.email}) अभी लोकल डिवाइस मोड में सुरक्षित रूप से काम कर रहा है। क्लाउड सिंक चालू करने के लिए अपने ईमेल पर भेजे गए सत्यापन लिंक पर क्लिक करें।`
-                      : `Your account (${auth.currentUser.email}) is running safely in Local Device Mode. Verify your email address to enable multi-device Firestore Cloud Sync.`}
+                      : `Your account (${auth.currentUser.email}) is running safely in Local Device Mode. Verify your email address to enable multi-device HisabVeda Secure Cloud Sync.`}
                   </p>
                 </div>
               </div>
@@ -644,7 +639,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <span>
                     {isHindi
                       ? 'एक शार्ड बड़ा है; अगली सिंक में डेटा स्वतः नए सब-कलेक्शन शार्ड्स में बंट जाएगा।'
-                      : 'A single shard is large; auto-splitting keeps every Firestore document under 1 MB.'}
+                      : 'A single shard is large; auto-splitting keeps every HisabVeda Secure Cloud shard compact and fast.'}
                   </span>
                 </div>
               )}
@@ -678,16 +673,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed pt-1">
               {isHindi
-                ? '🔒 हर ग्राहक का डेटा उसके अपने Firebase UID (cmp_<uid>) में पूरी तरह अलग व सुरक्षित रहता है — कोई भी अन्य ग्राहक आपका डेटा कभी नहीं देख सकता।'
-                : '🔒 Every customer tenant is strictly isolated at database level by verified Auth UID (cmp_<uid>).'}
+                ? '🔒 हर ग्राहक का डेटा उसके अपने HisabVeda Secure Cloud खाते (cmp_<uid>) में पूरी तरह अलग व सुरक्षित रहता है — कोई भी अन्य ग्राहक आपका डेटा कभी नहीं देख सकता।'
+                : '🔒 Every customer tenant is strictly isolated in HisabVeda Secure Cloud by verified Account ID (cmp_<uid>).'}
             </p>
           </div>
 
-          {/* Free Tier Guarantee */}
+          {/* Standard Tier Guarantee */}
           <div className="p-3 hv-pill-emerald rounded-xl border flex items-center gap-3">
             <Sparkles className="w-5 h-5 shrink-0" />
             <div className="text-[11px]">
-              <strong>Google Spark Free Tier:</strong> 50,000 Reads / 20,000 Writes प्रतिदिन मुफ़्त, और "Personal Device Only" मोड पूरी तरह 0 सर्वर लोड पर चलता है।
+              <strong>HisabVeda Secure Cloud Standard Tier:</strong> {isHindi ? '50,000 Reads / 20,000 Writes प्रतिदिन शामिल हैं, और "Personal Device Only" मोड पूरी तरह 0 सर्वर लोड पर चलता है।' : 'Includes high-speed daily cloud sync quota, while "Personal Device Only" mode operates 100% offline with zero server usage.'}
             </div>
           </div>
 

@@ -2938,7 +2938,7 @@ FOLDER CONTENTS:
                       ? `✅ ${res.fileName} डाउनलोड हो गया!`
                       : `✅ Downloaded ${res.fileName}`,
                     detail: isHindi
-                      ? 'ऑफलाइन .EXE बनाने के लिए: पहले AI Studio Settings ➔ Download ZIP से पूरा प्रोजेक्ट डाउनलोड करें, फिर इस ZIP की फ़ाइलें उस मुख्य फ़ोल्डर (जहाँ package.json है) में डालकर "Build_Hisabveda_Windows_EXE.bat" चलाएँ। तुरंत डेस्कटॉप आइकन के लिए ऊपर वाला नीला बटन ("Desktop App Shortcut") उपयोग करें!'
+                      ? 'ऑफलाइन .EXE बनाने के लिए: पहले अपना प्रोजेक्ट सोर्स पैकेज (.ZIP) डाउनलोड करें, फिर इस ZIP की फ़ाइलें उस मुख्य फ़ोल्डर (जहाँ package.json है) में डालकर "Build_Hisabveda_Windows_EXE.bat" चलाएँ। तुरंत डेस्कटॉप आइकन के लिए ऊपर वाला नीला बटन ("Desktop App Shortcut") उपयोग करें!'
                       : 'For an offline .EXE installer: extract the full project source ZIP (with package.json), copy these files into that root folder, and run Build_Hisabveda_Windows_EXE.bat. Want the Desktop icon right now without compiling? Use the blue Desktop App Shortcut button!',
                   });
                 } finally {
@@ -3042,12 +3042,12 @@ FOLDER CONTENTS:
           <div className="hv-elevated border border-[var(--border-primary)] p-3.5 rounded-xl space-y-1.5 text-xs">
             <p className="font-bold text-[var(--text-primary)] flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-              <span>{isHindi ? 'सॉफ़्टवेयर सोर्स कोड (ZIP File) कैसे डाउनलोड करें:' : 'How to Download Full Application Source Code (.ZIP):'}</span>
+              <span>{isHindi ? 'सॉफ़्टवेयर बैकअप और डेस्कटॉप बंडल (Setup Archive) कैसे प्राप्त करें:' : 'How to Download Desktop Installer & Backup Archive:'}</span>
             </p>
             <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed">
               {isHindi 
-                ? 'एप्लीकेशन की सभी React, TypeScript और Vite सोर्स फ़ाइलों को डाउनलोड करने के लिए ऊपर दाईं ओर दिए गए AI Studio के **Settings / Export** मेनू पर जाएँ और **Download ZIP** पर क्लिक करें।' 
-                : 'To download the full source code archive containing all React, TypeScript, Tailwind, and Vite files, navigate to the **Settings / Code Export** option in the AI Studio top toolbar and click **Export Code / Download ZIP**.'}
+                ? 'आप ऊपर दिए गए बटनों से कभी भी अपना पूरा Master Database Backup (.JSON), Setup Config Bundle और Desktop App Shortcut डाउनलोड कर सकते हैं।' 
+                : 'Use the export buttons above anytime to download your Master Database Backup (.JSON), Setup Config Bundle, or Desktop App Shortcut package.'}
             </p>
           </div>
         </div>
@@ -3187,7 +3187,7 @@ FOLDER CONTENTS:
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-[var(--text-primary)]">
-                    {isHindi ? 'सॉफ्टवेयर अपडेट (electron-updater)' : 'Software Auto-Updates & GitHub Releases'}
+                    {isHindi ? 'सॉफ्टवेयर ऑटो-अपडेट एवं रिलीज़ केंद्र' : 'HisabVeda Auto-Updates & Release Center'}
                   </h4>
                   <p className="text-[11px] text-[var(--text-muted)]">
                     {isHindi ? `वर्तमान ऐप संस्करण: ${appVersionLabel}` : `Current App Version: ${appVersionLabel}`}

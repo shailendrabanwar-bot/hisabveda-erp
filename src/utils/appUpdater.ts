@@ -1,5 +1,6 @@
 import { APP_BUILD_ID, APP_VERSION, APP_VERSION_TAG, compareSemver, normalizeVersionTag } from './version';
 import { isElectronDesktopRuntime } from './storage';
+import { sanitizeUserErrorMessage } from './errorSanitizer';
 
 export interface ServerVersionManifest {
   version: string;
@@ -11,7 +12,32 @@ export interface UpdateCheckResult {
   hasUpdate: boolean;
   reason: 'none' | 'service_worker' | 'version_mismatch' | 'build_mismatch';
   latestVersion: string;
+  brandedVersion: string;
+  releaseDate: string | null;
   serverBuildId: string | null;
+}
+
+export function formatBrandedReleaseDate(rawDate?: string | null): string | null {
+  if (!rawDate) return null;
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function formatBrandedVersionLabel(version?: string | null): string {
+  const tag = normalizeVersionTag(version || APP_VERSION_TAG);
+  return `HisabVeda ${tag}`;
+}
+
+export function getSanitizedUpdateError(error: unknown, isHindi = false): string {
+  const fallback = isHindi
+    ? 'अभी अपडेट जानकारी प्राप्त नहीं हो सकी। कृपया कुछ समय बाद पुनः प्रयास करें।'
+    : 'Unable to check or download the software update right now. Please try again shortly.';
+  return sanitizeUserErrorMessage(error, fallback);
 }
 
 export function isWebPwaRuntimeSupported(): boolean {
@@ -86,6 +112,8 @@ export async function checkForServerBuildUpdate(
     hasUpdate: false,
     reason: 'none',
     latestVersion: APP_VERSION_TAG,
+    brandedVersion: formatBrandedVersionLabel(APP_VERSION_TAG),
+    releaseDate: null,
     serverBuildId: APP_BUILD_ID,
   };
 
@@ -101,6 +129,8 @@ export async function checkForServerBuildUpdate(
           hasUpdate: true,
           reason: 'service_worker',
           latestVersion: APP_VERSION_TAG,
+          brandedVersion: formatBrandedVersionLabel(APP_VERSION_TAG),
+          releaseDate: null,
           serverBuildId: APP_BUILD_ID,
         };
       }
@@ -130,6 +160,7 @@ export async function checkForServerBuildUpdate(
 
     const latestVersionTag = payload.version ? normalizeVersionTag(payload.version) : APP_VERSION_TAG;
     const serverBuildId = payload.buildId ? String(payload.buildId).trim() : null;
+    const releaseDate = formatBrandedReleaseDate(payload.builtAt);
 
     const versionChanged =
       Boolean(payload.version) &&
@@ -145,6 +176,8 @@ export async function checkForServerBuildUpdate(
         hasUpdate: true,
         reason: 'version_mismatch',
         latestVersion: latestVersionTag,
+        brandedVersion: formatBrandedVersionLabel(latestVersionTag),
+        releaseDate,
         serverBuildId,
       };
     }
@@ -154,6 +187,8 @@ export async function checkForServerBuildUpdate(
         hasUpdate: true,
         reason: 'build_mismatch',
         latestVersion: latestVersionTag,
+        brandedVersion: formatBrandedVersionLabel(latestVersionTag),
+        releaseDate,
         serverBuildId,
       };
     }
@@ -162,6 +197,8 @@ export async function checkForServerBuildUpdate(
       hasUpdate: false,
       reason: 'none',
       latestVersion: latestVersionTag,
+      brandedVersion: formatBrandedVersionLabel(latestVersionTag),
+      releaseDate,
       serverBuildId,
     };
   } catch {
