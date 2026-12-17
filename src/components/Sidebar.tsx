@@ -613,8 +613,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full flex items-center rounded-xl text-[12.5px] font-semibold transition-all cursor-pointer ${
-                    desktopCollapsed ? 'justify-center px-1.5 py-2' : 'justify-between gap-1.5 px-2.5 py-1.5'
+                  className={`w-full flex items-center rounded-xl text-[12.5px] font-semibold leading-normal transition-all cursor-pointer ${
+                    desktopCollapsed ? 'justify-center px-1.5 py-2' : 'justify-between gap-1.5 px-2.5 py-2'
                   } ${
                     isActive
                       ? 'mirror-btn-active font-bold'
