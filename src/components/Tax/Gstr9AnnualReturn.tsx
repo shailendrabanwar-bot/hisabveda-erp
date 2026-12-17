@@ -292,64 +292,64 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3">
           <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'वार्षिक कुल टर्नओवर (Table 5N)' : 'Annual Aggregate Turnover (5N)'}</div>
-          <div className="text-xl font-bold text-[var(--text-primary)] font-mono tabular-nums mt-1">
+          <div className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
             {formatCurrency(gstr9.table5.totalTurnoverIncludingExempt, currency)}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)] mt-1">
+          <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
             Output Tax: <span className="font-mono font-semibold text-rose-500">{formatCurrency(gstr9.table4.totalTaxPayable, currency)}</span>
           </div>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3">
           <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'शुद्ध पात्र ITC (Table 7J)' : 'Net Eligible ITC (Table 7J)'}</div>
-          <div className="text-xl font-bold text-emerald-500 font-mono tabular-nums mt-1">
+          <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
             {formatCurrency(gstr9.table7.netItcAvailableForUtilisation, currency)}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)] mt-1">
+          <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
             Reversed (Table 7): <span className="font-mono font-semibold text-amber-500">{formatCurrency(gstr9.table7.totalReversed, currency)}</span>
           </div>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3">
           <div className="text-xs text-[var(--text-muted)]">{isHindi ? 'Table 8D मिलान (2A/2B बनाम 3B)' : 'Table 8D Variance (2A/2B vs 3B)'}</div>
           <div
-            className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+            className={`text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5 ${
               gstr9.table8.difference8D < -5 ? 'text-rose-500' : 'text-emerald-500'
             }`}
           >
             {formatCurrency(gstr9.table8.difference8D, currency)}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)] mt-1">
+          <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
             {gstr9.table8.difference8D < -5
               ? isHindi ? 'चेतावनी: 3B में 2B से ज्यादा क्लेम!' : 'Alert: Excess ITC Claimed vs Portal'
               : isHindi ? 'पोर्टल 2A/2B सीमा के भीतर' : 'Within 2A/2B ceiling'}
           </div>
         </div>
 
-        <div className="hv-pill-amber border rounded-2xl p-4">
+        <div className="hv-pill-amber border rounded-xl p-3">
           <div className="text-xs font-semibold">
             {isHindi ? 'अतिरिक्त देयता / DRC-03 बकाया' : 'Differential Liability (DRC-03)'}
           </div>
-          <div className="text-xl font-bold font-mono tabular-nums mt-1">
+          <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5">
             {formatCurrency(gstr9.table9.balancePayableDRC03, currency)}
           </div>
-          <div className="text-[11px] opacity-90 mt-1">
+          <div className="text-[11px] opacity-90 mt-0.5">
             Paid Cash + ITC: <span className="font-mono font-bold">{formatCurrency(gstr9.table9.paidThroughCash + gstr9.table9.paidThroughItc, currency)}</span>
           </div>
         </div>
       </div>
 
       {/* Part II: Table 4 & 5 Outward */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-primary)] pb-2.5">
+      <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+        <h3 className="text-sm font-bold text-[var(--text-primary)] p-4">
           Part II (Table 4 & Table 5): Outward & Zero-Rated Supplies Declared in FY {selectedFy}
         </h3>
-        <div className="overflow-x-auto">
+        <div className="max-h-[calc(100vh-260px)] overflow-auto">
           <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[11px] border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] uppercase text-[11px] border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3">Table</th>
                 <th className="p-3">Nature of Supplies</th>
@@ -359,7 +359,7 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
                 <th className="p-3 text-right">SGST</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-primary)] font-mono tabular-nums">
+            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono tabular-nums">
               <tr>
                 <td className="p-3 text-indigo-500 font-bold">4A</td>
                 <td className="p-3 font-sans">Supplies to Unregistered Persons (B2C)</td>
@@ -549,14 +549,14 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
       </div>
 
       {/* Part VI: Table 17 & 18 HSN Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-primary)] pb-2">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+          <h3 className="text-sm font-bold text-[var(--text-primary)] p-4">
             Table 17: HSN Summary of Outward Supplies ({gstr9.hsnOutward.length})
           </h3>
-          <div className="overflow-auto max-h-64">
+          <div className="max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] uppercase text-[10px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-2.5">HSN</th>
                   <th className="p-2.5">UQC</th>
@@ -565,7 +565,7 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
                   <th className="p-2.5 text-right">Tax</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)] font-mono tabular-nums">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono tabular-nums">
                 {gstr9.hsnOutward.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-4 text-center text-[var(--text-muted)] font-sans">No outward HSN data for FY {selectedFy}</td>
@@ -586,13 +586,13 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
           </div>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-primary)] pb-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+          <h3 className="text-sm font-bold text-[var(--text-primary)] p-4">
             Table 18: HSN Summary of Inward Supplies ({gstr9.hsnInward.length})
           </h3>
-          <div className="overflow-auto max-h-64">
+          <div className="max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[10px] border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] uppercase text-[10px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-2.5">HSN</th>
                   <th className="p-2.5">UQC</th>
@@ -601,7 +601,7 @@ export const Gstr9AnnualReturn: React.FC<Gstr9AnnualReturnProps> = ({
                   <th className="p-2.5 text-right">ITC</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)] font-mono tabular-nums">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono tabular-nums">
                 {gstr9.hsnInward.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-4 text-center text-[var(--text-muted)] font-sans">No inward HSN data for FY {selectedFy}</td>

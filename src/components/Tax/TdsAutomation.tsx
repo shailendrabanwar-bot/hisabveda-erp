@@ -642,22 +642,22 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         </div>
 
         {/* Quick Summary Badges */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-[var(--border-primary)]">
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3 rounded-xl">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <p className="text-[var(--text-muted)] text-xs font-medium">{isHindi ? 'कुल कटौती योग्य राशि' : 'Total Gross Payment'}</p>
-            <p className="text-lg font-bold text-[var(--text-primary)] mt-0.5">{formatCurrency(totalGross26Q, currency)}</p>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{formatCurrency(totalGross26Q, currency)}</p>
           </div>
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3 rounded-xl">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <p className="text-[var(--text-muted)] text-xs font-medium">{isHindi ? 'काटा गया कुल TDS' : 'Total TDS Deducted'}</p>
-            <p className="text-lg font-bold text-indigo-500 mt-0.5">{formatCurrency(totalTds26Q, currency)}</p>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-indigo-500 mt-0.5">{formatCurrency(totalTds26Q, currency)}</p>
           </div>
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3 rounded-xl">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <p className="text-[var(--text-muted)] text-xs font-medium">{isHindi ? 'चालान 281 जमा कुल' : 'Challan 281 Deposited'}</p>
-            <p className="text-lg font-bold text-emerald-500 mt-0.5">{formatCurrency(totalChallanPaid, currency)}</p>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-500 mt-0.5">{formatCurrency(totalChallanPaid, currency)}</p>
           </div>
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3 rounded-xl">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <p className="text-[var(--text-muted)] text-xs font-medium">{isHindi ? 'शेष TDS देयता' : 'Pending TDS Payable'}</p>
-            <p className={`text-lg font-bold mt-0.5 ${tdsLiabilityBalance > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+            <p className={`text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5 ${tdsLiabilityBalance > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
               {formatCurrency(tdsLiabilityBalance, currency)}
             </p>
           </div>
@@ -837,8 +837,8 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
             </div>
 
             {/* Deductee Details Table */}
-            <div className="border border-[var(--border-primary)] rounded-xl overflow-hidden">
-              <div className="hv-elevated px-4 py-3 border-b border-[var(--border-primary)] flex items-center justify-between">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+              <div className="hv-elevated px-4 py-3 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                   <Users className="w-4 h-4 text-indigo-500" />
                   {isHindi ? 'फॉर्म 26Q कटौतीकर्ता सूची (Deductee Records)' : 'Form 26Q Deductee Records Annexure'}
@@ -848,9 +848,9 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
                 </span>
               </div>
 
-              <div className="overflow-auto max-h-[50vh]">
+              <div className="max-h-[calc(100vh-260px)] overflow-auto">
                 <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase font-semibold border-b border-[var(--border-primary)]">
+                  <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] uppercase font-semibold border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="px-4 py-3">Code / Name</th>
                       <th className="px-4 py-3">PAN</th>
@@ -864,7 +864,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
                       <th className="px-4 py-3 text-center text-indigo-500">{isHindi ? 'स्रोत ऑडिट ट्रेस' : 'Source & Audit Trace'}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)]">
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                     {deducteeRecords26Q.map((row) => (
                       <tr 
                         key={row.id} 

@@ -731,9 +731,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
         </div>
       </div>
 
-      <div className="border border-[var(--border-primary)] rounded-xl overflow-x-auto">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
         <table className="w-full text-left text-xs min-w-[960px]">
-          <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
+          <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
             <tr>
               <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
               <th className="p-3 w-32 whitespace-nowrap">{isHindi ? 'वाउचर नं.' : 'Voucher No'}</th>
@@ -747,7 +747,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               <th className="p-3 w-28 text-center whitespace-nowrap">{isHindi ? 'स्थिति' : 'Status'}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
+          <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
             <tr className="bg-[var(--bg-elevated)]/60 font-bold text-[var(--text-secondary)]">
               <td className="p-2.5 font-mono text-[11px]" colSpan={5}>
                 {isHindi ? 'प्रारंभिक शेष (Opening Balance)' : 'Opening Balance (as per Books)'}
@@ -1037,75 +1037,75 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       )}
 
       {/* EXECUTIVE BRS COMPARISON DASHBOARD (4 Cards) */}
-      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         
         {/* 1. Bank Balance As Per Company Books */}
-        <div className="hv-surface border border-[var(--border-primary)] p-3.5 rounded-2xl relative overflow-hidden flex flex-col justify-between h-full">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
           <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1.5">
+            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
               <span>{isHindi ? 'लेजर शेष (Books Balance)' : 'Balance as per Books'}</span>
               <Landmark className="w-4 h-4 text-indigo-500" />
             </div>
-            <div className="text-lg font-extrabold text-[var(--text-primary)] font-mono">
+            <div className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums">
               {formatCurrency(balances.bookBalance, data.company.currency)}
             </div>
           </div>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1.5 font-medium truncate">
+          <p className="text-[11px] text-[var(--text-muted)] mt-1 font-medium truncate">
             {selectedBank?.name || 'Bank Account'}
           </p>
         </div>
 
         {/* 2. Bank Balance As Per Statement / Passbook */}
-        <div className="hv-surface border border-[var(--border-primary)] p-3.5 rounded-2xl relative overflow-hidden flex flex-col justify-between h-full">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
           <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1.5">
+            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
               <span>{isHindi ? 'बैंक स्टेटमेंट शेष (Passbook)' : 'Balance as per Statement'}</span>
               <FileCheck2 className="w-4 h-4 text-emerald-500" />
             </div>
-            <div className="text-lg font-extrabold text-emerald-500 font-mono">
+            <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
               {formatCurrency(balances.statementClosingBalance, data.company.currency)}
             </div>
           </div>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1.5 font-medium">
+          <p className="text-[11px] text-[var(--text-muted)] mt-1 font-medium">
             {statementLines.length} {isHindi ? 'स्टेटमेंट प्रविष्टियां' : 'Statement Entries'}
           </p>
         </div>
 
         {/* 3. Uncleared Deposits & Withdrawals */}
-        <div className="hv-surface border border-[var(--border-primary)] p-3.5 rounded-2xl relative overflow-hidden flex flex-col justify-between h-full">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
           <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1.5">
+            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
               <span>{isHindi ? 'अलक्षित / अन-रिकन्साइल्ड अंतर' : 'Uncleared Movements'}</span>
               <Clock className="w-4 h-4 text-amber-500" />
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-mono font-bold">
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-mono font-bold tabular-nums">
               <span className="text-emerald-500">+{formatCurrency(balances.unreconciledCredits, data.company.currency)}</span>
               <span className="text-rose-500">-{formatCurrency(balances.unreconciledDebits, data.company.currency)}</span>
             </div>
           </div>
-          <p className="text-[11px] text-amber-500 mt-1.5 font-semibold">
+          <p className="text-[11px] text-amber-500 mt-1 font-semibold">
             {statementLines.filter(l => !(l.reconciled || l.isReconciled)).length} {isHindi ? 'स्टेटमेंट लाइनें मिलान बाकी' : 'unmatched statement lines'}
           </p>
         </div>
 
         {/* 4. Variance / Difference Meter */}
-        <div className={`p-3.5 rounded-2xl relative overflow-hidden border flex flex-col justify-between h-full ${
+        <div className={`p-3 rounded-xl relative overflow-hidden border flex flex-col justify-between h-full ${
           balances.difference < 0.05 
             ? 'hv-pill-emerald' 
             : 'hv-pill-rose'
         }`}>
           <div>
-            <div className="flex items-center justify-between text-xs font-bold mb-1.5">
+            <div className="flex items-center justify-between text-xs font-bold mb-1">
               <span>
                 {isHindi ? 'समाधान अंतर (Difference)' : 'Reconciliation Difference'}
               </span>
               <ShieldCheck className="w-4 h-4" />
             </div>
-            <div className="text-lg font-extrabold font-mono">
+            <div className="text-base sm:text-lg font-bold font-mono tabular-nums">
               {formatCurrency(balances.difference, data.company.currency)}
             </div>
           </div>
-          <p className="text-[11px] font-semibold mt-1.5 opacity-90">
+          <p className="text-[11px] font-semibold mt-1 opacity-90">
             {balances.difference < 0.05 
               ? (isHindi ? '✅ शून्य अंतर - पूर्णतः संतुलित' : '✅ Zero variance - Fully balanced') 
               : (isHindi ? '⚠️ अंतर समाधान आवश्यक है' : '⚠️ Action needed to reconcile')}
@@ -1115,7 +1115,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       </div>
 
       {/* PERIOD GRANULARITY BAR: All | Daily | Weekly | Monthly | Quarterly */}
-      <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-2xl p-3 space-y-2.5 shadow-lg">
+      <div className="shrink-0 hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
             <Calendar className="w-4 h-4 text-amber-500 shrink-0" />
@@ -1217,9 +1217,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     : 'No statement lines or bank book vouchers found for this bank account.'}
                 </div>
               ) : (
-                <div className="border border-[var(--border-primary)] rounded-xl overflow-auto hv-surface max-h-40">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto hv-surface">
                   <table className="w-full text-left text-xs min-w-[760px]">
-                    <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold sticky top-0 z-10 border-b border-[var(--border-primary)]">
+                    <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
                       <tr>
                         <th className="p-2.5">{isHindi ? 'अवधि (Period)' : 'Period'}</th>
                         <th className="p-2.5 text-right text-emerald-500">{isHindi ? 'बैंक जमा (Cr)' : 'Stmt Deposits (Cr)'}</th>
@@ -1230,7 +1230,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                         <th className="p-2.5 text-center">{isHindi ? 'मिलान स्थिति' : 'Match Status'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
+                    <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
                       {periodicBuckets.map(bucket => {
                         const isSelected = selectedPeriodKey === bucket.key;
                         return (
@@ -1283,7 +1283,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
       </div>
 
       {/* Main Tab Navigation */}
-      <div className="shrink-0 flex border-b border-[var(--border-primary)] gap-2 overflow-x-auto no-scrollbar whitespace-nowrap pb-1">
+      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 flex gap-2 overflow-x-auto no-scrollbar whitespace-nowrap py-1.5 px-1 rounded-t-xl">
         <button
           onClick={() => setActiveTab('RECONCILE')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition ${
@@ -1432,9 +1432,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               {periodScopedBankVouchers.length > 0 && renderBooksVouchersSection(true)}
             </div>
           ) : (
-            <div className="border border-[var(--border-primary)] rounded-2xl overflow-x-auto hv-surface shadow-xl">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto hv-surface shadow-xl">
               <table className="w-full text-left text-xs min-w-[880px]">
-                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
                   <tr>
                     <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
                     <th className="p-3 min-w-[200px]">{isHindi ? 'बैंक स्टेटमेंट विवरण' : 'Bank Statement Particulars'}</th>
@@ -1445,7 +1445,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     <th className="p-3 w-44 text-center whitespace-nowrap">{isHindi ? 'कार्यवाही' : 'Actions'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
                   {visibleStatementLines.map((line) => {
                     const isReconciled = !!(line.reconciled || line.isReconciled);
                     const matchedVoucher = isReconciled && line.matchedVoucherId 
@@ -1578,8 +1578,8 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
       {/* TAB 2: STATEMENT REGISTER */}
       {activeTab === 'STATEMENT' && (
-        <div className="flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 gap-3">
-          <div className="shrink-0 flex items-center justify-between">
+        <div className="flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 gap-3">
+          <div className="shrink-0 flex items-center justify-between pb-2">
             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <FileText className="w-4 h-4 text-emerald-500" />
               <span>{isHindi ? 'बैंक स्टेटमेंट सम्पूर्ण लेजर' : 'Bank Statement Full Ledger'}</span>
@@ -1594,9 +1594,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             )}
           </div>
 
-          <div className="border border-[var(--border-primary)] rounded-xl overflow-x-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left text-xs min-w-[780px]">
-              <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-[var(--border-primary)] sticky top-0 z-10 shadow-sm">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
                 <tr>
                   <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
                   <th className="p-3 min-w-[200px]">{isHindi ? 'विवरण' : 'Particulars'}</th>
@@ -1606,7 +1606,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   <th className="p-3 w-32 text-right whitespace-nowrap">{isHindi ? 'रनिंग बैलेंस' : 'Running Balance'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
                 {periodScopedStatementLines.map(l => (
                   <tr key={l.id} className="hover:bg-[var(--hover-surface)]">
                     <td className="p-3 font-mono text-[var(--text-secondary)] whitespace-nowrap">{l.date}</td>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="slate"], [data-theme="navy"], [data-theme="emerald"], [data-theme="purple"], [data-theme="slate"] *, [data-theme="navy"] *, [data-theme="emerald"] *, [data-theme="purple"] *));
 
 html {
   width: 100%;

@@ -277,7 +277,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const showManufacturingFields = Boolean(appConfig.enableManufacturing);
   const variantFeaturesActive = showVariantFields;
 
-  const godowns = useMemo(() => ensureGodowns(data.godowns), [data.godowns]);
+  const godowns = useMemo(() => {
+    const raw = ensureGodowns(data.godowns);
+    return Array.from(new Map(raw.map((g) => [g.id, g])).values());
+  }, [data.godowns]);
   const batches = useMemo(() => data.itemBatches || [], [data.itemBatches]);
   const serialRecords = useMemo(() => data.serialNumbers || [], [data.serialNumbers]);
   const transfers = useMemo(() => data.stockTransfers || [], [data.stockTransfers]);

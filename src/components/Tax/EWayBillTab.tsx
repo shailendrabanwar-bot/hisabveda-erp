@@ -194,29 +194,29 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-        <div className="p-3 hv-surface border border-[var(--border-primary)] rounded-xl">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <div className="p-3 hv-surface border border-slate-200 dark:border-slate-800 rounded-xl">
           <div className="text-[10px] text-[var(--text-muted)] uppercase font-bold">{isHindi ? 'कुल आउटवर्ड इनवॉइस' : 'Total Outward Invoices'}</div>
-          <div className="text-lg font-bold text-[var(--text-primary)] mt-0.5">{availableInvoices.length}</div>
+          <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{availableInvoices.length}</div>
         </div>
 
         <div className="p-3 hv-pill-amber border rounded-xl">
           <div className="text-[10px] uppercase font-bold opacity-90">{isHindi ? 'ई-वे बिल अनिवार्य (> ₹50k)' : 'Mandatory (> ₹50k)'}</div>
-          <div className="text-lg font-bold mt-0.5">
-            {availableInvoices.filter(i => i.grandTotal >= 50000).length} <span className="text-xs font-normal">bills</span>
+          <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5">
+            {availableInvoices.filter(i => i.grandTotal >= 50000).length} <span className="text-xs font-normal font-sans">bills</span>
           </div>
         </div>
 
         <div className="p-3 hv-pill-indigo border rounded-xl">
           <div className="text-[10px] uppercase font-bold opacity-90">{isHindi ? 'चयनित इनवॉइस' : 'Selected for e-Way Bill'}</div>
-          <div className="text-lg font-bold mt-0.5">
-            {selectedIds.length} <span className="text-xs font-normal">selected</span>
+          <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5">
+            {selectedIds.length} <span className="text-xs font-normal font-sans">selected</span>
           </div>
         </div>
 
         <div className="p-3 hv-pill-emerald border rounded-xl">
           <div className="text-[10px] uppercase font-bold opacity-90">{isHindi ? 'चयनित कुल मूल्य' : 'Selected Consignment Value'}</div>
-          <div className="text-lg font-bold mt-0.5 font-mono">
+          <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5">
             {formatCurrency(totalConsignmentValue, currency)}
           </div>
         </div>
@@ -226,8 +226,8 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         
         {/* Left Side: Invoice Selection Table (7 cols) */}
-        <div className="lg:col-span-7 hv-surface border border-[var(--border-primary)] rounded-2xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+        <div className="lg:col-span-7 hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
             <h4 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-indigo-500" />
               <span>{isHindi ? 'इनवॉइस चुनें (Select Invoices for e-Way Bill):' : 'Select Invoices for e-Way Bill:'}</span>
@@ -279,9 +279,9 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto max-h-80 border border-[var(--border-primary)] rounded-xl">
+          <div className="max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-              <thead className="hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold sticky top-0 z-10 border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-2.5 w-8 text-center">
                     <input
@@ -297,7 +297,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                   <th className="p-2.5 text-center">e-Way Bill</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {displayedInvoices.map(inv => {
                   const isSelected = selectedIds.includes(inv.id);
                   const isMandatory = inv.grandTotal >= 50000;

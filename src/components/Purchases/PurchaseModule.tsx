@@ -256,43 +256,43 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
       </div>
 
       {/* Metrics Bar */}
-      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="hv-surface p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between shadow">
+      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
             <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल खरीद मान (Total Purchases)' : 'Total Purchase Value'}</div>
-            <div className="text-lg font-extrabold text-amber-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPurchaseValue, currency)}</div>
-            <div className="text-xs text-[var(--text-muted)]">{bills.length} Purchase Bills Recorded</div>
+            <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPurchaseValue, currency)}</div>
+            <div className="text-[11px] text-[var(--text-muted)]">{bills.length} Purchase Bills Recorded</div>
           </div>
-          <div className="p-3 hv-pill-amber rounded-xl border">
-            <ShoppingBag className="w-5 h-5" />
+          <div className="p-2.5 hv-pill-amber rounded-xl border">
+            <ShoppingBag className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="hv-surface p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between shadow">
+        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
             <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'सप्लायर भुगतान (Total Paid)' : 'Total Amount Paid'}</div>
-            <div className="text-lg font-extrabold text-emerald-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPaid, currency)}</div>
-            <div className="text-xs text-emerald-500 font-medium">Cleared Vendor Dues</div>
+            <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPaid, currency)}</div>
+            <div className="text-[11px] text-emerald-500 font-medium">Cleared Vendor Dues</div>
           </div>
-          <div className="p-3 hv-pill-emerald rounded-xl border">
-            <DollarSign className="w-5 h-5" />
+          <div className="p-2.5 hv-pill-emerald rounded-xl border">
+            <DollarSign className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="hv-surface p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between shadow">
+        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
             <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'शेष भुगतान (Outstanding Dues)' : 'Outstanding Payable Dues'}</div>
-            <div className="text-lg font-extrabold text-rose-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPayable, currency)}</div>
-            <div className="text-xs text-rose-500 font-medium">Payable to Suppliers</div>
+            <div className="text-base sm:text-lg font-bold text-rose-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPayable, currency)}</div>
+            <div className="text-[11px] text-rose-500 font-medium">Payable to Suppliers</div>
           </div>
-          <div className="p-3 hv-pill-rose rounded-xl border">
-            <Clock className="w-5 h-5" />
+          <div className="p-2.5 hv-pill-rose rounded-xl border">
+            <Clock className="w-4 h-4" />
           </div>
         </div>
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
+      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 border-b">
         <div className="flex items-center gap-2 overflow-x-auto flex-nowrap">
           <button
             onClick={() => setActiveTab('BILLS')}
@@ -332,21 +332,21 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
         </div>
 
         <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
+          <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search supplier, bill no, PO, note..."
-            className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+            className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-amber-500"
           />
         </div>
       </div>
 
       {/* Tab 1: Purchase Bills */}
       {activeTab === 'BILLS' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl border border-[var(--border-primary)] shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
+          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-amber-500" />
               <span>{isHindi ? 'दर्ज परचेज बिल सूची' : 'Vendor Purchase Bills & GST Invoices'}</span>
@@ -354,9 +354,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredBills.length} Bills Found</span>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
             <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-[var(--border-subtle)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">Bill Ref #</th>
                   <th className="p-3">Supplier Invoice #</th>
@@ -369,7 +369,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {filteredBills.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="p-8 text-center text-[var(--text-muted)]">
@@ -587,8 +587,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
       {/* Tab 2: Purchase Orders */}
       {activeTab === 'ORDERS' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl border border-[var(--border-primary)] shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
+          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <FileText className="w-4 h-4 text-indigo-500" />
               <span>{isHindi ? 'जारी किए गए परचेज ऑर्डर (PO)' : 'Issued Purchase Orders'}</span>
@@ -596,9 +596,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredOrders.length} POs Found</span>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-[var(--border-subtle)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">PO Number</th>
                   <th className="p-3">Issue Date</th>
@@ -610,7 +610,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {filteredOrders.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-8 text-center text-[var(--text-muted)]">
@@ -708,8 +708,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
       {/* Tab 3: Debit Notes (Purchase Return) */}
       {activeTab === 'DEBIT_NOTES' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl border border-[var(--border-primary)] shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
+          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <RotateCcw className="w-4 h-4 text-rose-500" />
               <span>{isHindi ? 'जारी डेबिट नोट्स (परचेज रिटर्न / Dr. Note)' : 'Issued Debit Notes (Purchase Return / Dr. Note)'}</span>
@@ -717,9 +717,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredDebitNotes.length} Notes</span>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-[var(--border-subtle)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">Debit Note #</th>
                   <th className="p-3">Vendor / Supplier</th>
@@ -731,7 +731,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-primary)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {filteredDebitNotes.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-8 text-center text-[var(--text-muted)]">

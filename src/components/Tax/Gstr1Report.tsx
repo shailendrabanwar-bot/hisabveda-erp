@@ -610,28 +610,28 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
       </div>
 
       {/* Overview Metadata Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-sm">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
           <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Company GSTIN</span>
-          <div className="text-base font-bold text-amber-500 mt-1 font-mono">{data.company.gstin || '23AOZPD9829B1ZP'}</div>
+          <div className="text-base sm:text-lg font-bold text-amber-500 mt-0.5 font-mono">{data.company.gstin || '23AOZPD9829B1ZP'}</div>
           <span className="text-[10px] text-[var(--text-muted)]">{data.company.name || 'Company Name'}</span>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-sm flex justify-between items-center">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
           <div>
             <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Return Period</span>
-            <div className="text-sm font-bold text-amber-500 mt-1 font-mono">{getPeriodDisplayLabel()}</div>
+            <div className="text-base sm:text-lg font-bold text-amber-500 mt-0.5 font-mono">{getPeriodDisplayLabel()}</div>
           </div>
           <button 
             onClick={() => setShowPeriodModal(true)}
-            className="p-2 hv-elevated hover:bg-[var(--bg-hover)] text-amber-500 border border-[var(--border-primary)] rounded-xl transition cursor-pointer"
+            className="p-2 hv-elevated hover:bg-[var(--bg-hover)] text-amber-500 border border-slate-200 dark:border-slate-800 rounded-xl transition cursor-pointer"
             title="Change Period"
           >
             <Filter className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-sm flex justify-between items-center">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
           <div>
             <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Filing Status</span>
             <span className={`inline-block mt-1 font-bold px-2 py-0.5 rounded-lg text-xs border ${returnStatus === 'Filed' ? 'hv-pill-emerald' : 'hv-pill-rose'}`}>
@@ -640,16 +640,16 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           </div>
           <button 
             onClick={() => setReturnStatus(returnStatus === 'Not Filed' ? 'Filed' : 'Not Filed')}
-            className="px-2.5 py-1 hv-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[10px] font-bold rounded-xl border border-[var(--border-primary)] transition cursor-pointer"
+            className="px-2.5 py-1 hv-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[10px] font-bold rounded-xl border border-slate-200 dark:border-slate-800 transition cursor-pointer"
           >
             Toggle Status
           </button>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-sm flex justify-between items-center">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
           <div>
             <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">ARN Details</span>
-            <div className="text-xs font-bold text-indigo-500 mt-1 font-mono">{arnNumber || 'Not Updated'}</div>
+            <div className="text-xs sm:text-sm font-bold text-indigo-500 mt-0.5 font-mono">{arnNumber || 'Not Updated'}</div>
           </div>
           <button 
             onClick={() => setShowArnModal(true)}
@@ -661,8 +661,8 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
       </div>
 
       {/* Main Table Breakdown */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+      <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
           <div>
             <h2 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-500" />
@@ -671,15 +671,15 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
             <p className="text-[11px] text-[var(--text-muted)]">Click on any section below to view detailed invoice-level line items</p>
           </div>
 
-          <span className="text-xs font-mono hv-elevated text-[var(--text-secondary)] px-3 py-1 rounded-xl border border-[var(--border-primary)] font-bold self-start sm:self-auto">
+          <span className="text-xs font-mono hv-elevated text-[var(--text-secondary)] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-800 font-bold self-start sm:self-auto">
             Total Invoices: <strong className="text-amber-500">{activeInvoices.length}</strong>
           </span>
         </div>
 
         {/* Table View */}
-        <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
+        <div className="max-h-[calc(100vh-260px)] overflow-auto">
           <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-extrabold border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-extrabold border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3 font-sans">Table / Particulars</th>
                 <th className="p-3 text-center">Invoices Count</th>
@@ -691,7 +691,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
                 <th className="p-3 text-right text-amber-500 font-bold">Total Invoice Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
+            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
               {tableRows.map((row) => {
                 const isSelected = selectedRowKey === row.key;
                 const hasData = row.totals.vchCount > 0 || row.totals.taxable > 0;
@@ -763,8 +763,8 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
       </div>
 
       {/* Selected Table Section Drilldown */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="font-extrabold text-[var(--text-primary)] text-sm flex items-center gap-2">
             <FileText className="w-4 h-4 text-amber-500" />
             <span>Section Drilldown: {currentRowObj.title}</span>
@@ -815,9 +815,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
               </div>
             </div>
 
-            <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
+            <div className="max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-2">HSN / SAC</th>
                     <th className="p-2 font-sans">Description</th>
@@ -830,7 +830,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
                     <th className="p-2 text-right text-amber-500 font-bold">Total Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                   {(hsnFilter === 'B2B' ? hsnB2bList : hsnFilter === 'B2C' ? hsnB2cList : hsnList).map((hsnItem) => (
                     <tr key={hsnItem.hsn} className="hover:bg-[var(--bg-hover)]">
                       <td className="p-2 font-bold text-amber-500">{hsnItem.hsn}</td>
@@ -881,9 +881,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           </div>
         ) : currentRowObj.noteList ? (
           /* Credit / Debit Notes Drilldown */
-          <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
+          <div className="max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-2">Note #</th>
                   <th className="p-2">Type</th>
@@ -897,7 +897,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
                   <th className="p-2 text-right text-emerald-500 font-bold">Note Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {currentRowObj.noteList.length > 0 ? (
                   currentRowObj.noteList.map((note) => (
                     <tr key={note.id} className="hover:bg-[var(--bg-hover)]">
@@ -925,9 +925,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           </div>
         ) : (
           /* Invoices List Drilldown */
-          <div className="overflow-auto max-h-[420px] rounded-xl border border-[var(--border-subtle)]">
+          <div className="max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-left text-xs text-[var(--text-secondary)] font-mono">
-              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[10px] uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-2">Invoice #</th>
                   <th className="p-2">Date</th>
@@ -941,7 +941,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
                   <th className="p-2 text-center font-sans">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {currentRowObj.invList && currentRowObj.invList.length > 0 ? (
                   currentRowObj.invList.map((inv) => (
                     <tr key={inv.id} className="hover:bg-[var(--bg-hover)] cursor-pointer" onClick={() => onSelectInvoice && onSelectInvoice(inv)}>

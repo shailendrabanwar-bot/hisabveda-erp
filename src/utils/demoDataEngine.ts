@@ -2504,7 +2504,9 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
   const cleanData = clearDemoData(currentData);
 
   // 3. Merge new demo package records (ensuring balanced vouchers & normalized invoices/items)
-  const godowns = ensureGodowns([...(cleanData.godowns || []), ...(packageDef.godowns || [])]);
+  const rawGodowns = [...(cleanData.godowns || []), ...(packageDef.godowns || [])];
+  const uniqueGodowns = Array.from(new Map(rawGodowns.filter((g) => g && g.id).map((g) => [g.id, g])).values());
+  const godowns = ensureGodowns(uniqueGodowns);
   const items = [...(packageDef.items || []), ...(cleanData.items || [])];
   const parties = [...(packageDef.parties || []), ...(cleanData.parties || [])];
   const invoices = [...(packageDef.invoices || []).map(normalizeDemoInvoice), ...(cleanData.invoices || [])];

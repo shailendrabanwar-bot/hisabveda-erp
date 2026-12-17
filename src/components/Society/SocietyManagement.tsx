@@ -1084,7 +1084,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
   const societyDisplayName = (settings.societyName || '').trim() || data.company?.name || 'Housing Society';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
@@ -1160,63 +1160,63 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       )}
 
       {/* 4 KPI Strip (Single-level elevation, tabular-nums, clean metrics) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="hv-surface border rounded-2xl p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
             <span>{isHindi ? 'सक्रिय विंग व फ्लैट्स' : 'Wings & Active Flats'}</span>
             <Users className="w-4 h-4 text-indigo-400" />
           </div>
-          <p className="text-2xl font-bold text-[var(--text-primary)] mt-2 tabular-nums">
-            {activeUnitsCount} <span className="text-sm font-medium text-[var(--text-secondary)]">Units</span>
+          <p className="text-base sm:text-lg font-bold text-[var(--text-primary)] mt-1 tabular-nums">
+            {activeUnitsCount} <span className="text-xs font-medium text-[var(--text-secondary)]">Units</span>
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
             {wings.length} Wings · {units.filter((u) => u.ownershipType === 'TENANT').length} Rented / Tenant
           </p>
         </div>
 
-        <div className="hv-surface border rounded-2xl p-4">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
             <span>{isHindi ? 'बकाया मेंटेनेंस (Dues)' : 'Pending Member Dues'}</span>
             <AlertTriangle className="w-4 h-4 text-amber-400" />
           </div>
-          <p className="text-2xl font-bold text-amber-400 mt-2 tabular-nums">
+          <p className="text-base sm:text-lg font-bold text-amber-400 mt-1 tabular-nums">
             {formatCurrency(incomeExpenseReport.totalPendingReceivables, currency)}
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
             {defaulterRows.length} Defaulter Units · {formatCurrency(defaulterTotals.lateFee, currency)} Est. Late Fee
           </p>
         </div>
 
-        <div className="hv-surface border rounded-2xl p-4">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
             <span>{isHindi ? 'सिंकिंग व रिपेयर फंड' : 'Sinking & Repair Reserve'}</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <p className="text-2xl font-bold text-emerald-400 mt-2 tabular-nums">
+          <p className="text-base sm:text-lg font-bold text-emerald-400 mt-1 tabular-nums">
             {formatCurrency(incomeExpenseReport.totalSocietyReserves, currency)}
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
             Sinking: {formatCurrency(incomeExpenseReport.sinkingFundBalance, currency)} · Repair:{' '}
             {formatCurrency(incomeExpenseReport.repairFundBalance, currency)}
           </p>
         </div>
 
-        <div className="hv-surface border rounded-2xl p-4">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
             <span>{isHindi ? 'कुल बिलिंग बनाम संग्रह' : 'Total Billed vs Collected'}</span>
             <IndianRupee className="w-4 h-4 text-sky-400" />
           </div>
-          <p className="text-2xl font-bold text-[var(--text-primary)] mt-2 tabular-nums">
+          <p className="text-base sm:text-lg font-bold text-[var(--text-primary)] mt-1 tabular-nums">
             {formatCurrency(incomeExpenseReport.totalCollectedInPeriod, currency)}
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
             Billed: {formatCurrency(incomeExpenseReport.totalBilledInPeriod, currency)} · {receipts.length} Receipts
           </p>
         </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b pb-3">
+      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-2 py-2.5 px-1 rounded-xl">
         {(
           [
             { id: 'billing', labelEn: 'Maintenance Billing & Generator', labelHi: 'मेंटेनेंस बिलिंग व जेनरेटर', icon: FileText },
@@ -1252,7 +1252,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       {activeSubTab === 'wings_members' && (
         <div className="space-y-5">
           {/* Wings Strip */}
-          <div className="hv-surface border rounded-2xl p-4 space-y-3">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[var(--text-primary)]">
                 {isHindi ? 'विंग / ब्लॉक / टावर मास्टर' : 'Wings / Blocks Master'}
@@ -1318,7 +1318,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
           </div>
 
           {/* Members Filter & Bulk Import Controls */}
-          <div className="hv-surface border rounded-2xl p-4 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 flex-1">
                 <div className="relative flex-1 min-w-[200px] max-w-xs">
@@ -1391,10 +1391,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {/* Members Table */}
-            <div className="overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Wing & Unit</th>
                     <th className="py-2.5 px-3 font-semibold">Member Details</th>
                     <th className="py-2.5 px-3 font-semibold">Occupancy</th>
@@ -1408,7 +1408,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y tabular-nums">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredUnits.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-[var(--text-muted)]">
@@ -1503,7 +1503,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       {activeSubTab === 'billing' && (
         <div className="space-y-5">
           {/* Bulk Generator Card */}
-          <div className="hv-surface border rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -1653,10 +1653,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {showBulkPreview && bulkPreviewRows.length > 0 && (
-              <div className="overflow-x-auto border-t pt-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto mt-3">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b text-[var(--text-secondary)]">
+                  <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                    <tr className="text-[var(--text-secondary)]">
                       <th className="py-2 px-2">Unit</th>
                       <th className="py-2 px-2">Member</th>
                       <th className="py-2 px-2 text-right">Charges</th>
@@ -1665,7 +1665,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                       <th className="py-2 px-2">Tax Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y tabular-nums">
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                     {bulkPreviewRows.map(({ unit, breakdown }) => (
                       <tr key={unit.id}>
                         <td className="py-2 px-2 font-semibold text-[var(--text-primary)]">
@@ -1691,7 +1691,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
           </div>
 
           {/* Bills Register */}
-          <div className="hv-surface border rounded-2xl p-4 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {isHindi ? 'मेंटेनेंस बिल रजिस्टर' : 'Maintenance Bills Register'}
@@ -1732,10 +1732,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Bill No. &amp; Period</th>
                     <th className="py-2.5 px-3 font-semibold">Flat &amp; Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Charges</th>
@@ -1746,7 +1746,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y tabular-nums">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredBills.length === 0 ? (
                     <tr>
                       <td colSpan={showBillGstColumn ? 8 : 7} className="py-10 text-center text-[var(--text-muted)]">
@@ -1890,7 +1890,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       {/* TAB 3: RECEIPTS & COLLECTION                                               */}
       {/* ═══════════════════════════════════════════════════════════════════════════ */}
       {activeSubTab === 'receipts' && (
-        <div className="hv-surface border rounded-2xl p-4 space-y-4">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)]">
@@ -1924,10 +1924,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <tr className="text-[var(--text-secondary)]">
                   <th className="py-2.5 px-3 font-semibold">Receipt No & Date</th>
                   <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
                   <th className="py-2.5 px-3 font-semibold">Bill & Month</th>
@@ -1938,7 +1938,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                   <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y tabular-nums">
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                 {filteredReceipts.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-10 text-center text-[var(--text-muted)]">
@@ -2025,7 +2025,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       {activeSubTab === 'reports' && (
         <div className="space-y-6">
           {/* Member Dues & Defaulter Ageing Report */}
-          <div className="hv-surface border rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
@@ -2091,10 +2091,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               ))}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Opening</th>
                     <th className="py-2.5 px-3 font-semibold text-right">0–30d</th>
@@ -2106,7 +2106,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     <th className="py-2.5 px-3 font-semibold text-right">WhatsApp</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y tabular-nums">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredDefaulters.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-emerald-400 font-medium">
@@ -2183,7 +2183,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
           </div>
 
           {/* Sinking Fund & Income-Expenditure Statement */}
-          <div id="society-income-expenditure-sheet" className="hv-surface border rounded-2xl p-4 sm:p-5 space-y-4">
+          <div id="society-income-expenditure-sheet" className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
@@ -2311,7 +2311,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       {activeSubTab === 'settings' && (
         <div className="space-y-6">
           {/* Society GST Applicability Card (Yes / No Toggle) */}
-          <div className="hv-surface border rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
@@ -2562,7 +2562,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
           </div>
 
           {/* Maintenance Heads Master */}
-          <div className="hv-surface border rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
@@ -2594,10 +2594,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Head Name & Code</th>
                     <th className="py-2.5 px-3 font-semibold">Basis</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Rate</th>
@@ -2608,7 +2608,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y tabular-nums">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {heads.map((h) => (
                     <tr key={h.id} className="hover:bg-[var(--hover-surface)] transition">
                       <td className="py-2.5 px-3">

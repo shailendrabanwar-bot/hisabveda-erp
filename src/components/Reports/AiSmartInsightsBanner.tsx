@@ -19,22 +19,22 @@ export const AiSmartInsightsBanner: React.FC<AiSmartInsightsBannerProps> = ({
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
-    <div className="hv-elevated border border-indigo-500/30 rounded-2xl p-4 bg-gradient-to-br from-indigo-950/20 via-slate-900/40 to-slate-950/40 backdrop-blur-md shadow-xl transition-all duration-300">
-      <div className="flex items-center justify-between pb-3 border-b border-indigo-500/20">
+    <div className="hv-elevated rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-white dark:bg-gradient-to-br dark:from-indigo-950/20 dark:via-slate-900/40 dark:to-slate-950/40 backdrop-blur-md shadow-xl transition-all duration-300">
+      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30 animate-pulse">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-extrabold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-indigo-300 via-violet-200 to-white">
+              <h2 className="text-sm font-extrabold tracking-wide text-slate-900 dark:text-white">
                 {title}
               </h2>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">
                 {isHindi ? 'स्थानीय एआई इंजन' : 'Local AI Engine active'}
               </span>
             </div>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               {isHindi
                 ? 'वास्तविक समय डेटा और वित्तीय विश्लेषण पर आधारित स्वचालित अंतर्दृष्टि'
                 : 'Automated operational intelligence & risk analysis generated instantly from live ledger records'}

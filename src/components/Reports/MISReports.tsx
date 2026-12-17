@@ -1610,7 +1610,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       </div>
 
       {/* Reports Nav Grid */}
-      <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 rounded-xl p-1.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
         {reportTabs.map((tab, idx) => {
           const Icon = tab.icon;
           const isActive = activeReport === tab.id;
@@ -1620,10 +1620,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               type="button"
               title={`Alt + ${idx + 1}`}
               onClick={() => setActiveReport(tab.id)}
-              className={`p-2.5 rounded-xl border text-xs font-bold text-left transition flex flex-col justify-between gap-1.5 cursor-pointer ${
+              className={`p-2 rounded-xl border text-xs font-bold text-left transition flex flex-col justify-between gap-1 cursor-pointer ${
                 isActive
                   ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white hv-keep-white border-indigo-500 shadow-lg shadow-indigo-600/30'
-                  : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
+                  : 'hv-surface border-slate-200 dark:border-slate-800 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -1637,7 +1637,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       </div>
 
       {/* Active Report View Panel */}
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 gap-3 shadow-xl md:overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 gap-3 shadow-lg md:overflow-hidden">
         <div className="shrink-0">
           <AiSmartInsightsBanner {...aiInsights} isHindi={isHindi} />
         </div>
@@ -1717,22 +1717,22 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         {/* 1. SALES REGISTER REPORT */}
         {activeReport === 'SALES' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री बिल' : 'Total Invoices'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{salesInvoices.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{salesInvoices.length}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कर योग्य राशि (Taxable)' : 'Taxable Value'}</p>
-                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{formatCurrency(salesTotalTaxable, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-indigo-500 mt-0.5">{formatCurrency(salesTotalTaxable, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल जीएसटी कर' : 'Total Output GST'}</p>
-                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(salesTotalTax, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-500 mt-0.5">{formatCurrency(salesTotalTax, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री (Grand Total)' : 'Gross Sales Total'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(salesGrandTotal, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-500 mt-0.5">{formatCurrency(salesGrandTotal, currency)}</p>
               </div>
             </div>
 
@@ -1741,9 +1741,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <span>{isHindi ? 'बिक्री इनवॉइस रजिस्टर (Sales Register Summary)' : 'Sales Invoices Register'}</span>
             </h3>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'इनवॉइस सं.' : 'Invoice No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -1756,7 +1756,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-center">{isHindi ? 'स्थिति' : 'Status'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {salesInvoices.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -1831,22 +1831,22 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         {/* 2. PURCHASE REGISTER REPORT */}
         {activeReport === 'PURCHASE' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल खरीद बिल' : 'Total Purchase Bills'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{purchaseInvoices.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{purchaseInvoices.length}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कर योग्य खरीद' : 'Taxable Purchases'}</p>
-                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{formatCurrency(purTotalTaxable, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-indigo-500 mt-0.5">{formatCurrency(purTotalTaxable, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'इनपुट जीएसटी (ITC)' : 'Total Input GST'}</p>
-                <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(purTotalTax, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-rose-500 mt-0.5">{formatCurrency(purTotalTax, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल खरीद राशि' : 'Gross Purchase Total'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(purGrandTotal, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-500 mt-0.5">{formatCurrency(purGrandTotal, currency)}</p>
               </div>
             </div>
 
@@ -1855,9 +1855,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <span>{isHindi ? 'खरीद इनवॉइस रजिस्टर (Purchase Register Summary)' : 'Purchase Bills Register'}</span>
             </h3>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल सं.' : 'Bill No'}</th>
                     <th className="p-3">{isHindi ? 'विक्रेता इनवॉइस सं.' : 'Supplier Inv No'}</th>
@@ -1870,7 +1870,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-center">{isHindi ? 'स्थिति' : 'Status'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {purchaseInvoices.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -1945,22 +1945,22 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         {/* 3. DAYBOOK REPORT */}
         {activeReport === 'DAYBOOK' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल प्रविष्टियाँ' : 'Total Transactions'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{daybookEntries.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{daybookEntries.length}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'नकद / बैंक आवक (Inflow)' : 'Cash/Bank Inflow (Receipts)'}</p>
-                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(daybookReceipts, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-500 mt-0.5">{formatCurrency(daybookReceipts, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'नकद / बैंक जावक (Outflow)' : 'Cash/Bank Outflow (Payments)'}</p>
-                <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(daybookPayments, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-rose-500 mt-0.5">{formatCurrency(daybookPayments, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल डे-बुक वॉल्यूम' : 'Total Daybook Volume'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(daybookTotalAmt, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-500 mt-0.5">{formatCurrency(daybookTotalAmt, currency)}</p>
               </div>
             </div>
 
@@ -1969,9 +1969,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <span>{isHindi ? 'दैनिक रोखड़ एवं बैंक बही (Day Book)' : 'Day Book & Cash/Bank Transaction Log'}</span>
             </h3>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'दस्तावेज़ सं.' : 'Doc / Voucher No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -1982,7 +1982,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-right">{isHindi ? 'राशि' : 'Amount'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {daybookEntries.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -2058,32 +2058,32 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         {/* 4. OUTSTANDING AGING & BILL-WISE BREAKDOWN */}
         {activeReport === 'OUTSTANDING' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल पार्टियाँ' : 'Parties Matched'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{filteredParties.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{filteredParties.length}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'लेने योग्य (Total Receivable DR)' : 'Total Receivable (DR)'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">{formatCurrency(totalReceivableDR, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-500 mt-0.5">{formatCurrency(totalReceivableDR, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'देने योग्य (Total Payable CR)' : 'Total Payable (CR)'}</p>
-                <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">{formatCurrency(totalPayableCR, currency)}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-rose-500 mt-0.5">{formatCurrency(totalPayableCR, currency)}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'अवधि में लंबित बिल' : 'Pending Bills (Period)'}</p>
-                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{pendingBills.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-indigo-500 mt-0.5">{pendingBills.length}</p>
               </div>
             </div>
 
-            <div className="shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
+            <div className="shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hv-elevated p-3 rounded-xl border border-slate-200 dark:border-slate-800">
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <Users className="w-4 h-4 text-amber-500" />
                 <span>{isHindi ? 'पार्टी एवं बिल-वार बकाया रिपोर्ट (Customer & Vendor Outstanding)' : 'Customer & Vendor Outstanding Details'}</span>
               </h3>
 
-              <div className="flex items-center gap-1 hv-surface p-1 rounded-lg border border-[var(--border-primary)] text-xs">
+              <div className="flex items-center gap-1 hv-surface p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
                 <button
                   type="button"
                   onClick={() => setOutstandingSubTab('PARTY_WISE')}
@@ -2110,9 +2110,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </div>
 
             {outstandingSubTab === 'PARTY_WISE' ? (
-              <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+              <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                  <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                     <tr>
                       <th className="p-3">{isHindi ? 'पार्टी नाम' : 'Party Name'}</th>
                       <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -2124,7 +2124,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                       <th className="p-3 text-right">{isHindi ? 'वर्तमान बकाया' : 'Outstanding Bal'}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                     {partySummaries.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -2178,9 +2178,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 </table>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+              <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs min-w-[960px] tabular-nums">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                  <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                     <tr>
                       <th className="p-3">{isHindi ? 'बिल नं.' : 'Bill / Invoice #'}</th>
                       <th className="p-3">{isHindi ? 'तिथि' : 'Date'}</th>
@@ -2192,7 +2192,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                       <th className="p-3 text-center">{isHindi ? 'आयु (दिन)' : 'Aging'}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                     {pendingBills.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="p-8 text-center text-[var(--text-muted)] font-sans">
@@ -2285,37 +2285,37 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <span>{isHindi ? 'जीएसटी विवरणी समरी (GSTR-1 & GSTR-3B Tax Liability)' : 'GST Returns Summary (GSTR-1 & GSTR-3B)'}</span>
             </h3>
 
-            <div className="shrink-0 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
+            <div className="shrink-0 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs font-mono">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 space-y-1">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">{isHindi ? '1. आउटवर्ड सप्लाई टैक्स (Output GST)' : 'Outward Sales GST (GSTR-1)'}</p>
-                <p className="text-lg font-bold text-emerald-500">{formatCurrency(gstStats.totalOutTax, currency)}</p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
+                <p className="text-base sm:text-lg font-bold tabular-nums text-emerald-500">{formatCurrency(gstStats.totalOutTax, currency)}</p>
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-200/80 dark:border-slate-800 pt-1">
                   <span>CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outCgst, currency)}</b></span>
                   <span>SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outSgst, currency)}</b></span>
                   <span>IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.outIgst, currency)}</b></span>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 space-y-1">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">{isHindi ? '2. इनपुट टैक्स क्रेडिट (Eligible ITC)' : 'Inward Purchase ITC (GSTR-2B)'}</p>
-                <p className="text-lg font-bold text-rose-500">{formatCurrency(gstStats.totalInTax, currency)}</p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
+                <p className="text-base sm:text-lg font-bold tabular-nums text-rose-500">{formatCurrency(gstStats.totalInTax, currency)}</p>
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-200/80 dark:border-slate-800 pt-1">
                   <span>CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inCgst, currency)}</b></span>
                   <span>SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inSgst, currency)}</b></span>
                   <span>IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.inIgst, currency)}</b></span>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl hv-elevated border border-[var(--border-subtle)] space-y-1.5">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 space-y-1">
                 <p className="font-sans text-[var(--text-muted)] font-semibold">
                   {gstStats.netTaxPayable > 0
                     ? (isHindi ? '3. शुद्ध देय जीएसटी (Net Payable)' : 'Net GST Cash Payable')
                     : (isHindi ? '3. शेष ITC क्रेडिट (ITC Carryforward)' : 'Net ITC Credit Balance')}
                 </p>
-                <p className="text-lg font-bold text-amber-500">
+                <p className="text-base sm:text-lg font-bold tabular-nums text-amber-500">
                   {formatCurrency(gstStats.netTaxPayable > 0 ? gstStats.netTaxPayable : gstStats.itcCarryForward, currency)}
                 </p>
-                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5">
+                <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-200/80 dark:border-slate-800 pt-1">
                   <span>Net CGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netCgst, currency)}</b></span>
                   <span>Net SGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netSgst, currency)}</b></span>
                   <span>Net IGST: <b className="text-[var(--text-primary)]">{formatCurrency(gstStats.netIgst, currency)}</b></span>
@@ -2323,9 +2323,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[1040px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'बिल / इनवॉइस सं.' : 'Doc No'}</th>
                     <th className="p-3">{isHindi ? 'तारीख' : 'Date'}</th>
@@ -2339,7 +2339,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-right">{isHindi ? 'कुल टैक्स' : 'Total Tax'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {gstStats.registerRows.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -2397,24 +2397,24 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               compact
             />
 
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs tabular-nums">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">
                   {isHindi ? 'प्रारंभिक स्टॉक (Opening)' : 'Opening Stock'}
                 </p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono text-[var(--text-primary)] mt-0.5">
                   {misPeriodStockTotals.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                 </p>
                 <p className="text-[11px] font-mono text-[var(--text-muted)]">
                   {formatCurrency(misPeriodStockTotals.openingValue, currency)}
                 </p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)] flex items-center gap-1">
                   <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500" />
                   <span>{isHindi ? 'आवक (Purchase / Prod)' : 'Inward (Pur / Prod)'}</span>
                 </p>
-                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono text-emerald-500 mt-0.5">
                   +{misPeriodStockTotals.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                 </p>
                 <p className="text-[11px] font-mono text-[var(--text-muted)]">
@@ -2424,12 +2424,12 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     : ''}
                 </p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)] flex items-center gap-1">
                   <ArrowUpRight className="w-3.5 h-3.5 text-sky-500" />
                   <span>{isHindi ? 'जावक (Sales / Consump)' : 'Outward (Sales / Cons)'}</span>
                 </p>
-                <p className="text-lg font-extrabold font-mono text-sky-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono text-sky-500 mt-0.5">
                   -{misPeriodStockTotals.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                 </p>
                 <p className="text-[11px] font-mono text-[var(--text-muted)]">
@@ -2448,7 +2448,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                   subtitle: `${resolvedStockPeriod.fromDate} → ${resolvedStockPeriod.toDate}`,
                   accInventoryOpening: misPeriodStockTotals.openingValue
                 })}
-                className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)] hover:border-indigo-500/50 text-left transition cursor-pointer"
+                className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 text-left transition cursor-pointer"
                 title={isHindi ? 'विस्तृत स्टॉक मूल्यांकन देखें' : 'Inspect Closing Stock valuation breakdown'}
               >
                 <p className="text-[var(--text-muted)] underline decoration-[var(--border-subtle)] flex items-center justify-between gap-2">
@@ -2459,7 +2459,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     </span>
                   )}
                 </p>
-                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono text-indigo-500 mt-0.5">
                   {stockTotalUnits.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                   <span className="text-xs font-semibold text-emerald-500 ml-2">
                     {formatCurrency(stockCostValue, currency)}
@@ -2487,9 +2487,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'कोड' : 'Code'}</th>
                     <th className="p-3">{isHindi ? 'आइटम नाम व श्रेणी' : 'Item Name & Category'}</th>
@@ -2502,7 +2502,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-right">{isHindi ? 'अंतिम मूल्य' : 'Closing Value'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {filteredMisPeriodStockRows.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="p-6 text-center text-[var(--text-muted)] font-sans">
@@ -2613,8 +2613,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
             <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs font-mono content-start">
               {/* Trading & Gross Profit Account */}
-              <div className="p-5 rounded-2xl hv-elevated border border-[var(--border-subtle)] space-y-2">
-                <p className="font-sans text-xs font-extrabold uppercase tracking-wider text-indigo-500 border-b border-[var(--border-subtle)] pb-2 flex items-center justify-between">
+              <div className="p-4 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800">
+                <p className="font-sans text-xs font-extrabold uppercase tracking-wider text-indigo-500 pb-2 flex items-center justify-between">
                   <span>{isHindi ? 'ट्रेडिंग व सकल लाभ (Trading Summary)' : 'Trading & Gross Profit'}</span>
                   <span className="text-[10px] font-normal text-[var(--text-muted)]">{isHindi ? 'विवरण हेतु पंक्ति पर क्लिक करें' : 'Click any row for details'}</span>
                 </p>
@@ -2699,8 +2699,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               </div>
 
               {/* Indirect Incomes, Voucher Expenses & Net Profit */}
-              <div className="p-5 rounded-2xl hv-elevated border border-[var(--border-subtle)] space-y-2.5">
-                <p className="font-sans text-xs font-extrabold uppercase tracking-wider text-amber-500 border-b border-[var(--border-subtle)] pb-2">
+              <div className="p-4 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800">
+                <p className="font-sans text-xs font-extrabold uppercase tracking-wider text-amber-500 pb-2">
                   {isHindi ? 'अप्रत्यक्ष खर्च, आय व शुद्ध लाभ (Expenses & Net P&L)' : 'Indirect Expenses, Other Income & Net Profit'}
                 </p>
 
@@ -2792,26 +2792,26 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         {/* 8. DEBIT & CREDIT NOTES REPORT */}
         {activeReport === 'DEBIT_CREDIT_NOTES' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल नोट्स' : 'Total Notes'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{debitCreditNotes.length}</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">{debitCreditNotes.length}</p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'डेबिट नोट्स (Purchase Return)' : 'Debit Notes Total'}</p>
-                <p className="text-lg font-extrabold font-mono text-rose-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-rose-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.filter(n => n.type === 'DEBIT_NOTE').reduce((s, n) => s + n.grandTotal, 0), currency)}
                 </p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'क्रेडिट नोट्स (Sales Return)' : 'Credit Notes Total'}</p>
-                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.filter(n => n.type === 'CREDIT_NOTE').reduce((s, n) => s + n.grandTotal, 0), currency)}
                 </p>
               </div>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+              <div className="p-3 rounded-xl hv-elevated border border-slate-200 dark:border-slate-800">
                 <p className="text-[var(--text-muted)]">{isHindi ? 'कुल टैक्स समायोजन' : 'Total Tax Adjusted'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5">
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-500 mt-0.5">
                   {formatCurrency(debitCreditNotes.reduce((s, n) => s + n.totalTax, 0), currency)}
                 </p>
               </div>
@@ -2822,9 +2822,9 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <span>{isHindi ? 'डेबिट व क्रेडिट नोट रजिस्टर (Debit & Credit Notes Log)' : 'Debit & Credit Notes Register'}</span>
             </h3>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs min-w-[920px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{isHindi ? 'नोट सं.' : 'Note No'}</th>
                     <th className="p-3">{isHindi ? 'प्रकार' : 'Type'}</th>
@@ -2836,7 +2836,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                     <th className="p-3 text-right">{isHindi ? 'कुल राशि' : 'Grand Total'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   {debitCreditNotes.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="p-6 text-center text-[var(--text-muted)] font-sans">

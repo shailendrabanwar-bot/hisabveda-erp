@@ -869,27 +869,27 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 flex items-center justify-between">
+              <div className="hv-elevated border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
                   {isHindi ? 'कुल बिल संख्या / अवधि' : 'Bills of Supply'}
                 </span>
-                <span className="text-base font-black text-[var(--text-primary)] font-mono tabular-nums">
+                <span className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums">
                   {compositionSummary.invoiceCount}
                 </span>
               </div>
-              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 flex items-center justify-between">
+              <div className="hv-elevated border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
                   {isHindi ? 'कुल कर-योग्य टर्नओवर' : 'Taxable Turnover'}
                 </span>
-                <span className="text-base font-black text-emerald-500 font-mono tabular-nums">
+                <span className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
                   {formatCurrency(compositionSummary.taxableTurnover, currency)}
                 </span>
               </div>
-              <div className="hv-elevated border border-amber-500/40 rounded-xl p-2.5 flex items-center justify-between">
+              <div className="hv-elevated border border-amber-500/40 rounded-xl p-3 flex items-center justify-between">
                 <span className="text-[11px] font-bold text-amber-500 uppercase">
                   {isHindi ? `देय कर (${compositionSummary.compositionTaxRate}%)` : `Tax (${compositionSummary.compositionTaxRate}%)`}
                 </span>
-                <span className="text-base font-black text-amber-500 font-mono tabular-nums">
+                <span className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
                   {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
                 </span>
               </div>
@@ -898,12 +898,12 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
         )}
 
         {/* Total Statutory Tax Payable Summary Card (Matching Dashboard Figure) */}
-        <div className="hv-surface border border-amber-500/35 rounded-2xl p-3.5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-[11px] font-black uppercase tracking-wider hv-pill-amber px-2.5 py-1 rounded-lg border">
               {isHindi ? 'कुल देय कर मिलान (Total Tax Payable)' : 'Total Pending Statutory Tax Liability'}
             </span>
-            <div className="text-xl font-black text-amber-500 font-mono">
+            <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
               {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
             </div>
             <p className="text-xs text-[var(--text-secondary)] hidden xl:block">
@@ -947,7 +947,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="shrink-0 flex flex-wrap items-center gap-1.5 hv-surface p-1.5 rounded-2xl border border-[var(--border-primary)]">
+      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 border-b shadow-sm">
         <button
           type="button"
           title="Alt + 1"
@@ -1145,43 +1145,43 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* Key Tax Summary KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-md space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
               <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
                 {isHindi ? 'कुल आउटवर्ड टैक्स देयता (Total Output GST)' : 'Total Output GST Liability'}
               </span>
-              <div className="text-xl font-black text-rose-500 font-mono">
+              <div className="text-base sm:text-lg font-bold text-rose-500 font-mono tabular-nums">
                 {formatCurrency(totalOutputGST, currency)}
               </div>
               <p className="text-[10px] text-[var(--text-muted)]">From Active Sales Invoices (Table 3.1)</p>
             </div>
 
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-md space-y-1">
+            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
               <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
                 {isHindi ? 'उपलब्ध इनपुट टैक्स क्रेडिट (Available ITC)' : 'Total Available Input Tax Credit'}
               </span>
-              <div className="text-xl font-black text-emerald-500 font-mono">
+              <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
                 {formatCurrency(totalAvailableITC, currency)}
               </div>
               <p className="text-[10px] text-[var(--text-muted)]">From Inward Vouchers & ITC Ledger (Table 4)</p>
             </div>
 
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-md space-y-1">
+            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
               <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
                 {isHindi ? 'ITC द्वारा समायोजित टैक्स (ITC Set-Off)' : 'ITC Set-Off Utilized'}
               </span>
-              <div className="text-xl font-black text-indigo-500 font-mono">
+              <div className="text-base sm:text-lg font-bold text-indigo-500 font-mono tabular-nums">
                 {formatCurrency(totalItcUtilized, currency)}
               </div>
               <p className="text-[10px] text-[var(--text-muted)]">Adjusted via Statutory Set-Off Rules</p>
             </div>
 
-            <div className="hv-surface border border-amber-500/40 rounded-2xl p-4 shadow-md space-y-1">
+            <div className="hv-surface border border-amber-500/40 rounded-xl p-3 shadow-sm space-y-0.5">
               <span className="text-[11px] font-extrabold text-amber-500 uppercase tracking-wider block flex items-center justify-between">
                 <span>{isHindi ? 'नकद भुगतान योग्य टैक्स' : 'Net Cash Payable'}</span>
                 <Coins className="w-4 h-4 text-amber-500" />
               </span>
-              <div className="text-2xl font-black text-amber-500 font-mono">
+              <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
                 {formatCurrency(totalNetCashPayable, currency)}
               </div>
               <p className="text-[10px] text-amber-500 font-medium">Final Tax to pay via Electronic Cash Ledger</p>
@@ -1189,8 +1189,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* TABLE 3.1: DETAILS OF OUTWARD SUPPLIES */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-indigo-500" />
@@ -1208,9 +1208,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Nature of Supplies</th>
                     <th className="p-3 text-right">Total Taxable Value</th>
@@ -1220,7 +1220,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <th className="p-3 text-right">Cess</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   <tr>
                     <td className="p-3 font-sans font-medium text-[var(--text-primary)]">
                       (a) Outward taxable supplies (other than zero rated, nil rated and exempted)
@@ -1273,8 +1273,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* TABLE 4: ELIGIBLE INPUT TAX CREDIT (ITC) */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                   <Layers className="w-4 h-4 text-emerald-500" />
@@ -1288,9 +1288,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Details</th>
                     <th className="p-3 text-right text-emerald-500">Integrated Tax (IGST)</th>
@@ -1299,7 +1299,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <th className="p-3 text-right">Cess</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   <tr className="font-bold text-[var(--text-primary)]">
                     <td className="p-3 font-sans">(A) ITC Available (whether in full or part)</td>
                     <td className="p-3 text-right text-emerald-500">{formatCurrency(itcIgst, currency)}</td>
@@ -1353,8 +1353,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* TABLE 6: PAYMENT OF TAX & SET-OFF SETTLEMENT MATRIX */}
-          <div className="hv-surface border border-amber-500/35 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
               <div>
                 <h3 className="text-sm font-extrabold text-amber-500 flex items-center gap-2">
                   <Calculator className="w-4 h-4 text-amber-500" />
@@ -1374,9 +1374,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="max-h-[calc(100vh-260px)] overflow-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="hv-elevated text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold">
+                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Description</th>
                     <th className="p-3 text-right text-rose-500">Total Tax Payable</th>
@@ -1386,7 +1386,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <th className="p-3 text-right text-amber-500 font-extrabold">Net Cash Payable (INR)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
                   <tr>
                     <td className="p-3 font-sans font-bold text-[var(--text-primary)]">Integrated Tax (IGST)</td>
                     <td className="p-3 text-right font-bold text-rose-500">{formatCurrency(outputIgst, currency)}</td>
@@ -1435,7 +1435,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
             </div>
 
             {/* Carry Forward ITC Callout */}
-            <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 hv-elevated rounded-xl border border-[var(--border-subtle)] text-xs gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 hv-elevated text-xs gap-2">
               <span className="text-[var(--text-muted)] flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>Remaining ITC carried forward to next filing period:</span>
@@ -1449,8 +1449,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* INWARD SUPPLIES VOUCHERS BREAKDOWN CARD */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-3">
-            <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
+            <div className="flex items-center justify-between p-4">
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <FileText className="w-4 h-4 text-indigo-500" />
                 <span>Inward Purchases & Expense Vouchers Contributing to ITC ({inwardVoucherCount})</span>
@@ -1458,9 +1458,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               <span className="text-xs text-[var(--text-muted)]">Total Inward Taxable Base: <strong className="font-mono text-[var(--text-primary)]">{formatCurrency(totalInwardTaxableValue, currency)}</strong></span>
             </div>
 
-            <div className="space-y-2 text-xs">
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 text-xs">
               {inwardVouchersList.map((vch) => (
-                <div key={vch.voucherNumber} className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 hv-elevated rounded-xl border border-[var(--border-subtle)] gap-2">
+                <div key={vch.voucherNumber} className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 hover:bg-[var(--hover-surface)] transition gap-2">
                   <div className="flex items-center gap-3">
                     <span className="font-mono font-bold hv-pill-indigo px-2 py-0.5 rounded border">
                       {vch.voucherNumber}
@@ -1592,7 +1592,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {/* TAB 6: GSTIN & STATE SUPPLY INSPECTOR */}
       {activeTab === 'INSPECTOR' && (
-        <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 shadow-xl space-y-4 animate-fadeIn">
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-lg space-y-4 animate-fadeIn">
           <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-500" />

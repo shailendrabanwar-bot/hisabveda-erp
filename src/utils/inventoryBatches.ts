@@ -29,9 +29,19 @@ export function ensureGodowns(godowns?: Godown[]): Godown[] {
   if (!Array.isArray(godowns) || godowns.length === 0) {
     return [createDefaultMainGodown()];
   }
-  const hasDefault = godowns.some((g) => g.isDefault);
-  if (hasDefault) return godowns;
-  return godowns.map((g, idx) => (idx === 0 ? { ...g, isDefault: true } : g));
+  const seen = new Set<string>();
+  const unique: Godown[] = [];
+  for (const g of godowns) {
+    if (!g || !g.id || seen.has(g.id)) continue;
+    seen.add(g.id);
+    unique.push(g);
+  }
+  if (unique.length === 0) {
+    return [createDefaultMainGodown()];
+  }
+  const hasDefault = unique.some((g) => g.isDefault);
+  if (hasDefault) return unique;
+  return unique.map((g, idx) => (idx === 0 ? { ...g, isDefault: true } : g));
 }
 
 export function resolveDefaultGodownId(godowns?: Godown[]): string {

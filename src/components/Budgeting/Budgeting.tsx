@@ -246,62 +246,62 @@ export const Budgeting: React.FC<BudgetingProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-5 pr-1">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
       {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         {/* Card 1: Total Budgeted Limit */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] p-4 rounded-2xl shadow-md relative overflow-hidden">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               {isHindi ? 'कुल निर्धारित बजट' : 'Total Budgeted Limit'}
             </span>
-            <div className="w-8 h-8 rounded-lg hv-pill-indigo border flex items-center justify-center">
-              <PiggyBank className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg hv-pill-indigo border flex items-center justify-center">
+              <PiggyBank className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-xl font-mono font-bold text-[var(--text-primary)] mt-2 tabular-nums">
+          <p className="text-base sm:text-lg font-mono font-bold text-[var(--text-primary)] mt-1 tabular-nums">
             {formatCurrency(totalBudgetLimit, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
             {isHindi ? `${budgets.length} खर्च खातों पर लागू` : `Across ${budgets.length} expense categories`}
           </p>
         </div>
 
         {/* Card 2: Actual Expenses Spent */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] p-4 rounded-2xl shadow-md relative overflow-hidden">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               {isHindi ? 'वास्तविक खर्च (Actual Spent)' : 'Actual Expenses Spent'}
             </span>
-            <div className="w-8 h-8 rounded-lg hv-pill-emerald border flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg hv-pill-emerald border flex items-center justify-center">
+              <DollarSign className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-xl font-mono font-bold text-emerald-500 mt-2 tabular-nums">
+          <p className="text-base sm:text-lg font-mono font-bold text-emerald-500 mt-1 tabular-nums">
             {formatCurrency(totalActualSpent, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1 flex items-center gap-1">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1">
             <span>{isHindi ? 'माह के लिए दर्ज वाउचर से' : 'Voucher entries in'}</span>
             <span className="font-mono text-[var(--text-secondary)] font-semibold">{selectedMonth}</span>
           </p>
         </div>
 
         {/* Card 3: Remaining Balance */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] p-4 rounded-2xl shadow-md relative overflow-hidden">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               {totalRemaining >= 0 ? (isHindi ? 'शेष बजट राशि' : 'Remaining Unspent') : (isHindi ? 'अतिरिक्त खर्च (Overspent)' : 'Over Budget Amount')}
             </span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center border ${
+            <div className={`w-7 h-7 rounded-lg flex items-center justify-center border ${
               totalRemaining >= 0 ? 'hv-pill-blue' : 'hv-pill-rose'
             }`}>
-              {totalRemaining >= 0 ? <TrendingDown className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
+              {totalRemaining >= 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
             </div>
           </div>
-          <p className={`text-xl font-mono font-bold mt-2 tabular-nums ${totalRemaining >= 0 ? 'text-blue-500' : 'text-rose-500'}`}>
+          <p className={`text-base sm:text-lg font-mono font-bold mt-1 tabular-nums ${totalRemaining >= 0 ? 'text-blue-500' : 'text-rose-500'}`}>
             {formatCurrency(Math.abs(totalRemaining), currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1">
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
             {totalRemaining >= 0 
               ? (isHindi ? 'सुरक्षित सीमा के अंदर' : 'Within target limit allowance')
               : (isHindi ? '🚨 निर्धारित बजट पार कर गया!' : '🚨 Total budget threshold exceeded!')}
@@ -309,17 +309,17 @@ export const Budgeting: React.FC<BudgetingProps> = ({
         </div>
 
         {/* Card 4: Overall Progress Utilization */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] p-4 rounded-2xl shadow-md relative overflow-hidden">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               {isHindi ? 'बजट उपयोग दर' : 'Budget Utilization Rate'}
             </span>
-            <div className="w-8 h-8 rounded-lg hv-pill-amber border flex items-center justify-center">
-              <BarChart2 className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg hv-pill-amber border flex items-center justify-center">
+              <BarChart2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="flex items-baseline gap-2 mt-2">
-            <p className="text-xl font-mono font-bold text-[var(--text-primary)] tabular-nums">
+          <div className="flex items-baseline gap-2 mt-1">
+            <p className="text-base sm:text-lg font-mono font-bold text-[var(--text-primary)] tabular-nums">
               {overallPercent.toFixed(1)}%
             </p>
             {overBudgetCount > 0 && (
@@ -330,7 +330,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
             )}
           </div>
           {/* Progress Bar Track */}
-          <div className="w-full hv-progress-track h-2 rounded-full mt-2 overflow-hidden border border-[var(--border-subtle)]">
+          <div className="w-full hv-progress-track h-2 rounded-full mt-1.5 overflow-hidden border border-[var(--border-subtle)]">
             <div 
               className={`h-full transition-all duration-500 ${
                 overallPercent > 100 
@@ -346,10 +346,10 @@ export const Budgeting: React.FC<BudgetingProps> = ({
       </div>
 
       {/* Visual Analytics Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Main Bar Chart: Budget vs Actual */}
-        <div className="lg:col-span-2 bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-5 shadow-md space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
+        <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 shadow-md space-y-3">
+          <div className="flex items-center justify-between pb-3">
             <div>
               <h3 className="font-bold text-sm text-[var(--text-primary)] flex items-center gap-2">
                 <BarChart2 className="w-4 h-4 text-indigo-500" />
@@ -364,7 +364,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
             </span>
           </div>
 
-          <div className="h-64 w-full">
+          <div className="h-64 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" opacity={0.65} />
@@ -403,8 +403,8 @@ export const Budgeting: React.FC<BudgetingProps> = ({
         </div>
 
         {/* Expense Distribution Pie Chart */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-5 shadow-md space-y-4 flex flex-col">
-          <div className="border-b border-[var(--border-primary)] pb-3">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 shadow-md space-y-3 flex flex-col">
+          <div className="pb-3">
             <h3 className="font-bold text-sm text-[var(--text-primary)] flex items-center gap-2">
               <PieChart className="w-4 h-4 text-emerald-500" />
               <span>{isHindi ? 'खर्च वितरण (Spending Share)' : 'Expense Distribution Share'}</span>
@@ -448,7 +448,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 shadow-md flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur rounded-xl border border-slate-200 dark:border-slate-800 border-b p-3 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
         {/* Search Input */}
         <div className="relative w-full md:w-80">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
@@ -497,7 +497,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
         </div>
 
         {filteredBudgets.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {filteredBudgets.map((item) => {
               const isOver = item.status === 'OVER_BUDGET';
               const isNear = item.status === 'NEAR_LIMIT';
@@ -505,12 +505,12 @@ export const Budgeting: React.FC<BudgetingProps> = ({
               return (
                 <div
                   key={item.id}
-                  className={`bg-[var(--bg-surface)] border rounded-2xl p-5 shadow-md transition space-y-4 flex flex-col justify-between ${
+                  className={`bg-[var(--bg-surface)] rounded-xl border p-4 shadow-sm transition space-y-3 flex flex-col justify-between ${
                     isOver 
                       ? 'border-rose-500/60' 
                       : isNear 
                       ? 'border-amber-500/50' 
-                      : 'border-[var(--border-primary)]'
+                      : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
                   {/* Card Header */}
@@ -554,22 +554,22 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                   </div>
 
                   {/* Amounts & Numbers */}
-                  <div className="bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 rounded-xl space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                  <div className="bg-[var(--bg-elevated)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-2.5">
+                    <div className="flex items-center justify-between text-xs pb-1.5">
                       <span className="text-[var(--text-muted)]">{isHindi ? 'वास्तविक खर्च:' : 'Actual Spent:'}</span>
                       <span className={`font-mono font-bold tabular-nums ${isOver ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
                         {formatCurrency(item.actualSpent, currency)}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs py-1.5">
                       <span className="text-[var(--text-muted)]">{isHindi ? 'मासिक बजट सीमा:' : 'Monthly Limit:'}</span>
                       <span className="font-mono font-semibold text-[var(--text-secondary)] tabular-nums">
                         {formatCurrency(item.monthlyLimit, currency)}
                       </span>
                     </div>
 
-                    <div className="border-t border-[var(--border-primary)] pt-1.5 flex items-center justify-between text-xs">
+                    <div className="pt-1.5 flex items-center justify-between text-xs">
                       <span className="text-[var(--text-muted)]">
                         {item.remaining >= 0 ? (isHindi ? 'बजट अंतर (Variance):' : 'Variance (Remaining):') : (isHindi ? 'अतिरिक्त खर्च (Overrun):' : 'Overrun Variance:')}
                       </span>
@@ -614,7 +614,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center justify-between border-t border-[var(--border-primary)] pt-3 gap-2">
+                  <div className="flex items-center justify-between border-t border-slate-200 dark:border-slate-800 pt-2.5 gap-2">
                     <div className="flex items-center gap-1">
                       {perms.canCreateEditVouchers && (
                         <button
@@ -660,7 +660,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
             })}
           </div>
         ) : (
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-8 text-center space-y-3">
+          <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-3">
             <PiggyBank className="w-10 h-10 text-[var(--text-muted)] mx-auto" />
             <h4 className="font-bold text-[var(--text-primary)] text-sm">
               {isHindi ? 'कोई बजट सीमा नहीं मिली' : 'No Budget Limits Found'}
@@ -685,8 +685,8 @@ export const Budgeting: React.FC<BudgetingProps> = ({
 
       {/* Unbudgeted Expense Accounts Quick Section */}
       {unbudgetedExpenseAccounts.length > 0 && (
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
+        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 space-y-3">
+          <div className="flex items-center justify-between pb-2.5">
             <div>
               <h4 className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-amber-500" />

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, Edit3, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock, Info } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole, TempScanVaultRecord } from '../../types';
@@ -14,9 +14,10 @@ import { resolveApiUrl } from '../../utils/apiBase';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { normalizeUserRole } from '../../utils/rbac';
 import { auth } from '../../lib/firebase';
-import { isSuperAdminIdentity } from '../../utils/rbac';
 import {
   extractSupplierAndBuyerFromInvoiceText,
+  isPreviewAllowedAccount,
+  normalizeGstinValue,
   PurchaseBuyerVerificationResult,
   verifyPurchaseInvoiceBuyer
 } from '../../utils/purchaseBuyerVerification';
@@ -184,10 +185,63 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
   return false;
 }
 
-// Local smart regex fallback parser for PDF text (Tally / e-Invoice / GST Invoice aware)
-function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillData {
+const LIVE_RENDER_BACKEND_URL = 'https://hisabveda-api.onrender.com';
+
+function resolvePurchaseParseEndpoint(): string {
+  const resolved = resolveApiUrl('/api/parse-purchase-bill');
+  if (/^https?:\/\//i.test(resolved)) {
+    return resolved;
+  }
+  if (typeof window !== 'undefined') {
+    const proto = String(window.location?.protocol || '').toLowerCase();
+    const host = String(window.location?.hostname || '').toLowerCase();
+    const port = String(window.location?.port || '');
+    const winAny = window as any;
+    const isElectron =
+      proto === 'file:' ||
+      proto === 'app:' ||
+      Boolean(winAny.hisabvedaDesktop || winAny.electronAPI || winAny.process?.versions?.electron) ||
+      /Electron/i.test(String(navigator?.userAgent || ''));
+    const isCapacitorApk =
+      proto === 'capacitor:' ||
+      Boolean(winAny.Capacitor?.isNativePlatform?.() || winAny.Capacitor) ||
+      (host === 'localhost' && !port && /Android|iPhone|iPad|Mobile/i.test(String(navigator?.userAgent || '')));
+    if (isElectron || isCapacitorApk) {
+      return `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`;
+    }
+  }
+  return resolved;
+}
+
+function extractPdfPageTextWithLines(items: any[]): string {
+  const lines: string[] = [];
+  let currentLine = '';
+  let lastY: number | null = null;
+  for (const it of items || []) {
+    const str = String(it?.str || '');
+    const y = Array.isArray(it?.transform) ? Number(it.transform[5]) : null;
+    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      currentLine = str;
+    } else {
+      currentLine = currentLine ? `${currentLine} ${str}` : str;
+    }
+    if (it?.hasEOL && currentLine.trim()) {
+      lines.push(currentLine.trim());
+      currentLine = '';
+      lastY = null;
+    } else if (y !== null) {
+      lastY = y;
+    }
+  }
+  if (currentLine.trim()) lines.push(currentLine.trim());
+  return lines.join('\n');
+}
+
+// Local smart regex fallback parser for multi-page PDF text (Tally / e-Invoice / GST Invoice aware; never creates dummy items)
+function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBillData {
   const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
-  const supplierName = entities.supplierName || 'Supplier Vendor';
+  const supplierName = entities.supplierName || '';
   const supplierGstin = entities.supplierGstin || '';
 
   // Strip IRN hash & Ack No. blocks before searching for Invoice No.
@@ -373,21 +427,24 @@ function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillD
     }
   }
 
-  // 6. Parse Tally / GST Line Items:
-  //    e.g. "1 MONEY COUNTER (230) 847989 1 pcs 1,000.00" or "1 MONEY COUNTER (230) 847989 18% 1 pcs 1,000.00 pcs 1,000.00"
-  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS)';
+  // 6. Parse Multi-Page Tally / GST Line Items:
+  //    (a) e.g. "1 MONEY COUNTER (230) 847989 1 pcs 1,000.00" or "1 MONEY COUNTER (230) 847989 18% 1 pcs 1,000.00 pcs 1,000.00"
+  //    (b) Multi-page tabular rows with HSN + Qty + Rate + Amount across all pages (with or without explicit Unit token)
+  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR)';
   const lineItemRegex = new RegExp(
     `\\b(\\d{1,3})\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,80}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+${UNIT_PATTERN})?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
     'gi'
   );
 
   const parsedItems: ReviewItem[] = [];
+  const seenItemKeys = new Set<string>();
+  const isNoiseItemName = (desc: string) =>
+    !desc ||
+    /(?:description\s+of\s+goods|taxable\s+value|total\s+tax|hsn\/sac|rate\s+per|invoice\s+no|e-way\s+bill|amount\s+chargeable|cgst|sgst|igst|grand\s+total|round\s+off|bank\s+details|authorized\s+signatory)/i.test(desc);
+
   for (const m of pdfText.matchAll(lineItemRegex)) {
     const rawDesc = (m[2] || '').replace(/\s+/g, ' ').trim();
-    if (
-      !rawDesc ||
-      /(?:description\s+of\s+goods|taxable\s+value|total\s+tax|hsn\/sac|rate\s+per|invoice\s+no|e-way\s+bill|amount\s+chargeable)/i.test(rawDesc)
-    ) {
+    if (isNoiseItemName(rawDesc)) {
       continue;
     }
     const hsn = m[3];
@@ -399,6 +456,11 @@ function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillD
 
     if (rate === 0 && lineAmt > 0 && qty > 0) {
       rate = Math.round((lineAmt / qty) * 100) / 100;
+    } else if (lineAmt > 0 && qty > 0 && Math.abs(qty * rate - lineAmt) > Math.max(2, lineAmt * 0.03)) {
+      // If captured lineAmt is the taxable value, reconcile unit rate
+      if (Math.abs(rate - lineAmt) < 1 && qty !== 1) {
+        rate = Math.round((lineAmt / qty) * 100) / 100;
+      }
     } else if (!m[8] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
       rate = Math.round((rate / qty) * 100) / 100;
     }
@@ -413,49 +475,66 @@ function parseInvoiceTextLocally(pdfText: string, fileName: string): ReviewBillD
             ? explicitTaxPct
             : 18;
 
-    parsedItems.push({
-      id: `item_${parsedItems.length + 1}`,
-      itemName: rawDesc,
-      hsnSacCode: hsn,
-      quantity: qty,
-      unit,
-      rate,
-      discountPercent: 0,
-      taxRate
-    });
+    const dedupeKey = `${rawDesc.toLowerCase()}|${hsn}|${qty}|${rate}`;
+    if (!seenItemKeys.has(dedupeKey)) {
+      seenItemKeys.add(dedupeKey);
+      parsedItems.push({
+        id: `item_${parsedItems.length + 1}`,
+        itemName: rawDesc,
+        hsnSacCode: hsn,
+        quantity: qty,
+        unit,
+        rate,
+        discountPercent: 0,
+        taxRate
+      });
+    }
   }
 
-  // Fallback single item if no structured line-item rows matched
+  // Secondary line-by-line scan across all pages for rows without explicit unit tokens (e.g. "1 Wire Cable 8544 10 150.00 1,500.00")
   if (parsedItems.length === 0) {
-    let taxableSubtotal = 0;
-    if (totalHsnTaxable > 0) {
-      taxableSubtotal = totalHsnTaxable;
-    } else if (grandTotal > totalTax + roundOff && grandTotal > 0) {
-      taxableSubtotal = Math.round((grandTotal - totalTax - roundOff) * 100) / 100;
-    } else if (totalTax > 0 && explicitTaxPct && explicitTaxPct > 0) {
-      taxableSubtotal = Math.round((totalTax / (explicitTaxPct / 100)) * 100) / 100;
-    } else if (grandTotal > 0) {
-      taxableSubtotal = grandTotal;
+    const textLines = pdfText.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    for (const line of textLines) {
+      const m = line.match(
+        /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{2,80}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i
+      );
+      if (!m) continue;
+      const rawDesc = m[2].trim();
+      if (isNoiseItemName(rawDesc)) continue;
+      const hsn = m[3];
+      const qty = parseFloat(m[4]) || 0;
+      const rate = parseFloat(m[5].replace(/,/g, '')) || 0;
+      const taxableAmt = parseFloat(m[6].replace(/,/g, '')) || 0;
+      const inlinePct = m[7] ? parseFloat(m[7]) : null;
+      if (qty <= 0 || rate <= 0) continue;
+      // Math verification: Qty * Rate ≈ Taxable
+      if (Math.abs(qty * rate - taxableAmt) > Math.max(2, taxableAmt * 0.05)) continue;
+
+      const hsnMatch = hsnSummaryMap.get(hsn);
+      const taxRate =
+        inlinePct !== null
+          ? sanitizeGstRate(inlinePct)
+          : hsnMatch
+            ? sanitizeGstRate(hsnMatch.gstRate)
+            : explicitTaxPct !== null
+              ? explicitTaxPct
+              : 18;
+
+      const dedupeKey = `${rawDesc.toLowerCase()}|${hsn}|${qty}|${rate}`;
+      if (!seenItemKeys.has(dedupeKey)) {
+        seenItemKeys.add(dedupeKey);
+        parsedItems.push({
+          id: `item_${parsedItems.length + 1}`,
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit: 'PCS',
+          rate,
+          discountPercent: 0,
+          taxRate
+        });
+      }
     }
-
-    const derivedRate =
-      hsnSummaryList[0]?.gstRate ??
-      explicitTaxPct ??
-      (totalTax > 0 && taxableSubtotal > 0 ? sanitizeGstRate((totalTax / taxableSubtotal) * 100) : 18);
-
-    const cleanDocTitle = fileName.replace(/\.[^/.]+$/, '').replace(/[_.\-]/g, ' ').trim();
-    const defaultItemName = /tax invoice|bill|invoice/i.test(cleanDocTitle) ? 'Goods Purchase Item' : `Goods (${cleanDocTitle})`;
-
-    parsedItems.push({
-      id: 'item_1',
-      itemName: defaultItemName,
-      hsnSacCode: hsnSummaryList[0]?.hsn || '8471',
-      quantity: 1,
-      unit: 'PCS',
-      rate: taxableSubtotal || 1000,
-      discountPercent: 0,
-      taxRate: sanitizeGstRate(derivedRate)
-    });
   }
 
   return {
@@ -489,8 +568,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   onClose
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastUploadedFileRef = useRef<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [extractionFailed, setExtractionFailed] = useState(false);
   const [fileName, setFileName] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
@@ -530,8 +611,19 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Buyer-Company Mismatch Guard & Admin Override State
+  // Buyer-Company Mismatch Guard & Admin / Preview Override State
   const isAdminUser = normalizeUserRole(activeUserRole) === 'ADMIN';
+  const activeUserEmail = auth.currentUser?.email || '';
+  const isWorkspaceDemoMode = Boolean(
+    data.company?.isDemoMode ||
+      normalizeGstinValue(data.company?.gstin) === '07AAAAA0000A1Z4' ||
+      (data.items || []).some((it: any) => it?.isDemoData === true)
+  );
+  const previewAccountPolicy = isPreviewAllowedAccount({
+    userEmail: activeUserEmail,
+    isDemoMode: isWorkspaceDemoMode,
+    activeCompany: data.company
+  });
   const [mismatchDialogVerification, setMismatchDialogVerification] =
     useState<PurchaseBuyerVerificationResult | null>(null);
   const [pendingMismatchReview, setPendingMismatchReview] = useState<ReviewBillData | null>(null);
@@ -549,22 +641,23 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     ? verifyPurchaseInvoiceBuyer({
         buyerName: reviewData.buyerName,
         buyerGstin: reviewData.buyerGstin,
-        activeCompany: data.company
+        activeCompany: data.company,
+        userEmail: activeUserEmail,
+        isDemoMode: isWorkspaceDemoMode
       })
     : null;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const processPurchaseFile = async (file: File) => {
+    lastUploadedFileRef.current = file;
     setFileName(file.name);
     setLoading(true);
     setErrorMsg(null);
-    setStatusMsg(isHindi ? 'फ़ाइल पढ़ी जा रही है... AI द्वारा विश्लेषण हो रहा है...' : 'Reading file... analyzing invoice with AI...');
+    setExtractionFailed(false);
+    setStatusMsg(isHindi ? 'फ़ाइल पढ़ी जा रही है... AI द्वारा विश्लेषण हो रहा है...' : 'Reading file... analyzing all pages with AI...');
 
     try {
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
-      let mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+      const mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
 
       // Replace any previous unsaved scan so temporary PDFs never accumulate in browser storage
       await purgeCurrentPurchaseScan();
@@ -581,10 +674,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       setActiveScanId(stored.id);
       setLocalScans([stored]);
       onScanVaultUpdated?.();
-      
+
       const arrayBuffer = await file.arrayBuffer();
-      
-      // Convert arrayBuffer to Base64 FIRST
+
+      // Convert arrayBuffer to Base64
       let binary = '';
       const bytes = new Uint8Array(arrayBuffer);
       for (let i = 0; i < bytes.byteLength; i++) {
@@ -593,11 +686,12 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const base64 = window.btoa(binary);
 
       let pdfText = '';
+      const pageTexts: string[] = [];
+      const pageImages: string[] = [];
       let sendBase64 = base64;
       let sendMimeType = mimeType;
-      let canvasRenderedBase64 = '';
 
-      // Extract raw text and render high-res canvas image for PDFs
+      // Extract raw text across ALL pages and render up to 4 pages at 2.0x JPEG
       if (isPdf) {
         sendMimeType = 'application/pdf';
         sendBase64 = base64;
@@ -605,37 +699,70 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         try {
           const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
           const pdfDoc = await loadingTask.promise;
+
           for (let p = 1; p <= pdfDoc.numPages; p++) {
             const page = await pdfDoc.getPage(p);
             const textContent = await page.getTextContent();
-            const pageText = textContent.items.map((it: any) => it.str).join(' ');
+            const pageText = extractPdfPageTextWithLines(textContent.items as any[]);
+            pageTexts.push(pageText);
             pdfText += pageText + '\n';
           }
 
-          if (pdfDoc.numPages > 0) {
+          const isLowTextScan = pdfText.trim().length < 80;
+          const maxRenderPages = Math.min(pdfDoc.numPages, 4);
+
+          if (maxRenderPages > 0) {
+            setStatusMsg(
+              isHindi
+                ? `${maxRenderPages} पेज का हाई-रेज़ोल्यूशन स्कैन तैयार हो रहा है...`
+                : `Rendering ${maxRenderPages} PDF page(s) at 2.0x resolution...`
+            );
+          }
+
+          for (let p = 1; p <= maxRenderPages; p++) {
             try {
-              const firstPage = await pdfDoc.getPage(1);
-              const viewport = firstPage.getViewport({ scale: 2.0 });
-              const canvas = document.createElement('canvas');
-              const ctx = canvas.getContext('2d');
-              if (ctx) {
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                await firstPage.render({ canvasContext: ctx, viewport, canvas }).promise;
-                const renderedDataUrl = canvas.toDataURL('image/jpeg', 0.90);
-                canvasRenderedBase64 = renderedDataUrl.split(',')[1] || '';
+              const page = await pdfDoc.getPage(p);
+              const viewport = page.getViewport({ scale: 2.0 });
+              const rawCanvas = document.createElement('canvas');
+              const rawCtx = rawCanvas.getContext('2d');
+              if (!rawCtx) continue;
+
+              rawCanvas.width = viewport.width;
+              rawCanvas.height = viewport.height;
+              rawCtx.fillStyle = '#ffffff';
+              rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+
+              await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
+
+              let targetCanvas: HTMLCanvasElement = rawCanvas;
+              if (isLowTextScan) {
+                const enhancedCanvas = document.createElement('canvas');
+                enhancedCanvas.width = rawCanvas.width;
+                enhancedCanvas.height = rawCanvas.height;
+                const enhancedCtx = enhancedCanvas.getContext('2d');
+                if (enhancedCtx) {
+                  enhancedCtx.fillStyle = '#ffffff';
+                  enhancedCtx.fillRect(0, 0, enhancedCanvas.width, enhancedCanvas.height);
+                  enhancedCtx.filter = 'contrast(1.25) grayscale(1)';
+                  enhancedCtx.drawImage(rawCanvas, 0, 0);
+                  targetCanvas = enhancedCanvas;
+                }
+              }
+
+              const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', 0.88);
+              if (renderedDataUrl && renderedDataUrl.includes(',')) {
+                pageImages.push(renderedDataUrl);
               }
             } catch (renderErr) {
-              console.warn('PDF page canvas rendering warning:', renderErr);
+              console.warn(`PDF page ${p} canvas rendering warning:`, renderErr);
             }
           }
         } catch (pdfErr) {
-          console.warn('PDF text extraction warning:', pdfErr);
+          console.warn('PDF text/canvas extraction warning:', pdfErr);
         }
 
-        // Use high-resolution rendered canvas JPEG as primary image for PDF to guarantee 100% OCR vision accuracy
-        if (canvasRenderedBase64) {
-          sendBase64 = canvasRenderedBase64;
+        if (pageImages.length > 0) {
+          sendBase64 = pageImages[0].split(',')[1] || base64;
           sendMimeType = 'image/jpeg';
         } else {
           sendBase64 = base64;
@@ -648,40 +775,56 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         else if (lowName.endsWith('.webp')) sendMimeType = 'image/webp';
         else if (lowName.endsWith('.heic') || lowName.endsWith('.heif')) sendMimeType = 'image/jpeg';
         else sendMimeType = mimeType || 'image/jpeg';
+        pageImages.push(`data:${sendMimeType};base64,${base64}`);
       }
 
       let parsed: ReviewBillData | null = null;
+      const endpointUrl = resolvePurchaseParseEndpoint();
 
-      // 1. Try server-side API parse with auto-retry
+      // 1. Server-side AI parse with 45-second timeout and 1 automatic retry
       let tries = 0;
-      let apiRes: Response | null = null;
+      const maxTries = 2;
 
-      while (tries < 2 && !parsed) {
+      while (tries < maxTries && !parsed) {
         tries++;
-        if (tries > 1) {
-          setStatusMsg(isHindi ? 'पुनः प्रयास हो रहा है (Retry Attempt)...' : 'Retrying AI invoice extraction...');
-        }
+        setStatusMsg(
+          tries > 1
+            ? (isHindi ? 'AI एक्सट्रैक्शन पुनः प्रयास (Retry 2/2)...' : 'Retrying AI invoice extraction (Attempt 2/2)...')
+            : (isHindi ? 'Gemini AI द्वारा सभी आइटम और गणित सत्यापित हो रहे हैं...' : 'Extracting all line items & verifying math with AI...')
+        );
+
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
         try {
-          // Try primary payload on try 1, and raw base64 as fallback on try 2
-          const payloadBase64 = (tries === 2 && isPdf && base64 !== sendBase64) ? base64 : sendBase64;
-          const payloadMime = (tries === 2 && isPdf && base64 !== sendBase64) ? 'application/pdf' : sendMimeType;
+          const payloadBase64 = (tries === 2 && isPdf && pageImages.length === 0) ? base64 : sendBase64;
+          const payloadMime = (tries === 2 && isPdf && pageImages.length === 0) ? 'application/pdf' : sendMimeType;
 
-          apiRes = await fetch(resolveApiUrl('/api/parse-purchase-bill'), {
+          const apiRes = await fetch(endpointUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileBase64: payloadBase64, mimeType: payloadMime, text: pdfText })
+            signal: controller.signal,
+            body: JSON.stringify({
+              fileBase64: payloadBase64,
+              mimeType: payloadMime,
+              pageImages: pageImages.slice(0, 4),
+              text: pdfText,
+              pageTexts
+            })
           });
 
           if (apiRes.ok) {
             const apiJson = await apiRes.json();
             if (apiJson.success && apiJson.data) {
               const serverData = apiJson.data;
+              const textEntities = pdfText.trim()
+                ? extractSupplierAndBuyerFromInvoiceText(pdfText)
+                : { supplierName: '', supplierGstin: '', buyerName: '', buyerGstin: '' };
 
-              // Vendor Name
+              // Vendor Name (no fake "Supplier Vendor" fallback)
               let supplierName = String(serverData.vendorName || serverData.supplierName || '').trim();
-              if (!supplierName || /tax invoice|bill|invoice/i.test(supplierName)) {
-                supplierName = 'Supplier Vendor';
+              if (!supplierName || /^(?:tax\s*invoice|bill|invoice|supplier\s*vendor)$/i.test(supplierName)) {
+                supplierName = textEntities.supplierName || '';
               }
 
               // Supplier Invoice No
@@ -696,10 +839,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               const parsedItems: ReviewItem[] = [];
               const parsedCharges: ReviewAdditionalCharge[] = [];
 
-              // Extract extra charges explicitly returned by server
               if (Array.isArray(serverData.additionalCharges)) {
                 serverData.additionalCharges.forEach((ch: any, idx: number) => {
-                  const desc = String(ch.description || `Charge ${idx + 1}`).trim();
+                  const desc = String(ch.description || '').trim();
                   const amt = Number(ch.amount) || 0;
                   if (desc && amt > 0) {
                     const rawChargeGst =
@@ -716,125 +858,129 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 });
               }
 
-              // Extract line items & route any freight/hamali/cartage line items into additionalCharges
               (serverData.items || []).forEach((it: any, idx: number) => {
                 let qty = Number(it.quantity);
                 let rate = Number(it.rate);
-                
-                if (qty > 100 && rate > 0 && rate < 2) {
-                  const temp = qty;
-                  qty = rate;
-                  rate = temp;
+                const disc = Math.min(99.9, Math.max(0, Number(it.discountPercent) || 0));
+                const taxableAmount = Number(it.taxableAmount);
+
+                if (!Number.isFinite(qty) || qty <= 0) qty = 1;
+                if (!Number.isFinite(rate) || rate < 0) rate = 0;
+
+                // Client safeguard verifying Qty * Rate = Taxable
+                if (Number.isFinite(taxableAmount) && taxableAmount > 0 && qty > 0) {
+                  const factor = qty * (1 - disc / 100);
+                  const expected = factor * rate;
+                  if ((rate === 0 || Math.abs(expected - taxableAmount) > Math.max(1.5, taxableAmount * 0.02)) && factor > 0) {
+                    rate = Math.round((taxableAmount / factor) * 100) / 100;
+                  }
                 }
 
-                if (!qty || isNaN(qty) || qty <= 0) qty = 1;
-                if (isNaN(rate) || rate < 0) rate = 0;
+                const itemName = String(it.description || it.itemName || '').trim();
+                if (!itemName || /^(?:goods purchase item|tax_invoice)$/i.test(itemName)) {
+                  return;
+                }
 
-                let itemName = String(it.description || it.itemName || `Item ${idx + 1}`).trim();
                 const rawItemGst =
                   it.gstPercent !== undefined && it.gstPercent !== null && String(it.gstPercent).trim() !== ''
                     ? it.gstPercent
                     : it.taxRate;
                 const cleanGst = sanitizeGstRate(rawItemGst, 18);
-                
-                // Check if this item is actually an extra charge (e.g. Freight, Hamali, Cartage, Packaging)
-                const isExtraCharge = /freight|cartage|transport|hamali|loading|unloading|packaging|insurance|handling charges/i.test(itemName);
 
+                const isExtraCharge = /freight|cartage|transport|hamali|loading|unloading|packaging|insurance|handling charges/i.test(itemName);
                 if (isExtraCharge) {
                   parsedCharges.push({
                     id: 'charge_' + Date.now() + '_' + idx,
                     description: itemName,
-                    amount: rate * qty,
+                    amount: Math.round(rate * qty * 100) / 100,
                     gstPercent: cleanGst
                   });
                 } else {
-                  if (!itemName || /purchase item|tax_invoice|goods purchase/i.test(itemName.toLowerCase())) {
-                    itemName = `Purchased Item ${idx + 1}`;
-                  }
-
                   parsedItems.push({
-                    id: 'item_' + (idx + 1),
+                    id: 'item_' + (parsedItems.length + 1),
                     itemName,
-                    hsnSacCode: String(it.hsn || it.hsnSacCode || '8471').trim(),
+                    hsnSacCode: String(it.hsn || it.hsnSacCode || '').trim(),
                     quantity: qty,
                     unit: String(it.unit || 'PCS').toUpperCase(),
-                    rate: rate,
-                    discountPercent: Number(it.discountPercent) || 0,
+                    rate,
+                    discountPercent: disc,
                     taxRate: cleanGst
                   });
                 }
               });
 
-              // Extract Round Off if provided or derive from grand total
-              let extractedRoundOff = Number(serverData.roundOff) || 0;
-              const extractedGrandTotal = Number(serverData.grandTotal) || 0;
-              
-              if (!extractedRoundOff && extractedGrandTotal > 0) {
-                // Calculate item subtotal + tax to see if there is an inherent round off
-                let subSum = 0;
-                let taxSum = 0;
-                parsedItems.forEach(it => {
-                  const gross = it.quantity * it.rate;
-                  const net = gross - (gross * (it.discountPercent / 100));
-                  subSum += net;
-                  taxSum += net * (it.taxRate / 100);
-                });
-                parsedCharges.forEach(ch => {
-                  subSum += ch.amount;
-                  taxSum += ch.amount * (ch.gstPercent / 100);
-                });
-                const calcTotal = subSum + taxSum;
-                const diff = Math.round((extractedGrandTotal - calcTotal) * 100) / 100;
-                if (Math.abs(diff) > 0.001 && Math.abs(diff) < 25) {
-                  extractedRoundOff = diff;
+              // Require at least 1 real item (never inject fake ₹1,000 item!)
+              if (parsedItems.length > 0) {
+                let extractedRoundOff = Number(serverData.roundOff) || 0;
+                const extractedGrandTotal = Number(serverData.grandTotal) || 0;
+
+                if (!extractedRoundOff && extractedGrandTotal > 0) {
+                  let subSum = 0;
+                  let taxSum = 0;
+                  parsedItems.forEach((it) => {
+                    const gross = it.quantity * it.rate;
+                    const net = gross - gross * (it.discountPercent / 100);
+                    subSum += net;
+                    taxSum += net * (it.taxRate / 100);
+                  });
+                  parsedCharges.forEach((ch) => {
+                    subSum += ch.amount;
+                    taxSum += ch.amount * (ch.gstPercent / 100);
+                  });
+                  const calcTotal = subSum + taxSum;
+                  const diff = Math.round((extractedGrandTotal - calcTotal) * 100) / 100;
+                  if (Math.abs(diff) > 0.001 && Math.abs(diff) < 25) {
+                    extractedRoundOff = diff;
+                  }
                 }
+
+                const extractedSupplierGstin = String(serverData.gstin || serverData.supplierGstin || textEntities.supplierGstin || '').toUpperCase().trim();
+                const rawBuyerGstin = String(serverData.buyerGstin || serverData.billedToGstin || serverData.customerGstin || textEntities.buyerGstin || '').toUpperCase().trim();
+                const extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || textEntities.buyerName || '').trim();
+
+                parsed = {
+                  supplierName,
+                  supplierGstin: extractedSupplierGstin,
+                  supplierAddress: String(serverData.supplierAddress || '').trim(),
+                  buyerName: extractedBuyerName,
+                  buyerGstin: rawBuyerGstin && rawBuyerGstin !== extractedSupplierGstin ? rawBuyerGstin : '',
+                  supplierInvoiceNo,
+                  invoiceDate: parseFlexibleInvoiceDate(serverData.invoiceDate) || new Date().toISOString().split('T')[0],
+                  dueDate: parseFlexibleInvoiceDate(serverData.dueDate || serverData.invoiceDate) || new Date().toISOString().split('T')[0],
+                  items: parsedItems,
+                  additionalCharges: parsedCharges,
+                  roundOff: extractedRoundOff,
+                  notes: 'Extracted from Invoice via HisabVeda Intelligent OCR Engine'
+                };
               }
-
-              const textEntities = pdfText.trim()
-                ? extractSupplierAndBuyerFromInvoiceText(pdfText)
-                : { supplierName: '', supplierGstin: '', buyerName: '', buyerGstin: '' };
-              const extractedSupplierGstin = String(serverData.gstin || serverData.supplierGstin || textEntities.supplierGstin || '').toUpperCase().trim();
-              const rawBuyerGstin = String(serverData.buyerGstin || serverData.billedToGstin || serverData.customerGstin || textEntities.buyerGstin || '').toUpperCase().trim();
-              const extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || textEntities.buyerName || '').trim();
-
-              parsed = {
-                supplierName,
-                supplierGstin: extractedSupplierGstin,
-                supplierAddress: String(serverData.supplierAddress || '').trim(),
-                buyerName: extractedBuyerName,
-                buyerGstin: rawBuyerGstin && rawBuyerGstin !== extractedSupplierGstin ? rawBuyerGstin : '',
-                supplierInvoiceNo,
-                invoiceDate: parseFlexibleInvoiceDate(serverData.invoiceDate) || new Date().toISOString().split('T')[0],
-                dueDate: parseFlexibleInvoiceDate(serverData.dueDate || serverData.invoiceDate) || new Date().toISOString().split('T')[0],
-                items: parsedItems.length > 0 ? parsedItems : [{
-                  id: 'item_1',
-                  itemName: 'Goods Purchase Item',
-                  hsnSacCode: '8471',
-                  quantity: 1,
-                  unit: 'PCS',
-                  rate: 1000,
-                  discountPercent: 0,
-                  taxRate: 18
-                }],
-                additionalCharges: parsedCharges,
-                roundOff: extractedRoundOff,
-                notes: 'Extracted from Invoice via HisabVeda Intelligent OCR Engine'
-              };
             }
           }
         } catch (srvErr) {
           console.warn(`Server side purchase bill parse try ${tries} warning:`, srvErr);
+        } finally {
+          window.clearTimeout(timeoutId);
         }
       }
 
-      // 2. Local Fallback if server parse was unavailable or returned error
+      // 2. Local Multi-Page PDF Text Fallback only if real items exist in pdfText
       if (!parsed && pdfText.trim().length > 0) {
-        setStatusMsg(isHindi ? 'लोकल टेक्स्ट एक्सट्रैक्शन से पार्स किया जा रहा है...' : 'Parsing bill using local text engine...');
-        parsed = parseInvoiceTextLocally(pdfText, file.name);
+        setStatusMsg(isHindi ? 'लोकल मल्टी-पेज टेक्स्ट एक्सट्रैक्शन से पार्स किया जा रहा है...' : 'Parsing bill using local multi-page text engine...');
+        const localParsed = parseInvoiceTextLocally(pdfText, file.name);
+        if (localParsed.items.length > 0) {
+          parsed = localParsed;
+        }
       }
 
-      if (!parsed) {
-        parsed = parseInvoiceTextLocally(file.name, file.name);
+      // 3. No fake dummy fallback when 0 items found -> Clear Retry Scan banner
+      if (!parsed || parsed.items.length === 0) {
+        setReviewData(null);
+        setExtractionFailed(true);
+        setErrorMsg(
+          isHindi
+            ? 'AI एक्सट्रैक्शन विफल — पुनः स्कैन करें (इनवॉइस से कोई मान्य आइटम नहीं निकाला जा सका)।'
+            : 'AI Extraction Failed — Retry Scan (0 line items extracted from this invoice).'
+        );
+        return;
       }
 
       // Normalize extracted dates & inspect Financial Year immediately
@@ -855,18 +1001,16 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const buyerCheck = verifyPurchaseInvoiceBuyer({
         buyerName: parsed.buyerName,
         buyerGstin: parsed.buyerGstin,
-        activeCompany: data.company
+        activeCompany: data.company,
+        userEmail: activeUserEmail,
+        isDemoMode: isWorkspaceDemoMode
       });
 
       if (buyerCheck.status === 'MISMATCH') {
-        const isSuperAdminEmail =
-          auth.currentUser?.email?.toLowerCase() === 'banwarshailendra@gmail.com' ||
-          isSuperAdminIdentity({ email: auth.currentUser?.email });
-        const isDemoMode = Boolean(data.company?.isDemoMode);
-        if (isSuperAdminEmail || isDemoMode) {
+        if (buyerCheck.allowPreviewBypass) {
           setAdminOverrideRecord({
-            overriddenByRole: isSuperAdminEmail ? 'SUPER_ADMIN' : 'DEMO_MODE',
-            reason: 'Auto-bypassed for Super Admin (banwarshailendra@gmail.com) / Demo evaluation',
+            overriddenByRole: buyerCheck.previewBypassMode || 'SUPER_ADMIN',
+            reason: buyerCheck.previewBypassReason || 'Non-blocking preview import enabled for Super Admin / Demo mode',
             verifiedAtIso: new Date().toISOString()
           });
         } else {
@@ -880,17 +1024,38 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       // Transition to Review Screen
       setPendingMismatchReview(null);
       setMismatchDialogVerification(null);
+      setExtractionFailed(false);
       setReviewData(parsed);
 
     } catch (err: any) {
       console.error('Purchase Bill AI Import Error:', err);
+      setExtractionFailed(true);
       const safeErr = sanitizeUserErrorMessage(
         err,
-        isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया फ़ाइल जांचें।' : 'Unable to parse purchase bill. Please verify the PDF or image file.'
+        isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया पुनः स्कैन करें।' : 'Unable to parse purchase bill. Please retry scan.'
       );
-      setErrorMsg(isHindi ? `इंपोर्ट त्रुटि: ${safeErr}` : `Error parsing purchase bill: ${safeErr}`);
+      setErrorMsg(
+        isHindi
+          ? `AI एक्सट्रैक्शन विफल — पुनः स्कैन करें (${safeErr})`
+          : `AI Extraction Failed — Retry Scan (${safeErr})`
+      );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processPurchaseFile(file);
+  };
+
+  const handleRetryScan = async () => {
+    if (loading) return;
+    if (lastUploadedFileRef.current) {
+      await processPurchaseFile(lastUploadedFileRef.current);
+    } else {
+      fileInputRef.current?.click();
     }
   };
 
@@ -1076,9 +1241,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     const buyerCheckOnSave = verifyPurchaseInvoiceBuyer({
       buyerName: reviewData.buyerName,
       buyerGstin: reviewData.buyerGstin,
-      activeCompany: data.company
+      activeCompany: data.company,
+      userEmail: activeUserEmail,
+      isDemoMode: isWorkspaceDemoMode
     });
-    if (buyerCheckOnSave.status === 'MISMATCH' && !adminOverrideRecord) {
+    if (buyerCheckOnSave.status === 'MISMATCH' && !buyerCheckOnSave.allowPreviewBypass && !adminOverrideRecord) {
       setPendingMismatchReview(reviewData);
       setMismatchDialogVerification(buyerCheckOnSave);
       setValidationError(
@@ -1670,10 +1837,30 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
               </div>
 
-              {errorMsg && (
-                <div className="p-3 hv-pill-rose border rounded-xl text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMsg}</span>
+              {(extractionFailed || errorMsg) && (
+                <div className="p-4 hv-pill-rose border rounded-2xl text-xs space-y-2.5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-start gap-2.5 font-bold">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-extrabold">
+                          {isHindi ? 'AI एक्सट्रैक्शन विफल — पुनः स्कैन करें' : 'AI Extraction Failed — Retry Scan'}
+                        </p>
+                        {errorMsg && (
+                          <p className="text-[11px] font-medium opacity-90 mt-0.5">{errorMsg}</p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleRetryScan}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold text-xs shadow transition cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                      <span>{isHindi ? 'पुनः स्कैन करें (Retry Scan)' : 'Retry Scan'}</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </>
@@ -1682,7 +1869,29 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           {/* STEP 2: REVIEW & CONFIRMATION SCREEN */}
           {reviewData && !mismatchDialogVerification && (
             <div className="space-y-5 animate-fadeIn">
-              
+
+              {/* Top Non-Blocking Preview Info Banner on Buyer Mismatch (Super Admin / Demo Mode Only) */}
+              {liveBuyerVerification?.status === 'MISMATCH' && previewAccountPolicy.allowed && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-200 p-3.5 text-xs flex items-start gap-2.5 shadow-sm"
+                >
+                  <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+                  <div className="space-y-1 flex-1">
+                    <p className="font-extrabold text-sky-950 dark:text-sky-100">
+                      {isHindi
+                        ? `खरीदार असंगति प्रीव्यू सूचना (${previewAccountPolicy.mode === 'SUPER_ADMIN' ? 'Super Admin' : 'Demo Mode'}) — नॉन-ब्लॉकिंग प्रीव्यू इम्पोर्ट सक्रिय`
+                        : `Buyer Mismatch Preview Info (${previewAccountPolicy.mode === 'SUPER_ADMIN' ? 'Super Admin' : 'Demo Mode'}) — Non-Blocking Preview Import Allowed`}
+                    </p>
+                    <p className="text-[11px] leading-relaxed opacity-90">
+                      {isHindi
+                        ? `बिल पर खरीदार "${liveBuyerVerification.buyerName || liveBuyerVerification.buyerGstin || 'अन्य कंपनी'}" सक्रिय कंपनी "${liveBuyerVerification.activeCompanyName}" से अलग है। मूल्यांकन/सुपर एडमिन के लिए प्रीव्यू इम्पोर्ट खुला है (नियमित ग्राहक खातों में यह सख्त रूप से रोका जाता है)।`
+                        : `Invoice buyer "${liveBuyerVerification.buyerName || liveBuyerVerification.buyerGstin || 'Different Company'}" differs from active company "${liveBuyerVerification.activeCompanyName}". Non-blocking preview import is enabled here, while regular customer accounts strictly block buyer mismatches.`}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Top Banner with File Info */}
               <div className="flex items-center justify-between hv-pill-amber border rounded-2xl p-3.5 px-4 text-xs">
                 <div className="flex items-center gap-2.5 font-medium flex-wrap">
@@ -1695,9 +1904,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 <button
                   onClick={() => {
                     void purgeCurrentPurchaseScan();
+                    lastUploadedFileRef.current = null;
                     setReviewData(null);
                     setValidationError(null);
                     setAdminOverrideRecord(null);
+                    setExtractionFailed(false);
                     setFileName('');
                     setErrorMsg(null);
                     if (fileInputRef.current) {
@@ -1715,8 +1926,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               {liveBuyerVerification && (
                 <div
                   className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
-                    liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord
+                    liveBuyerVerification.status === 'MISMATCH' && !liveBuyerVerification.allowPreviewBypass && !adminOverrideRecord
                       ? 'hv-pill-rose'
+                      : liveBuyerVerification.status === 'MISMATCH' && previewAccountPolicy.allowed
+                      ? 'border-sky-500/40 bg-sky-500/5 text-[var(--text-primary)]'
                       : adminOverrideRecord
                       ? 'hv-pill-amber'
                       : liveBuyerVerification.status === 'VERIFIED_MATCH'
@@ -1726,7 +1939,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-extrabold">
-                      {liveBuyerVerification.status === 'MISMATCH' && !adminOverrideRecord ? (
+                      {liveBuyerVerification.status === 'MISMATCH' && !liveBuyerVerification.allowPreviewBypass && !adminOverrideRecord ? (
                         <ShieldAlert className="w-4 h-4 shrink-0" />
                       ) : (
                         <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -1738,7 +1951,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       </span>
                     </div>
                     <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full hv-surface border border-[var(--border-subtle)]">
-                      {adminOverrideRecord
+                      {liveBuyerVerification.status === 'MISMATCH' && previewAccountPolicy.allowed
+                        ? isHindi
+                          ? 'प्रीव्यू असंगति अनुमत (Non-Blocking)'
+                          : 'PREVIEW IMPORT ALLOWED'
+                        : adminOverrideRecord
                         ? isHindi
                           ? 'एडमिन ओवरराइड सक्रिय (Audit Logged)'
                           : 'ADMIN OVERRIDE ACTIVE (Audit Logged)'
@@ -1765,7 +1982,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                         type="text"
                         value={reviewData.buyerName}
                         onChange={(e) => {
-                          setAdminOverrideRecord(null);
+                          if (!previewAccountPolicy.allowed) setAdminOverrideRecord(null);
                           setReviewData({ ...reviewData, buyerName: e.target.value });
                         }}
                         placeholder={isHindi ? 'इनवॉइस खरीदार का नाम' : 'Billed To company name'}
@@ -1781,7 +1998,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                         maxLength={15}
                         value={reviewData.buyerGstin}
                         onChange={(e) => {
-                          setAdminOverrideRecord(null);
+                          if (!previewAccountPolicy.allowed) setAdminOverrideRecord(null);
                           setReviewData({ ...reviewData, buyerGstin: e.target.value.toUpperCase() });
                         }}
                         placeholder="15-digit Buyer GSTIN (if printed)"

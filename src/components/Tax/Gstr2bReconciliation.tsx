@@ -532,42 +532,42 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3.5 rounded-xl">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <div className="text-[11px] text-[var(--text-muted)] font-medium">
               {isHindi ? 'बुक्स परचेज ITC (Books)' : 'Books Purchase ITC'}
             </div>
-            <div className="text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
+            <div className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
               {formatCurrency(summary.booksTotalTax, currency)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">{summary.booksCount} bills</div>
           </div>
 
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3.5 rounded-xl">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <div className="text-[11px] text-[var(--text-muted)] font-medium">
               {isHindi ? 'GSTR-2B पात्र ITC' : 'GSTR-2B Portal ITC'}
             </div>
-            <div className="text-lg font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+            <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
               {formatCurrency(summary.portal2bTax, currency)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">{summary.portal2bCount} bills</div>
           </div>
 
-          <div className="hv-elevated border border-[var(--border-subtle)] p-3.5 rounded-xl">
+          <div className="hv-elevated border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
             <div className="text-[11px] text-[var(--text-muted)] font-medium">
               {isHindi ? 'GSTR-2A ऑटो ड्राफ्टेड' : 'GSTR-2A Portal ITC'}
             </div>
-            <div className="text-lg font-bold text-indigo-500 font-mono tabular-nums mt-0.5">
+            <div className="text-base sm:text-lg font-bold text-indigo-500 font-mono tabular-nums mt-0.5">
               {formatCurrency(summary.portal2aTax, currency)}
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">{summary.portal2aCount} bills</div>
           </div>
 
-          <div className="hv-pill-rose border p-3.5 rounded-xl">
+          <div className="hv-pill-rose border p-3 rounded-xl">
             <div className="text-[11px] font-semibold">
               {isHindi ? 'बुक्स में ज्यादा (पोर्टल पर गायब)' : 'Excess in Books (ITC Risk)'}
             </div>
-            <div className="text-lg font-bold text-rose-500 font-mono tabular-nums mt-0.5">
+            <div className="text-base sm:text-lg font-bold text-rose-500 font-mono tabular-nums mt-0.5">
               {formatCurrency(summary.excessInBooksTax, currency)}
             </div>
             <div className="text-[11px] opacity-85 mt-0.5 tabular-nums">
@@ -575,11 +575,11 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
             </div>
           </div>
 
-          <div className="hv-pill-amber border p-3.5 rounded-xl">
+          <div className="hv-pill-amber border p-3 rounded-xl">
             <div className="text-[11px] font-semibold">
               {isHindi ? 'पोर्टल पर मिला (बुक्स में नहीं)' : 'Unclaimed on Portal'}
             </div>
-            <div className="text-lg font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+            <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums mt-0.5">
               {formatCurrency(summary.missingInBooksTax, currency)}
             </div>
             <div className="text-[11px] opacity-85 mt-0.5 tabular-nums">
@@ -695,10 +695,10 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
       </div>
 
       {/* Comparison Table */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl overflow-hidden">
-        <div className="overflow-auto max-h-[55vh]">
+      <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+        <div className="max-h-[calc(100vh-260px)] overflow-auto">
           <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-            <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-muted)] uppercase text-[11px] font-bold border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] uppercase text-[11px] font-bold border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3.5">{isHindi ? 'स्थिति' : 'Match Status'}</th>
                 <th className="p-3.5">{isHindi ? 'विक्रेता एवं GSTIN' : 'Vendor & GSTIN'}</th>
@@ -712,7 +712,7 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
                 <th className="p-3.5">{isHindi ? 'ऑडिट टिप्पणी' : 'Audit Reason'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
+            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
               {filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={mode !== '2B_VS_BOOKS' ? 8 : 7} className="p-8 text-center text-[var(--text-muted)] text-xs">

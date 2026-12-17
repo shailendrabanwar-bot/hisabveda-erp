@@ -468,7 +468,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Scrollable List with Smooth Native Touch Scrolling & Compact Mirror Buttons */}
           <div 
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 space-y-1 pb-24 touch-pan-y box-border"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-2 space-y-0.5 pb-24 touch-pan-y box-border"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-sidebar-muted)] px-1.5 py-0.5 flex items-center justify-between gap-2 min-w-0">
@@ -483,7 +483,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleTabClick(item.id)}
-                  className={`w-full min-w-0 flex items-center justify-between gap-2 py-2 px-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer overflow-hidden box-border ${
+                  className={`w-full min-w-0 flex items-center justify-between gap-2 py-2 px-2.5 rounded-lg text-xs font-medium leading-normal transition-all cursor-pointer overflow-hidden box-border ${
                     isActive
                       ? 'mirror-btn-active'
                       : 'mirror-btn text-white'
@@ -497,7 +497,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }`}>
                       <Icon className="w-3.5 h-3.5" />
                     </div>
-                    <span className="truncate text-xs font-medium text-white text-left">{item.label}</span>
+                    <span className="truncate text-xs font-medium leading-normal text-white text-left">{item.label}</span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -605,7 +605,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Desktop Navigation List with Premium Mirror Buttons */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <nav className={`space-y-0.5 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'p-1.5' : 'p-2'}`}>
+          <nav className={`py-2 space-y-0.5 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'px-1.5' : 'px-2'}`}>
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -630,7 +630,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }`}>
                       <Icon className={desktopCollapsed ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
                     </div>
-                    {!desktopCollapsed && <span className="truncate text-white">{item.label}</span>}
+                    {!desktopCollapsed && <span className="truncate leading-normal text-white">{item.label}</span>}
                   </div>
 
                   {!desktopCollapsed && item.badge && (

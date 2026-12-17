@@ -20,6 +20,35 @@ export interface PurchaseBuyerVerificationResult {
   nameMismatch: boolean;
   reasons: string[];
   reasonsHindi: string[];
+  allowPreviewBypass?: boolean;
+  previewBypassMode?: 'SUPER_ADMIN' | 'DEMO_MODE' | 'STRICT_CUSTOMER';
+  previewBypassReason?: string;
+  previewBypassReasonHindi?: string;
+}
+
+export const PREVIEW_SUPER_ADMIN_EMAILS = new Set([
+  'banwarshailendra@gmail.com',
+  'shailendrabanwar@gmail.com',
+]);
+
+export function isPreviewAllowedAccount(params: {
+  userEmail?: string | null;
+  isDemoMode?: boolean;
+  activeCompany?: (Partial<CompanyDetails> & { isDemoMode?: boolean }) | null;
+}): { allowed: boolean; mode: 'SUPER_ADMIN' | 'DEMO_MODE' | 'STRICT_CUSTOMER' } {
+  const cleanEmail = String(params.userEmail || '').trim().toLowerCase();
+  if (cleanEmail && PREVIEW_SUPER_ADMIN_EMAILS.has(cleanEmail)) {
+    return { allowed: true, mode: 'SUPER_ADMIN' };
+  }
+  const isDemo = Boolean(
+    params.isDemoMode ||
+      params.activeCompany?.isDemoMode ||
+      normalizeGstinValue(params.activeCompany?.gstin) === '07AAAAA0000A1Z4'
+  );
+  if (isDemo) {
+    return { allowed: true, mode: 'DEMO_MODE' };
+  }
+  return { allowed: false, mode: 'STRICT_CUSTOMER' };
 }
 
 const GSTIN_STRICT_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[0-9A-Z]{3}$/;
@@ -89,7 +118,9 @@ export function doCompanyNamesMatch(buyerName?: string | null, companyName?: str
 export function verifyPurchaseInvoiceBuyer(params: {
   buyerName?: string | null;
   buyerGstin?: string | null;
-  activeCompany?: Partial<CompanyDetails> | null;
+  activeCompany?: (Partial<CompanyDetails> & { isDemoMode?: boolean }) | null;
+  userEmail?: string | null;
+  isDemoMode?: boolean;
 }): PurchaseBuyerVerificationResult {
   const activeCompanyName = String(params.activeCompany?.name || '').trim() || 'Active Company';
   const activeCompanyGstin = normalizeGstinValue(params.activeCompany?.gstin);
@@ -151,6 +182,23 @@ export function verifyPurchaseInvoiceBuyer(params: {
     status = 'VERIFIED_MATCH';
   }
 
+  const previewPolicy = isPreviewAllowedAccount({
+    userEmail: params.userEmail,
+    isDemoMode: params.isDemoMode,
+    activeCompany: params.activeCompany,
+  });
+  const allowPreviewBypass = status === 'MISMATCH' && previewPolicy.allowed;
+  const previewBypassReason = allowPreviewBypass
+    ? previewPolicy.mode === 'SUPER_ADMIN'
+      ? 'Non-blocking preview import enabled for Super Admin evaluation.'
+      : 'Non-blocking preview import enabled in Demo mode.'
+    : undefined;
+  const previewBypassReasonHindi = allowPreviewBypass
+    ? previewPolicy.mode === 'SUPER_ADMIN'
+      ? 'सुपर एडमिन (Super Admin) मूल्यांकन हेतु नॉन-ब्लॉकिंग प्रीव्यू इम्पोर्ट सक्रिय है।'
+      : 'डेमो मोड (Demo Mode) में नॉन-ब्लॉकिंग प्रीव्यू इम्पोर्ट सक्रिय है।'
+    : undefined;
+
   return {
     status,
     activeCompanyName,
@@ -162,6 +210,10 @@ export function verifyPurchaseInvoiceBuyer(params: {
     nameMismatch,
     reasons,
     reasonsHindi,
+    allowPreviewBypass,
+    previewBypassMode: previewPolicy.mode,
+    previewBypassReason,
+    previewBypassReasonHindi,
   };
 }
 

@@ -714,22 +714,185 @@ function buildApp() {
     }
   });
 
-  // 7. AI Purchase Bill PDF / Image Parser
+  // 7. AI Purchase Bill PDF / Image Parser (Multi-Page + Mathematical Verification)
+  const snapGstSlab = (rawPct: unknown, fallbackPct = 18): number => {
+    const slabs = [0, 5, 12, 18, 28];
+    const num = Number(String(rawPct ?? '').replace(/[%\s]/g, '').trim());
+    if (!Number.isFinite(num) || num < 0 || num > 28) return fallbackPct;
+    let best = slabs[0];
+    let minDiff = Math.abs(num - best);
+    for (const s of slabs) {
+      const diff = Math.abs(num - s);
+      if (diff < minDiff || (diff === minDiff && s > best)) {
+        best = s;
+        minDiff = diff;
+      }
+    }
+    return best;
+  };
+
+  const reconcilePurchaseBillPayload = (raw: Record<string, any>) => {
+    const cleanItems: Array<Record<string, any>> = [];
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') continue;
+      const desc = String(item.description || item.itemName || '').trim();
+      if (
+        !desc ||
+        /^(?:total|sub\s*total|grand\s*total|taxable\s*value|cgst|sgst|igst|round\s*off|r\/o)$/i.test(desc)
+      ) {
+        continue;
+      }
+
+      let qty = Number(item.quantity);
+      let rate = Number(item.rate);
+      const disc = Math.min(99.9, Math.max(0, Number(item.discountPercent) || 0));
+      let taxableAmount = Number(item.taxableAmount);
+      let taxAmount = Number(item.taxAmount);
+
+      if (!Number.isFinite(qty) || qty <= 0) qty = 1;
+      if (!Number.isFinite(rate) || rate < 0) rate = 0;
+
+      // Correct obvious Qty/Rate swaps if taxableAmount confirms it
+      if (
+        Number.isFinite(taxableAmount) &&
+        taxableAmount > 0 &&
+        qty > 0 &&
+        rate > 0
+      ) {
+        const expectedNormal = qty * rate * (1 - disc / 100);
+        const factor = qty * (1 - disc / 100);
+        if (Math.abs(expectedNormal - taxableAmount) > Math.max(1.5, taxableAmount * 0.02) && factor > 0) {
+          rate = Math.round((taxableAmount / factor) * 100) / 100;
+        }
+      } else if (rate === 0 && Number.isFinite(taxableAmount) && taxableAmount > 0 && qty > 0) {
+        const factor = qty * (1 - disc / 100);
+        if (factor > 0) {
+          rate = Math.round((taxableAmount / factor) * 100) / 100;
+        }
+      }
+
+      const verifiedTaxable = Math.round(qty * rate * (1 - disc / 100) * 100) / 100;
+
+      let gstPct: number;
+      if (item.gstPercent !== undefined && item.gstPercent !== null && String(item.gstPercent).trim() !== '') {
+        gstPct = snapGstSlab(item.gstPercent, 18);
+      } else if (Number.isFinite(taxAmount) && taxAmount >= 0 && verifiedTaxable > 0) {
+        gstPct = snapGstSlab((taxAmount / verifiedTaxable) * 100, 18);
+      } else {
+        gstPct = 18;
+      }
+
+      const verifiedTax = Math.round(verifiedTaxable * (gstPct / 100) * 100) / 100;
+
+      cleanItems.push({
+        description: desc,
+        hsn: String(item.hsn || item.hsnSacCode || '').trim(),
+        quantity: qty,
+        unit: String(item.unit || 'PCS').trim().toUpperCase(),
+        rate,
+        discountPercent: disc,
+        taxableAmount: verifiedTaxable,
+        gstPercent: gstPct,
+        taxAmount: verifiedTax,
+      });
+    }
+
+    const cleanCharges: Array<Record<string, any>> = [];
+    const rawCharges = Array.isArray(raw.additionalCharges) ? raw.additionalCharges : [];
+    for (const ch of rawCharges) {
+      if (!ch || typeof ch !== 'object') continue;
+      const desc = String(ch.description || '').trim();
+      const amount = Math.round((Number(ch.amount) || 0) * 100) / 100;
+      if (!desc || amount <= 0) continue;
+      const gstPercent = snapGstSlab(ch.gstPercent, 18);
+      cleanCharges.push({ description: desc, amount, gstPercent });
+    }
+
+    const computedTaxable =
+      Math.round(
+        (cleanItems.reduce((sum, it) => sum + Number(it.taxableAmount || 0), 0) +
+          cleanCharges.reduce((sum, ch) => sum + Number(ch.amount || 0), 0)) *
+          100
+      ) / 100;
+
+    const computedTax =
+      Math.round(
+        (cleanItems.reduce((sum, it) => sum + Number(it.taxAmount || 0), 0) +
+          cleanCharges.reduce((sum, ch) => sum + Number(ch.amount || 0) * (Number(ch.gstPercent || 0) / 100), 0)) *
+          100
+      ) / 100;
+
+    let roundOff = Number(raw.roundOff);
+    if (!Number.isFinite(roundOff)) roundOff = 0;
+    const rawGrandTotal = Number(raw.grandTotal);
+    const invoiceGrandTotal = Number.isFinite(rawGrandTotal) && rawGrandTotal > 0 ? Math.round(rawGrandTotal * 100) / 100 : 0;
+
+    if (invoiceGrandTotal > 0 && roundOff === 0) {
+      const diff = Math.round((invoiceGrandTotal - (computedTaxable + computedTax)) * 100) / 100;
+      if (Math.abs(diff) > 0 && Math.abs(diff) <= 10) {
+        roundOff = diff;
+      }
+    }
+
+    const computedGrandTotal = Math.round((computedTaxable + computedTax + roundOff) * 100) / 100;
+    const isBalanced = invoiceGrandTotal > 0 ? Math.abs(invoiceGrandTotal - computedGrandTotal) <= 2 : true;
+
+    return {
+      vendorName: String(raw.vendorName || '').trim(),
+      gstin: String(raw.gstin || '').trim().toUpperCase(),
+      supplierAddress: String(raw.supplierAddress || '').trim(),
+      buyerName: String(raw.buyerName || '').trim(),
+      buyerGstin: String(raw.buyerGstin || '').trim().toUpperCase(),
+      invoiceNumber: String(raw.invoiceNumber || '').trim(),
+      invoiceDate: String(raw.invoiceDate || '').trim(),
+      dueDate: String(raw.dueDate || '').trim(),
+      roundOff: Math.round(roundOff * 100) / 100,
+      grandTotal: invoiceGrandTotal || computedGrandTotal,
+      totalTaxable: computedTaxable,
+      totalTax: computedTax,
+      mathVerified: isBalanced,
+      items: cleanItems,
+      additionalCharges: cleanCharges,
+    };
+  };
+
   app.post('/api/parse-purchase-bill', async (req: Request, res: Response) => {
     try {
-      const { fileBase64, mimeType, text } = req.body || {};
+      const { fileBase64, mimeType, text, pageTexts, pageImages } = req.body || {};
       const cleanBase64 = typeof fileBase64 === 'string' ? fileBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
-      const cleanMime = String(mimeType || 'image/jpeg').trim();
-      const rawText = String(text || '').trim();
-
-      if (!cleanBase64 && !rawText) {
-        return res.status(400).json({ success: false, error: 'Either fileBase64 or text is required.' });
-      }
+      const cleanMime = String(mimeType || 'image/jpeg').trim().toLowerCase();
+      const combinedText =
+        Array.isArray(pageTexts) && pageTexts.length > 0
+          ? pageTexts.map((t: unknown) => String(t || '')).join('\n--- PAGE BREAK ---\n').trim()
+          : String(text || '').trim();
+      const rawImages = Array.isArray(pageImages) ? pageImages.slice(0, 4) : [];
 
       const ai = getGeminiClient();
       const inputBlocks: Array<Record<string, any>> = [];
+      let attachedImageCount = 0;
 
-      if (cleanBase64) {
+      for (const img of rawImages) {
+        const rawStr = String(img || '').trim();
+        if (!rawStr) continue;
+        const match = rawStr.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+        const imgMime = match
+          ? match[1].toLowerCase() === 'image/jpg'
+            ? 'image/jpeg'
+            : match[1].toLowerCase()
+          : 'image/jpeg';
+        const imgData = (match ? match[2] : rawStr.replace(/^data:[^;]+;base64,/, '')).trim();
+        if (!imgData) continue;
+        inputBlocks.push({
+          type: 'image',
+          mime_type: imgMime,
+          data: imgData,
+        });
+        attachedImageCount++;
+      }
+
+      if (attachedImageCount === 0 && cleanBase64) {
         if (cleanMime === 'application/pdf') {
           inputBlocks.push({
             type: 'document',
@@ -737,25 +900,38 @@ function buildApp() {
             data: cleanBase64,
           });
         } else {
+          const allowedImgMime = /^image\/(jpeg|jpg|png|webp)$/.test(cleanMime)
+            ? cleanMime === 'image/jpg'
+              ? 'image/jpeg'
+              : cleanMime
+            : 'image/jpeg';
           inputBlocks.push({
             type: 'image',
-            mime_type: cleanMime.startsWith('image/') ? cleanMime : 'image/jpeg',
+            mime_type: allowedImgMime,
             data: cleanBase64,
           });
         }
       }
 
+      if (inputBlocks.length === 0 && !combinedText) {
+        return res.status(400).json({ success: false, error: 'Either fileBase64, pageImages, or text is required.' });
+      }
+
       const promptText =
-        `Extract structured Indian GST Purchase Invoice data from this document. ` +
-        `Carefully distinguish the Seller/Supplier (top header / Dispatch From) from the Buyer/Recipient (Billed To / Shipped To). ` +
-        `Never pick IRN hashes or Acknowledgement numbers as invoiceNumber. ` +
-        `Return dates in YYYY-MM-DD format where possible. Use standard GST slabs (0, 5, 12, 18, 28) for gstPercent.` +
-        (rawText ? `\n\nExtracted PDF Text Context:\n${rawText.slice(0, 15000)}` : '');
+        `Extract complete structured Indian GST Purchase Invoice data from ALL attached pages and text.\n` +
+        `CRITICAL RULES:\n` +
+        `1. Read EVERY page (${attachedImageCount || 1} page(s)) and extract EVERY SINGLE line item row across all pages. Never summarize, combine, or drop items from later pages.\n` +
+        `2. Distinguish Seller/Supplier (top header / Dispatch From / Billed From) from Buyer/Recipient (Billed To / Shipped To / Consignee). Never invent placeholder text like "Supplier Vendor" or fake items; leave unknown string fields empty "".\n` +
+        `3. Never pick IRN hashes, E-Way Bill numbers, or Acknowledgement numbers as invoiceNumber.\n` +
+        `4. For EACH line item extract exact description, hsn, quantity, unit, per-unit rate (before GST), discountPercent, taxableAmount, gstPercent (combine CGST%+SGST% or use IGST% snapped to 0, 5, 12, 18, 28), and taxAmount.\n` +
+        `5. MATHEMATICAL VERIFICATION REQUIRED: Verify for every line item that (quantity * rate * (1 - discountPercent/100)) = taxableAmount, and across the entire invoice that (sum of all taxableAmount + additionalCharges + sum of all taxAmount + roundOff) = grandTotal. If a scanned table shows total amount in the rate column, recalculate unit rate = taxableAmount / quantity.\n` +
+        `6. Extract extra charges (Freight, Cartage, Hamali, Loading, Packaging, Insurance) into additionalCharges and format dates as YYYY-MM-DD.` +
+        (combinedText ? `\n\nExtracted Multi-Page PDF Text Context:\n${combinedText.slice(0, 45000)}` : '');
 
       inputBlocks.push({ type: 'text', text: promptText });
 
       const interaction = await ai.interactions.create({
-        model: getPrimaryGeminiModel(),
+        model: 'gemini-2.5-flash',
         input: inputBlocks as any,
         store: false,
         response_format: {
@@ -772,6 +948,8 @@ function buildApp() {
               invoiceNumber: { type: 'string' },
               invoiceDate: { type: 'string' },
               dueDate: { type: 'string' },
+              totalTaxable: { type: 'number' },
+              totalTax: { type: 'number' },
               roundOff: { type: 'number' },
               grandTotal: { type: 'number' },
               items: {
@@ -785,7 +963,9 @@ function buildApp() {
                     unit: { type: 'string' },
                     rate: { type: 'number' },
                     discountPercent: { type: 'number' },
+                    taxableAmount: { type: 'number' },
                     gstPercent: { type: 'number' },
+                    taxAmount: { type: 'number' },
                   },
                   required: ['description', 'quantity', 'rate'],
                 },
@@ -808,8 +988,9 @@ function buildApp() {
         },
       });
 
-      const parsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{}'));
-      return res.json({ success: true, data: parsed });
+      const rawParsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{}'));
+      const reconciled = reconcilePurchaseBillPayload(rawParsed || {});
+      return res.json({ success: true, data: reconciled });
     } catch (err: any) {
       const quota = isQuotaError(err);
       return res.status(quota ? 429 : 500).json({
