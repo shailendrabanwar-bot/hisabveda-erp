@@ -605,7 +605,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Desktop Navigation List with Premium Mirror Buttons */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <nav className={`space-y-1 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'p-1.5' : 'p-2'}`}>
+          <nav className={`space-y-0.5 overflow-y-auto overscroll-contain flex-1 scrollbar-thin scrollbar-thumb-slate-700 ${desktopCollapsed ? 'p-1.5' : 'p-2'}`}>
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
