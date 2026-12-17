@@ -10,6 +10,7 @@ import {
   resolveBalanceSheetSide,
 } from './accounting';
 import { getSafeCompanyDisplayName } from './companyProfile';
+import { buildCashFlowExcelWorkbook, calculateCashFlowStatement } from './cashFlow';
 
 export interface AccountingAmounts {
   openingDr: number;
@@ -530,7 +531,7 @@ export function buildPrimaryGroupHierarchy(
  * (zero currency symbols inside number cells so Excel `=SUM(...)` works seamlessly).
  */
 export function exportFinancialStatementExcel(params: {
-  reportType: 'TRADING_PL' | 'BS' | 'TB' | 'SCH34';
+  reportType: 'TRADING_PL' | 'BS' | 'TB' | 'SCH34' | 'CASH_FLOW';
   data: AppData;
   periodLabel: string;
   balancesMap: Map<string, AccountBalance>;
@@ -562,10 +563,18 @@ export function exportFinancialStatementExcel(params: {
     tbOptions = { showOpening: true, showTransactions: true, showClosing: true },
   } = params;
 
-  const partyMap = computePartyTreeSummaries(data);
-  const wb = XLSX.utils.book_new();
   const safeCompanyDisplayName = getSafeCompanyDisplayName(data.company);
   const safeName = (getSafeCompanyDisplayName(data.company, 'Company')).replace(/[^a-zA-Z0-9]/g, '_');
+
+  if (reportType === 'CASH_FLOW') {
+    const cf = calculateCashFlowStatement(data, { closingStockOverride: closingStock });
+    const cfWb = buildCashFlowExcelWorkbook(cf, data.company, periodLabel);
+    XLSX.writeFile(cfWb, `Cash_Flow_Statement_AS3_${safeName}.xlsx`);
+    return;
+  }
+
+  const partyMap = computePartyTreeSummaries(data);
+  const wb = XLSX.utils.book_new();
 
   const flattenTreeToSheetRows = (
     primaryGroups: HierarchyPrimaryGroupNode[],
