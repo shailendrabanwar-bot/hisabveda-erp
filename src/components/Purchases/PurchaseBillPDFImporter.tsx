@@ -187,33 +187,84 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
 
 const LIVE_RENDER_BACKEND_URL = 'https://hisabveda-api.onrender.com';
 
-function resolvePurchaseParseEndpoint(): string {
-  const resolved = resolveApiUrl('/api/parse-purchase-bill');
-  if (/^https?:\/\//i.test(resolved)) {
-    return resolved;
+export function resolvePurchaseParseEndpoint(): string {
+  const configured = resolveApiUrl('/api/parse-purchase-bill');
+  const isElectronOrCapacitor =
+    typeof window !== 'undefined' &&
+    (() => {
+      const proto = String(window.location?.protocol || '').toLowerCase();
+      const host = String(window.location?.hostname || '').toLowerCase();
+      const port = String(window.location?.port || '');
+      const ua = String(navigator?.userAgent || '');
+      const winAny = window as any;
+      const isElectron =
+        proto === 'file:' ||
+        proto === 'app:' ||
+        Boolean(winAny.hisabvedaDesktop || winAny.electronAPI || winAny.process?.versions?.electron) ||
+        /Electron/i.test(ua);
+      const isCapacitor =
+        proto === 'capacitor:' ||
+        Boolean(winAny.Capacitor?.isNativePlatform?.() || winAny.Capacitor) ||
+        (host === 'localhost' && !port && /Android|iPhone|iPad|Mobile/i.test(ua));
+      const isStaticFirebaseHosting =
+        host === 'hisabveda.com' ||
+        host.endsWith('.hisabveda.com') ||
+        host === 'hisabveda.in' ||
+        host.endsWith('.hisabveda.in') ||
+        host.endsWith('.web.app') ||
+        host.endsWith('.firebaseapp.com');
+      return isElectron || isCapacitor || isStaticFirebaseHosting;
+    })();
+
+  if (/^https?:\/\//i.test(configured)) {
+    return configured;
   }
-  if (typeof window !== 'undefined') {
-    const proto = String(window.location?.protocol || '').toLowerCase();
-    const host = String(window.location?.hostname || '').toLowerCase();
-    const port = String(window.location?.port || '');
-    const winAny = window as any;
-    const isElectron =
-      proto === 'file:' ||
-      proto === 'app:' ||
-      Boolean(winAny.hisabvedaDesktop || winAny.electronAPI || winAny.process?.versions?.electron) ||
-      /Electron/i.test(String(navigator?.userAgent || ''));
-    const isCapacitorApk =
-      proto === 'capacitor:' ||
-      Boolean(winAny.Capacitor?.isNativePlatform?.() || winAny.Capacitor) ||
-      (host === 'localhost' && !port && /Android|iPhone|iPad|Mobile/i.test(String(navigator?.userAgent || '')));
-    if (isElectron || isCapacitorApk) {
-      return `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`;
-    }
+  if (isElectronOrCapacitor) {
+    return `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`;
   }
-  return resolved;
+  return configured;
 }
 
 function extractPdfPageTextWithLines(items: any[]): string {
+  const tokens: Array<{ str: string; x: number; y: number }> = [];
+  let hasCoords = true;
+
+  for (const it of items || []) {
+    const str = String(it?.str || '');
+    if (!str.trim()) continue;
+    if (Array.isArray(it?.transform) && it.transform.length >= 6) {
+      tokens.push({
+        str: str.trim(),
+        x: Number(it.transform[4]) || 0,
+        y: Number(it.transform[5]) || 0,
+      });
+    } else {
+      hasCoords = false;
+      break;
+    }
+  }
+
+  if (hasCoords && tokens.length > 0) {
+    // Sort top-to-bottom (higher PDF Y first), then group into horizontal table rows
+    tokens.sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows: Array<{ y: number; items: Array<{ str: string; x: number; y: number }> }> = [];
+    for (const tok of tokens) {
+      const existingRow = rows.find((r) => Math.abs(r.y - tok.y) <= 5.5);
+      if (existingRow) {
+        existingRow.items.push(tok);
+      } else {
+        rows.push({ y: tok.y, items: [tok] });
+      }
+    }
+    return rows
+      .map((row) => {
+        row.items.sort((a, b) => a.x - b.x);
+        return row.items.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+
   const lines: string[] = [];
   let currentLine = '';
   let lastY: number | null = null;
@@ -239,7 +290,7 @@ function extractPdfPageTextWithLines(items: any[]): string {
 }
 
 // Local smart regex fallback parser for multi-page PDF text (Tally / e-Invoice / GST Invoice aware; never creates dummy items)
-function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBillData {
+export function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBillData {
   const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
   const supplierName = entities.supplierName || '';
   const supplierGstin = entities.supplierGstin || '';
@@ -427,12 +478,11 @@ function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBill
     }
   }
 
-  // 6. Parse Multi-Page Tally / GST Line Items:
-  //    (a) e.g. "1 MONEY COUNTER (230) 847989 1 pcs 1,000.00" or "1 MONEY COUNTER (230) 847989 18% 1 pcs 1,000.00 pcs 1,000.00"
-  //    (b) Multi-page tabular rows with HSN + Qty + Rate + Amount across all pages (with or without explicit Unit token)
-  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR)';
+  // 6. Parse Multi-Page Tally / GST Line Items across ALL pages:
+  //    Supports single-line and 2-line wrapped rows, with/without HSN or unit tokens
+  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)';
   const lineItemRegex = new RegExp(
-    `\\b(\\d{1,3})\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,80}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+${UNIT_PATTERN})?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
+    `\\b(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,90}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
     'gi'
   );
 
@@ -440,7 +490,21 @@ function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBill
   const seenItemKeys = new Set<string>();
   const isNoiseItemName = (desc: string) =>
     !desc ||
-    /(?:description\s+of\s+goods|taxable\s+value|total\s+tax|hsn\/sac|rate\s+per|invoice\s+no|e-way\s+bill|amount\s+chargeable|cgst|sgst|igst|grand\s+total|round\s+off|bank\s+details|authorized\s+signatory)/i.test(desc);
+    /^(?:total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst)$/i.test(desc.trim()) ||
+    /(?:description\s+of\s+goods|taxable\s+value|total\s+tax|hsn\/sac|rate\s+per|invoice\s+no|e-way\s+bill|amount\s+chargeable|cgst|sgst|igst|grand\s+total|round\s+off|bank\s+details|authorized\s+signatory|terms\s*&\s*conditions|page\s+\d+\s+of)/i.test(desc);
+
+  const pushUniqueParsedItem = (item: Omit<ReviewItem, 'id'>) => {
+    const cleanName = item.itemName.replace(/\s+/g, ' ').trim();
+    if (isNoiseItemName(cleanName) || item.quantity <= 0 || item.rate < 0) return;
+    const dedupeKey = `${cleanName.toLowerCase()}|${item.hsnSacCode}|${item.quantity}|${item.rate}`;
+    if (seenItemKeys.has(dedupeKey)) return;
+    seenItemKeys.add(dedupeKey);
+    parsedItems.push({
+      ...item,
+      itemName: cleanName,
+      id: `item_${parsedItems.length + 1}`,
+    });
+  };
 
   for (const m of pdfText.matchAll(lineItemRegex)) {
     const rawDesc = (m[2] || '').replace(/\s+/g, ' ').trim();
@@ -452,16 +516,18 @@ function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBill
     const qty = parseFloat(m[5]) || 1;
     const unit = (m[6] || 'PCS').toUpperCase();
     let rate = parseFloat((m[7] || '').replace(/,/g, '')) || 0;
-    const lineAmt = m[8] ? parseFloat(m[8].replace(/,/g, '')) || 0 : 0;
+    const discPct = m[8] ? parseFloat(m[8]) || 0 : 0;
+    const lineAmt = m[9] ? parseFloat(m[9].replace(/,/g, '')) || 0 : 0;
 
     if (rate === 0 && lineAmt > 0 && qty > 0) {
-      rate = Math.round((lineAmt / qty) * 100) / 100;
-    } else if (lineAmt > 0 && qty > 0 && Math.abs(qty * rate - lineAmt) > Math.max(2, lineAmt * 0.03)) {
-      // If captured lineAmt is the taxable value, reconcile unit rate
-      if (Math.abs(rate - lineAmt) < 1 && qty !== 1) {
-        rate = Math.round((lineAmt / qty) * 100) / 100;
+      const factor = qty * (1 - discPct / 100);
+      if (factor > 0) rate = Math.round((lineAmt / factor) * 100) / 100;
+    } else if (lineAmt > 0 && qty > 0) {
+      const factor = qty * (1 - discPct / 100);
+      if (Math.abs(factor * rate - lineAmt) > Math.max(2, lineAmt * 0.03) && Math.abs(rate - lineAmt) < 1 && qty !== 1 && factor > 0) {
+        rate = Math.round((lineAmt / factor) * 100) / 100;
       }
-    } else if (!m[8] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
+    } else if (!m[9] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
       rate = Math.round((rate / qty) * 100) / 100;
     }
 
@@ -475,64 +541,107 @@ function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBill
             ? explicitTaxPct
             : 18;
 
-    const dedupeKey = `${rawDesc.toLowerCase()}|${hsn}|${qty}|${rate}`;
-    if (!seenItemKeys.has(dedupeKey)) {
-      seenItemKeys.add(dedupeKey);
-      parsedItems.push({
-        id: `item_${parsedItems.length + 1}`,
-        itemName: rawDesc,
-        hsnSacCode: hsn,
-        quantity: qty,
-        unit,
-        rate,
-        discountPercent: 0,
-        taxRate
-      });
-    }
+    pushUniqueParsedItem({
+      itemName: rawDesc,
+      hsnSacCode: hsn,
+      quantity: qty,
+      unit,
+      rate,
+      discountPercent: discPct,
+      taxRate
+    });
   }
 
-  // Secondary line-by-line scan across all pages for rows without explicit unit tokens (e.g. "1 Wire Cable 8544 10 150.00 1,500.00")
+  // Secondary multi-page line-by-line scan (handles wrapped 2-line Tally rows, rows without units, and rows without inline HSN)
   if (parsedItems.length === 0) {
-    const textLines = pdfText.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    for (const line of textLines) {
-      const m = line.match(
-        /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{2,80}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i
-      );
-      if (!m) continue;
-      const rawDesc = m[2].trim();
-      if (isNoiseItemName(rawDesc)) continue;
-      const hsn = m[3];
-      const qty = parseFloat(m[4]) || 0;
-      const rate = parseFloat(m[5].replace(/,/g, '')) || 0;
-      const taxableAmt = parseFloat(m[6].replace(/,/g, '')) || 0;
-      const inlinePct = m[7] ? parseFloat(m[7]) : null;
-      if (qty <= 0 || rate <= 0) continue;
-      // Math verification: Qty * Rate ≈ Taxable
-      if (Math.abs(qty * rate - taxableAmt) > Math.max(2, taxableAmt * 0.05)) continue;
+    const rawLines = pdfText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
 
-      const hsnMatch = hsnSummaryMap.get(hsn);
-      const taxRate =
-        inlinePct !== null
-          ? sanitizeGstRate(inlinePct)
-          : hsnMatch
-            ? sanitizeGstRate(hsnMatch.gstRate)
-            : explicitTaxPct !== null
-              ? explicitTaxPct
-              : 18;
+    // Combine wrapped 2-line Tally rows where line i begins with "SlNo Text" and line i+1 carries HSN/Qty/Rate/Amount
+    const normalizedLines: string[] = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const cur = rawLines[i];
+      const next = rawLines[i + 1] || '';
+      const startsWithSlOnlyDesc = /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) && !/[\d,]+\.\d{2}\s*$/.test(cur);
+      const nextStartsWithMetrics = next && (/^\d{4,8}\s+\d/.test(next) || new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+\\.\\d{2}`, 'i').test(next));
+      if (startsWithSlOnlyDesc && nextStartsWithMetrics) {
+        normalizedLines.push(`${cur} ${next}`);
+        i++;
+      } else {
+        normalizedLines.push(cur);
+      }
+    }
 
-      const dedupeKey = `${rawDesc.toLowerCase()}|${hsn}|${qty}|${rate}`;
-      if (!seenItemKeys.has(dedupeKey)) {
-        seenItemKeys.add(dedupeKey);
-        parsedItems.push({
-          id: `item_${parsedItems.length + 1}`,
-          itemName: rawDesc,
-          hsnSacCode: hsn,
-          quantity: qty,
-          unit: 'PCS',
-          rate,
-          discountPercent: 0,
-          taxRate
-        });
+    const noUnitWithHsnRegex =
+      /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{2,90}?)\s+(\d{4,8})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i;
+    const noHsnWithUnitRegex = new RegExp(
+      `^(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,90}?)\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?\\s+([\\d,]+\\.\\d{2})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?$`,
+      'i'
+    );
+
+    for (const line of normalizedLines) {
+      const mHsn = line.match(noUnitWithHsnRegex);
+      if (mHsn) {
+        const rawDesc = mHsn[2].trim();
+        const hsn = mHsn[3];
+        const prePct = mHsn[4] ? parseFloat(mHsn[4]) : null;
+        const qty = parseFloat(mHsn[5]) || 0;
+        const rate = parseFloat(mHsn[6].replace(/,/g, '')) || 0;
+        const discPct = mHsn[7] ? parseFloat(mHsn[7]) || 0 : 0;
+        const taxableAmt = parseFloat(mHsn[8].replace(/,/g, '')) || 0;
+        const postPct = mHsn[9] ? parseFloat(mHsn[9]) : null;
+        const factor = qty * (1 - discPct / 100);
+        if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(factor * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+          const inlinePct = postPct ?? prePct;
+          const hsnMatch = hsnSummaryMap.get(hsn);
+          const taxRate =
+            inlinePct !== null
+              ? sanitizeGstRate(inlinePct)
+              : hsnMatch
+                ? sanitizeGstRate(hsnMatch.gstRate)
+                : explicitTaxPct !== null
+                  ? explicitTaxPct
+                  : 18;
+          pushUniqueParsedItem({
+            itemName: rawDesc,
+            hsnSacCode: hsn,
+            quantity: qty,
+            unit: 'PCS',
+            rate,
+            discountPercent: discPct,
+            taxRate
+          });
+          continue;
+        }
+      }
+
+      const mNoHsn = line.match(noHsnWithUnitRegex);
+      if (mNoHsn) {
+        const rawDesc = mNoHsn[2].trim();
+        const qty = parseFloat(mNoHsn[3]) || 0;
+        const unit = (mNoHsn[4] || 'PCS').toUpperCase();
+        const rate = parseFloat(mNoHsn[5].replace(/,/g, '')) || 0;
+        const taxableAmt = parseFloat(mNoHsn[6].replace(/,/g, '')) || 0;
+        const inlinePct = mNoHsn[7] ? parseFloat(mNoHsn[7]) : null;
+        if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(qty * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+          const taxRate =
+            inlinePct !== null
+              ? sanitizeGstRate(inlinePct)
+              : explicitTaxPct !== null
+                ? explicitTaxPct
+                : 18;
+          pushUniqueParsedItem({
+            itemName: rawDesc,
+            hsnSacCode: hsnSummaryList[0]?.hsn || '',
+            quantity: qty,
+            unit,
+            rate,
+            discountPercent: 0,
+            taxRate
+          });
+        }
       }
     }
   }

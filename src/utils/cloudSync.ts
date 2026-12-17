@@ -49,6 +49,7 @@ import {
   resolveValidityFromPayload,
   toPlanTier,
 } from './license';
+import { isSuperAdminIdentity } from './rbac';
 
 export type CloudSyncStatus = 'connected' | 'syncing' | 'offline' | 'local' | 'error';
 
@@ -1912,6 +1913,14 @@ export interface AdminCloudLicenseItem {
 
 export async function listAllLicensesForAdmin(): Promise<AdminCloudLicenseItem[]> {
   if (isFirestoreQuotaPaused()) return [];
+  const currentUser = auth.currentUser;
+  if (
+    !currentUser ||
+    !isCloudAuthVerifiedUser(currentUser) ||
+    !isSuperAdminIdentity({ email: currentUser.email, phone: currentUser.phoneNumber })
+  ) {
+    return [];
+  }
   const path = 'licenses';
   try {
     const snap = await getDocs(collection(db, path));
@@ -2054,4 +2063,3 @@ export function subscribeToLicenseKillSwitch(
 
   return unsubscribe;
 }
-
