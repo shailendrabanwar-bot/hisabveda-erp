@@ -23,8 +23,10 @@ import {
   SlidersHorizontal,
   Maximize2,
   Minimize2,
+  Activity,
   X
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { Account, AppData, CompanyDetails, PurchaseInvoice, SalesInvoice, UserRole, Voucher } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -48,6 +50,8 @@ import { printFinancialStatementReport } from '../../utils/printReport';
 import { FinancialPrintModal } from './FinancialPrintModal';
 import { FinancialDetailModal, FinancialDetailPayload, FinancialGroupLedgerRow } from './FinancialDetailModal';
 import { LedgerDrilldownModal } from './LedgerDrilldownModal';
+import { CashFlowStatementView } from './CashFlowStatementView';
+import { calculateCashFlowStatement, buildCashFlowExcelWorkbook, buildStandaloneCashFlowHtmlDocument } from '../../utils/cashFlow';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
   buildPrimaryGroupHierarchy,
@@ -215,7 +219,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   }, [periodScope, fyRangeResult, customFrom, customTo, activePeriodLabel, activeFyData.company.financialYearStart]);
 
   const currency = data.company.currency;
-  const [activeReport, setActiveReport] = useState<'TRADING_PL' | 'BS' | 'TB' | 'SCH34' | 'SCH3_VERTICAL'>('TRADING_PL');
+  const [activeReport, setActiveReport] = useState<'TRADING_PL' | 'BS' | 'TB' | 'CASH_FLOW' | 'SCH34' | 'SCH3_VERTICAL'>('TRADING_PL');
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [detailModalPayload, setDetailModalPayload] = useState<FinancialDetailPayload | null>(null);
   const [drillAccountTarget, setDrillAccountTarget] = useState<{ id?: string; name?: string; preferredKind?: 'ACCOUNT' | 'PARTY' } | null>(null);
@@ -238,6 +242,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const activeReportTitle = useMemo(() => {
     if (activeReport === 'BS') return isHindi ? 'बैलेंस शीट (Balance Sheet)' : 'Balance Sheet';
     if (activeReport === 'TB') return isHindi ? 'ट्रायल बैलेंस (Trial Balance)' : 'Standard Trial Balance';
+    if (activeReport === 'CASH_FLOW') return isHindi ? 'कैश फ्लो विवरण (AS-3 Cash Flow Statement)' : 'Cash Flow Statement (AS-3)';
     if (activeReport === 'SCH34') return 'Schedule III / IV Disclosures';
     if (activeReport === 'SCH3_VERTICAL') return 'Schedule-III Vertical Corporate Format (CY vs PY)';
     return isHindi ? 'व्यापारिक व लाभ-हानि खाता (Trading & P&L)' : 'Trading & Profit Loss A/c';
@@ -245,7 +250,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   // Alt+F1 Condensed/Detailed + F11/Alt+F Full-Screen + Alt+1..4 Sub-Tabs + F2 Cycle Period + Escape
   useEffect(() => {
-    const reportTabsOrder: Array<'TRADING_PL' | 'BS' | 'TB' | 'SCH34' | 'SCH3_VERTICAL'> = ['TRADING_PL', 'BS', 'TB', 'SCH34', 'SCH3_VERTICAL'];
+    const reportTabsOrder: Array<'TRADING_PL' | 'BS' | 'TB' | 'CASH_FLOW' | 'SCH34' | 'SCH3_VERTICAL'> = ['TRADING_PL', 'BS', 'TB', 'CASH_FLOW', 'SCH34', 'SCH3_VERTICAL'];
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isEditModalOpen) return;
       if (e.altKey && (e.key === 'F1' || e.code === 'F1')) {
@@ -946,7 +951,17 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
   const bsDifference = totalAssetsCalculated - totalLiabilitiesAndEquity;
 
+  const cashFlowResult = useMemo(
+    () => calculateCashFlowStatement(data, { closingStockOverride: closingStock }),
+    [data, closingStock]
+  );
+
   const handleExportExcel = () => {
+    if (activeReport === 'CASH_FLOW') {
+      const wb = buildCashFlowExcelWorkbook(cashFlowResult, data, statementPeriodLabel);
+      XLSX.writeFile(wb, `CashFlow_${data.company.name.replace(/\s+/g, '_')}_${statementPeriodLabel.replace(/\s+/g, '_')}.xlsx`);
+      return;
+    }
     exportFinancialStatementExcel({
       reportType: activeReport,
       data,
@@ -1376,6 +1391,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveReport('CASH_FLOW')}
+          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            activeReport === 'CASH_FLOW' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
+          }`}
+        >
+          <Activity className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{isHindi ? 'कैश फ्लो विवरण (Cash Flow AS-3)' : 'Cash Flow (AS-3)'}</span>
+          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+4</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveReport('SCH34')}
           className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
             activeReport === 'SCH34' ? 'bg-gradient-to-r from-amber-500 to-indigo-600 text-white hv-keep-white shadow-md' : 'text-amber-500 hover:bg-[var(--hover-surface)]'
@@ -1383,7 +1410,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         >
           <Building2 className="w-3.5 h-3.5" />
           <span>{isHindi ? 'Schedule III/IV (ITR/Companies Act)' : 'Schedule III/IV Disclosures'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+4</span>
+          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+5</span>
         </button>
 
         <button
@@ -2939,6 +2966,30 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         </div>
         );
       })()}
+
+      {/* REPORT: CASH FLOW STATEMENT (AS-3 / Ind AS-7) */}
+      {activeReport === 'CASH_FLOW' && (
+        <CashFlowStatementView
+          cashFlow={cashFlowResult}
+          data={data}
+          periodLabel={statementPeriodLabel}
+          isHindi={isHindi}
+          canExportData={perms.canExportData}
+          onOpenDetailModal={(payload) => setDetailModalPayload(payload)}
+          onInspectCashBankLedger={(acc) => setDrillAccountTarget({ id: acc.id, name: acc.name, preferredKind: 'ACCOUNT' })}
+          onExportExcel={handleExportExcel}
+          onBrowserPrint={() => {
+            const html = buildStandaloneCashFlowHtmlDocument(cashFlowResult, data, statementPeriodLabel);
+            const printWin = window.open('', '_blank');
+            if (printWin) {
+              printWin.document.write(html);
+              printWin.document.close();
+              printWin.focus();
+              printWin.print();
+            }
+          }}
+        />
+      )}
 
       {/* REPORT 4: SCHEDULE III / SCHEDULE IV DISCLOSURES */}
       {activeReport === 'SCH34' && (

@@ -530,10 +530,17 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
       setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
-    } else if (activeTab === 'society' && !isNavTabEnabled('society', appConfig)) {
-      setActiveTab('dashboard');
     }
   }, [activeTab, appConfig]);
+
+  useEffect(() => {
+    const isSociety = data.company?.industryType === 'HOUSING_SOCIETY' || data.company?.industryPreset === 'HOUSING_SOCIETY';
+    if (isSociety && !appConfig.enableHousingSociety) {
+      const nextConfig = { ...appConfig, enableHousingSociety: true };
+      setAppConfig(nextConfig);
+      saveAppConfig(nextConfig);
+    }
+  }, [data.company?.industryType, data.company?.industryPreset, appConfig]);
 
   // Active Financial Year Filter State (defaults to current running Indian FY, e.g. FY 2026-27)
   const currentFYStart = getCurrentFinancialYearStart();
@@ -1302,7 +1309,12 @@ export default function App() {
       showErrorToast(getRbacDenialMessage(`टैब (${tab}) खोलना`, `open module "${tab}"`, effectiveRole, isHindi));
       return;
     }
-    if (!isNavTabEnabled(tab, appConfig)) {
+    if (tab === 'society' && !isNavTabEnabled('society', appConfig)) {
+      const nextConfig = { ...appConfig, enableHousingSociety: true };
+      setAppConfig(nextConfig);
+      saveAppConfig(nextConfig);
+      setToastMessage(isHindi ? 'सोसायटी प्रबंधन (RWA) मॉड्यूल चालू हो गया!' : 'Society Management (RWA) module enabled!');
+    } else if (!isNavTabEnabled(tab, appConfig)) {
       showErrorToast(
         isHindi
           ? `मॉड्यूल "${tab}" अभी Features & Modules सेटिंग्स से Disabled है। इसे चालू करने के लिए Configure Features पर क्लिक करें।`

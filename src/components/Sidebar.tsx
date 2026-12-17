@@ -28,7 +28,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   MessageSquareHeart,
-  Factory
+  Factory,
+  Building2
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -41,6 +42,7 @@ export type NavTab =
   | 'dashboard'
   | 'pos'
   | 'restaurant-pos'
+  | 'society'
   | 'invoices'
   | 'purchases'
   | 'vouchers'
@@ -253,6 +255,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: 'BOM',
       badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
     },
+    {
+      id: 'society',
+      label: isHindi ? 'सोसायटी प्रबंधन (RWA)' : 'Society Management',
+      category: 'core',
+      categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
+      categoryLabelEng: 'Core Accounting',
+      icon: Building2,
+      iconColor: 'text-sky-400',
+      badge: isNavTabEnabled('society', effectiveConfig) ? 'RWA' : (isHindi ? 'RWA • चालू करें' : 'RWA • Enable'),
+      badgeColor: isNavTabEnabled('society', effectiveConfig)
+        ? 'bg-sky-500/25 text-sky-300 border-sky-500/40'
+        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+    },
 
     // 2. MASTERS & LEDGERS
     {
@@ -394,9 +409,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const roleMeta = ROLE_METADATA[normalizedRole];
 
   // Enforce strict role-based navigation, customer-view restrictions, and enabled ERP module switches
-  const menuItems = rawMenuItems.filter(
-    item => canAccessTab(normalizedRole, item.id, isCustomerView) && isNavTabEnabled(item.id, effectiveConfig)
-  );
+  const menuItems = rawMenuItems.filter((item) => {
+    if (item.id === 'society') {
+      // Keep Society Management visible in the left sidebar at all times
+      return canAccessTab(normalizedRole, item.id, isCustomerView);
+    }
+    return canAccessTab(normalizedRole, item.id, isCustomerView) && isNavTabEnabled(item.id, effectiveConfig);
+  });
 
   const handleTabClick = (tabId: NavTab) => {
     onSelectTab(tabId);
