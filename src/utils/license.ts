@@ -1281,8 +1281,8 @@ export const LICENSE_EDITION_METADATA: Record<LicenseEdition, LicenseEditionMeta
     id: 'STARTER',
     label: 'Starter Edition',
     labelHi: 'स्टार्टर एडिशन',
-    summary: '1 User / 1 Company Profile',
-    summaryHi: '1 यूजर / 1 कंपनी प्रोफाइल',
+    summary: '1 Desktop PC + 1 Owner Mobile View (1 Company)',
+    summaryHi: '1 डेस्कटॉप PC + 1 ओनर मोबाइल व्यू (1 कंपनी)',
     mode: 'SINGLE_USER',
     maxSeats: 1,
     maxCompanies: 1,
@@ -1291,20 +1291,20 @@ export const LICENSE_EDITION_METADATA: Record<LicenseEdition, LicenseEditionMeta
     id: 'BUSINESS',
     label: 'Business Pro Edition',
     labelHi: 'बिजनेस प्रो एडिशन',
-    summary: 'Unlimited Companies & Multi-Counter Sync, AI Scanner, Payroll, E-Way Bill',
-    summaryHi: 'असीमित कंपनियाँ & मल्टी-काउंटर सिंक, AI स्कैनर, पेरोल, ई-वे बिल',
+    summary: '1 Desktop PC + 3 Staff/Mobile Views (1+3, up to 5 Companies)',
+    summaryHi: '1 डेस्कटॉप PC + 3 स्टाफ/मोबाइल व्यू (1+3, अधिकतम 5 कंपनियाँ)',
     mode: 'MULTI_USER',
-    maxSeats: 5,
-    maxCompanies: Infinity,
+    maxSeats: 3,
+    maxCompanies: 5,
   },
   ENTERPRISE: {
     id: 'ENTERPRISE',
     label: 'CA & Enterprise Suite',
     labelHi: 'CA एवं एंटरप्राइज सूट',
-    summary: 'All Pro features + Multi-Device Live Sync, Unlimited Client Books, TDS/2B Matching',
-    summaryHi: 'सभी प्रो फीचर्स + मल्टी-डिवाइस लाइव सिंक, असीमित क्लाइंट बुक्स, TDS/2B मिलान',
+    summary: '1 Desktop PC + 5 Staff/Mobile Views (1+5, Unlimited Companies & CAs)',
+    summaryHi: '1 डेस्कटॉप PC + 5 स्टाफ/मोबाइल व्यू (1+5, असीमित कंपनियाँ & CA)',
     mode: 'MULTI_USER',
-    maxSeats: 50,
+    maxSeats: 5,
     maxCompanies: Infinity,
   },
 };
@@ -1859,21 +1859,20 @@ export function resolveLicenseMaxDevices(
   const resolvedEd = signedPayload
     ? resolveEditionFromPayload(signedPayload)
     : license?.licenseEdition;
-  const isEnterprise =
-    resolvedEd === 'ENTERPRISE' ||
-    signedPayload?.plan === 'ENTERPRISE' ||
-    license?.licenseType === 'ENTERPRISE';
 
   if (Number.isFinite(explicit) && explicit >= 1) {
-    if (isEnterprise && explicit === 1) {
-      return 5;
-    }
     return Math.floor(explicit);
   }
-  if (isEnterprise) {
-    return 5;
+  if (resolvedEd === 'ENTERPRISE' || signedPayload?.plan === 'ENTERPRISE' || license?.licenseType === 'ENTERPRISE') {
+    return 6;
   }
-  return 1;
+  if (resolvedEd === 'BUSINESS' || signedPayload?.plan === 'STANDARD_ANNUAL' || license?.licenseType === 'STANDARD_ANNUAL' || license?.licenseType === 'PRO_PERPETUAL') {
+    return 4;
+  }
+  if (resolvedEd === 'STARTER' || license?.licenseType === 'TRIAL') {
+    return 2;
+  }
+  return 2;
 }
 
 export function registerDeviceOnLicense(

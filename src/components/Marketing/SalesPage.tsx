@@ -561,48 +561,45 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       name: isHindi ? 'स्टार्टर एडिशन (Starter Edition)' : 'Starter Edition',
       lifetimePrice: 3499,
       amcPrice: 999,
-      tag: isHindi ? 'सोलो रिटेल व शॉप ऑनर्स हेतु' : 'For Retail Shops & Solo Owners',
+      tag: isHindi ? 'सोलो रिटेल व शॉप ऑनर्स हेतु (1 कंपनी)' : 'For Retail Shops & Solo Owners (1 Company)',
       popular: false,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹999/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹999/yr from Yr 2)',
       features: [
-        isHindi ? '1 डेस्कटॉप PC (आजीवन लाइसेंस)' : '1 Desktop PC',
-        isHindi ? '1 ऑनर मोबाइल व्यू (1 वर्ष नि:शुल्क)' : '1 Owner Mobile View (1 Yr Free)',
-        isHindi ? '5-बार दैनिक क्लाउड सिंक' : '5-Time Daily Sync',
-        isHindi ? 'GST बिलिंग एवं स्टॉक इन्वेंटरी' : 'GST Billing & Inventory',
-        isHindi ? 'पेमेंट, रसीद, GSTR समरी और थर्मल/A4 प्रिंट' : 'Vouchers, GSTR Summary & Thermal/A4 Print',
-        isHindi ? 'ऑफ़लाइन लोकल मोड या क्लाउड बैकअप विकल्प' : 'Offline-Safe Local Mode or Cloud Sync'
+        isHindi ? '1 डेस्कटॉप PC + 1 ओनर मोबाइल व्यू (2 डिवाइस)' : '1 Desktop PC + 1 Owner Mobile View (2 devices)',
+        isHindi ? '1 कंपनी प्रोफाइल (1 Company Profile)' : '1 Company Profile (1 Company)',
+        isHindi ? 'GST बिलिंग, स्टॉक इन्वेंटरी & UPI QR' : 'GST Billing, Stock Inventory & UPI QR',
+        isHindi ? 'GSTR-1 & GSTR-3B समरी + JSON एक्सपोर्ट' : 'GSTR-1 & GSTR-3B Summary + JSON Export',
+        isHindi ? 'व ाउचर्स, लेजर ड्रिलडाउन और थर्मल/A4 प्रिंट' : 'Vouchers, Ledger Drilldown & Thermal/A4 Print'
       ]
     },
     BUSINESS: {
       name: isHindi ? 'बिजनेस प्रो (Business Pro)' : 'Business Pro',
       lifetimePrice: 5999,
       amcPrice: 1499,
-      tag: isHindi ? 'बढ़ते व्यापार व सभी रिटेल ट्रेड हेतु' : 'For Retail Trades, Schools & Wholesalers',
+      tag: isHindi ? 'बढ़ते व्यापार व सभी रिटेल ट्रेड हेतु (1+3 डिवाइस)' : 'For Retail Trades & Wholesalers (1+3, maxDevices: 4)',
       popular: true,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹1,499/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹1,499/yr from Yr 2)',
       features: [
-        isHindi ? '1 डेस्कटॉप PC (आजीवन लाइसेंस)' : '1 Desktop PC',
-        isHindi ? 'ऑनर + 2 स्टाफ मोबाइल व्यू (1 वर्ष नि:शुल्क)' : 'Owner + 2 Staff Mobile Views (1 Yr Free)',
-        isHindi ? 'AI बिल एवं बैंक स्टेटमेंट स्कैनर (BRS)' : 'AI Bill & Bank Statement Scanner',
-        isHindi ? 'सभी 7 इंडस्ट्री प्रसेट (स्कूल व कोचिंग सहित)' : 'All 7 Industry Presets including School & Coaching',
-        isHindi ? 'ऑटोमैटिक WhatsApp बकाया रिमाइंडर' : 'WhatsApp Reminders',
-        isHindi ? 'लाइव GSTIN जाँच, E-Way Bill JSON व पेरोल' : 'Live GSTIN Check, E-Way Bill JSON & Payroll'
+        isHindi ? '1 डेस्कटॉप PC + 3 स्टाफ/मोबाइल व्यू (1+3, 4 डिवाइस)' : '1 Desktop PC + 3 Staff/Mobile Views (1+3, 4 devices)',
+        isHindi ? 'अधिकतम 5 कंपनियाँ (Up to 5 Companies)' : 'Up to 5 Companies Profile',
+        isHindi ? 'AI परचेज बिल PDF स्कैनर & AI बैंक BRS पार्सर' : 'AI Purchase Bill Scanner & AI Bank BRS',
+        isHindi ? 'सभी 7 इंडस्ट्री प्रसेट (मेडिकल, मोबाइल, गारमेंट आदि)' : 'All 7 Industry Presets (Medical, Mobile, Garments)',
+        isHindi ? 'ऑटोमैटिक WhatsApp बकाया रिमाइंडर & पेरोल' : 'Automated WhatsApp Reminders & Payroll'
       ]
     },
     ENTERPRISE: {
       name: isHindi ? 'एंटरप्राइज एवं CA (Enterprise & CA)' : 'Enterprise & CA',
       lifetimePrice: 9999,
       amcPrice: 2499,
-      tag: isHindi ? 'मल्टी-ब्रांच फर्म व चार्टर्ड अकाउंटेंट्स हेतु' : 'For Multi-Branch Firms & CAs',
+      tag: isHindi ? 'मल्टी-ब्रांच फर्म व चार्टर्ड अकाउंटेंट्स हेतु (1+5 डिवाइस)' : 'For Multi-Branch Firms & CAs (1+5, maxDevices: 6)',
       popular: false,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE' : '1st Year Cloud Sync & Mobile View FREE',
+      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹2,499/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹2,499/yr from Yr 2)',
       features: [
-        isHindi ? '3 डेस्कटॉप PC तक (आजीवन लाइसेंस)' : 'Up to 3 Desktop PCs',
-        isHindi ? 'असीमित मोबाइल व्यूअर (1 वर्ष नि:शुल्क)' : 'Unlimited Mobile Viewers (1 Yr Free)',
-        isHindi ? 'मल्टी-ब्रांच रियल-टाइम क्लाउड सिंक' : 'Multi-Branch Sync',
-        isHindi ? 'CA 3-Way ऑडिट पोर्टल & Tally XML एक्सपोर्ट' : 'CA 3-Way Audit Portal & Tally XML Export',
-        isHindi ? 'प्राथमिकता फ़ोन, WhatsApp & AnyDesk सपोर्ट' : 'Priority Support',
-        isHindi ? 'TDS ऑटोमेशन, बजटिंग व GSTR-2B मिलान' : 'TDS Automation, Budgeting & GSTR-2B Matching'
+        isHindi ? '1 डेस्कटॉप PC + 5 स्टाफ/मोबाइल व्यू (1+5, 6 डिवाइस)' : '1 Desktop PC + 5 Staff/Mobile Views (1+5, 6 devices)',
+        isHindi ? 'असीमित कंपनियाँ & मल्टी-यूज़र रोल' : 'Unlimited Companies & Multi-User Roles',
+        isHindi ? 'Tally XML इम्पोर्ट/एक्सपोर्ट & CA ऑडिट सेंटर' : 'Tally XML Import/Export & CA Audit Center',
+        isHindi ? 'TDS ऑटोमेशन, बजटिंग व GSTR-2B मिलान' : 'TDS Automation, Budgeting & GSTR-2B Matching',
+        isHindi ? 'प्राथमिकता फ़ोन, WhatsApp & AnyDesk सपोर्ट' : 'Priority Phone & WhatsApp Support'
       ]
     }
   };

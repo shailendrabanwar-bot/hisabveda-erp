@@ -13,6 +13,8 @@ import {
 import { resolveApiUrl } from '../../utils/apiBase';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { normalizeUserRole } from '../../utils/rbac';
+import { auth } from '../../lib/firebase';
+import { isSuperAdminIdentity } from '../../utils/rbac';
 import {
   extractSupplierAndBuyerFromInvoiceText,
   PurchaseBuyerVerificationResult,
@@ -857,10 +859,22 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       });
 
       if (buyerCheck.status === 'MISMATCH') {
-        setReviewData(null);
-        setPendingMismatchReview(parsed);
-        setMismatchDialogVerification(buyerCheck);
-        return;
+        const isSuperAdminEmail =
+          auth.currentUser?.email?.toLowerCase() === 'banwarshailendra@gmail.com' ||
+          isSuperAdminIdentity({ email: auth.currentUser?.email });
+        const isDemoMode = Boolean(data.company?.isDemoMode);
+        if (isSuperAdminEmail || isDemoMode) {
+          setAdminOverrideRecord({
+            overriddenByRole: isSuperAdminEmail ? 'SUPER_ADMIN' : 'DEMO_MODE',
+            reason: 'Auto-bypassed for Super Admin (banwarshailendra@gmail.com) / Demo evaluation',
+            verifiedAtIso: new Date().toISOString()
+          });
+        } else {
+          setReviewData(null);
+          setPendingMismatchReview(parsed);
+          setMismatchDialogVerification(buyerCheck);
+          return;
+        }
       }
 
       // Transition to Review Screen
