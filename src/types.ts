@@ -1235,10 +1235,12 @@ export type SocietyLateFeeType = 'PERCENT_PA' | 'PERCENT_MONTHLY' | 'FIXED_PER_M
 export type SocietyHeadCalculationType = 'FIXED' | 'PER_SQ_FT' | 'PER_PARKING_SLOT';
 export type SocietyHeadApplyTo = 'ALL' | 'OWNER_ONLY' | 'TENANT_ONLY';
 export type SocietyPaymentMode = 'CASH' | 'UPI' | 'CHEQUE' | 'BANK_TRANSFER';
+export type SocietyBillingFrequency = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
 
 export interface SocietySettings {
   societyName?: string;
   registrationNumber?: string;
+  billingFrequency?: SocietyBillingFrequency;
   gstApplicable: boolean;
   gstThresholdMonthly: number;
   gstRate: number;
@@ -1324,6 +1326,7 @@ export interface SocietyBillLineItem {
   calculationType: SocietyHeadCalculationType;
   quantity: number;
   rate: number;
+  billingMonths?: number;
   amount: number;
   gstApplicable: boolean;
   gstRate: number;
@@ -1338,7 +1341,12 @@ export interface SocietyBillLineItem {
 export interface SocietyMaintenanceBill {
   id: string;
   billNumber: string;
-  billingMonth: string; // YYYY-MM
+  billingMonth: string; // YYYY-MM or canonical period token (YYYY-Q1, YYYY-H1, FYYYYY-YY)
+  billingFrequency?: SocietyBillingFrequency;
+  billingMonths?: number;
+  billingPeriodLabel?: string;
+  billingStartDate?: string; // YYYY-MM-DD
+  billingEndDate?: string; // YYYY-MM-DD
   billDate: string; // YYYY-MM-DD
   dueDate: string; // YYYY-MM-DD
   unitId: string;
@@ -1360,7 +1368,7 @@ export interface SocietyMaintenanceBill {
   sgstAmount: number;
   totalTax: number;
   roundOff: number;
-  grandTotal: number; // Current month charges + GST + roundOff (posted to Debtors/Income)
+  grandTotal: number; // Current period charges + GST + roundOff (posted to Debtors/Income)
   previousArrears: number; // Unpaid prior dues (for bill display & net payable)
   lateFeeApplied: number;
   lateFeePaid: number;
@@ -1381,6 +1389,9 @@ export interface SocietyReceipt {
   billId: string;
   billNumber: string;
   billingMonth: string;
+  billingFrequency?: SocietyBillingFrequency;
+  billingMonths?: number;
+  billingPeriodLabel?: string;
   unitId: string;
   wingName: string;
   unitNumber: string;

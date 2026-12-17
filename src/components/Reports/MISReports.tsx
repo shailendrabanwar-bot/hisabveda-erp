@@ -20,7 +20,10 @@ import {
   AlertTriangle,
   Globe2,
   Maximize2,
-  Minimize2
+  Minimize2,
+  Activity,
+  ArrowDownLeft,
+  ArrowUpRight
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Account, AppData, PurchaseInvoice, SalesInvoice, UserRole } from '../../types';
@@ -30,7 +33,6 @@ import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../ut
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import { AiSmartInsightsBanner } from './AiSmartInsightsBanner';
 import {
-  buildStockMovementSummaryMap,
   calculateAccountBalances,
   calculateAllPartyOutstandings,
   calculateClosingStock,
@@ -44,6 +46,7 @@ import {
 } from '../../utils/accounting';
 import {
   ALL_FINANCIAL_YEARS,
+  filterAppDataByDateRange,
   filterAppDataByFYRange,
   getAvailableFinancialYears,
   getCurrentFinancialYearStart,
@@ -51,7 +54,22 @@ import {
 } from '../../utils/fiscalYear';
 import { LedgerDrilldownModal } from '../Ledger/LedgerDrilldownModal';
 import { FinancialDetailModal, FinancialDetailPayload, FinancialGroupLedgerRow } from '../Ledger/FinancialDetailModal';
+import { CashFlowStatementView } from '../Ledger/CashFlowStatementView';
+import {
+  buildCashFlowExcelWorkbook,
+  buildStandaloneCashFlowHtmlDocument,
+  calculateCashFlowStatement
+} from '../../utils/cashFlow';
 import { printHtmlDocument } from '../../utils/printReport';
+import { StockPeriodFilterBar } from '../Common/StockPeriodFilterBar';
+import { PeriodStockMovementModal } from '../Common/PeriodStockMovementModal';
+import {
+  calculatePeriodStockSummary,
+  getDefaultStockPeriodSelection,
+  PeriodStockItemRow,
+  resolveStockPeriod,
+  StockPeriodSelection
+} from '../../utils/stockPeriodSummary';
 
 interface MISReportsProps {
   data: AppData;
@@ -73,7 +91,8 @@ export type MISReportType =
   | 'GST'
   | 'STOCK'
   | 'PROFIT_LOSS'
-  | 'DEBIT_CREDIT_NOTES';
+  | 'DEBIT_CREDIT_NOTES'
+  | 'CASH_FLOW';
 
 function getDefaultPeriod(financialYearStart?: string): { start: string; end: string } {
   const fyStart = financialYearStart && /^\d{4}-\d{2}-\d{2}$/.test(financialYearStart)
@@ -159,10 +178,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     setEndDate(defaultPeriod.end);
   }, [defaultPeriod.start, defaultPeriod.end]);
 
-  // Alt+1..8 Report Switching & F2 Focus Period
+  // Alt+1..9 Report Switching & F2 Focus Period
   useEffect(() => {
     const misOrder: MISReportType[] = [
-      'SALES', 'PURCHASE', 'DAYBOOK', 'OUTSTANDING', 'GST', 'STOCK', 'PROFIT_LOSS', 'DEBIT_CREDIT_NOTES'
+      'SALES', 'PURCHASE', 'DAYBOOK', 'OUTSTANDING', 'GST', 'STOCK', 'PROFIT_LOSS', 'DEBIT_CREDIT_NOTES', 'CASH_FLOW'
     ];
     const handleSubTab = (ev: Event) => {
       const idx = (ev as CustomEvent<{ index: number }>).detail?.index;
@@ -185,6 +204,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   const [selectedLedgerTarget, setSelectedLedgerTarget] = useState<{ id?: string; name?: string; preferredKind?: 'ACCOUNT' | 'PARTY' } | null>(null);
   const [detailModalPayload, setDetailModalPayload] = useState<FinancialDetailPayload | null>(null);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+  const [stockPeriodSelection, setStockPeriodSelection] = useState<StockPeriodSelection>(() =>
+    getDefaultStockPeriodSelection('YEARLY', activeFyStartClean)
+  );
+  const [stockDrilldownRow, setStockDrilldownRow] = useState<PeriodStockItemRow | null>(null);
+
+  useEffect(() => {
+    setStockPeriodSelection((prev) => getDefaultStockPeriodSelection(prev.granularity, activeFyStartClean));
+  }, [activeFyStartClean]);
 
   // Full-Screen Mode Keyboard Shortcuts: F11 / Alt+F toggle, Esc exits (after drilldown modals)
   useEffect(() => {
@@ -194,7 +221,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         setIsFullScreen((prev) => !prev);
       } else if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
-        if (isFullScreen && !detailModalPayload && !selectedLedgerTarget) {
+        if (isFullScreen && !detailModalPayload && !selectedLedgerTarget && !stockDrilldownRow) {
           e.preventDefault();
           setIsFullScreen(false);
         }
@@ -204,7 +231,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       setIsFullScreen((prev) => !prev);
     };
     const onAppEscape = () => {
-      if (isFullScreen && !detailModalPayload && !selectedLedgerTarget) {
+      if (isFullScreen && !detailModalPayload && !selectedLedgerTarget && !stockDrilldownRow) {
         setIsFullScreen(false);
       }
     };
@@ -216,7 +243,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       window.removeEventListener('hisabveda:toggle-fullscreen', onToggleFullScreen);
       window.removeEventListener('hisabveda:escape', onAppEscape);
     };
-  }, [isFullScreen, detailModalPayload, selectedLedgerTarget]);
+  }, [isFullScreen, detailModalPayload, selectedLedgerTarget, stockDrilldownRow]);
 
   const company = data.company;
   const currency = company.currency;
@@ -224,7 +251,14 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
   const misBalancesMap = useMemo(() => calculateAccountBalances(data), [data]);
   const misPartyOutstandingsMap = useMemo(() => calculateAllPartyOutstandings(data), [data]);
-  const misStockMovementMap = useMemo(() => buildStockMovementSummaryMap(data), [data]);
+  const resolvedStockPeriod = useMemo(
+    () => resolveStockPeriod(stockPeriodSelection, activeFyStartClean),
+    [stockPeriodSelection, activeFyStartClean]
+  );
+  const misPeriodStockReport = useMemo(
+    () => calculatePeriodStockSummary(fullSource, resolvedStockPeriod, 'WAC'),
+    [fullSource, resolvedStockPeriod]
+  );
   const invoiceByBillId = useMemo(
     () => new Map((data.invoices || []).map((i) => [`s_${i.id}`, i])),
     [data.invoices]
@@ -310,7 +344,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
   };
 
   // Helper: Print / Export PDF
-  const handlePrintReport = (title: string, tableHtml: string, summaryHtml: string = '') => {
+  const handlePrintReport = (title: string, tableHtml: string, summaryHtml: string = '', periodOverride?: string) => {
     const compName = getSafeCompanyDisplayName(company, 'Hisabveda ERP Workspace');
     const html = `
       <!DOCTYPE html>
@@ -347,7 +381,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <div class="report-title">${escapePrintHtml(title)}</div>
             </div>
             <div class="text-right">
-              <div class="meta"><b>Period:</b> ${periodLabel}</div>
+              <div class="meta"><b>Period:</b> ${escapePrintHtml(periodOverride || periodLabel)}</div>
               <div class="meta"><b>Generated On:</b> ${new Date().toLocaleString()}</div>
             </div>
           </div>
@@ -591,18 +625,57 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     return [...salesPending, ...purchasePending].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [data.invoices, data.purchaseInvoices, startDate, endDate, cleanSearch]);
 
-  const filteredItems = useMemo(() => {
-    return (data.items || []).filter(item => {
+  const filteredMisPeriodStockRows = useMemo(() => {
+    return misPeriodStockReport.items.filter((row) => {
       if (!cleanSearch) return true;
+      const item = row.item;
       return (
         item.name.toLowerCase().includes(cleanSearch) ||
         (item.code || '').toLowerCase().includes(cleanSearch) ||
-        (item.category || '').toLowerCase().includes(cleanSearch) ||
+        (row.category || '').toLowerCase().includes(cleanSearch) ||
         (item.hsnSacCode || '').toLowerCase().includes(cleanSearch) ||
         (item.location || '').toLowerCase().includes(cleanSearch)
       );
     });
-  }, [data.items, cleanSearch]);
+  }, [misPeriodStockReport.items, cleanSearch]);
+
+  const misPeriodStockTotals = useMemo(() => {
+    return filteredMisPeriodStockRows.reduce(
+      (acc, r) => {
+        acc.openingQty += r.openingQty;
+        acc.openingValue += r.openingValue;
+        acc.inwardQty += r.inwardQty;
+        acc.inwardValue += r.inwardValue;
+        acc.purchaseQty += r.purchaseQty;
+        acc.productionQty += r.productionQty;
+        acc.outwardQty += r.outwardQty;
+        acc.outwardValue += r.outwardValue;
+        acc.salesQty += r.salesQty;
+        acc.consumptionQty += r.consumptionQty;
+        acc.closingQty += r.closingQty;
+        acc.closingValue += r.closingValue;
+        acc.salesValuationAmount += r.salesValuationAmount;
+        if (r.isLowStock || r.isOutOfStock) acc.lowStockCount += 1;
+        return acc;
+      },
+      {
+        openingQty: 0,
+        openingValue: 0,
+        inwardQty: 0,
+        inwardValue: 0,
+        purchaseQty: 0,
+        productionQty: 0,
+        outwardQty: 0,
+        outwardValue: 0,
+        salesQty: 0,
+        consumptionQty: 0,
+        closingQty: 0,
+        closingValue: 0,
+        salesValuationAmount: 0,
+        lowStockCount: 0,
+      }
+    );
+  }, [filteredMisPeriodStockRows]);
 
   // ============================================================================
   // GST SUMMARY BREAKDOWN (Period + Debit/Credit Notes adjusted)
@@ -878,8 +951,18 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     };
   }, [salesInvoices, purchaseInvoices, debitCreditNotes, daybookVouchers, data, misBalancesMap]);
 
+  const misCashFlowData = useMemo(() => {
+    if (startDate === defaultPeriod.start && endDate === defaultPeriod.end) {
+      return data;
+    }
+    return filterAppDataByDateRange(fullSource, startDate || undefined, endDate || undefined);
+  }, [data, fullSource, startDate, endDate, defaultPeriod.start, defaultPeriod.end]);
+
+  const [cashFlowMethod, setCashFlowMethod] = useState<'INDIRECT' | 'DIRECT'>('INDIRECT');
+  const misCashFlow = useMemo(() => calculateCashFlowStatement(misCashFlowData), [misCashFlowData]);
+
   // ============================================================================
-  // EXCEL EXPORTS FOR ALL 8 REPORTS
+  // EXCEL EXPORTS FOR ALL 9 REPORTS
   // ============================================================================
   const handleExportActiveExcel = () => {
     if (activeReport === 'SALES') {
@@ -939,13 +1022,58 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       ]);
       exportToExcel('GST_Returns_Summary_Report', headers, rows, 'GST_Summary');
     } else if (activeReport === 'STOCK') {
-      const headers = ['Item Code', 'Item Name', 'Category', 'HSN/SAC', 'Current Stock', 'Unit', 'Purchase Rate', 'Sales Rate', 'Cost Valuation', 'Sales Valuation'];
-      const rows = filteredItems.map(it => [
-        it.code, it.name, it.category || 'General', it.hsnSacCode || '',
-        Number(it.currentStock || 0), it.unit, Number(it.purchasePrice || 0), Number(it.salesPrice || 0),
-        Number(misStockMovementMap.get(it.id)?.closingValue || 0), Number((it.currentStock || 0) * (it.salesPrice || 0))
+      const headers = [
+        'Item Code',
+        'Item Name',
+        'Category',
+        'HSN/SAC',
+        'Unit',
+        'Opening Qty',
+        'Opening Value',
+        'Inward Qty (Pur/Prod)',
+        'Inward Value',
+        'Outward Qty (Sales/Cons)',
+        'Outward Value',
+        'Closing Qty',
+        'Cost Rate (WAC)',
+        'Closing Value',
+        'Sales Valuation'
+      ];
+      const rows: (string | number)[][] = filteredMisPeriodStockRows.map((r) => [
+        r.item.code || '',
+        r.item.name,
+        r.category,
+        r.item.hsnSacCode || '',
+        r.unit,
+        Number(r.openingQty || 0),
+        Number(r.openingValue || 0),
+        Number(r.inwardQty || 0),
+        Number(r.inwardValue || 0),
+        Number(r.outwardQty || 0),
+        Number(r.outwardValue || 0),
+        Number(r.closingQty || 0),
+        Number(r.effectiveRate || 0),
+        Number(r.closingValue || 0),
+        Number(r.salesValuationAmount || 0)
       ]);
-      exportToExcel('Stock_Inventory_Valuation_Report', headers, rows, 'Stock_Valuation');
+      rows.push([
+        '',
+        `TOTAL (${resolvedStockPeriod.label})`,
+        '',
+        '',
+        '',
+        Number(misPeriodStockTotals.openingQty || 0),
+        Number(misPeriodStockTotals.openingValue || 0),
+        Number(misPeriodStockTotals.inwardQty || 0),
+        Number(misPeriodStockTotals.inwardValue || 0),
+        Number(misPeriodStockTotals.outwardQty || 0),
+        Number(misPeriodStockTotals.outwardValue || 0),
+        Number(misPeriodStockTotals.closingQty || 0),
+        '',
+        Number(misPeriodStockTotals.closingValue || 0),
+        Number(misPeriodStockTotals.salesValuationAmount || 0)
+      ]);
+      exportToExcel(`Stock_Summary_${resolvedStockPeriod.granularity}_Report`, headers, rows, 'Stock_Period_Summary');
     } else if (activeReport === 'PROFIT_LOSS') {
       const headers = ['Particulars', 'Category', 'Amount'];
       const rows: (string | number)[][] = [
@@ -966,11 +1094,15 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         dcn.reason, Number(dcn.subtotal || 0), Number(dcn.totalTax || 0), Number(dcn.grandTotal || 0)
       ]);
       exportToExcel('Debit_Credit_Notes_Report', headers, rows, 'Debit_Credit_Notes');
+    } else if (activeReport === 'CASH_FLOW') {
+      const wb = buildCashFlowExcelWorkbook(misCashFlow, misCashFlowData.company, periodLabel);
+      const safeComp = getSafeCompanyDisplayName(misCashFlowData.company, 'Company').replace(/[^a-zA-Z0-9]/g, '_');
+      XLSX.writeFile(wb, `Cash_Flow_Statement_AS3_${safeComp}_${new Date().toISOString().split('T')[0]}.xlsx`);
     }
   };
 
   // ============================================================================
-  // PRINT PDF DISPATCHER FOR ALL 8 REPORTS
+  // PRINT PDF DISPATCHER FOR ALL 9 REPORTS
   // ============================================================================
   const handlePrintActiveReport = () => {
     if (activeReport === 'SALES') {
@@ -1115,27 +1247,49 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         `<div class="summary-box"><b>Output GST:</b> ${formatCurrency(gstStats.totalOutTax, currency)} | <b>Input ITC:</b> ${formatCurrency(gstStats.totalInTax, currency)} | <b>Net Payable:</b> ${formatCurrency(gstStats.netTaxPayable, currency)}</div>`
       );
     } else if (activeReport === 'STOCK') {
+      const fmtQ = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
       const tableHtml = `
         <table>
           <thead>
-            <tr><th>Code</th><th>Item Name</th><th>Category</th><th class="text-right">Qty</th><th>Unit</th><th class="text-right">Cost Price</th><th class="text-right">Total Valuation</th></tr>
+            <tr>
+              <th>Code</th><th>Item Name</th><th>Unit</th>
+              <th class="text-right">Opening</th><th class="text-right">Inward (+)</th>
+              <th class="text-right">Outward (-)</th><th class="text-right">Closing Qty</th>
+              <th class="text-right">Rate</th><th class="text-right">Closing Value</th>
+            </tr>
           </thead>
           <tbody>
-            ${filteredItems.map(it => `
+            ${filteredMisPeriodStockRows.map(r => `
               <tr>
-                <td class="font-mono">${it.code}</td><td><b>${it.name}</b></td><td>${it.category || 'General'}</td>
-                <td class="text-right font-mono"><b>${it.currentStock}</b></td><td>${it.unit}</td>
-                <td class="text-right font-mono">${formatCurrency(it.purchasePrice, currency)}</td>
-                <td class="text-right font-mono"><b>${formatCurrency(misStockMovementMap.get(it.id)?.closingValue || 0, currency)}</b></td>
+                <td class="font-mono">${escapePrintHtml(r.item.code || '-')}</td>
+                <td><b>${escapePrintHtml(r.item.name)}</b><br><span style="font-size:10px;color:#64748b;">${escapePrintHtml(r.category)}</span></td>
+                <td>${escapePrintHtml(r.unit)}</td>
+                <td class="text-right font-mono">${fmtQ(r.openingQty)}<br><span style="font-size:10px;color:#64748b;">${formatCurrency(r.openingValue, currency)}</span></td>
+                <td class="text-right font-mono" style="color:#047857;">+${fmtQ(r.inwardQty)}<br><span style="font-size:10px;color:#64748b;">${formatCurrency(r.inwardValue, currency)}</span></td>
+                <td class="text-right font-mono" style="color:#0369a1;">-${fmtQ(r.outwardQty)}<br><span style="font-size:10px;color:#64748b;">${formatCurrency(r.outwardValue, currency)}</span></td>
+                <td class="text-right font-mono"><b>${fmtQ(r.closingQty)}</b></td>
+                <td class="text-right font-mono">${formatCurrency(r.effectiveRate, currency)}</td>
+                <td class="text-right font-mono"><b>${formatCurrency(r.closingValue, currency)}</b></td>
               </tr>
             `).join('')}
           </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3">TOTAL (${filteredMisPeriodStockRows.length} Items)</td>
+              <td class="text-right font-mono">${fmtQ(misPeriodStockTotals.openingQty)} (${formatCurrency(misPeriodStockTotals.openingValue, currency)})</td>
+              <td class="text-right font-mono">+${fmtQ(misPeriodStockTotals.inwardQty)} (${formatCurrency(misPeriodStockTotals.inwardValue, currency)})</td>
+              <td class="text-right font-mono">-${fmtQ(misPeriodStockTotals.outwardQty)} (${formatCurrency(misPeriodStockTotals.outwardValue, currency)})</td>
+              <td class="text-right font-mono">${fmtQ(misPeriodStockTotals.closingQty)}</td>
+              <td></td>
+              <td class="text-right font-mono">${formatCurrency(misPeriodStockTotals.closingValue, currency)}</td>
+            </tr>
+          </tfoot>
         </table>`;
-      const totStock = filteredItems.reduce((s, it) => s + (misStockMovementMap.get(it.id)?.closingValue || 0), 0);
       handlePrintReport(
-        isHindi ? 'स्टॉक इन्वेंटरी वैल्यूएशन रिपोर्ट' : 'Stock Inventory Valuation Report',
+        isHindi ? `स्टॉक अवधि सारांश (${resolvedStockPeriod.label})` : `Stock Summary (${resolvedStockPeriod.label})`,
         tableHtml,
-        `<div class="summary-box"><b>Total Stock Valuation:</b> ${formatCurrency(totStock, currency)} (${filteredItems.length} Items)</div>`
+        `<div class="summary-box"><b>Opening:</b> ${formatCurrency(misPeriodStockTotals.openingValue, currency)} | <b>Inward:</b> ${formatCurrency(misPeriodStockTotals.inwardValue, currency)} | <b>Outward:</b> ${formatCurrency(misPeriodStockTotals.outwardValue, currency)} | <b>Closing Stock Value:</b> ${formatCurrency(misPeriodStockTotals.closingValue, currency)}</div>`,
+        `${resolvedStockPeriod.label} (${resolvedStockPeriod.fromDate} → ${resolvedStockPeriod.toDate})`
       );
     } else if (activeReport === 'PROFIT_LOSS') {
       const tableHtml = `
@@ -1178,6 +1332,17 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         tableHtml,
         `<div class="summary-box"><b>Total Notes:</b> ${debitCreditNotes.length} | <b>Total Value:</b> ${formatCurrency(totNotes, currency)}</div>`
       );
+    } else if (activeReport === 'CASH_FLOW') {
+      const html = buildStandaloneCashFlowHtmlDocument(
+        misCashFlow,
+        misCashFlowData,
+        periodLabel,
+        cashFlowMethod,
+        isHindi
+      );
+      printHtmlDocument(html, {
+        title: `Cash Flow Statement (AS-3) - ${getSafeCompanyDisplayName(misCashFlowData.company)}`,
+      });
     }
   };
 
@@ -1189,7 +1354,8 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     { id: 'GST' as MISReportType, label: isHindi ? '5. जीएसटी रिपोर्ट (GSTR-1/3B)' : '5. GST Returns Summary', icon: FileCheck2 },
     { id: 'STOCK' as MISReportType, label: isHindi ? '6. स्टॉक स्थिति (Stock Valuation)' : '6. Stock & Inventory', icon: Package },
     { id: 'PROFIT_LOSS' as MISReportType, label: isHindi ? '7. लाभ-हानि खाता (P&L)' : '7. Profit & Loss Summary', icon: PieChart },
-    { id: 'DEBIT_CREDIT_NOTES' as MISReportType, label: isHindi ? '8. डेबिट व क्रेडिट नोट' : '8. Debit & Credit Notes', icon: ArrowRightLeft }
+    { id: 'DEBIT_CREDIT_NOTES' as MISReportType, label: isHindi ? '8. डेबिट व क्रेडिट नोट' : '8. Debit & Credit Notes', icon: ArrowRightLeft },
+    { id: 'CASH_FLOW' as MISReportType, label: isHindi ? '9. कैश फ्लो स्टेटमेंट (AS-3)' : '9. Cash Flow Statement (AS-3)', icon: Activity }
   ];
 
   const activeMisReportLabel = reportTabs.find((t) => t.id === activeReport)?.label || 'MIS Report';
@@ -1227,10 +1393,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     .filter(x => x.out.balanceType === 'CR')
     .reduce((s, x) => s + x.out.netBalance, 0);
 
-  const stockTotalUnits = filteredItems.reduce((s, it) => s + (it.currentStock || 0), 0);
-  const stockCostValue = filteredItems.reduce((s, it) => s + (misStockMovementMap.get(it.id)?.closingValue || 0), 0);
-  const stockSalesValue = filteredItems.reduce((s, it) => s + ((it.currentStock || 0) * (it.salesPrice || 0)), 0);
-  const lowStockCount = filteredItems.filter(it => (it.currentStock || 0) <= (it.minStockLevel || 0)).length;
+  const stockTotalUnits = misPeriodStockTotals.closingQty;
+  const stockCostValue = misPeriodStockTotals.closingValue;
+  const stockSalesValue = misPeriodStockTotals.salesValuationAmount;
+  const lowStockCount = misPeriodStockTotals.lowStockCount;
 
   const aiInsights = useMemo(() => {
     switch (activeReport) {
@@ -1272,10 +1438,12 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
         };
       case 'STOCK':
         return {
-          title: isHindi ? 'स्टॉक वैल्यूएशन और इन्वेंट्री स्वास्थ्य' : 'Inventory Valuation & Stock Intelligence',
+          title: isHindi
+            ? `स्टॉक अवधि विश्लेषण (${resolvedStockPeriod.label})`
+            : `Period Stock Intelligence (${resolvedStockPeriod.label})`,
           findings: [
-            `${isHindi ? 'कुल स्टॉक मूल्य:' : 'Total inventory closing valuation:'} ${formatCurrency(stockCostValue, currency)}`,
-            `${isHindi ? 'कुल स्टॉक इकाइयां:' : 'Total stock units in hand:'} ${stockTotalUnits}`,
+            `${isHindi ? 'अंतिम स्टॉक मूल्य:' : 'Closing stock value:'} ${formatCurrency(stockCostValue, currency)} (${stockTotalUnits.toLocaleString('en-IN', { maximumFractionDigits: 3 })} units) · ${isHindi ? 'संभावित बिक्री:' : 'Sales Val:'} ${formatCurrency(stockSalesValue, currency)}`,
+            `${isHindi ? 'अवधि प्रवाह:' : 'Period flow:'} ${isHindi ? 'प्रारंभिक' : 'Opening'} ${misPeriodStockTotals.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })} → +${misPeriodStockTotals.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })} In / -${misPeriodStockTotals.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })} Out`,
           ],
           risks: lowStockCount > 0 ? [`${isHindi ? 'कम स्टॉक आइटम चेतावनियाँ:' : 'Low stock reorder alerts active for'} ${lowStockCount} items`] : [],
           kpiBars: [
@@ -1290,7 +1458,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
           kpiBars: [{ label: isHindi ? 'स्वास्थ्य स्कोर' : 'Health Score', value: '100%', percentage: 100 }],
         };
     }
-  }, [activeReport, salesGrandTotal, salesPaidTotal, purGrandTotal, purPaidTotal, totalReceivableDR, totalPayableCR, stockCostValue, stockTotalUnits, lowStockCount, currency, isHindi]);
+  }, [activeReport, salesGrandTotal, salesPaidTotal, purGrandTotal, purPaidTotal, totalReceivableDR, totalPayableCR, stockCostValue, stockTotalUnits, stockSalesValue, lowStockCount, misPeriodStockTotals, resolvedStockPeriod.label, currency, isHindi]);
 
   return (
     <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3 w-full md:overflow-hidden text-[var(--text-primary)]">
@@ -2216,118 +2384,216 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
           </div>
         )}
 
-        {/* 6. STOCK & INVENTORY VALUATION */}
+        {/* 6. STOCK & INVENTORY PERIOD SUMMARY */}
         {activeReport === 'STOCK' && (
           <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            {/* Period Filter Bar (Daily, Monthly, Quarterly, Half-Yearly, Yearly, Custom) */}
+            <StockPeriodFilterBar
+              data={fullSource}
+              selection={stockPeriodSelection}
+              resolvedPeriod={resolvedStockPeriod}
+              onChange={setStockPeriodSelection}
+              isHindi={isHindi}
+              compact
+            />
+
+            <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
               <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
-                <p className="text-[var(--text-muted)]">{isHindi ? 'कुल आइटम (SKUs)' : 'Total Items'}</p>
-                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">{filteredItems.length}</p>
+                <p className="text-[var(--text-muted)]">
+                  {isHindi ? 'प्रारंभिक स्टॉक (Opening)' : 'Opening Stock'}
+                </p>
+                <p className="text-lg font-extrabold font-mono text-[var(--text-primary)] mt-0.5">
+                  {misPeriodStockTotals.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                  {formatCurrency(misPeriodStockTotals.openingValue, currency)}
+                </p>
               </div>
               <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
-                <p className="text-[var(--text-muted)]">{isHindi ? 'कुल स्टॉक यूनिट्स' : 'Total Units in Hand'}</p>
-                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">{stockTotalUnits}</p>
+                <p className="text-[var(--text-muted)] flex items-center gap-1">
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isHindi ? 'आवक (Purchase / Prod)' : 'Inward (Pur / Prod)'}</span>
+                </p>
+                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">
+                  +{misPeriodStockTotals.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                  {formatCurrency(misPeriodStockTotals.inwardValue, currency)}
+                  {misPeriodStockTotals.productionQty > 0
+                    ? ` · Prod +${misPeriodStockTotals.productionQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}`
+                    : ''}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
+                <p className="text-[var(--text-muted)] flex items-center gap-1">
+                  <ArrowUpRight className="w-3.5 h-3.5 text-sky-500" />
+                  <span>{isHindi ? 'जावक (Sales / Consump)' : 'Outward (Sales / Cons)'}</span>
+                </p>
+                <p className="text-lg font-extrabold font-mono text-sky-500 mt-0.5">
+                  -{misPeriodStockTotals.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                  {formatCurrency(misPeriodStockTotals.outwardValue, currency)}
+                  {misPeriodStockTotals.consumptionQty > 0
+                    ? ` · Cons -${misPeriodStockTotals.consumptionQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}`
+                    : ''}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailModalPayload({
                   kind: 'STOCK_VALUATION',
                   stockType: 'CLOSING',
-                  title: isHindi ? 'अंतिम स्टॉक आइटम विवरण (Closing Stock)' : 'Closing Stock Valuation Breakdown',
-                  subtitle: periodLabel,
-                  accInventoryOpening: plStats.openingStock
+                  title: isHindi ? `अंतिम स्टॉक (${resolvedStockPeriod.label})` : `Closing Stock Breakdown — ${resolvedStockPeriod.label}`,
+                  subtitle: `${resolvedStockPeriod.fromDate} → ${resolvedStockPeriod.toDate}`,
+                  accInventoryOpening: misPeriodStockTotals.openingValue
                 })}
-                className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)] hover:border-emerald-500/50 text-left transition cursor-pointer"
-                title={isHindi ? 'सभी आइटम का विस्तृत मूल्यांकन देखें' : 'Click to view item-wise stock valuation'}
+                className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)] hover:border-indigo-500/50 text-left transition cursor-pointer"
+                title={isHindi ? 'विस्तृत स्टॉक मूल्यांकन देखें' : 'Inspect Closing Stock valuation breakdown'}
               >
-                <p className="text-[var(--text-muted)] underline decoration-[var(--border-subtle)]">{isHindi ? 'क्रय स्टॉक वैल्यू (Cost)' : 'Stock Cost Value'}</p>
-                <p className="text-lg font-extrabold font-mono text-emerald-500 mt-0.5">{formatCurrency(stockCostValue, currency)}</p>
-              </button>
-              <div className="p-3 rounded-xl hv-elevated border border-[var(--border-subtle)]">
-                <p className="text-[var(--text-muted)]">{isHindi ? 'अनुमानित बिक्री मूल्य' : 'Potential Sales Value'}</p>
-                <p className="text-lg font-extrabold font-mono text-amber-500 mt-0.5 flex items-center gap-2 flex-wrap">
-                  <span>{formatCurrency(stockSalesValue, currency)}</span>
+                <p className="text-[var(--text-muted)] underline decoration-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <span>{isHindi ? 'अंतिम स्टॉक (Closing)' : 'Closing Stock'}</span>
                   {lowStockCount > 0 && (
-                    <span className="text-[10px] font-sans hv-pill-rose border px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="text-[10px] font-sans hv-pill-rose border px-1.5 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap shrink-0">
                       <AlertTriangle className="w-3 h-3" /> {lowStockCount} Low
                     </span>
                   )}
                 </p>
-              </div>
+                <p className="text-lg font-extrabold font-mono text-indigo-500 mt-0.5">
+                  {stockTotalUnits.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                  <span className="text-xs font-semibold text-emerald-500 ml-2">
+                    {formatCurrency(stockCostValue, currency)}
+                  </span>
+                </p>
+                <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                  {isHindi ? 'बिक्री मूल्य:' : 'Sales Val:'} {formatCurrency(stockSalesValue, currency)} · {filteredMisPeriodStockRows.length} SKUs
+                </p>
+              </button>
             </div>
 
-            <h3 className="shrink-0 text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Package className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? 'इन्वेंट्री एवं स्टॉक मूल्यांकन (Stock Inventory Valuation)' : 'Stock Valuation & Physical Inventory'}</span>
-            </h3>
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Package className="w-4 h-4 text-indigo-500" />
+                <span>
+                  {isHindi
+                    ? `अवधि-वार स्टॉक सारांश (${resolvedStockPeriod.label})`
+                    : `Period Stock Summary — ${resolvedStockPeriod.label}`}
+                </span>
+              </h3>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {isHindi
+                  ? 'अवधि-वार स्टॉक मूवमेंट देखने के लिए किसी भी आइटम पर क्लिक करें'
+                  : 'Click any item row to drill down into period-wise stock movement'}
+              </span>
+            </div>
 
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left text-xs min-w-[920px] tabular-nums">
+              <table className="w-full text-left text-xs min-w-[980px] tabular-nums">
                 <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-semibold border-b border-[var(--border-primary)] whitespace-nowrap">
                   <tr>
-                    <th className="p-3">{isHindi ? 'आइटम कोड' : 'Code'}</th>
+                    <th className="p-3">{isHindi ? 'कोड' : 'Code'}</th>
                     <th className="p-3">{isHindi ? 'आइटम नाम व श्रेणी' : 'Item Name & Category'}</th>
-                    <th className="p-3">HSN/SAC</th>
-                    <th className="p-3 text-right">{isHindi ? 'मौजूदा स्टॉक' : 'Stock Qty'}</th>
-                    <th className="p-3 text-right">{isHindi ? 'क्रय मूल्य' : 'Purchase Rate'}</th>
-                    <th className="p-3 text-right">{isHindi ? 'बिक्री मूल्य' : 'Sales Rate'}</th>
-                    <th className="p-3 text-right">{isHindi ? 'स्टॉक वैल्यू' : 'Cost Value'}</th>
+                    <th className="p-3">{isHindi ? 'यूनिट' : 'Unit'}</th>
+                    <th className="p-3 text-right">{isHindi ? 'प्रारंभिक (Opening)' : 'Opening'}</th>
+                    <th className="p-3 text-right text-emerald-500">{isHindi ? 'आवक (Inward +)' : 'Inward (+)'}</th>
+                    <th className="p-3 text-right text-sky-500">{isHindi ? 'जावक (Outward -)' : 'Outward (-)'}</th>
+                    <th className="p-3 text-right">{isHindi ? 'अंतिम (Closing)' : 'Closing'}</th>
+                    <th className="p-3 text-right">{isHindi ? 'औसत दर' : 'Rate (WAC)'}</th>
+                    <th className="p-3 text-right">{isHindi ? 'अंतिम मूल्य' : 'Closing Value'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)] font-mono">
-                  {filteredItems.length === 0 ? (
+                  {filteredMisPeriodStockRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-6 text-center text-[var(--text-muted)] font-sans">
-                        {isHindi ? 'कोई स्टॉक आइटम उपलब्ध नहीं है।' : 'No inventory items found.'}
+                      <td colSpan={9} className="p-6 text-center text-[var(--text-muted)] font-sans">
+                        {isHindi ? 'इस अवधि के लिए कोई स्टॉक आइटम उपलब्ध नहीं है।' : 'No inventory items match your filter for this period.'}
                       </td>
                     </tr>
                   ) : (
-                    filteredItems.map((item) => {
-                      const isLow = (item.currentStock || 0) <= (item.minStockLevel || 0);
-                      const itemVal = misStockMovementMap.get(item.id)?.closingValue || 0;
+                    filteredMisPeriodStockRows.map((row) => {
+                      const item = row.item;
+                      const isLow = row.isLowStock || row.isOutOfStock;
+                      const fmtQ = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
                       return (
                         <tr
                           key={item.id}
-                          onClick={() => setDetailModalPayload({
-                            kind: 'STOCK_VALUATION',
-                            stockType: 'CLOSING',
-                            title: isHindi ? `स्टॉक मूल्यांकन — ${item.name}` : `Stock Valuation — ${item.name}`,
-                            subtitle: periodLabel,
-                            accInventoryOpening: plStats.openingStock
-                          })}
+                          onClick={() => setStockDrilldownRow(row)}
                           className="hover:bg-[var(--hover-surface)] cursor-pointer transition-colors"
-                          title={isHindi ? 'विस्तृत स्टॉक वैल्यूएशन देखें' : 'Click to inspect stock valuation breakdown'}
+                          title={isHindi ? 'अवधि-वार स्टॉक मूवमेंट देखें' : 'Click to inspect period stock movement ledger'}
                         >
-                          <td className="p-3 text-[var(--text-muted)] font-bold">{item.code}</td>
+                          <td className="p-3 text-[var(--text-muted)] font-bold">{item.code || '-'}</td>
                           <td className="p-3 font-sans">
                             <div className="font-bold text-[var(--text-primary)] underline decoration-[var(--border-subtle)]">{item.name}</div>
-                            <div className="text-[10px] text-[var(--text-muted)]">{item.category || 'General'}{item.location ? ` • ${item.location}` : ''}</div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {row.category}
+                              {item.hsnSacCode ? ` • HSN ${item.hsnSacCode}` : ''}
+                              {item.location ? ` • ${item.location}` : ''}
+                            </div>
                           </td>
-                          <td className="p-3 text-[var(--text-muted)]">{item.hsnSacCode || '-'}</td>
+                          <td className="p-3 text-[var(--text-muted)] font-sans">{row.unit}</td>
+                          <td className="p-3 text-right">
+                            <div className="font-semibold text-[var(--text-primary)]">{fmtQ(row.openingQty)}</div>
+                            <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(row.openingValue, currency)}</div>
+                          </td>
+                          <td className="p-3 text-right">
+                            <div className="font-bold text-emerald-500">
+                              {row.inwardQty > 0 ? `+${fmtQ(row.inwardQty)}` : '0'}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {row.inwardValue > 0 ? formatCurrency(row.inwardValue, currency) : '—'}
+                              {row.productionQty > 0 ? ` (Prod +${fmtQ(row.productionQty)})` : ''}
+                            </div>
+                          </td>
+                          <td className="p-3 text-right">
+                            <div className="font-bold text-sky-500">
+                              {row.outwardQty > 0 ? `-${fmtQ(row.outwardQty)}` : '0'}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {row.outwardValue > 0 ? formatCurrency(row.outwardValue, currency) : '—'}
+                              {row.consumptionQty > 0 ? ` (Cons -${fmtQ(row.consumptionQty)})` : ''}
+                            </div>
+                          </td>
                           <td className="p-3 text-right font-bold">
                             <span className={isLow ? 'text-rose-500' : 'text-indigo-500'}>
-                              {item.currentStock} {item.unit}
+                              {fmtQ(row.closingQty)}
                             </span>
                             {isLow && (
                               <span className="ml-1.5 text-[9px] font-sans hv-pill-rose border px-1.5 py-0.5 rounded">LOW</span>
                             )}
                           </td>
-                          <td className="p-3 text-right">{formatCurrency(item.purchasePrice, currency)}</td>
-                          <td className="p-3 text-right">{formatCurrency(item.salesPrice, currency)}</td>
+                          <td className="p-3 text-right text-[var(--text-secondary)]">
+                            {formatCurrency(row.effectiveRate, currency)}
+                          </td>
                           <td className="p-3 text-right font-bold text-emerald-500">
-                            {formatCurrency(itemVal, currency)}
+                            {formatCurrency(row.closingValue, currency)}
                           </td>
                         </tr>
                       );
                     })
                   )}
                 </tbody>
-                {filteredItems.length > 0 && (
+                {filteredMisPeriodStockRows.length > 0 && (
                   <tfoot className="sticky bottom-0 z-10 hv-elevated font-mono font-bold border-t border-[var(--border-primary)] text-[var(--text-primary)]">
                     <tr>
-                      <td colSpan={3} className="p-3 font-sans">{isHindi ? 'कुल स्टॉक मूल्य (Total Valuation)' : 'Total Stock Valuation'}</td>
-                      <td className="p-3 text-right text-indigo-500">{stockTotalUnits}</td>
-                      <td colSpan={2} />
+                      <td colSpan={3} className="p-3 font-sans">
+                        {isHindi ? `कुल सारांश (${resolvedStockPeriod.label})` : `Total (${resolvedStockPeriod.label})`}
+                      </td>
+                      <td className="p-3 text-right">
+                        <div>{misPeriodStockTotals.openingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(misPeriodStockTotals.openingValue, currency)}</div>
+                      </td>
+                      <td className="p-3 text-right text-emerald-500">
+                        <div>+{misPeriodStockTotals.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(misPeriodStockTotals.inwardValue, currency)}</div>
+                      </td>
+                      <td className="p-3 text-right text-sky-500">
+                        <div>-{misPeriodStockTotals.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(misPeriodStockTotals.outwardValue, currency)}</div>
+                      </td>
+                      <td className="p-3 text-right text-indigo-500">
+                        {stockTotalUnits.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                      </td>
+                      <td />
                       <td className="p-3 text-right text-emerald-500">{formatCurrency(stockCostValue, currency)}</td>
                     </tr>
                   </tfoot>
@@ -2611,6 +2877,25 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
             </div>
           </div>
         )}
+
+        {/* 9. CASH FLOW STATEMENT (AS-3 / IND AS-7) */}
+        {activeReport === 'CASH_FLOW' && (
+          <CashFlowStatementView
+            cashFlow={misCashFlow}
+            data={misCashFlowData}
+            periodLabel={periodLabel}
+            isHindi={isHindi}
+            canExportData={perms.canExportData}
+            method={cashFlowMethod}
+            onMethodChange={setCashFlowMethod}
+            onOpenDetailModal={setDetailModalPayload}
+            onInspectCashBankLedger={(acc) =>
+              setSelectedLedgerTarget({ id: acc.id, name: acc.name, preferredKind: 'ACCOUNT' })
+            }
+            onExportExcel={handleExportActiveExcel}
+            onBrowserPrint={handlePrintActiveReport}
+          />
+        )}
             </>
           );
 
@@ -2735,7 +3020,7 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       {/* Financial Group / Stock / Transaction Drilldown Modal */}
       {detailModalPayload && (
         <FinancialDetailModal
-          data={data}
+          data={activeReport === 'CASH_FLOW' ? misCashFlowData : data}
           isHindi={isHindi}
           payload={detailModalPayload}
           onClose={() => setDetailModalPayload(null)}
@@ -2749,12 +3034,24 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       {/* Ledger Drilldown Modal */}
       {selectedLedgerTarget && (
         <LedgerDrilldownModal
-          data={data}
+          data={activeReport === 'CASH_FLOW' ? misCashFlowData : data}
           isHindi={isHindi}
           partyOrAccountId={selectedLedgerTarget.id}
           targetName={selectedLedgerTarget.name}
           preferredKind={selectedLedgerTarget.preferredKind}
           onClose={() => setSelectedLedgerTarget(null)}
+        />
+      )}
+
+      {/* Period Stock Movement Drilldown Modal */}
+      {stockDrilldownRow && (
+        <PeriodStockMovementModal
+          row={stockDrilldownRow}
+          period={resolvedStockPeriod}
+          currency={currency}
+          companyName={getSafeCompanyDisplayName(fullSource.company)}
+          isHindi={isHindi}
+          onClose={() => setStockDrilldownRow(null)}
         />
       )}
     </div>

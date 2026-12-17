@@ -6,6 +6,7 @@ import {
   InvoiceItem,
   PartyMaster,
   SalesInvoice,
+  SocietyBillingFrequency,
   SocietyBillLineItem,
   SocietyDefaulterAgeingRow,
   SocietyIncomeExpenditureReport,
@@ -35,6 +36,7 @@ export const SOCIETY_ACCOUNT_IDS = {
 export const DEFAULT_SOCIETY_SETTINGS: SocietySettings = {
   societyName: '',
   registrationNumber: '',
+  billingFrequency: 'MONTHLY',
   gstApplicable: false, // Default No for unregistered / small societies
   gstThresholdMonthly: 7500, // Indian GST RWA threshold: > ₹7,500 per member per month
   gstRate: 18,
@@ -48,13 +50,40 @@ export const DEFAULT_SOCIETY_SETTINGS: SocietySettings = {
   defaultBankAccountId: 'acc_bank',
   upiId: '',
   termsAndNotes:
-    'Please pay monthly maintenance on or before the due date to avoid late payment interest. Quote Flat/Unit No. on NEFT/IMPS/UPI remarks.',
+    'Please pay society maintenance on or before the due date to avoid late payment interest. Quote Flat/Unit No. on NEFT/IMPS/UPI remarks.',
 };
+
+export function normalizeSocietyBillingFrequency(raw?: string | null): SocietyBillingFrequency {
+  const clean = String(raw || '').trim().toUpperCase();
+  if (clean === 'QUARTERLY') return 'QUARTERLY';
+  if (clean === 'HALF_YEARLY' || clean === 'HALF-YEARLY' || clean === 'HALFYEARLY') return 'HALF_YEARLY';
+  if (clean === 'YEARLY' || clean === 'ANNUAL' || clean === 'ANNUALLY') return 'YEARLY';
+  return 'MONTHLY';
+}
+
+export function getBillingFrequencyMonths(frequency?: SocietyBillingFrequency | null): 1 | 3 | 6 | 12 {
+  const norm = normalizeSocietyBillingFrequency(frequency);
+  if (norm === 'QUARTERLY') return 3;
+  if (norm === 'HALF_YEARLY') return 6;
+  if (norm === 'YEARLY') return 12;
+  return 1;
+}
+
+export function getBillingFrequencyLabel(frequency?: SocietyBillingFrequency | null, isHindi = false): string {
+  const norm = normalizeSocietyBillingFrequency(frequency);
+  if (norm === 'QUARTERLY') return isHindi ? 'त्रैमासिक (Quarterly · 3x)' : 'Quarterly (3x)';
+  if (norm === 'HALF_YEARLY') return isHindi ? 'अर्धवार्षिक (Half-Yearly · 6x)' : 'Half-Yearly (6x)';
+  if (norm === 'YEARLY') return isHindi ? 'वार्षिक (Yearly · 12x)' : 'Yearly (12x)';
+  return isHindi ? 'मासिक (Monthly · 1x)' : 'Monthly (1x)';
+}
 
 export function normalizeSocietySettings(settings?: Partial<SocietySettings> | null): SocietySettings {
   return {
     ...DEFAULT_SOCIETY_SETTINGS,
     ...(settings || {}),
+    billingFrequency: normalizeSocietyBillingFrequency(
+      settings?.billingFrequency ?? DEFAULT_SOCIETY_SETTINGS.billingFrequency
+    ),
     gstApplicable: Boolean(settings?.gstApplicable ?? DEFAULT_SOCIETY_SETTINGS.gstApplicable),
     gstThresholdMonthly:
       Number.isFinite(Number(settings?.gstThresholdMonthly)) && Number(settings?.gstThresholdMonthly) >= 0
@@ -369,6 +398,9 @@ export function syncUnitsWithParties(
 }
 
 export interface ComputedSocietyBillBreakdown {
+  billingFrequency: SocietyBillingFrequency;
+  billingMonths: 1 | 3 | 6 | 12;
+  effectiveGstThreshold: number;
   lines: SocietyBillLineItem[];
   currentChargesTotal: number;
   gstApplied: boolean;
@@ -382,17 +414,21 @@ export interface ComputedSocietyBillBreakdown {
 }
 
 /**
- * Evaluates all active maintenance heads for a unit and applies Society GST Rules:
- * 1) If settings.gstApplicable === false -> 0% GST regardless of bill amount.
- * 2) If settings.gstApplicable === true -> GST applies ONLY when gross monthly charges > settings.gstThresholdMonthly (₹7,500),
+ * Evaluates all active maintenance heads for a unit and applies Society Billing Cycle & GST Rules:
+ * 1) Multiplies monthly heads by period multiplier (1x Monthly, 3x Quarterly, 6x Half-Yearly, 12x Yearly).
+ * 2) If settings.gstApplicable === false -> 0% GST regardless of bill amount.
+ * 3) If settings.gstApplicable === true -> GST applies ONLY when gross period charges > (gstThresholdMonthly × months),
  *    and ONLY on heads with head.gstApplicable === true.
  */
 export function computeUnitMaintenanceCharges(
   unit: SocietyUnit,
   heads: SocietyMaintenanceHead[],
-  rawSettings?: Partial<SocietySettings> | null
+  rawSettings?: Partial<SocietySettings> | null,
+  overrideFrequency?: SocietyBillingFrequency | null
 ): ComputedSocietyBillBreakdown {
   const settings = normalizeSocietySettings(rawSettings);
+  const billingFrequency = normalizeSocietyBillingFrequency(overrideFrequency || settings.billingFrequency);
+  const billingMonths = getBillingFrequencyMonths(billingFrequency);
   const activeHeads = [...(heads || [])]
     .filter((h) => h && h.isActive)
     .sort((a, b) => (a.sortOrder || 99) - (b.sortOrder || 99));
@@ -416,24 +452,37 @@ export function computeUnitMaintenanceCharges(
     }
 
     const rate = Math.max(0, Number(head.rate) || 0);
-    const amount = round2(qty * rate);
+    const amount = round2(qty * rate * billingMonths);
     if (amount <= 0) continue;
 
     baseLines.push({ head, quantity: qty, rate, amount });
   }
 
   const currentChargesTotal = round2(baseLines.reduce((sum, l) => sum + l.amount, 0));
-  const threshold = settings.gstThresholdMonthly ?? 7500;
+  const monthlyThreshold = settings.gstThresholdMonthly ?? 7500;
+  const effectiveGstThreshold = round2(monthlyThreshold * billingMonths);
   const gstRate = settings.gstRate ?? 18;
 
-  const exceedsThreshold = currentChargesTotal > threshold;
+  const exceedsThreshold = currentChargesTotal > effectiveGstThreshold;
   const gstApplied = Boolean(settings.gstApplicable && exceedsThreshold && gstRate > 0);
+  const cycleTag =
+    billingFrequency === 'QUARTERLY'
+      ? 'Quarterly (3M)'
+      : billingFrequency === 'HALF_YEARLY'
+        ? 'Half-Yearly (6M)'
+        : billingFrequency === 'YEARLY'
+          ? 'Yearly (12M)'
+          : 'Monthly';
+  const thresholdNote =
+    billingMonths > 1
+      ? `₹${effectiveGstThreshold.toLocaleString('en-IN')} [₹${monthlyThreshold.toLocaleString('en-IN')} × ${billingMonths}]`
+      : `₹${effectiveGstThreshold.toLocaleString('en-IN')}`;
 
   let gstReason = 'Non-GST Society (GST Applicable: No)';
   if (settings.gstApplicable) {
     gstReason = exceedsThreshold
-      ? `GST ${gstRate}% applied (Monthly maintenance ₹${currentChargesTotal.toFixed(2)} exceeds ₹${threshold})`
-      : `0% GST Exempt (Monthly maintenance ₹${currentChargesTotal.toFixed(2)} does not exceed ₹${threshold})`;
+      ? `GST ${gstRate}% applied (${cycleTag} maintenance ₹${currentChargesTotal.toFixed(2)} exceeds ${thresholdNote})`
+      : `0% GST Exempt (${cycleTag} maintenance ₹${currentChargesTotal.toFixed(2)} does not exceed ${thresholdNote})`;
   }
 
   const lines: SocietyBillLineItem[] = baseLines.map((l, idx) => {
@@ -448,6 +497,7 @@ export function computeUnitMaintenanceCharges(
       calculationType: l.head.calculationType,
       quantity: l.quantity,
       rate: l.rate,
+      billingMonths,
       amount: l.amount,
       gstApplicable: Boolean(l.head.gstApplicable),
       gstRate: lineTaxRate,
@@ -468,6 +518,9 @@ export function computeUnitMaintenanceCharges(
   const roundOff = round2(grandTotal - rawTotal);
 
   return {
+    billingFrequency,
+    billingMonths,
+    effectiveGstThreshold,
     lines,
     currentChargesTotal,
     gstApplied,
@@ -540,12 +593,256 @@ export function getUnitPreviousArrears(
   return round2(opening + priorUnpaidBills);
 }
 
-export function formatBillingMonthLabel(billingMonth: string): string {
-  const match = String(billingMonth || '').match(/^(\d{4})-(\d{2})$/);
-  if (!match) return billingMonth;
+export interface SocietyBillingPeriodInfo {
+  key: string; // e.g., '2026-12', '2026-Q1', '2026-H1', 'FY2026-27'
+  frequency: SocietyBillingFrequency;
+  months: 1 | 3 | 6 | 12;
+  label: string; // e.g., 'Dec 2026', 'Q1 (Apr–Jun 2026)', 'H1 (Apr–Sep 2026)', 'FY 2026-27'
+  startMonth: string; // YYYY-MM
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  coveredMonths: string[]; // ['2026-04', ...]
+}
+
+const SHORT_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function buildMonthSpanList(startYear: number, startMonth1to12: number, count: number): string[] {
+  const list: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const abs = (startYear * 12 + (startMonth1to12 - 1)) + i;
+    const yr = Math.floor(abs / 12);
+    const mo = (abs % 12) + 1;
+    list.push(`${yr}-${String(mo).padStart(2, '0')}`);
+  }
+  return list;
+}
+
+function lastDayOfMonthIso(year: number, month1to12: number): string {
+  const d = new Date(Date.UTC(year, month1to12, 0)).getUTCDate();
+  return `${year}-${String(month1to12).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export function resolveSocietyBillingPeriod(
+  periodOrMonth: string,
+  frequencyHint?: SocietyBillingFrequency | null
+): SocietyBillingPeriodInfo {
+  const raw = String(periodOrMonth || '').trim();
+
+  // 1. Quarter token: 2026-Q1 .. 2026-Q4 (Indian FY: Q1=Apr-Jun 2026, Q2=Jul-Sep 2026, Q3=Oct-Dec 2026, Q4=Jan-Mar 2027)
+  const qMatch = raw.match(/^(\d{4})-Q([1-4])$/i);
+  if (qMatch) {
+    const fyStartYr = parseInt(qMatch[1], 10);
+    const q = parseInt(qMatch[2], 10) as 1 | 2 | 3 | 4;
+    if (q === 1) {
+      return {
+        key: `${fyStartYr}-Q1`,
+        frequency: 'QUARTERLY',
+        months: 3,
+        label: `Q1 (Apr–Jun ${fyStartYr})`,
+        startMonth: `${fyStartYr}-04`,
+        startDate: `${fyStartYr}-04-01`,
+        endDate: `${fyStartYr}-06-30`,
+        coveredMonths: buildMonthSpanList(fyStartYr, 4, 3),
+      };
+    }
+    if (q === 2) {
+      return {
+        key: `${fyStartYr}-Q2`,
+        frequency: 'QUARTERLY',
+        months: 3,
+        label: `Q2 (Jul–Sep ${fyStartYr})`,
+        startMonth: `${fyStartYr}-07`,
+        startDate: `${fyStartYr}-07-01`,
+        endDate: `${fyStartYr}-09-30`,
+        coveredMonths: buildMonthSpanList(fyStartYr, 7, 3),
+      };
+    }
+    if (q === 3) {
+      return {
+        key: `${fyStartYr}-Q3`,
+        frequency: 'QUARTERLY',
+        months: 3,
+        label: `Q3 (Oct–Dec ${fyStartYr})`,
+        startMonth: `${fyStartYr}-10`,
+        startDate: `${fyStartYr}-10-01`,
+        endDate: `${fyStartYr}-12-31`,
+        coveredMonths: buildMonthSpanList(fyStartYr, 10, 3),
+      };
+    }
+    const calYr = fyStartYr + 1;
+    return {
+      key: `${fyStartYr}-Q4`,
+      frequency: 'QUARTERLY',
+      months: 3,
+      label: `Q4 (Jan–Mar ${calYr})`,
+      startMonth: `${calYr}-01`,
+      startDate: `${calYr}-01-01`,
+      endDate: `${calYr}-03-31`,
+      coveredMonths: buildMonthSpanList(calYr, 1, 3),
+    };
+  }
+
+  // 2. Half-Year token: 2026-H1 (Apr–Sep 2026) or 2026-H2 (Oct 2026–Mar 2027)
+  const hMatch = raw.match(/^(\d{4})-H([12])$/i);
+  if (hMatch) {
+    const fyStartYr = parseInt(hMatch[1], 10);
+    const h = parseInt(hMatch[2], 10) as 1 | 2;
+    if (h === 1) {
+      return {
+        key: `${fyStartYr}-H1`,
+        frequency: 'HALF_YEARLY',
+        months: 6,
+        label: `H1 (Apr–Sep ${fyStartYr})`,
+        startMonth: `${fyStartYr}-04`,
+        startDate: `${fyStartYr}-04-01`,
+        endDate: `${fyStartYr}-09-30`,
+        coveredMonths: buildMonthSpanList(fyStartYr, 4, 6),
+      };
+    }
+    const nextYr = fyStartYr + 1;
+    return {
+      key: `${fyStartYr}-H2`,
+      frequency: 'HALF_YEARLY',
+      months: 6,
+      label: `H2 (Oct ${fyStartYr}–Mar ${nextYr})`,
+      startMonth: `${fyStartYr}-10`,
+      startDate: `${fyStartYr}-10-01`,
+      endDate: `${nextYr}-03-31`,
+      coveredMonths: buildMonthSpanList(fyStartYr, 10, 6),
+    };
+  }
+
+  // 3. Yearly FY token: FY2026-27 or FY 2026-27 or 2026-FY
+  const fyMatch = raw.match(/^FY\s*(\d{4})(?:-\d{2,4})?$/i) || raw.match(/^(\d{4})-FY$/i);
+  if (fyMatch) {
+    const fyStartYr = parseInt(fyMatch[1], 10);
+    const nextYr = fyStartYr + 1;
+    const shortNext = String(nextYr).slice(-2);
+    return {
+      key: `FY${fyStartYr}-${shortNext}`,
+      frequency: 'YEARLY',
+      months: 12,
+      label: `FY ${fyStartYr}-${shortNext}`,
+      startMonth: `${fyStartYr}-04`,
+      startDate: `${fyStartYr}-04-01`,
+      endDate: `${nextYr}-03-31`,
+      coveredMonths: buildMonthSpanList(fyStartYr, 4, 12),
+    };
+  }
+
+  // 4. YYYY-MM (paired with optional frequencyHint)
+  const ymMatch = raw.match(/^(\d{4})-(\d{2})$/);
+  if (ymMatch) {
+    const yr = parseInt(ymMatch[1], 10);
+    const mo = parseInt(ymMatch[2], 10);
+    const freq = frequencyHint ? normalizeSocietyBillingFrequency(frequencyHint) : 'MONTHLY';
+    if (freq === 'QUARTERLY') {
+      const fyYr = mo >= 4 ? yr : yr - 1;
+      const q = mo >= 4 && mo <= 6 ? 1 : mo >= 7 && mo <= 9 ? 2 : mo >= 10 && mo <= 12 ? 3 : 4;
+      return resolveSocietyBillingPeriod(`${fyYr}-Q${q}`, 'QUARTERLY');
+    }
+    if (freq === 'HALF_YEARLY') {
+      const fyYr = mo >= 4 ? yr : yr - 1;
+      const h = mo >= 4 && mo <= 9 ? 1 : 2;
+      return resolveSocietyBillingPeriod(`${fyYr}-H${h}`, 'HALF_YEARLY');
+    }
+    if (freq === 'YEARLY') {
+      const fyYr = mo >= 4 ? yr : yr - 1;
+      return resolveSocietyBillingPeriod(`FY${fyYr}-${String(fyYr + 1).slice(-2)}`, 'YEARLY');
+    }
+    return {
+      key: `${yr}-${String(mo).padStart(2, '0')}`,
+      frequency: 'MONTHLY',
+      months: 1,
+      label: `${SHORT_MONTH_NAMES[mo - 1] || ymMatch[2]} ${yr}`,
+      startMonth: `${yr}-${String(mo).padStart(2, '0')}`,
+      startDate: `${yr}-${String(mo).padStart(2, '0')}-01`,
+      endDate: lastDayOfMonthIso(yr, mo),
+      coveredMonths: [`${yr}-${String(mo).padStart(2, '0')}`],
+    };
+  }
+
+  const fallbackYm = new Date().toISOString().slice(0, 7);
+  return {
+    key: raw || fallbackYm,
+    frequency: frequencyHint ? normalizeSocietyBillingFrequency(frequencyHint) : 'MONTHLY',
+    months: getBillingFrequencyMonths(frequencyHint),
+    label: raw || fallbackYm,
+    startMonth: fallbackYm,
+    startDate: `${fallbackYm}-01`,
+    endDate: `${fallbackYm}-28`,
+    coveredMonths: [fallbackYm],
+  };
+}
+
+export function getSocietyBillingPeriodOptions(
+  frequency: SocietyBillingFrequency,
+  refDate: Date = new Date()
+): SocietyBillingPeriodInfo[] {
+  const norm = normalizeSocietyBillingFrequency(frequency);
+  const y = refDate.getFullYear();
+  const m = refDate.getMonth() + 1;
+  const curFyStartYear = m >= 4 ? y : y - 1;
+  const fyYears = [curFyStartYear - 1, curFyStartYear, curFyStartYear + 1];
+
+  if (norm === 'QUARTERLY') {
+    const out: SocietyBillingPeriodInfo[] = [];
+    for (const fy of fyYears) {
+      for (const q of [1, 2, 3, 4]) {
+        out.push(resolveSocietyBillingPeriod(`${fy}-Q${q}`, 'QUARTERLY'));
+      }
+    }
+    return out;
+  }
+  if (norm === 'HALF_YEARLY') {
+    const out: SocietyBillingPeriodInfo[] = [];
+    for (const fy of fyYears) {
+      for (const h of [1, 2]) {
+        out.push(resolveSocietyBillingPeriod(`${fy}-H${h}`, 'HALF_YEARLY'));
+      }
+    }
+    return out;
+  }
+  if (norm === 'YEARLY') {
+    return [curFyStartYear - 2, curFyStartYear - 1, curFyStartYear, curFyStartYear + 1].map((fy) =>
+      resolveSocietyBillingPeriod(`FY${fy}-${String(fy + 1).slice(-2)}`, 'YEARLY')
+    );
+  }
+
+  // Monthly: all 12 months of current & adjacent months around curFyStartYear
+  const out: SocietyBillingPeriodInfo[] = [];
+  for (const fy of [curFyStartYear - 1, curFyStartYear]) {
+    for (const ym of buildMonthSpanList(fy, 4, 12)) {
+      out.push(resolveSocietyBillingPeriod(ym, 'MONTHLY'));
+    }
+  }
+  return out;
+}
+
+export function getSocietyBillCoveredMonths(
+  bill: Pick<SocietyMaintenanceBill, 'billingMonth' | 'billingFrequency' | 'billingStartDate'>
+): string[] {
+  return resolveSocietyBillingPeriod(bill.billingMonth, bill.billingFrequency).coveredMonths;
+}
+
+export function formatBillingMonthLabel(
+  billingMonth: string,
+  billingFrequency?: SocietyBillingFrequency | null,
+  customPeriodLabel?: string | null
+): string {
+  if (customPeriodLabel && customPeriodLabel.trim()) return customPeriodLabel.trim();
+  const raw = String(billingMonth || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-Q[1-4]$/i.test(raw) || /^\d{4}-H[12]$/i.test(raw) || /^FY\s*\d{4}/i.test(raw)) {
+    return resolveSocietyBillingPeriod(raw).label;
+  }
+  if (billingFrequency && normalizeSocietyBillingFrequency(billingFrequency) !== 'MONTHLY') {
+    return resolveSocietyBillingPeriod(raw, billingFrequency).label;
+  }
+  const match = raw.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return raw;
   const monthIdx = parseInt(match[2], 10) - 1;
-  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${names[monthIdx] || match[2]} ${match[1]}`;
+  return `${SHORT_MONTH_NAMES[monthIdx] || match[2]} ${match[1]}`;
 }
 
 export function buildSocietySalesInvoiceFromBill(
@@ -554,23 +851,44 @@ export function buildSocietySalesInvoiceFromBill(
   data: Pick<AppData, 'accounts' | 'company'>,
   settings: SocietySettings
 ): SalesInvoice {
-  const monthLabel = formatBillingMonthLabel(bill.billingMonth);
+  const periodLabel = formatBillingMonthLabel(bill.billingMonth, bill.billingFrequency, bill.billingPeriodLabel);
   const companyState = data.company?.state || 'Maharashtra';
 
-  const items: InvoiceItem[] = bill.lines.map((line, idx) => ({
-    id: `${bill.id}_inv_item_${idx}`,
-    itemId: line.headId,
-    itemName: `${line.headName} (${monthLabel})`,
-    description: `Flat/Unit ${unit.unitNumber} (${unit.wingName})`,
-    hsnSacCode: line.hsnSacCode || '999598',
-    quantity: line.quantity,
-    unit: line.calculationType === 'PER_SQ_FT' ? 'SqFt' : line.calculationType === 'PER_PARKING_SLOT' ? 'Slot' : 'Month',
-    rate: line.rate,
-    discountPercent: 0,
-    taxRate: bill.gstApplied ? line.gstRate : 0,
-    taxAmount: bill.gstApplied ? line.totalTax : 0,
-    totalAmount: line.totalAmount,
-  }));
+  const items: InvoiceItem[] = bill.lines.map((line, idx) => {
+    const months = Math.max(1, Number(line.billingMonths || bill.billingMonths || 1));
+    const itemUnit =
+      line.calculationType === 'PER_SQ_FT'
+        ? 'SqFt'
+        : line.calculationType === 'PER_PARKING_SLOT'
+          ? 'Slot'
+          : months > 1
+            ? 'Months'
+            : 'Month';
+    const invQty = line.calculationType === 'FIXED' ? months : line.quantity;
+    const invRate =
+      line.calculationType === 'FIXED'
+        ? line.rate
+        : invQty > 0
+          ? round2(line.amount / invQty)
+          : line.rate;
+    const cycleSuffix =
+      months > 1 ? ` · ${months} Mos @ ₹${line.rate}/mo` : '';
+
+    return {
+      id: `${bill.id}_inv_item_${idx}`,
+      itemId: line.headId,
+      itemName: `${line.headName} (${periodLabel})`,
+      description: `Flat/Unit ${unit.unitNumber} (${unit.wingName})${cycleSuffix}`,
+      hsnSacCode: line.hsnSacCode || '999598',
+      quantity: invQty,
+      unit: itemUnit,
+      rate: invRate,
+      discountPercent: 0,
+      taxRate: bill.gstApplied ? line.gstRate : 0,
+      taxAmount: bill.gstApplied ? line.totalTax : 0,
+      totalAmount: line.totalAmount,
+    };
+  });
 
   // Split any Sinking Fund / Repair Fund credits cleanly out of primary Maintenance Income
   const fundMap = new Map<string, number>();
@@ -627,7 +945,7 @@ export function buildSocietySalesInvoiceFromBill(
     grandTotal: bill.grandTotal,
     amountPaid: 0, // Receipts are posted via balanced RECEIPT vouchers so Party Outstandings & Debtors stay reconciled
     status: 'UNPAID',
-    notes: `Housing Society Maintenance Bill — ${monthLabel} | Unit: ${unit.wingName} ${unit.unitNumber}`,
+    notes: `Housing Society Maintenance Bill — ${periodLabel} | Unit: ${unit.wingName} ${unit.unitNumber}`,
     primaryAccountId: SOCIETY_ACCOUNT_IDS.MAINTENANCE_INCOME,
     ...(extraLedgerLines.length > 0 ? { extraLedgerLines } : {}),
     skipStockDeduction: true,
@@ -646,7 +964,8 @@ export interface BulkBillGenerationResult {
 export function generateBulkMonthlySocietyBills(
   data: AppData,
   params: {
-    billingMonth: string; // YYYY-MM
+    billingMonth: string; // YYYY-MM or canonical period key (YYYY-Q1, YYYY-H1, FYYYYY-YY)
+    billingFrequency?: SocietyBillingFrequency;
     billDate: string; // YYYY-MM-DD
     dueDate: string; // YYYY-MM-DD
     unitIds?: string[]; // Optional subset of units; defaults to all active units
@@ -654,6 +973,8 @@ export function generateBulkMonthlySocietyBills(
   }
 ): BulkBillGenerationResult {
   const settings = normalizeSocietySettings(data.societySettings);
+  const frequency = normalizeSocietyBillingFrequency(params.billingFrequency || settings.billingFrequency);
+  const periodInfo = resolveSocietyBillingPeriod(params.billingMonth, frequency);
   const accountsWithSociety = ensureSocietyAccounts(data.accounts || []);
   const units = data.societyUnits || [];
   const heads = (data.societyMaintenanceHeads && data.societyMaintenanceHeads.length > 0)
@@ -674,14 +995,20 @@ export function generateBulkMonthlySocietyBills(
     (u) => u.status === 'ACTIVE' && (!selectedSet || selectedSet.has(u.id))
   );
 
-  const monthCompact = params.billingMonth.replace('-', '');
-  const existingMonthUnitIds = new Set(
+  const periodCompact = periodInfo.key.replace(/[^a-zA-Z0-9]/g, '');
+  const targetMonthsSet = new Set(periodInfo.coveredMonths);
+  const existingPeriodUnitIds = new Set(
     existingBills
-      .filter((b) => b.billingMonth === params.billingMonth && b.status !== 'CANCELLED')
+      .filter((b) => {
+        if (b.status === 'CANCELLED') return false;
+        if (b.billingMonth === periodInfo.key) return true;
+        const bMonths = getSocietyBillCoveredMonths(b);
+        return bMonths.some((m) => targetMonthsSet.has(m));
+      })
       .map((b) => b.unitId)
   );
 
-  let sequence = existingBills.filter((b) => b.billingMonth === params.billingMonth).length;
+  let sequence = existingBills.filter((b) => b.billingMonth === periodInfo.key).length;
   let skippedAlreadyBilledCount = 0;
   let skippedZeroAmountCount = 0;
 
@@ -689,29 +1016,34 @@ export function generateBulkMonthlySocietyBills(
   const generatedInvoices: SalesInvoice[] = [];
 
   for (const unit of targetUnits) {
-    if (existingMonthUnitIds.has(unit.id)) {
+    if (existingPeriodUnitIds.has(unit.id)) {
       skippedAlreadyBilledCount += 1;
       continue;
     }
 
-    const breakdown = computeUnitMaintenanceCharges(unit, heads, settings);
+    const breakdown = computeUnitMaintenanceCharges(unit, heads, settings, periodInfo.frequency);
     if (breakdown.grandTotal <= 0 || breakdown.lines.length === 0) {
       skippedZeroAmountCount += 1;
       continue;
     }
 
     sequence += 1;
-    const billId = `${params.isDemoData ? 'demo_' : ''}soc_bill_${monthCompact}_${unit.id}_${Date.now()}_${sequence}`;
+    const billId = `${params.isDemoData ? 'demo_' : ''}soc_bill_${periodCompact}_${unit.id}_${Date.now()}_${sequence}`;
     const cleanUnitSlug = unit.unitNumber.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
-    const billNumber = `${settings.billPrefix}${monthCompact}/${cleanUnitSlug}-${String(sequence).padStart(3, '0')}`;
+    const billNumber = `${settings.billPrefix}${periodCompact}/${cleanUnitSlug}-${String(sequence).padStart(3, '0')}`;
 
-    const previousArrears = getUnitPreviousArrears(unit, existingBills, params.billingMonth);
-    const linkedInvoiceId = `${params.isDemoData ? 'demo_' : ''}inv_soc_${monthCompact}_${unit.id}_${sequence}`;
+    const previousArrears = getUnitPreviousArrears(unit, existingBills, periodInfo.key);
+    const linkedInvoiceId = `${params.isDemoData ? 'demo_' : ''}inv_soc_${periodCompact}_${unit.id}_${sequence}`;
 
     const bill: SocietyMaintenanceBill = {
       id: billId,
       billNumber,
-      billingMonth: params.billingMonth,
+      billingMonth: periodInfo.key,
+      billingFrequency: periodInfo.frequency,
+      billingMonths: periodInfo.months,
+      billingPeriodLabel: periodInfo.label,
+      billingStartDate: periodInfo.startDate,
+      billingEndDate: periodInfo.endDate,
       billDate: params.billDate,
       dueDate: params.dueDate,
       unitId: unit.id,
@@ -856,7 +1188,7 @@ export function recordSocietyMaintenanceReceipt(
       instrumentNumber: params.referenceNo || undefined,
       narration:
         params.narration ||
-        `Society Maintenance Receipt ${receiptNumber} for ${bill.wingName} ${bill.unitNumber} (${formatBillingMonthLabel(bill.billingMonth)})`,
+        `Society Maintenance Receipt ${receiptNumber} for ${bill.wingName} ${bill.unitNumber} (${formatBillingMonthLabel(bill.billingMonth, bill.billingFrequency, bill.billingPeriodLabel)})`,
       totalAmount: principalAmount,
       entries: [
         {
@@ -961,6 +1293,9 @@ export function recordSocietyMaintenanceReceipt(
     billId: bill.id,
     billNumber: bill.billNumber,
     billingMonth: bill.billingMonth,
+    billingFrequency: bill.billingFrequency,
+    billingMonths: bill.billingMonths,
+    billingPeriodLabel: bill.billingPeriodLabel || formatBillingMonthLabel(bill.billingMonth, bill.billingFrequency),
     unitId: bill.unitId,
     wingName: bill.wingName,
     unitNumber: bill.unitNumber,
@@ -1103,6 +1438,7 @@ export function buildSocietyWhatsAppReminderUrl(params: {
   totalDue: number;
   dueDate?: string;
   billNumber?: string;
+  billingPeriodLabel?: string;
   upiId?: string;
   isHindi?: boolean;
 }): string {
@@ -1111,10 +1447,12 @@ export function buildSocietyWhatsAppReminderUrl(params: {
   const intlPhone = phone10.length === 10 ? `91${phone10}` : digits;
 
   const amountStr = `₹${round2(params.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const periodSegmentHi = params.billingPeriodLabel ? ` (${params.billingPeriodLabel})` : '';
+  const periodSegmentEn = params.billingPeriodLabel ? ` (${params.billingPeriodLabel})` : '';
   const lines = params.isHindi
     ? [
         `नमस्ते ${params.memberName} जी,`,
-        `*${params.societyName}* की ओर से मासिक मेंटेनेंस रिमाइंडर:`,
+        `*${params.societyName}* की ओर से मेंटेनेंस रिमाइंडर${periodSegmentHi}:`,
         `फ्लैट/यूनिट: *${params.unitLabel}*`,
         ...(params.billNumber ? [`बिल नं.: ${params.billNumber}`] : []),
         `कुल बकाया राशि: *${amountStr}*`,
@@ -1124,7 +1462,7 @@ export function buildSocietyWhatsAppReminderUrl(params: {
       ]
     : [
         `Dear ${params.memberName},`,
-        `Maintenance Payment Reminder from *${params.societyName}*:`,
+        `Maintenance Payment Reminder from *${params.societyName}*${periodSegmentEn}:`,
         `Unit: *${params.unitLabel}*`,
         ...(params.billNumber ? [`Bill No: ${params.billNumber}`] : []),
         `Total Pending Dues: *${amountStr}*`,

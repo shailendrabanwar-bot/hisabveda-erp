@@ -17,9 +17,11 @@ import {
   calculateLateFeeForBill,
   computeUnitMaintenanceCharges,
   createDefaultSocietyMaintenanceHeads,
+  formatBillingMonthLabel,
   generateBulkMonthlySocietyBills,
   parseSocietyMemberRows,
   recordSocietyMaintenanceReceipt,
+  resolveSocietyBillingPeriod,
 } from './societyManagement';
 
 function makeTestAppData(): AppData {
@@ -425,3 +427,176 @@ test('HOUSING_SOCIETY 12th Demo Preset & AppConfig Module Toggle & Clear Demo Sa
   assert.equal(cleared.societyBills?.length || 0, 0);
   assert.equal(cleared.societyReceipts?.length || 0, 0);
 });
+
+test('Society Billing Frequency (Monthly/Quarterly/Half-Yearly/Yearly): Multipliers & Proportional GST Threshold', () => {
+  const heads = createDefaultSocietyMaintenanceHeads().map((h) => {
+    if (h.code === 'MAINT') return { ...h, rate: 5, gstApplicable: true, isActive: true };
+    if (h.code === 'SINKING') return { ...h, rate: 500, gstApplicable: false, isActive: true };
+    return { ...h, isActive: false };
+  });
+
+  // 1400 sqft * 5 + 500 = ₹7,500/month exact (at monthly limit)
+  const atThresholdUnit: SocietyUnit = {
+    id: 'u_thresh',
+    wingId: 'wing_a',
+    wingName: 'Wing A',
+    unitNumber: 'A-501',
+    unitType: 'FLAT',
+    floor: '5',
+    areaSqFt: 1400,
+    ownershipType: 'OWNER',
+    memberName: 'Threshold Member',
+    mobile: '9820010101',
+    email: '',
+    parkingSlots: 0,
+    vehicleNumbers: '',
+    openingArrears: 0,
+    linkedPartyId: 'pty_soc_u_thresh',
+    status: 'ACTIVE',
+  };
+
+  // Quarterly (3x): ₹22,500 vs ₹22,500 threshold -> exempt!
+  const qAt = computeUnitMaintenanceCharges(
+    atThresholdUnit,
+    heads,
+    { gstApplicable: true, gstThresholdMonthly: 7500, gstRate: 18 },
+    'QUARTERLY'
+  );
+  assert.equal(qAt.billingMonths, 3);
+  assert.equal(qAt.effectiveGstThreshold, 22500);
+  assert.equal(qAt.currentChargesTotal, 22500);
+  assert.equal(qAt.gstApplied, false);
+  assert.equal(qAt.totalTax, 0);
+
+  // Half-Yearly (6x): ₹45,000 vs ₹45,000 threshold -> exempt!
+  const hAt = computeUnitMaintenanceCharges(
+    atThresholdUnit,
+    heads,
+    { gstApplicable: true, gstThresholdMonthly: 7500, gstRate: 18 },
+    'HALF_YEARLY'
+  );
+  assert.equal(hAt.billingMonths, 6);
+  assert.equal(hAt.effectiveGstThreshold, 45000);
+  assert.equal(hAt.currentChargesTotal, 45000);
+  assert.equal(hAt.gstApplied, false);
+
+  // Yearly (12x): ₹90,000 vs ₹90,000 threshold -> exempt!
+  const yAt = computeUnitMaintenanceCharges(
+    atThresholdUnit,
+    heads,
+    { gstApplicable: true, gstThresholdMonthly: 7500, gstRate: 18 },
+    'YEARLY'
+  );
+  assert.equal(yAt.billingMonths, 12);
+  assert.equal(yAt.effectiveGstThreshold, 90000);
+  assert.equal(yAt.currentChargesTotal, 90000);
+  assert.equal(yAt.gstApplied, false);
+
+  // Slightly above threshold: 1402 sqft => ₹7,510/mo => ₹22,530 Quarterly (> ₹22,500) => 18% GST on MAINT head only
+  const aboveUnit: SocietyUnit = { ...atThresholdUnit, id: 'u_above', areaSqFt: 1402 };
+  const qAbove = computeUnitMaintenanceCharges(
+    aboveUnit,
+    heads,
+    { gstApplicable: true, gstThresholdMonthly: 7500, gstRate: 18 },
+    'QUARTERLY'
+  );
+  assert.equal(qAbove.billingMonths, 3);
+  assert.equal(qAbove.currentChargesTotal, 22530); // (7010 + 500) * 3
+  assert.equal(qAbove.gstApplied, true);
+  // 18% GST on MAINT line (21030 * 0.18 = 3785.40 -> 1892.70 + 1892.70)
+  assert.equal(qAbove.totalTax, 3785.4);
+
+  // Non-GST Society stays 0% even on Yearly ₹90,000+
+  const nonGstYearly = computeUnitMaintenanceCharges(
+    aboveUnit,
+    heads,
+    { gstApplicable: false, gstThresholdMonthly: 7500, gstRate: 18 },
+    'YEARLY'
+  );
+  assert.equal(nonGstYearly.billingMonths, 12);
+  assert.equal(nonGstYearly.gstApplied, false);
+  assert.equal(nonGstYearly.totalTax, 0);
+});
+
+test('Society Billing Frequency Labels & Bulk Period Overlap Protection', () => {
+  assert.equal(resolveSocietyBillingPeriod('2026-Q1').label, 'Q1 (Apr–Jun 2026)');
+  assert.equal(resolveSocietyBillingPeriod('2026-H1').label, 'H1 (Apr–Sep 2026)');
+  assert.equal(resolveSocietyBillingPeriod('FY2026-27').label, 'FY 2026-27');
+  assert.equal(formatBillingMonthLabel('2026-12'), 'Dec 2026');
+
+  let app = makeTestAppData();
+  app.societyUnits = [
+    {
+      id: 'unit_q1',
+      wingId: 'wing_a',
+      wingName: 'Wing A',
+      unitNumber: 'A-701',
+      unitType: 'FLAT',
+      floor: '7',
+      areaSqFt: 1000,
+      ownershipType: 'OWNER',
+      memberName: 'Kavita Rao',
+      mobile: '9820088776',
+      email: '',
+      parkingSlots: 1,
+      vehicleNumbers: '',
+      openingArrears: 0,
+      linkedPartyId: 'pty_soc_unit_q1',
+      status: 'ACTIVE',
+    },
+  ];
+  app.societySettings = {
+    ...app.societySettings!,
+    billingFrequency: 'QUARTERLY',
+    gstApplicable: false,
+  };
+
+  // Generate Quarterly bill for Q1 (Apr–Jun 2026)
+  const qGen = generateBulkMonthlySocietyBills(app, {
+    billingMonth: '2026-Q1',
+    billingFrequency: 'QUARTERLY',
+    billDate: '2026-04-01',
+    dueDate: '2026-04-15',
+  });
+  assert.equal(qGen.generatedBills.length, 1);
+  const qBill = qGen.generatedBills[0];
+  assert.equal(qBill.billingFrequency, 'QUARTERLY');
+  assert.equal(qBill.billingMonths, 3);
+  assert.equal(qBill.billingPeriodLabel, 'Q1 (Apr–Jun 2026)');
+  assert.equal(qBill.billingStartDate, '2026-04-01');
+  assert.equal(qBill.billingEndDate, '2026-06-30');
+  app = qGen.updatedData;
+  assertTrialBalanceBalanced(app, 'After Quarterly Society Billing');
+
+  // Overlapping Monthly bill for 2026-05 (inside Q1 Apr–Jun) must skip already billed unit
+  const overlapMonthly = generateBulkMonthlySocietyBills(app, {
+    billingMonth: '2026-05',
+    billingFrequency: 'MONTHLY',
+    billDate: '2026-05-01',
+    dueDate: '2026-05-10',
+  });
+  assert.equal(overlapMonthly.generatedBills.length, 0);
+  assert.equal(overlapMonthly.skippedAlreadyBilledCount, 1);
+
+  // Overlapping Half-Yearly H1 (Apr–Sep) also overlaps Q1 and must skip
+  const overlapHalfYearly = generateBulkMonthlySocietyBills(app, {
+    billingMonth: '2026-H1',
+    billingFrequency: 'HALF_YEARLY',
+    billDate: '2026-04-01',
+    dueDate: '2026-04-15',
+  });
+  assert.equal(overlapHalfYearly.generatedBills.length, 0);
+  assert.equal(overlapHalfYearly.skippedAlreadyBilledCount, 1);
+
+  // Non-overlapping Q2 (Jul–Sep 2026) generates cleanly!
+  const q2Gen = generateBulkMonthlySocietyBills(app, {
+    billingMonth: '2026-Q2',
+    billingFrequency: 'QUARTERLY',
+    billDate: '2026-07-01',
+    dueDate: '2026-07-15',
+  });
+  assert.equal(q2Gen.generatedBills.length, 1);
+  assert.equal(q2Gen.generatedBills[0].billingPeriodLabel, 'Q2 (Jul–Sep 2026)');
+  assertTrialBalanceBalanced(q2Gen.updatedData, 'After Q2 Quarterly Billing');
+});
+

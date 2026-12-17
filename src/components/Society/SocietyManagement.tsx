@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   AppData,
+  SocietyBillingFrequency,
   SocietyHeadApplyTo,
   SocietyHeadCalculationType,
   SocietyLateFeeType,
@@ -53,9 +54,15 @@ import {
   ensureSocietyAccounts,
   formatBillingMonthLabel,
   generateBulkMonthlySocietyBills,
+  getBillingFrequencyLabel,
+  getBillingFrequencyMonths,
+  getSocietyBillCoveredMonths,
+  getSocietyBillingPeriodOptions,
+  normalizeSocietyBillingFrequency,
   normalizeSocietySettings,
   parseSocietyMembersImportFile,
   recordSocietyMaintenanceReceipt,
+  resolveSocietyBillingPeriod,
   upsertPartyForSocietyUnit,
 } from '../../utils/societyManagement';
 import { SocietyBillReceiptPrintModal } from './SocietyBillReceiptPrintModal';
@@ -195,11 +202,25 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
     });
   }, [units, wingFilter, ownershipFilter, memberSearch]);
 
-  // ── Tab 2: Monthly Billing & Bulk Generator State ─────────────────────────────
-  const [billingMonth, setBillingMonth] = useState<string>(currentMonthDefault);
-  const [billDate, setBillDate] = useState<string>(`${currentMonthDefault}-01`);
+  // ── Tab 2: Maintenance Billing & Bulk Generator State ─────────────────────────
+  const [bulkBillingFrequency, setBulkBillingFrequency] = useState<SocietyBillingFrequency>(() =>
+    normalizeSocietyBillingFrequency(settings.billingFrequency)
+  );
+  const [billingMonth, setBillingMonth] = useState<string>(() =>
+    resolveSocietyBillingPeriod(currentMonthDefault, settings.billingFrequency).key
+  );
+  const activePeriodInfo = useMemo(
+    () => resolveSocietyBillingPeriod(billingMonth, bulkBillingFrequency),
+    [billingMonth, bulkBillingFrequency]
+  );
+  const [billDate, setBillDate] = useState<string>(
+    () => resolveSocietyBillingPeriod(currentMonthDefault, settings.billingFrequency).startDate
+  );
   const [dueDate, setDueDate] = useState<string>(() =>
-    computeDueDateForMonth(currentMonthDefault, settings.defaultDueDay)
+    computeDueDateForMonth(
+      resolveSocietyBillingPeriod(currentMonthDefault, settings.billingFrequency).startMonth,
+      settings.defaultDueDay
+    )
   );
   const [bulkWingId, setBulkWingId] = useState<string>('ALL');
   const [showBulkPreview, setShowBulkPreview] = useState<boolean>(false);
@@ -208,15 +229,34 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
   const [billStatusFilter, setBillStatusFilter] = useState<string>('ALL');
   const [billSearch, setBillSearch] = useState<string>('');
 
+  const bulkPeriodOptions = useMemo(
+    () => getSocietyBillingPeriodOptions(bulkBillingFrequency),
+    [bulkBillingFrequency]
+  );
+
+  React.useEffect(() => {
+    const nextFreq = normalizeSocietyBillingFrequency(settings.billingFrequency);
+    setBulkBillingFrequency(nextFreq);
+    const resolved = resolveSocietyBillingPeriod(currentMonthDefault, nextFreq);
+    setBillingMonth(resolved.key);
+    setBillDate(resolved.startDate);
+    setDueDate(computeDueDateForMonth(resolved.startMonth, settings.defaultDueDay));
+  }, [settings.billingFrequency, settings.defaultDueDay, currentMonthDefault]);
+
   const availableBillMonths = useMemo(() => {
     const set = new Set<string>(bills.map((b) => b.billingMonth).filter(Boolean));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [bills]);
 
   const bulkCandidateUnits = useMemo(() => {
+    const targetCovered = new Set(activePeriodInfo.coveredMonths);
     const billedUnitSet = new Set(
       bills
-        .filter((b) => b.billingMonth === billingMonth && b.status !== 'CANCELLED')
+        .filter((b) => {
+          if (b.status === 'CANCELLED') return false;
+          if (b.billingMonth === activePeriodInfo.key) return true;
+          return getSocietyBillCoveredMonths(b).some((m) => targetCovered.has(m));
+        })
         .map((b) => b.unitId)
     );
     return units.filter(
@@ -225,14 +265,14 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
         (bulkWingId === 'ALL' || u.wingId === bulkWingId) &&
         !billedUnitSet.has(u.id)
     );
-  }, [units, bills, billingMonth, bulkWingId]);
+  }, [units, bills, activePeriodInfo, bulkWingId]);
 
   const bulkPreviewRows = useMemo(() => {
     return bulkCandidateUnits.map((unit) => {
-      const breakdown = computeUnitMaintenanceCharges(unit, heads, settings);
+      const breakdown = computeUnitMaintenanceCharges(unit, heads, settings, bulkBillingFrequency);
       return { unit, breakdown };
     });
-  }, [bulkCandidateUnits, heads, settings]);
+  }, [bulkCandidateUnits, heads, settings, bulkBillingFrequency]);
 
   const bulkTotals = useMemo(() => {
     let totalCharges = 0;
@@ -680,12 +720,21 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
   };
 
   // ── Handlers: Bulk Billing & Delete Bill ──────────────────────────────────────
-  const handleMonthChange = (nextMonth: string) => {
-    setBillingMonth(nextMonth);
-    if (nextMonth) {
-      setBillDate(`${nextMonth}-01`);
-      setDueDate(computeDueDateForMonth(nextMonth, settings.defaultDueDay));
-    }
+  const handleFrequencyChange = (nextFreq: SocietyBillingFrequency) => {
+    const normalizedFreq = normalizeSocietyBillingFrequency(nextFreq);
+    setBulkBillingFrequency(normalizedFreq);
+    const resolved = resolveSocietyBillingPeriod(activePeriodInfo.startMonth || currentMonthDefault, normalizedFreq);
+    setBillingMonth(resolved.key);
+    setBillDate(resolved.startDate);
+    setDueDate(computeDueDateForMonth(resolved.startMonth, settings.defaultDueDay));
+  };
+
+  const handleMonthChange = (nextPeriodKey: string) => {
+    if (!nextPeriodKey) return;
+    const resolved = resolveSocietyBillingPeriod(nextPeriodKey, bulkBillingFrequency);
+    setBillingMonth(resolved.key);
+    setBillDate(resolved.startDate);
+    setDueDate(computeDueDateForMonth(resolved.startMonth, settings.defaultDueDay));
   };
 
   const handleBulkGenerateBills = () => {
@@ -694,11 +743,12 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       return;
     }
     if (bulkCandidateUnits.length === 0) {
-      showToast('error', `All active units in selection are already billed for ${formatBillingMonthLabel(billingMonth)}.`);
+      showToast('error', `All active units in selection are already billed for ${activePeriodInfo.label}.`);
       return;
     }
     const res = generateBulkMonthlySocietyBills(data, {
-      billingMonth,
+      billingMonth: activePeriodInfo.key,
+      billingFrequency: bulkBillingFrequency,
       billDate,
       dueDate,
       unitIds: bulkCandidateUnits.map((u) => u.id),
@@ -711,11 +761,11 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
 
     onUpdateData(
       res.updatedData,
-      `Bulk generated ${res.generatedBills.length} Society Maintenance Bills for ${formatBillingMonthLabel(billingMonth)}`
+      `Bulk generated ${res.generatedBills.length} Society Maintenance Bills (${getBillingFrequencyLabel(bulkBillingFrequency)}) for ${activePeriodInfo.label}`
     );
     showToast(
       'success',
-      `Generated ${res.generatedBills.length} maintenance bills for ${formatBillingMonthLabel(billingMonth)}.${
+      `Generated ${res.generatedBills.length} maintenance bills for ${activePeriodInfo.label}.${
         res.skippedAlreadyBilledCount > 0 ? ` (${res.skippedAlreadyBilledCount} already billed skipped)` : ''
       }`
     );
@@ -902,6 +952,8 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       return;
     }
     const normalized = normalizeSocietySettings(overrideSettings || settingsDraft);
+    const cycleMonths = getBillingFrequencyMonths(normalized.billingFrequency);
+    const cycleThreshold = r2(normalized.gstThresholdMonthly * cycleMonths);
     setSettingsDraft(normalized);
     onUpdateData(
       {
@@ -909,11 +961,15 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
         accounts: ensureSocietyAccounts(data.accounts || []),
         societySettings: normalized,
       },
-      `Updated Society Settings (GST Applicable: ${normalized.gstApplicable ? 'Yes' : 'No'})`
+      `Updated Society Settings (Billing: ${getBillingFrequencyLabel(normalized.billingFrequency)}, GST Applicable: ${normalized.gstApplicable ? 'Yes' : 'No'})`
     );
     showToast(
       'success',
-      `Society Settings saved · GST Applicable: ${normalized.gstApplicable ? 'Yes (> ₹7,500 @ 18%)' : 'No (0% Non-GST)'}`
+      `Society Settings saved · Cycle: ${getBillingFrequencyLabel(normalized.billingFrequency)} · GST: ${
+        normalized.gstApplicable
+          ? `Yes (> ₹${cycleThreshold.toLocaleString('en-IN')} @ ${normalized.gstRate}%)`
+          : 'No (0% Non-GST)'
+      }`
     );
   };
 
@@ -1047,9 +1103,11 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               onClick={() => setActiveSubTab('settings')}
               className="underline decoration-dotted hover:text-[var(--text-primary)] cursor-pointer font-semibold"
             >
+              {getBillingFrequencyLabel(settings.billingFrequency, isHindi)}
+              {' · '}
               {settings.gstApplicable
                 ? isHindi
-                  ? `GST लागू: हाँ (> ₹${settings.gstThresholdMonthly} @ ${settings.gstRate}%)`
+                  ? `GST लागू: हाँ (> ₹${settings.gstThresholdMonthly}/माह @ ${settings.gstRate}%)`
                   : `GST Applicable: Yes (> ₹${settings.gstThresholdMonthly.toLocaleString('en-IN')}/mo @ ${settings.gstRate}%)`
                 : isHindi
                   ? 'GST लागू: नहीं (0% Non-GST सोसाइटी)'
@@ -1161,7 +1219,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {(
           [
-            { id: 'billing', labelEn: 'Monthly Billing & Generator', labelHi: 'मासिक बिलिंग व जेनरेटर', icon: FileText },
+            { id: 'billing', labelEn: 'Maintenance Billing & Generator', labelHi: 'मेंटेनेंस बिलिंग व जेनरेटर', icon: FileText },
             { id: 'wings_members', labelEn: 'Wings & Members Master', labelHi: 'विंग व सदस्य मास्टर', icon: Users },
             { id: 'receipts', labelEn: 'Maintenance Receipts', labelHi: 'मेंटेनेंस रसीदें', icon: Receipt },
             { id: 'reports', labelEn: 'Defaulters & Audit Reports', labelHi: 'बकाया व सोसाइटी ऑडिट', icon: Landmark },
@@ -1342,7 +1400,11 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     <th className="py-2.5 px-3 font-semibold">Occupancy</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Area / Parking</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Opening Arrears</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Est. Monthly Bill</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">
+                      {settings.billingFrequency === 'MONTHLY'
+                        ? 'Est. Monthly Bill'
+                        : `Est. ${getBillingFrequencyMonths(settings.billingFrequency)}M Cycle Bill`}
+                    </th>
                     <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
@@ -1448,13 +1510,13 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                   <Calendar className="w-4 h-4 text-indigo-400" />
                   <span>
                     {isHindi
-                      ? 'एक-क्लिक मासिक मेंटेनेंस बिल जेनरेटर'
-                      : 'One-Click Bulk Monthly Maintenance Bill Generator'}
+                      ? 'एक-क्लिक मेंटेनेंस बिल जेनरेटर (मासिक / त्रैमासिक / वार्षिक)'
+                      : 'One-Click Bulk Maintenance Bill Generator'}
                   </span>
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
                   {settings.gstApplicable
-                    ? `Society GST ON: 18% GST applies only to members exceeding ₹${settings.gstThresholdMonthly.toLocaleString('en-IN')}/month.`
+                    ? `Society GST ON: 18% GST applies when ${activePeriodInfo.months}M charges exceed ₹${r2(settings.gstThresholdMonthly * activePeriodInfo.months).toLocaleString('en-IN')} (₹${settings.gstThresholdMonthly.toLocaleString('en-IN')}/mo × ${activePeriodInfo.months}).`
                     : 'Society GST OFF: All maintenance bills generate strictly 0% Non-GST regardless of amount.'}
                 </p>
               </div>
@@ -1468,17 +1530,53 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
-                  Billing Month
+                  {isHindi ? 'बिलिंग चक्र (Cycle)' : 'Billing Frequency'}
                 </label>
-                <input
-                  type="month"
-                  value={billingMonth}
-                  onChange={(e) => handleMonthChange(e.target.value)}
+                <select
+                  value={bulkBillingFrequency}
+                  onChange={(e) => handleFrequencyChange(e.target.value as SocietyBillingFrequency)}
                   className="w-full hv-input border rounded-xl px-3 py-2 text-xs text-[var(--text-primary)]"
-                />
+                >
+                  <option value="MONTHLY">Monthly (1×)</option>
+                  <option value="QUARTERLY">Quarterly (3×)</option>
+                  <option value="HALF_YEARLY">Half-Yearly (6×)</option>
+                  <option value="YEARLY">Yearly (12×)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                  {bulkBillingFrequency === 'MONTHLY'
+                    ? 'Billing Month'
+                    : bulkBillingFrequency === 'QUARTERLY'
+                      ? 'Billing Quarter'
+                      : bulkBillingFrequency === 'HALF_YEARLY'
+                        ? 'Half-Year Period'
+                        : 'Financial Year'}
+                </label>
+                {bulkBillingFrequency === 'MONTHLY' ? (
+                  <input
+                    type="month"
+                    value={activePeriodInfo.startMonth}
+                    onChange={(e) => handleMonthChange(e.target.value)}
+                    className="w-full hv-input border rounded-xl px-3 py-2 text-xs text-[var(--text-primary)]"
+                  />
+                ) : (
+                  <select
+                    value={activePeriodInfo.key}
+                    onChange={(e) => handleMonthChange(e.target.value)}
+                    className="w-full hv-input border rounded-xl px-3 py-2 text-xs text-[var(--text-primary)]"
+                  >
+                    {bulkPeriodOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>
@@ -1531,17 +1629,25 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               >
                 {isHindi
                   ? `बिल बनाएं (${bulkCandidateUnits.length})`
-                  : `Generate ${bulkCandidateUnits.length} Monthly Bills`}
+                  : `Generate ${bulkCandidateUnits.length} ${
+                      bulkBillingFrequency === 'QUARTERLY'
+                        ? 'Quarterly'
+                        : bulkBillingFrequency === 'HALF_YEARLY'
+                          ? 'Half-Yearly'
+                          : bulkBillingFrequency === 'YEARLY'
+                            ? 'Yearly'
+                            : 'Monthly'
+                    } Bills`}
               </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs text-[var(--text-secondary)] tabular-nums">
               <span>
-                Pending for <strong>{formatBillingMonthLabel(billingMonth)}</strong>:{' '}
+                Pending for <strong>{activePeriodInfo.label}</strong> ({activePeriodInfo.months}× cycle):{' '}
                 <strong className="text-[var(--text-primary)]">{bulkCandidateUnits.length}</strong> units · Estimated
                 Total: <strong className="text-[var(--text-primary)]">{formatCurrency(bulkTotals.grandTotal, currency)}</strong>
                 {settings.gstApplicable
-                  ? ` · GST Applied Units (> ₹${settings.gstThresholdMonthly}): ${bulkTotals.gstTriggeredUnits}`
+                  ? ` · GST Applied Units (> ₹${r2(settings.gstThresholdMonthly * activePeriodInfo.months).toLocaleString('en-IN')}): ${bulkTotals.gstTriggeredUnits}`
                   : ' · Non-GST Mode (0% Tax)'}
               </span>
             </div>
@@ -1606,7 +1712,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                   onChange={(e) => setBillMonthFilter(e.target.value)}
                   className="hv-input border rounded-xl px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                 >
-                  <option value="ALL">All Months</option>
+                  <option value="ALL">All Billing Periods</option>
                   {availableBillMonths.map((m) => (
                     <option key={m} value={m}>
                       {formatBillingMonthLabel(m)}
@@ -1630,8 +1736,8 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b text-[var(--text-secondary)]">
-                    <th className="py-2.5 px-3 font-semibold">Bill No. & Month</th>
-                    <th className="py-2.5 px-3 font-semibold">Flat & Member</th>
+                    <th className="py-2.5 px-3 font-semibold">Bill No. &amp; Period</th>
+                    <th className="py-2.5 px-3 font-semibold">Flat &amp; Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Charges</th>
                     {showBillGstColumn && <th className="py-2.5 px-3 font-semibold text-right">GST</th>}
                     <th className="py-2.5 px-3 font-semibold text-right">Bill Total</th>
@@ -1644,13 +1750,19 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                   {filteredBills.length === 0 ? (
                     <tr>
                       <td colSpan={showBillGstColumn ? 8 : 7} className="py-10 text-center text-[var(--text-muted)]">
-                        No maintenance bills match your filter. Use the Bulk Generator above to create monthly bills.
+                        No maintenance bills match your filter. Use the Bulk Generator above to create bills.
                       </td>
                     </tr>
                   ) : (
                     filteredBills.map((bill) => {
                       const due = Math.max(0, r2((bill.grandTotal || 0) - (bill.amountPaid || 0)));
                       const lfInfo = calculateLateFeeForBill(bill, settings, todayIso);
+                      const periodLabel = formatBillingMonthLabel(
+                        bill.billingMonth,
+                        bill.billingFrequency,
+                        bill.billingPeriodLabel
+                      );
+                      const cycleMonths = bill.billingMonths || getBillingFrequencyMonths(bill.billingFrequency);
                       const whatsappUrl = buildSocietyWhatsAppReminderUrl({
                         societyName: societyDisplayName,
                         memberName: bill.memberName,
@@ -1659,6 +1771,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                         totalDue: r2(due + lfInfo.lateFeeAmount + (bill.previousArrears || 0)),
                         dueDate: bill.dueDate,
                         billNumber: bill.billNumber,
+                        billingPeriodLabel: periodLabel,
                         upiId: settings.upiId || data.company?.upiId,
                         isHindi,
                       });
@@ -1668,7 +1781,8 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                           <td className="py-3 px-3">
                             <p className="font-mono font-bold text-[var(--text-primary)]">{bill.billNumber}</p>
                             <p className="text-[11px] text-[var(--text-secondary)]">
-                              {formatBillingMonthLabel(bill.billingMonth)} · Due {bill.dueDate}
+                              {periodLabel}
+                              {cycleMonths > 1 ? ` (${cycleMonths}M)` : ''} · Due {bill.dueDate}
                             </p>
                           </td>
                           <td className="py-3 px-3">
@@ -1849,7 +1963,11 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                         <td className="py-3 px-3">
                           <p className="font-mono text-[var(--text-primary)]">{rc.billNumber}</p>
                           <p className="text-[11px] text-[var(--text-secondary)]">
-                            {formatBillingMonthLabel(rc.billingMonth)}
+                            {formatBillingMonthLabel(
+                              rc.billingMonth,
+                              rc.billingFrequency || matchedBill?.billingFrequency,
+                              rc.billingPeriodLabel || matchedBill?.billingPeriodLabel
+                            )}
                           </p>
                         </td>
                         <td className="py-3 px-3">
@@ -2287,6 +2405,25 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">Default Billing Frequency</label>
+                <select
+                  disabled={!canEditSocietySettings}
+                  value={settingsDraft.billingFrequency}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({
+                      ...p,
+                      billingFrequency: normalizeSocietyBillingFrequency(e.target.value),
+                    }))
+                  }
+                  className="w-full hv-input border rounded-xl px-3 py-2 text-[var(--text-primary)]"
+                >
+                  <option value="MONTHLY">Monthly (1× heads · ₹7,500 GST cap)</option>
+                  <option value="QUARTERLY">Quarterly (3× heads · ₹22,500 GST cap)</option>
+                  <option value="HALF_YEARLY">Half-Yearly (6× heads · ₹45,000 GST cap)</option>
+                  <option value="YEARLY">Yearly (12× heads · ₹90,000 GST cap)</option>
+                </select>
+              </div>
+              <div>
                 <label className="block font-semibold text-[var(--text-secondary)] mb-1">Default Due Day (1–28)</label>
                 <input
                   type="number"
@@ -2299,7 +2436,19 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-[var(--text-secondary)] mb-1">Monthly GST Threshold (₹)</label>
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  Monthly GST Threshold (₹)
+                  {getBillingFrequencyMonths(settingsDraft.billingFrequency) > 1 && (
+                    <span className="ml-1 text-[10px] font-normal text-indigo-400 tabular-nums">
+                      ({getBillingFrequencyMonths(settingsDraft.billingFrequency)}M: ₹
+                      {r2(
+                        (settingsDraft.gstThresholdMonthly || 0) *
+                          getBillingFrequencyMonths(settingsDraft.billingFrequency)
+                      ).toLocaleString('en-IN')}
+                      )
+                    </span>
+                  )}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -2988,7 +3137,8 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     const due = Math.max(0, r2((b.grandTotal || 0) - (b.amountPaid || 0)));
                     return (
                       <option key={b.id} value={b.id}>
-                        {b.unitNumber} - {b.memberName} ({formatBillingMonthLabel(b.billingMonth)} · Due{' '}
+                        {b.unitNumber} - {b.memberName} (
+                        {formatBillingMonthLabel(b.billingMonth, b.billingFrequency, b.billingPeriodLabel)} · Due{' '}
                         {formatCurrency(due, currency)})
                       </option>
                     );

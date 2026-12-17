@@ -29,6 +29,7 @@ import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
 import {
   buildSocietyWhatsAppReminderUrl,
   formatBillingMonthLabel,
+  getBillingFrequencyMonths,
   normalizeSocietySettings,
 } from '../../utils/societyManagement';
 import { PrintConfigPanel, getPaperPaddingClass, getPaperWidthClass } from '../Common/PrintConfigPanel';
@@ -80,7 +81,16 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
   // When society GST is OFF (or bill was generated GST-free), hide all GST fields/columns completely.
   const showGstFields = Boolean(settings.gstApplicable && bill.gstApplied && (bill.totalTax || 0) > 0);
 
-  const monthLabel = formatBillingMonthLabel(bill.billingMonth);
+  const billingMonths = bill.billingMonths || getBillingFrequencyMonths(bill.billingFrequency);
+  const monthLabel = formatBillingMonthLabel(bill.billingMonth, bill.billingFrequency, bill.billingPeriodLabel);
+  const cycleShortLabel =
+    billingMonths === 3
+      ? 'Quarterly (3 Months)'
+      : billingMonths === 6
+        ? 'Half-Yearly (6 Months)'
+        : billingMonths === 12
+          ? 'Yearly (12 Months)'
+          : 'Monthly';
   const previousArrears = Math.max(0, r2(bill.previousArrears || 0));
   const lateFee =
     mode === 'RECEIPT'
@@ -176,6 +186,7 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
     totalDue: mode === 'RECEIPT' && receipt ? receipt.totalReceived : balanceDue,
     dueDate: bill.dueDate,
     billNumber: bill.billNumber,
+    billingPeriodLabel: monthLabel,
     upiId: bankInfo.hasUpiId ? bankInfo.upiId : undefined,
     isHindi,
   });
@@ -347,6 +358,9 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
                         Billing Period: <strong>{monthLabel}</strong>
                       </p>
                       <p>
+                        Billing Cycle: <strong>{cycleShortLabel}</strong>
+                      </p>
+                      <p>
                         Bill Date: <strong>{bill.billDate}</strong>
                       </p>
                       <p>
@@ -398,7 +412,8 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
                       </p>
                     )}
                     <p className="text-slate-700">
-                      Billing Month: <strong>{monthLabel}</strong>
+                      Billing Period: <strong>{monthLabel}</strong>
+                      {billingMonths > 1 ? ` (${cycleShortLabel})` : ''}
                     </p>
                   </>
                 ) : (
@@ -464,13 +479,16 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
                         </td>
                         <td className="border border-slate-300 px-2.5 py-1.5 text-right text-slate-700">
                           {line.calculationType === 'PER_SQ_FT'
-                            ? `${line.quantity} SqFt`
+                            ? `${line.quantity} SqFt${(line.billingMonths || billingMonths) > 1 ? ` × ${line.billingMonths || billingMonths}M` : ''}`
                             : line.calculationType === 'PER_PARKING_SLOT'
-                              ? `${line.quantity} Slot`
-                              : 'Fixed'}
+                              ? `${line.quantity} Slot${(line.billingMonths || billingMonths) > 1 ? ` × ${line.billingMonths || billingMonths}M` : ''}`
+                              : (line.billingMonths || billingMonths) > 1
+                                ? `${line.billingMonths || billingMonths} Mos`
+                                : 'Fixed'}
                         </td>
                         <td className="border border-slate-300 px-2.5 py-1.5 text-right text-slate-700">
                           {formatCurrency(line.rate, currency)}
+                          {(line.billingMonths || billingMonths) > 1 ? '/mo' : ''}
                         </td>
                         <td className="border border-slate-300 px-2.5 py-1.5 text-right font-medium">
                           {formatCurrency(line.amount, currency)}
@@ -586,7 +604,15 @@ export const SocietyBillReceiptPrintModal: React.FC<SocietyBillReceiptPrintModal
               {/* Right: Numeric Totals */}
               <div className="sm:col-span-5 border border-slate-300 bg-slate-50 p-3 text-xs space-y-1.5 tabular-nums">
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Current Month Charges</span>
+                  <span className="text-slate-600">
+                    {billingMonths === 3
+                      ? 'Current Quarter Charges (3M)'
+                      : billingMonths === 6
+                        ? 'Current Half-Year Charges (6M)'
+                        : billingMonths === 12
+                          ? 'Current Annual Charges (12M)'
+                          : 'Current Month Charges'}
+                  </span>
                   <span className="font-semibold">{formatCurrency(bill.currentChargesTotal, currency)}</span>
                 </div>
                 {showGstFields && (

@@ -16,11 +16,13 @@ import {
   mergeAccountsWithBalancesMap
 } from './accounting';
 import { calculateInventoryValuationReport, ValuationMethod } from './inventoryValuation';
+import { calculatePeriodStockSummary, ResolvedStockPeriod } from './stockPeriodSummary';
 import { loadAppConfig } from './appConfig';
 import { getFinancialYearRange } from './fiscalYear';
 import { exportElementToPdf, PdfPaperSize, PdfMarginMode } from './pdfExport';
 import { escapePrintHtml, formatCompanyContactLine, formatCompanyFullAddress } from './invoicePrintHelpers';
 import { getSafeCompanyDisplayName } from './companyProfile';
+import { buildCashFlowPrintBodyHtml, calculateCashFlowStatement } from './cashFlow';
 
 export interface PrintDomOptions {
   paperSize?: PdfPaperSize;
@@ -898,7 +900,7 @@ export interface TrialBalancePrintOptions {
 }
 
 export function printFinancialStatementReport(
-  reportType: 'TRADING_PL' | 'BS' | 'TB' | 'SCH34',
+  reportType: 'TRADING_PL' | 'BS' | 'TB' | 'SCH34' | 'CASH_FLOW',
   data: AppData,
   isHindi: boolean = false,
   periodLabel?: string,
@@ -1342,6 +1344,14 @@ export function printFinancialStatementReport(
         </div>
       `}
     `;
+  } else if (reportType === 'CASH_FLOW') {
+    reportTitle = isHindi
+      ? 'नकद प्रवाह विवरण (Cash Flow Statement — AS-3 / Ind AS-7)'
+      : 'Cash Flow Statement (AS-3 / Ind AS-7 Compliant)';
+    const cf = calculateCashFlowStatement(data, { closingStockOverride: closingStock });
+    const resolvedPeriod =
+      periodLabel || getFinancialYearRange(company.financialYearStart).displayRange;
+    contentHtml = buildCashFlowPrintBodyHtml(cf, data, resolvedPeriod, 'INDIRECT', isHindi);
   } else {
     reportTitle = isHindi 
       ? 'Schedule III / IV प्रकटीकरण विवरण (Corporate Financial Disclosures)' 
@@ -1671,10 +1681,12 @@ export function printBrsReport(
 export function printInventoryValuationReport(
   data: AppData,
   method: ValuationMethod = 'COST',
-  isHindi: boolean = false
+  isHindi: boolean = false,
+  period?: ResolvedStockPeriod
 ) {
   const company = data.company;
   const currency = company.currency;
+  const periodReport = period ? calculatePeriodStockSummary(data, period, method) : null;
   const report = calculateInventoryValuationReport(data, method);
 
   const methodLabels: { [key in ValuationMethod]: string } = {
@@ -1684,7 +1696,31 @@ export function printInventoryValuationReport(
     FIFO: isHindi ? 'प्रथम आगमन प्रथम निर्गमन (First-In, First-Out - FIFO)' : 'First-In, First-Out (FIFO)'
   };
 
-  const rowsHtml = report.items.map((row, idx) => `
+  const rowsHtml = periodReport
+    ? periodReport.items
+        .map(
+          (row, idx) => `
+      <tr style="${row.isLowStock ? 'background-color: #fffbeb;' : ''}">
+        <td style="text-align: center;" class="mono">${idx + 1}</td>
+        <td class="mono font-bold">${escapePrintHtml(row.item.code || '-')}</td>
+        <td>
+          <b>${escapePrintHtml(row.item.name)}</b>
+          <div style="font-size: 10px; color: #64748b;">HSN: ${escapePrintHtml(row.item.hsnSacCode || '-')} | ${escapePrintHtml(row.category)}</div>
+        </td>
+        <td style="text-align: right;" class="mono">${row.openingQty}<div style="font-size:9px;color:#64748b;">${formatCurrency(row.openingValue, currency)}</div></td>
+        <td style="text-align: right;" class="mono text-green">+${row.inwardQty}<div style="font-size:9px;color:#64748b;">${formatCurrency(row.inwardValue, currency)}</div></td>
+        <td style="text-align: right;" class="mono">-${row.outwardQty}<div style="font-size:9px;color:#64748b;">${formatCurrency(row.outwardValue, currency)}</div></td>
+        <td style="text-align: right;" class="mono font-bold ${row.isOutOfStock ? 'text-red' : row.isLowStock ? 'text-amber' : ''}">
+          ${row.closingQty} ${escapePrintHtml(row.unit)}
+        </td>
+        <td style="text-align: right;" class="mono">${formatCurrency(row.effectiveRate, currency)}</td>
+        <td style="text-align: right;" class="mono font-bold">${formatCurrency(row.closingValue, currency)}</td>
+        <td style="text-align: right;" class="mono">${formatCurrency(row.salesValuationAmount, currency)}</td>
+      </tr>
+    `
+        )
+        .join('')
+    : report.items.map((row, idx) => `
     <tr style="${row.isLowStock ? 'background-color: #fffbeb;' : ''}">
       <td style="text-align: center;" class="mono">${idx + 1}</td>
       <td class="mono font-bold">${row.item.code || '-'}</td>
@@ -1705,7 +1741,8 @@ export function printInventoryValuationReport(
     </tr>
   `).join('');
 
-  const catRowsHtml = report.categories.map(c => `
+  const catSource = periodReport ? periodReport.categories : report.categories;
+  const catRowsHtml = catSource.map(c => `
     <tr>
       <td><b>${c.category}</b></td>
       <td style="text-align: center;">${c.itemsCount}</td>
@@ -1736,6 +1773,7 @@ export function printInventoryValuationReport(
           .font-bold { font-weight: 700; }
           .text-red { color: #dc2626; }
           .text-amber { color: #d97706; }
+          .text-green { color: #16a34a; }
           .total-row { background-color: #f1f5f9; font-weight: 800; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; }
           .footer { margin-top: 25px; display: flex; justify-content: space-between; }
           .sig-box { text-align: center; width: 200px; }
@@ -1746,23 +1784,56 @@ export function printInventoryValuationReport(
         <div class="header">
           <div class="company-name">${escapePrintHtml(getSafeCompanyDisplayName(company))}</div>
           <div class="company-details">${escapePrintHtml(formatCompanyFullAddress(company) || company.address || '')} • GSTIN: ${escapePrintHtml(company.gstin || 'N/A')}${formatCompanyContactLine(company, ' • ') ? ` • ${escapePrintHtml(formatCompanyContactLine(company, ' • '))}` : ''}</div>
-          <div class="report-title">${isHindi ? 'इन्वेंटरी स्टॉक मूल्यांकन विवरण' : 'INVENTORY VALUATION & STOCK SUMMARY STATEMENT'}</div>
+          <div class="report-title">${isHindi ? 'इन्वेंटरी स्टॉक सारांश व मूल्यांकन विवरण' : 'INVENTORY STOCK SUMMARY & VALUATION STATEMENT'}</div>
           <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
-            ${isHindi ? 'मूल्यांकन पद्धति' : 'Valuation Method'}: <b>${methodLabels[method]}</b> | As on: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+            ${isHindi ? 'मूल्यांकन पद्धति' : 'Valuation Method'}: <b>${methodLabels[method]}</b> | ${
+              periodReport
+                ? `Period: <b>${escapePrintHtml(periodReport.period.label)}</b> (${escapePrintHtml(periodReport.period.fromDate)} to ${escapePrintHtml(periodReport.period.toDate)})`
+                : `As on: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+            }
           </div>
         </div>
 
         <div class="badge-box">
-          <div><b>Total Distinct Items:</b> ${report.totalItems}</div>
-          <div><b>Total Physical Units:</b> ${report.totalStockUnits}</div>
-          <div><b>Cost Valuation:</b> <span class="mono font-bold">${formatCurrency(report.totalCostValuation, currency)}</span></div>
-          <div><b>Sales Value:</b> <span class="mono font-bold">${formatCurrency(report.totalSalesValuation, currency)}</span></div>
-          <div><b>Potential Margin:</b> <span class="mono font-bold" style="color: #16a34a;">${formatCurrency(report.totalPotentialProfit, currency)} (${report.overallProfitMarginPercent.toFixed(1)}%)</span></div>
-          <div><b>Reorder Alerts:</b> <span class="mono font-bold ${report.lowStockCount > 0 ? 'text-amber' : ''}">${report.lowStockCount} items</span></div>
+          ${
+            periodReport
+              ? `
+            <div><b>Items:</b> ${periodReport.totals.itemCount}</div>
+            <div><b>Opening:</b> <span class="mono font-bold">${periodReport.totals.openingQty} (${formatCurrency(periodReport.totals.openingValue, currency)})</span></div>
+            <div><b>Inward:</b> <span class="mono font-bold text-green">+${periodReport.totals.inwardQty} (${formatCurrency(periodReport.totals.inwardValue, currency)})</span></div>
+            <div><b>Outward:</b> <span class="mono font-bold">-${periodReport.totals.outwardQty} (${formatCurrency(periodReport.totals.outwardValue, currency)})</span></div>
+            <div><b>Closing Valuation:</b> <span class="mono font-bold">${periodReport.totals.closingQty} units · ${formatCurrency(periodReport.totals.closingValue, currency)}</span></div>
+          `
+              : `
+            <div><b>Total Distinct Items:</b> ${report.totalItems}</div>
+            <div><b>Total Physical Units:</b> ${report.totalStockUnits}</div>
+            <div><b>Cost Valuation:</b> <span class="mono font-bold">${formatCurrency(report.totalCostValuation, currency)}</span></div>
+            <div><b>Sales Value:</b> <span class="mono font-bold">${formatCurrency(report.totalSalesValuation, currency)}</span></div>
+            <div><b>Potential Margin:</b> <span class="mono font-bold" style="color: #16a34a;">${formatCurrency(report.totalPotentialProfit, currency)} (${report.overallProfitMarginPercent.toFixed(1)}%)</span></div>
+            <div><b>Reorder Alerts:</b> <span class="mono font-bold ${report.lowStockCount > 0 ? 'text-amber' : ''}">${report.lowStockCount} items</span></div>
+          `
+          }
         </div>
 
         <table>
           <thead>
+            ${
+              periodReport
+                ? `
+            <tr>
+              <th style="width: 30px;">#</th>
+              <th style="width: 75px;">Code</th>
+              <th>Item Name &amp; Group</th>
+              <th style="width: 85px; text-align: right;">Opening</th>
+              <th style="width: 85px; text-align: right;">Inward (+)</th>
+              <th style="width: 85px; text-align: right;">Outward (-)</th>
+              <th style="width: 80px; text-align: right;">Closing Qty</th>
+              <th style="width: 75px; text-align: right;">Rate</th>
+              <th style="width: 95px; text-align: right;">Closing Val</th>
+              <th style="width: 95px; text-align: right;">Sales Val</th>
+            </tr>
+            `
+                : `
             <tr>
               <th style="width: 30px;">#</th>
               <th style="width: 80px;">Item Code</th>
@@ -1775,9 +1846,26 @@ export function printInventoryValuationReport(
               <th style="width: 80px; text-align: right;">Sales Rate</th>
               <th style="width: 95px; text-align: right;">Realizable Value</th>
             </tr>
+            `
+            }
           </thead>
           <tbody>
             ${rowsHtml}
+            ${
+              periodReport
+                ? `
+            <tr class="total-row">
+              <td colspan="3" style="text-align: right;"><b>TOTAL (कुल योग):</b></td>
+              <td style="text-align: right;" class="mono font-bold">${periodReport.totals.openingQty}<div style="font-size:9px;">${formatCurrency(periodReport.totals.openingValue, currency)}</div></td>
+              <td style="text-align: right;" class="mono font-bold text-green">+${periodReport.totals.inwardQty}<div style="font-size:9px;">${formatCurrency(periodReport.totals.inwardValue, currency)}</div></td>
+              <td style="text-align: right;" class="mono font-bold">-${periodReport.totals.outwardQty}<div style="font-size:9px;">${formatCurrency(periodReport.totals.outwardValue, currency)}</div></td>
+              <td style="text-align: right;" class="mono font-bold">${periodReport.totals.closingQty}</td>
+              <td></td>
+              <td style="text-align: right;" class="mono font-bold">${formatCurrency(periodReport.totals.closingValue, currency)}</td>
+              <td style="text-align: right;" class="mono font-bold">${formatCurrency(periodReport.totals.salesValuationAmount, currency)}</td>
+            </tr>
+            `
+                : `
             <tr class="total-row">
               <td colspan="4" style="text-align: right;"><b>TOTAL (कुल योग):</b></td>
               <td style="text-align: right;" class="mono font-bold">${report.totalStockUnits}</td>
@@ -1787,6 +1875,8 @@ export function printInventoryValuationReport(
               <td></td>
               <td style="text-align: right;" class="mono font-bold">${formatCurrency(report.totalSalesValuation, currency)}</td>
             </tr>
+            `
+            }
           </tbody>
         </table>
 

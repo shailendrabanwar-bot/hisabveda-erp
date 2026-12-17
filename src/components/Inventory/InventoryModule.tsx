@@ -65,6 +65,15 @@ import {
   StockMovementEntry 
 } from '../../utils/inventoryValuation';
 import {
+  calculatePeriodStockSummary,
+  getDefaultStockPeriodSelection,
+  PeriodStockItemRow,
+  resolveStockPeriod,
+  StockPeriodSelection,
+} from '../../utils/stockPeriodSummary';
+import { StockPeriodFilterBar } from '../Common/StockPeriodFilterBar';
+import { PeriodStockMovementModal } from '../Common/PeriodStockMovementModal';
+import {
   ensureGodowns,
   resolveDefaultGodownId,
   generateEan13Barcode,
@@ -373,6 +382,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NEGATIVE_STOCK'>('ALL');
   const [valuationMethod, setValuationMethod] = useState<ValuationMethod>('WAC');
   const [valCategoryFilter, setValCategoryFilter] = useState<string>('ALL');
+  const [stockPeriodSelection, setStockPeriodSelection] = useState<StockPeriodSelection>(() =>
+    getDefaultStockPeriodSelection('MONTHLY', data.company?.financialYearStart)
+  );
+  const [periodDrilldownRow, setPeriodDrilldownRow] = useState<PeriodStockItemRow | null>(null);
   const [matrixSearch, setMatrixSearch] = useState('');
   const [matrixBrandFilter, setMatrixBrandFilter] = useState('ALL');
 
@@ -1002,7 +1015,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     return Array.from(set).sort();
   }, [data.items]);
 
-  // Inventory Valuation Report Data
+  // Inventory Valuation Report Data (overall KPI & Reorder basis)
   const valuationReport = useMemo(() => {
     return calculateInventoryValuationReport(data, valuationMethod);
   }, [data, valuationMethod]);
@@ -1015,13 +1028,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     return map;
   }, [valuationReport]);
 
-  const filteredValuationRows = useMemo(() => {
-    if (valCategoryFilter === 'ALL') return valuationReport.items;
-    return valuationReport.items.filter(r => r.category === valCategoryFilter);
-  }, [valuationReport.items, valCategoryFilter]);
+  // Period-Scoped Stock Summary Breakdown (Daily / Monthly / Quarterly / Half-Yearly / Yearly / Custom)
+  const resolvedStockPeriod = useMemo(
+    () => resolveStockPeriod(stockPeriodSelection, data.company?.financialYearStart),
+    [stockPeriodSelection, data.company?.financialYearStart]
+  );
 
-  const valuationFilteredTotals = useMemo(() => {
-    return filteredValuationRows.reduce(
+  const periodStockReport = useMemo(
+    () => calculatePeriodStockSummary(data, resolvedStockPeriod, valuationMethod),
+    [data, resolvedStockPeriod, valuationMethod]
+  );
+
+  const filteredPeriodRows = useMemo(() => {
+    if (valCategoryFilter === 'ALL') return periodStockReport.items;
+    return periodStockReport.items.filter((r) => r.category === valCategoryFilter);
+  }, [periodStockReport.items, valCategoryFilter]);
+
+  const periodFilteredTotals = useMemo(() => {
+    return filteredPeriodRows.reduce(
       (acc, r) => {
         acc.openQty += r.openingQty;
         acc.openVal += r.openingValue;
@@ -1029,20 +1053,22 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         acc.inVal += r.inwardValue;
         acc.outQty += r.outwardQty;
         acc.outVal += r.outwardValue;
-        acc.closeQty += r.currentStock;
-        acc.closeVal += r.valuationAmount;
+        acc.closeQty += r.closingQty;
+        acc.closeVal += r.closingValue;
         acc.salesVal += r.salesValuationAmount;
         return acc;
       },
       { openQty: 0, openVal: 0, inQty: 0, inVal: 0, outQty: 0, outVal: 0, closeQty: 0, closeVal: 0, salesVal: 0 }
     );
-  }, [filteredValuationRows]);
+  }, [filteredPeriodRows]);
 
   const handleExportValuationExcel = () => {
     const wb = XLSX.utils.book_new();
     const wsData: any[][] = [
-      [`Inventory Valuation Register (${valuationMethod}) - ${getSafeCompanyDisplayName(data.company)}`],
-      [`Category: ${valCategoryFilter} | Currency: ${currency} | Items: ${filteredValuationRows.length}`],
+      [`Stock Summary & Valuation (${valuationMethod}) - ${getSafeCompanyDisplayName(data.company)}`],
+      [
+        `Period: ${resolvedStockPeriod.label} (${resolvedStockPeriod.fromDate} to ${resolvedStockPeriod.toDate}) | Category: ${valCategoryFilter} | Currency: ${currency} | Items: ${filteredPeriodRows.length}`,
+      ],
       [],
       [
         '#',
@@ -1059,12 +1085,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         'Outward Value',
         'Closing Qty',
         'Val. Rate',
-        'Valuation Amount',
+        'Closing Value',
         'Sales Rate',
         'Realizable Sales Value',
         'Margin %',
       ],
-      ...filteredValuationRows.map((r, idx) => [
+      ...filteredPeriodRows.map((r, idx) => [
         idx + 1,
         r.item.code || '',
         r.item.name,
@@ -1077,9 +1103,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         Math.round(r.inwardValue * 100) / 100,
         Math.round(r.outwardQty * 1000) / 1000,
         Math.round(r.outwardValue * 100) / 100,
-        Math.round(r.currentStock * 1000) / 1000,
+        Math.round(r.closingQty * 1000) / 1000,
         Math.round(r.effectiveRate * 100) / 100,
-        Math.round(r.valuationAmount * 100) / 100,
+        Math.round(r.closingValue * 100) / 100,
         Math.round(r.salesRate * 100) / 100,
         Math.round(r.salesValuationAmount * 100) / 100,
         Math.round(r.profitMarginPercent * 10) / 10,
@@ -1087,27 +1113,30 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       [
         '',
         '',
-        `GRAND TOTAL (${filteredValuationRows.length} Items)`,
+        `GRAND TOTAL (${filteredPeriodRows.length} Items)`,
         '',
         '',
         '',
-        Math.round(valuationFilteredTotals.openQty * 1000) / 1000,
-        Math.round(valuationFilteredTotals.openVal * 100) / 100,
-        Math.round(valuationFilteredTotals.inQty * 1000) / 1000,
-        Math.round(valuationFilteredTotals.inVal * 100) / 100,
-        Math.round(valuationFilteredTotals.outQty * 1000) / 1000,
-        Math.round(valuationFilteredTotals.outVal * 100) / 100,
-        Math.round(valuationFilteredTotals.closeQty * 1000) / 1000,
+        Math.round(periodFilteredTotals.openQty * 1000) / 1000,
+        Math.round(periodFilteredTotals.openVal * 100) / 100,
+        Math.round(periodFilteredTotals.inQty * 1000) / 1000,
+        Math.round(periodFilteredTotals.inVal * 100) / 100,
+        Math.round(periodFilteredTotals.outQty * 1000) / 1000,
+        Math.round(periodFilteredTotals.outVal * 100) / 100,
+        Math.round(periodFilteredTotals.closeQty * 1000) / 1000,
         '',
-        Math.round(valuationFilteredTotals.closeVal * 100) / 100,
+        Math.round(periodFilteredTotals.closeVal * 100) / 100,
         '',
-        Math.round(valuationFilteredTotals.salesVal * 100) / 100,
+        Math.round(periodFilteredTotals.salesVal * 100) / 100,
         '',
       ],
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
-    XLSX.utils.book_append_sheet(wb, ws, 'Valuation Register');
-    XLSX.writeFile(wb, `Inventory_Valuation_${valuationMethod}_${valCategoryFilter}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock Summary');
+    XLSX.writeFile(
+      wb,
+      `Stock_Summary_${resolvedStockPeriod.granularity}_${valuationMethod}_${valCategoryFilter}.xlsx`
+    );
   };
 
   // Filtered Items for Main Table
@@ -2402,7 +2431,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           }`}
         >
           <TrendingUp className="w-4 h-4" />
-          <span>{isHindi ? 'इन्वेंटरी मूल्यांकन रिपोर्ट (Valuation)' : 'Inventory Valuation Reports'}</span>
+          <span>{isHindi ? 'स्टॉक सारांश व मूल्यांकन (Stock Summary)' : 'Stock Summary & Valuation'}</span>
         </button>
 
         <button
@@ -3318,9 +3347,19 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         </div>
       )}
 
-      {/* VIEW 3: Inventory Valuation Reports */}
+      {/* VIEW 3: Stock Summary & Period Valuation Breakdown */}
       {activeSubTab === 'valuation' && (
         <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+          {/* Period Filter Bar (Daily / Monthly / Quarterly / Half-Yearly / Yearly / Custom) */}
+          <StockPeriodFilterBar
+            data={data}
+            selection={stockPeriodSelection}
+            resolvedPeriod={resolvedStockPeriod}
+            onChange={setStockPeriodSelection}
+            isHindi={isHindi}
+            compact
+          />
+
           {/* Valuation Method Switcher & Control Bar */}
           <div className="shrink-0 hv-surface p-4 rounded-3xl border border-[var(--border-primary)] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -3330,15 +3369,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               </div>
               <p className="text-xs text-[var(--text-muted)]">
                 {isHindi 
-                  ? 'वित्तीय विवरणों, बैलेंस शीट एवं टैक्स ऑडिट के लिए मान्य सभी प्रमुख मूल्यांकन विधियों का समर्थन'
-                  : 'Supported for official balance sheets, income tax returns, and GST audits'}
+                  ? `अवधि (${resolvedStockPeriod.label}) के लिए प्रारंभिक, आवक, जावक व अंतिम स्टॉक गणना`
+                  : `Period Opening, Inward, Outward & Closing Qty/Value calculated strictly for ${resolvedStockPeriod.label}`}
               </p>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 hv-elevated p-1 rounded-2xl border border-[var(--border-primary)] text-xs font-bold gap-1 w-full md:w-auto">
               <button
                 onClick={() => setValuationMethod('COST')}
-                className={`py-2 px-3 rounded-xl transition text-center ${
+                className={`py-2 px-3 rounded-xl transition text-center whitespace-nowrap ${
                   valuationMethod === 'COST'
                     ? 'bg-indigo-600 text-white hv-keep-white shadow'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -3349,7 +3388,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
               <button
                 onClick={() => setValuationMethod('SALES')}
-                className={`py-2 px-3 rounded-xl transition text-center ${
+                className={`py-2 px-3 rounded-xl transition text-center whitespace-nowrap ${
                   valuationMethod === 'SALES'
                     ? 'bg-emerald-600 text-white hv-keep-white shadow'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -3360,7 +3399,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
               <button
                 onClick={() => setValuationMethod('WAC')}
-                className={`py-2 px-3 rounded-xl transition text-center ${
+                className={`py-2 px-3 rounded-xl transition text-center whitespace-nowrap ${
                   valuationMethod === 'WAC'
                     ? 'bg-amber-600 text-white hv-keep-white shadow'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -3371,7 +3410,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
               <button
                 onClick={() => setValuationMethod('FIFO')}
-                className={`py-2 px-3 rounded-xl transition text-center ${
+                className={`py-2 px-3 rounded-xl transition text-center whitespace-nowrap ${
                   valuationMethod === 'FIFO'
                     ? 'bg-purple-600 text-white hv-keep-white shadow'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
@@ -3383,16 +3422,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
 
           {/* Category-Wise Valuation Breakdown */}
-          <div className="shrink-0 max-h-44 overflow-y-auto hv-surface border border-[var(--border-primary)] rounded-3xl p-4 shadow-xl space-y-3">
+          <div className="shrink-0 max-h-40 overflow-y-auto hv-surface border border-[var(--border-primary)] rounded-3xl p-4 shadow-xl space-y-3">
             <h3 className="font-bold text-[var(--text-primary)] text-sm flex items-center justify-between">
               <span>{isHindi ? 'श्रेणी-वार स्टॉक मूल्यांकन सारांश (Category Breakdown)' : 'Category-wise Stock Valuation Breakdown'}</span>
               <span className="text-xs font-mono tabular-nums text-indigo-500 font-bold">
-                {isHindi ? 'कुल योग: ' : 'Total: '} {formatCurrency(valuationReport.totalCostValuation, currency)}
+                {isHindi ? 'अंतिम कुल योग: ' : 'Closing Total: '} {formatCurrency(periodStockReport.totals.closingValue, currency)}
               </span>
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {valuationReport.categories.map(cat => (
+              {periodStockReport.categories.map(cat => (
                 <div key={cat.category} className="hv-elevated p-3 rounded-2xl border border-[var(--border-primary)] space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[var(--text-primary)] text-xs">{cat.category}</span>
@@ -3417,22 +3456,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </div>
           </div>
 
-          {/* Detailed Valuation Table */}
+          {/* Detailed Period Stock Summary & Valuation Table */}
           <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
             <div className="shrink-0 p-3.5 px-4 border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-[var(--text-primary)] text-sm">
-                  {isHindi ? 'विस्तृत इन्वेंटरी मूल्यांकन तालिका' : 'Comprehensive Inventory Valuation Register'}
+                  {isHindi
+                    ? `स्टॉक सारांश (${resolvedStockPeriod.label}) — मूवमेंट देखने के लिए आइटम पर क्लिक करें`
+                    : `Stock Summary (${resolvedStockPeriod.label}) — Click any item to inspect period movements`}
                 </h4>
                 <p className="text-xs text-[var(--text-muted)]">
                   {isHindi 
-                    ? `पद्धति: ${valuationMethod} अनुसार कुल ${filteredValuationRows.length} आइटम` 
-                    : `Evaluated using ${valuationMethod} for ${filteredValuationRows.length} items`}
+                    ? `पद्धति: ${valuationMethod} · ${resolvedStockPeriod.fromDate} से ${resolvedStockPeriod.toDate} तक (${filteredPeriodRows.length} आइटम)` 
+                    : `${valuationMethod} method · ${resolvedStockPeriod.fromDate} to ${resolvedStockPeriod.toDate} · ${filteredPeriodRows.length} items`}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {valuationReport.categories.length > 0 && (
+                {periodStockReport.categories.length > 0 && (
                   <select
                     value={valCategoryFilter}
                     onChange={(e) => setValCategoryFilter(e.target.value)}
@@ -3440,9 +3481,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500"
                   >
                     <option value="ALL">
-                      {isHindi ? `सभी श्रेणियां (${valuationReport.categories.length})` : `All Categories (${valuationReport.categories.length})`}
+                      {isHindi ? `सभी श्रेणियां (${periodStockReport.categories.length})` : `All Categories (${periodStockReport.categories.length})`}
                     </option>
-                    {valuationReport.categories.map((cat) => (
+                    {periodStockReport.categories.map((cat) => (
                       <option key={cat.category} value={cat.category}>
                         {cat.category} ({cat.itemsCount})
                       </option>
@@ -3454,14 +3495,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   <>
                     <button
                       onClick={handleExportValuationExcel}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow whitespace-nowrap"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                       <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel'}</span>
                     </button>
                     <button
-                      onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi)}
-                      className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                      onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi, resolvedStockPeriod)}
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow whitespace-nowrap"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>{isHindi ? 'विवरण प्रिंट करें' : 'Print Statement'}</span>
@@ -3479,21 +3520,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <th className="py-3 px-3 min-w-[180px]">{isHindi ? 'आइटम नाम & कोड' : 'Item Name & Code'}</th>
                     <th className="py-3 px-3 text-left">{isHindi ? 'श्रेणी' : 'Group'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'प्रारंभिक (Opening)' : 'Opening'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'आवक (Inward)' : 'Inward'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'जावक (Outward)' : 'Outward'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'आवक (Pur/Prod)' : 'Inward'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'जावक (Sale/Cons)' : 'Outward'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'अंतिम मात्रा' : 'Closing Qty'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'मूल्यांकन दर' : 'Val. Rate'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'कुल मूल्यांकन' : 'Closing Value'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'अंतिम मूल्य' : 'Closing Value'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'बिक्री मूल्य' : 'Sales Value'}</th>
                     <th className="py-3 px-3 text-right">{isHindi ? 'मार्जिन %' : 'Margin %'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
-                  {filteredValuationRows.map((row, idx) => (
-                    <tr key={row.item.id} className="hover:bg-[var(--hover-surface)] transition">
+                  {filteredPeriodRows.map((row, idx) => (
+                    <tr
+                      key={row.item.id}
+                      onClick={() => setPeriodDrilldownRow(row)}
+                      className="hover:bg-[var(--hover-surface)] transition cursor-pointer"
+                      title={isHindi ? 'इस अवधि का विस्तृत स्टॉक मूवमेंट देखें' : `Click to inspect ${row.item.name} movements in ${resolvedStockPeriod.label}`}
+                    >
                       <td className="py-2.5 px-3 text-center font-mono text-[var(--text-muted)] tabular-nums text-xs">{idx + 1}</td>
                       <td className="py-2.5 px-3">
-                        <div className="font-bold text-[var(--text-primary)] text-xs">{row.item.name}</div>
+                        <div className="font-bold text-[var(--text-primary)] text-xs underline decoration-dotted decoration-[var(--border-subtle)]">{row.item.name}</div>
                         <div className="text-[11px] text-[var(--text-muted)] font-mono">{row.item.code || '-'} • HSN: {row.item.hsnSacCode || '-'}</div>
                       </td>
                       <td className="py-2.5 px-3 text-xs text-[var(--text-secondary)]">{row.category}</td>
@@ -3503,20 +3549,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs">
                         <div className="text-emerald-600">{row.inwardQty !== 0 ? `+${row.inwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">{row.inwardValue !== 0 ? formatCurrency(row.inwardValue, currency) : '-'}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {row.inwardValue !== 0 ? formatCurrency(row.inwardValue, currency) : '-'}
+                          {row.productionQty > 0 ? ` · Prod +${row.productionQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : ''}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs">
                         <div className="text-sky-600">{row.outwardQty !== 0 ? `-${row.outwardQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : '-'}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">{row.outwardValue !== 0 ? formatCurrency(row.outwardValue, currency) : '-'}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {row.outwardValue !== 0 ? formatCurrency(row.outwardValue, currency) : '-'}
+                          {row.consumptionQty > 0 ? ` · Cons -${row.consumptionQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}` : ''}
+                        </div>
                       </td>
-                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.currentStock < -0.0001 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
-                        {row.currentStock.toLocaleString('en-IN', { maximumFractionDigits: 3 })} {row.unit}
+                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.closingQty < -0.0001 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
+                        {row.closingQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })} {row.unit}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-[var(--text-primary)]">
                         {formatCurrency(row.effectiveRate, currency)}
                       </td>
-                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.valuationAmount < -0.005 ? 'text-rose-500' : 'text-indigo-500'}`}>
-                        {formatCurrency(row.valuationAmount, currency)}
+                      <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs ${row.closingValue < -0.005 ? 'text-rose-500' : 'text-indigo-500'}`}>
+                        {formatCurrency(row.closingValue, currency)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-xs text-emerald-500">
                         {formatCurrency(row.salesValuationAmount, currency)}
@@ -3529,32 +3581,34 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   {/* Total Summary Row */}
                   <tr className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)] text-xs">
                     <td colSpan={3} className="py-3.5 px-3 text-right uppercase tracking-wider">
-                      {isHindi ? `कुल योग (${filteredValuationRows.length}):` : `Grand Total (${filteredValuationRows.length}):`}
+                      {isHindi ? `कुल योग (${filteredPeriodRows.length}):` : `Grand Total (${filteredPeriodRows.length}):`}
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums">
-                      <div>{valuationFilteredTotals.openQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
-                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.openVal, currency)}</div>
+                      <div>{periodFilteredTotals.openQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.openVal, currency)}</div>
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-600">
-                      <div>{valuationFilteredTotals.inQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
-                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.inVal, currency)}</div>
+                      <div>+{periodFilteredTotals.inQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.inVal, currency)}</div>
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-sky-600">
-                      <div>{valuationFilteredTotals.outQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
-                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(valuationFilteredTotals.outVal, currency)}</div>
+                      <div>-{periodFilteredTotals.outQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.outVal, currency)}</div>
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500">
-                      {valuationFilteredTotals.closeQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                      {periodFilteredTotals.closeQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                     </td>
                     <td></td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
-                      {formatCurrency(valuationFilteredTotals.closeVal, currency)}
+                      {formatCurrency(periodFilteredTotals.closeVal, currency)}
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500 text-sm">
-                      {formatCurrency(valuationFilteredTotals.salesVal, currency)}
+                      {formatCurrency(periodFilteredTotals.salesVal, currency)}
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500">
-                      {valuationReport.overallProfitMarginPercent.toFixed(1)}%
+                      {periodFilteredTotals.salesVal > 0
+                        ? `${Math.max(0, ((periodFilteredTotals.salesVal - periodFilteredTotals.closeVal) / periodFilteredTotals.salesVal) * 100).toFixed(1)}%`
+                        : '0.0%'}
                     </td>
                   </tr>
                 </tbody>
@@ -9615,6 +9669,17 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {/* MODAL: Period Stock Movement Drilldown */}
+      {periodDrilldownRow && (
+        <PeriodStockMovementModal
+          row={periodDrilldownRow}
+          period={resolvedStockPeriod}
+          currency={currency}
+          companyName={getSafeCompanyDisplayName(data.company)}
+          isHindi={isHindi}
+          onClose={() => setPeriodDrilldownRow(null)}
+        />
       )}
     </div>
   );
