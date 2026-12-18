@@ -358,6 +358,51 @@ service cloud.firestore {
         && data.verifiedAtIso.size() <= 40;
     }
 
+    // Validation Blueprint: CA / Auditor Identity Verification Access Log
+    function isValidCaAuditorLead(data, leadId) {
+      return data.keys().hasAll([
+          'id', 'auditorName', 'firmName', 'mobile', 'email',
+          'clientName', 'timestamp', 'source', 'createdAtMs', 'createdAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'auditorName', 'firmName', 'icaiNo',
+          'mobile', 'email', 'clientName', 'timestamp', 'source',
+          'deviceType', 'machineId', 'userAgent', 'createdAtMs', 'createdAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == leadId
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128 && (data.ownerUid == '' || isValidId(data.ownerUid))))
+        && data.auditorName is string
+        && data.auditorName.size() >= 2
+        && data.auditorName.size() <= 120
+        && data.firmName is string
+        && data.firmName.size() >= 2
+        && data.firmName.size() <= 160
+        && (!('icaiNo' in data) || (data.icaiNo is string && data.icaiNo.size() <= 64))
+        && data.mobile is string
+        && data.mobile.size() == 10
+        && data.mobile.matches('^[6-9][0-9]{9}$')
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 200
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')
+        && data.clientName is string
+        && data.clientName.size() >= 2
+        && data.clientName.size() <= 160
+        && data.timestamp is string
+        && data.timestamp.size() <= 40
+        && data.source is string
+        && data.source == 'CA_AUDITOR_VIEWER'
+        && (!('deviceType' in data) || (data.deviceType is string && data.deviceType in ['Mobile', 'Desktop']))
+        && (!('machineId' in data) || (data.machineId is string && data.machineId.size() <= 100))
+        && (!('userAgent' in data) || (data.userAgent is string && data.userAgent.size() <= 300))
+        && data.createdAtMs is number
+        && data.createdAtIso is string
+        && data.createdAtIso.size() <= 40;
+    }
+
     // Validation Blueprint: Support Ticket
     function isValidSupportTicket(data, ticketId) {
       return data.keys().hasAll([
@@ -899,6 +944,16 @@ service cloud.firestore {
       allow create: if isValidId(leadId)
         && isSignedIn()
         && isValidWebsiteLead(incoming(), leadId);
+      allow update: if false;
+      allow delete: if isValidId(leadId) && isSuperAdminEmail();
+    }
+
+    // CA / Auditor Identity Verification Access Logs (Strictly validated public create for unauthenticated auditors, Super Admin read/delete)
+    match /ca_auditor_leads/{leadId} {
+      allow get: if isValidId(leadId) && isSuperAdminEmail();
+      allow list: if isSuperAdminEmail();
+      allow create: if isValidId(leadId)
+        && isValidCaAuditorLead(incoming(), leadId);
       allow update: if false;
       allow delete: if isValidId(leadId) && isSuperAdminEmail();
     }

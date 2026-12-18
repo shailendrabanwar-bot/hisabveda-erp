@@ -12,12 +12,19 @@ import {
   Loader2,
   Mail,
   AlertTriangle,
+  BadgeCheck,
+  Building2,
 } from 'lucide-react';
 import {
   exportVerifiedLeadsCsv,
   fetchSuperAdminVerifiedLeads,
   VerifiedLeadRecord,
 } from '../../utils/mobileVerification';
+import {
+  CaAuditorLeadRecord,
+  exportCaAuditorLeadsCsv,
+  fetchSuperAdminCaAuditorLeads,
+} from '../../utils/caAuditorLeads';
 import { sendTestEmailJsAlert } from '../../utils/emailjsAlerts';
 
 interface VerifiedLeadsLogPanelProps {
@@ -29,7 +36,9 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
   onIssueLicenseForLead,
   compact = false,
 }) => {
+  const [activeTab, setActiveTab] = useState<'mobile_leads' | 'ca_auditor_leads'>('mobile_leads');
   const [leads, setLeads] = useState<VerifiedLeadRecord[]>([]);
+  const [caAuditorLeads, setCaAuditorLeads] = useState<CaAuditorLeadRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [deviceFilter, setDeviceFilter] = useState<'ALL' | 'Mobile' | 'Desktop'>('ALL');
@@ -60,8 +69,12 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
   const loadLeads = async () => {
     setLoading(true);
     try {
-      const items = await fetchSuperAdminVerifiedLeads();
-      setLeads(items);
+      const [mobileItems, auditorItems] = await Promise.all([
+        fetchSuperAdminVerifiedLeads(),
+        fetchSuperAdminCaAuditorLeads(),
+      ]);
+      setLeads(mobileItems);
+      setCaAuditorLeads(auditorItems);
     } finally {
       setLoading(false);
     }
@@ -88,22 +101,59 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
     });
   }, [leads, searchTerm, deviceFilter]);
 
+  const filteredAuditorLeads = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return caAuditorLeads.filter((lead) => {
+      if (deviceFilter !== 'ALL' && lead.deviceType !== deviceFilter) return false;
+      if (!q) return true;
+      return (
+        lead.auditorName.toLowerCase().includes(q) ||
+        lead.firmName.toLowerCase().includes(q) ||
+        (lead.icaiNo || '').toLowerCase().includes(q) ||
+        lead.mobile.toLowerCase().includes(q) ||
+        lead.email.toLowerCase().includes(q) ||
+        lead.clientName.toLowerCase().includes(q) ||
+        (lead.machineId || '').toLowerCase().includes(q)
+      );
+    });
+  }, [caAuditorLeads, searchTerm, deviceFilter]);
+
+  const handleExportCsv = () => {
+    if (activeTab === 'ca_auditor_leads') {
+      exportCaAuditorLeadsCsv(filteredAuditorLeads);
+    } else {
+      exportVerifiedLeadsCsv(filteredLeads);
+    }
+  };
+
+  const activeCount = activeTab === 'ca_auditor_leads' ? filteredAuditorLeads.length : filteredLeads.length;
+
   return (
     <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl hv-pill-emerald border flex items-center justify-center shrink-0">
-            <Users className="w-4 h-4" />
+            {activeTab === 'ca_auditor_leads' ? (
+              <BadgeCheck className="w-4 h-4" />
+            ) : (
+              <Users className="w-4 h-4" />
+            )}
           </div>
           <div>
-            <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
-              <span>Verified Mobile Leads Log</span>
+            <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+              <span>
+                {activeTab === 'ca_auditor_leads'
+                  ? 'Verified CA / Auditor Access Logs'
+                  : 'Verified Mobile Leads Log'}
+              </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                {filteredLeads.length}
+                {activeCount}
               </span>
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Super Admin Only — Every user who verified mobile OTP to unlock HisabVeda ERP
+              {activeTab === 'ca_auditor_leads'
+                ? 'Super Admin Only — Every CA / Auditor who verified identity before unlocking Read-Only Viewer'
+                : 'Super Admin Only — Every user who verified mobile OTP to unlock HisabVeda ERP'}
             </p>
           </div>
         </div>
@@ -131,14 +181,44 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
 
           <button
             type="button"
-            onClick={() => exportVerifiedLeadsCsv(filteredLeads)}
-            disabled={filteredLeads.length === 0}
+            onClick={handleExportCsv}
+            disabled={activeCount === 0}
             className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
           </button>
         </div>
+      </div>
+
+      {/* Category Switcher Tabs */}
+      <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('mobile_leads')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+            activeTab === 'mobile_leads'
+              ? 'bg-emerald-600 text-white hv-keep-white shadow-sm'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Mobile &amp; Trial Leads</span>
+          <span className="text-[10px] font-mono opacity-85">({leads.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ca_auditor_leads')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+            activeTab === 'ca_auditor_leads'
+              ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <BadgeCheck className="w-3.5 h-3.5" />
+          <span>CA Auditor Access Logs</span>
+          <span className="text-[10px] font-mono opacity-85">({caAuditorLeads.length})</span>
+        </button>
       </div>
 
       {testEmailStatus && (
@@ -164,7 +244,11 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search name, business, +91 mobile, or Machine ID..."
+            placeholder={
+              activeTab === 'ca_auditor_leads'
+                ? 'Search auditor name, CA firm, ICAI no., client, email, or mobile...'
+                : 'Search name, business, +91 mobile, or Machine ID...'
+            }
             className="w-full hv-input border rounded-xl pl-9 pr-3 py-2 text-xs outline-none focus:border-indigo-500"
           />
         </div>
@@ -187,12 +271,111 @@ export const VerifiedLeadsLogPanel: React.FC<VerifiedLeadsLogPanelProps> = ({
         </div>
       </div>
 
-      {/* Table */}
-      {loading && leads.length === 0 ? (
+      {/* Tables */}
+      {loading && leads.length === 0 && caAuditorLeads.length === 0 ? (
         <div className="py-10 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
           <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
           <span>Loading verified leads...</span>
         </div>
+      ) : activeTab === 'ca_auditor_leads' ? (
+        filteredAuditorLeads.length === 0 ? (
+          <div className="py-10 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-subtle)] rounded-xl">
+            No verified CA / Auditor access logs recorded yet matching your filter.
+          </div>
+        ) : (
+          <div className={`overflow-x-auto border border-[var(--border-primary)] rounded-xl ${compact ? 'max-h-[340px]' : 'max-h-[460px]'}`}>
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="sticky top-0 bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[11px] font-extrabold text-[var(--text-secondary)] uppercase">
+                <tr>
+                  <th className="py-2.5 px-3">Date &amp; Time</th>
+                  <th className="py-2.5 px-3">Auditor &amp; CA Firm</th>
+                  <th className="py-2.5 px-3">Client / Entity Audited</th>
+                  <th className="py-2.5 px-3">Mobile &amp; Official Email</th>
+                  <th className="py-2.5 px-3">Device / Source</th>
+                  <th className="py-2.5 px-3 text-right">Contact</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-primary)]">
+                {filteredAuditorLeads.map((aud) => {
+                  const rawTs = aud.timestamp || aud.createdAtIso;
+                  const formattedTime = rawTs
+                    ? new Date(rawTs).toLocaleString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '—';
+                  const waUrl = `https://wa.me/91${aud.mobile}?text=${encodeURIComponent(
+                    `Hello ${aud.auditorName} (${aud.firmName}), thank you for using HisabVeda Free CA Auditor Viewer for ${aud.clientName}!`
+                  )}`;
+
+                  return (
+                    <tr key={aud.id} className="hover:bg-[var(--hover-surface)] transition-colors">
+                      <td className="py-2.5 px-3 text-[11px] text-[var(--text-muted)] whitespace-nowrap font-mono">
+                        {formattedTime}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                          <BadgeCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span>{aud.auditorName}</span>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">{aud.firmName}</div>
+                        {aud.icaiNo && (
+                          <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 mt-0.5">
+                            ICAI / ID: {aud.icaiNo}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                          <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <span>{aud.clientName}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                          +91 {aud.mobile}
+                        </div>
+                        <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 flex items-center gap-1 mt-0.5">
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span>{aud.email}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="inline-flex items-center gap-1 text-[11px] font-bold">
+                          {aud.deviceType === 'Mobile' ? (
+                            <Smartphone className="w-3.5 h-3.5 text-indigo-500" />
+                          ) : (
+                            <Laptop className="w-3.5 h-3.5 text-sky-500" />
+                          )}
+                          <span>{aud.deviceType || 'Desktop'}</span>
+                        </div>
+                        <div className="mt-0.5">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                            {aud.source || 'CA_AUDITOR_VIEWER'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition inline-flex items-center justify-center"
+                          title={`WhatsApp +91 ${aud.mobile}`}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
       ) : filteredLeads.length === 0 ? (
         <div className="py-10 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-subtle)] rounded-xl">
           No verified mobile leads recorded yet matching your filter.

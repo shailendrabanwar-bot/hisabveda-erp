@@ -1,16 +1,24 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BadgeCheck,
+  Briefcase,
   Building2,
   CheckCircle2,
   Eye,
   EyeOff,
   FileArchive,
   FolderOpen,
+  IdCard,
+  Loader2,
   Lock,
+  Mail,
+  PencilLine,
+  Phone,
   ShieldCheck,
   Sparkles,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -20,17 +28,27 @@ import {
   normalizeClientAppDataForReadOnly,
   parseClientBackupOrDatabaseFileAsync,
 } from '../../utils/caAuditorLoader';
+import {
+  CaAuditorLeadRecord,
+  CaAuditorValidationErrors,
+  getSavedVerifiedCaAuditor,
+  submitCaAuditorVerification,
+  VerifiedCaAuditorProfile,
+} from '../../utils/caAuditorLeads';
 import { initialSampleData } from '../../data/sampleData';
 
 interface CaAuditorFileModalProps {
   isOpen: boolean;
   isHindi?: boolean;
   hasLoadedClientFile?: boolean;
+  verifiedAuditor?: VerifiedCaAuditorProfile | null;
+  onAuditorVerified?: (profile: CaAuditorLeadRecord) => void;
   onLoadClientWorkspaces: (payload: {
     fileName: string;
     formatLabel: string;
     workspaces: CaLoadedWorkspace[];
     selectedWorkspaceId: string;
+    auditor: VerifiedCaAuditorProfile;
   }) => void;
   onClose?: () => void;
 }
@@ -39,6 +57,8 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   isOpen,
   isHindi = false,
   hasLoadedClientFile = false,
+  verifiedAuditor: externalVerifiedAuditor = null,
+  onAuditorVerified,
   onLoadClientWorkspaces,
   onClose,
 }) => {
@@ -55,9 +75,109 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isDecrypting, setIsDecrypting] = useState(false);
 
+  // Mandatory CA / Auditor Identity & Security Verification state
+  const [localVerifiedAuditor, setLocalVerifiedAuditor] = useState<VerifiedCaAuditorProfile | null>(
+    () => externalVerifiedAuditor || (hasLoadedClientFile ? getSavedVerifiedCaAuditor() : null)
+  );
+  const [isEditingVerification, setIsEditingVerification] = useState<boolean>(false);
+  const [auditorName, setAuditorName] = useState<string>('');
+  const [firmName, setFirmName] = useState<string>('');
+  const [icaiNo, setIcaiNo] = useState<string>('');
+  const [mobile, setMobile] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [clientName, setClientName] = useState<string>('');
+  const [fieldErrors, setFieldErrors] = useState<CaAuditorValidationErrors>({});
+  const [isSubmittingVerification, setIsSubmittingVerification] = useState<boolean>(false);
+  const [verificationStatusMsg, setVerificationStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (externalVerifiedAuditor) {
+      setLocalVerifiedAuditor(externalVerifiedAuditor);
+    }
+  }, [externalVerifiedAuditor]);
+
+  const activeVerifiedAuditor = externalVerifiedAuditor || localVerifiedAuditor;
+  const isAuditorVerified = Boolean(activeVerifiedAuditor && !isEditingVerification);
+
   if (!isOpen) return null;
 
+  const handleOpenEditVerification = () => {
+    if (activeVerifiedAuditor) {
+      setAuditorName(activeVerifiedAuditor.auditorName);
+      setFirmName(activeVerifiedAuditor.firmName);
+      setIcaiNo(activeVerifiedAuditor.icaiNo || '');
+      setMobile(activeVerifiedAuditor.mobile);
+      setEmail(activeVerifiedAuditor.email);
+      setClientName(activeVerifiedAuditor.clientName);
+    }
+    setFieldErrors({});
+    setVerificationStatusMsg(null);
+    setIsEditingVerification(true);
+  };
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFieldErrors({});
+    setVerificationStatusMsg(null);
+    setIsSubmittingVerification(true);
+
+    try {
+      const result = await submitCaAuditorVerification(
+        {
+          auditorName,
+          firmName,
+          icaiNo,
+          mobile,
+          email,
+          clientName,
+        },
+        isHindi
+      );
+
+      if (!result.success || !result.record) {
+        setFieldErrors(result.errors || {});
+        return;
+      }
+
+      const profile: VerifiedCaAuditorProfile = {
+        id: result.record.id,
+        auditorName: result.record.auditorName,
+        firmName: result.record.firmName,
+        ...(result.record.icaiNo ? { icaiNo: result.record.icaiNo } : {}),
+        mobile: result.record.mobile,
+        email: result.record.email,
+        clientName: result.record.clientName,
+        timestamp: result.record.timestamp,
+        source: 'CA_AUDITOR_VIEWER',
+      };
+
+      setLocalVerifiedAuditor(profile);
+      setIsEditingVerification(false);
+      setVerificationStatusMsg(
+        isHindi
+          ? 'ऑडिटर पहचान सत्यापित हो गई। अब आप सैंपल ऑडिट डेटा या क्लाइंट फ़ाइल खोल सकते हैं।'
+          : 'Auditor identity verified and logged. Sample audit data & client file loader are now unlocked.'
+      );
+      onAuditorVerified?.(result.record);
+    } finally {
+      setIsSubmittingVerification(false);
+    }
+  };
+
+  const ensureVerified = (): VerifiedCaAuditorProfile | null => {
+    if (!isAuditorVerified || !activeVerifiedAuditor) {
+      setErrorMsg(
+        isHindi
+          ? 'कृपया पहले ऊपर दिया गया "CA / ऑडिटर पहचान एवं सुरक्षा सत्यापन" फ़ॉर्म पूरा करें।'
+          : 'Please complete the mandatory CA / Auditor Identity & Security Verification form above first.'
+      );
+      return null;
+    }
+    return activeVerifiedAuditor;
+  };
+
   const decryptAndParse = async (rawText: string, fileName: string, password?: string) => {
+    if (!ensureVerified()) return;
     setErrorMsg(null);
     setIsDecrypting(true);
     try {
@@ -87,6 +207,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   };
 
   const processFile = (file: File) => {
+    if (!ensureVerified()) return;
     setErrorMsg(null);
     setParsedFile(null);
     setPendingEncryptedFile(null);
@@ -111,21 +232,26 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
+    if (!ensureVerified()) return;
     const file = e.dataTransfer.files?.[0];
     if (file) processFile(file);
   };
 
   const handleConfirmOpen = () => {
-    if (!parsedFile || parsedFile.workspaces.length === 0) return;
+    const verified = ensureVerified();
+    if (!verified || !parsedFile || parsedFile.workspaces.length === 0) return;
     onLoadClientWorkspaces({
       fileName: parsedFile.fileName,
       formatLabel: parsedFile.formatLabel,
       workspaces: parsedFile.workspaces,
       selectedWorkspaceId: selectedWsId || parsedFile.workspaces[0].id,
+      auditor: verified,
     });
   };
 
   const handleLoadSampleDemo = () => {
+    const verified = ensureVerified();
+    if (!verified) return;
     const demoData = normalizeClientAppDataForReadOnly({
       ...initialSampleData,
       company: {
@@ -160,6 +286,7 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
       formatLabel: 'Interactive Sample Demo Audit Dataset',
       workspaces: [demoWorkspace],
       selectedWorkspaceId: demoWorkspace.id,
+      auditor: verified,
     });
   };
 
@@ -234,57 +361,362 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
             </div>
           </div>
 
-          {/* Sample Demo Audit Card */}
-          <div className="hv-elevated border border-indigo-500/40 rounded-2xl p-4 bg-gradient-to-r from-indigo-500/5 via-white to-indigo-500/5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl hv-pill-indigo border shrink-0">
-                  <Sparkles className="w-4 h-4 text-indigo-500" />
+          {/* STEP 1: Mandatory CA / Auditor Identity & Security Verification Gate */}
+          {!isAuditorVerified ? (
+            <form
+              onSubmit={(e) => void handleVerifySubmit(e)}
+              noValidate
+              className="hv-elevated border-2 border-indigo-500/50 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-primary)] pb-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl hv-pill-indigo border shrink-0">
+                    <UserCheck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                        {isHindi
+                          ? 'CA / ऑडिटर पहचान एवं सुरक्षा सत्यापन'
+                          : 'CA / Auditor Identity & Security Verification'}
+                      </h3>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-amber border uppercase">
+                        {isHindi ? 'अनिवार्य चरण' : 'Required Step 1'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {isHindi
+                        ? 'सैंपल ऑडिट डेटा या क्लाइंट फ़ाइल अनलॉक करने से पहले अपनी पहचान दर्ज करें। यह लॉग सुरक्षा एवं ऑडिट अनुपालन हेतु सहेजा जाता है।'
+                        : 'Verify your identity to unlock Read-Only Auditor Mode. Access logs are recorded for audit trail compliance.'}
+                    </p>
+                  </div>
                 </div>
-                <div>
+                {activeVerifiedAuditor && isEditingVerification && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditingVerification(false);
+                      setFieldErrors({});
+                    }}
+                    className="text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                  >
+                    {isHindi ? 'रद्द करें' : 'Cancel'}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                {/* Auditor Full Name */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>{isHindi ? 'ऑडिटर का पूरा नाम' : 'Auditor Full Name'}</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={auditorName}
+                    onChange={(e) => {
+                      setAuditorName(e.target.value);
+                      if (fieldErrors.auditorName) setFieldErrors((p) => ({ ...p, auditorName: undefined }));
+                    }}
+                    placeholder={isHindi ? 'जैसे: CA राजेश शर्मा' : 'e.g. CA Rajesh Sharma'}
+                    maxLength={120}
+                    required
+                    className={`w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-indigo-500 ${
+                      fieldErrors.auditorName ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                    }`}
+                  />
+                  {fieldErrors.auditorName && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.auditorName}</p>
+                  )}
+                </div>
+
+                {/* CA Firm / Practice Name */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>{isHindi ? 'CA फ़र्म / प्रैक्टिस का नाम' : 'CA Firm / Practice Name'}</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={firmName}
+                    onChange={(e) => {
+                      setFirmName(e.target.value);
+                      if (fieldErrors.firmName) setFieldErrors((p) => ({ ...p, firmName: undefined }));
+                    }}
+                    placeholder={isHindi ? 'जैसे: Sharma & Associates' : 'e.g. Sharma & Associates'}
+                    maxLength={160}
+                    required
+                    className={`w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-indigo-500 ${
+                      fieldErrors.firmName ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                    }`}
+                  />
+                  {fieldErrors.firmName && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.firmName}</p>
+                  )}
+                </div>
+
+                {/* ICAI Membership No. (Optional) */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <IdCard className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{isHindi ? 'ICAI मेंबरशिप नं. / प्रैक्टिशनर ID' : 'ICAI Membership No. / ID'}</span>
+                    <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                      ({isHindi ? 'वैकल्पिक' : 'Recommended'})
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={icaiNo}
+                    onChange={(e) => {
+                      setIcaiNo(e.target.value);
+                      if (fieldErrors.icaiNo) setFieldErrors((p) => ({ ...p, icaiNo: undefined }));
+                    }}
+                    placeholder={isHindi ? 'जैसे: 123456 / FRN' : 'e.g. 123456 / FRN'}
+                    maxLength={64}
+                    className={`w-full hv-input border rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-indigo-500 ${
+                      fieldErrors.icaiNo ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                    }`}
+                  />
+                  {fieldErrors.icaiNo && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.icaiNo}</p>
+                  )}
+                </div>
+
+                {/* Mobile Number */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>{isHindi ? 'मोबाइल नंबर (10 अंक)' : 'Mobile Number'}</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <span className="absolute left-3 text-xs font-mono font-bold text-[var(--text-muted)]">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      value={mobile}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/\D+/g, '').slice(0, 10);
+                        setMobile(digitsOnly);
+                        if (fieldErrors.mobile) setFieldErrors((p) => ({ ...p, mobile: undefined }));
+                      }}
+                      placeholder="98XXXXXXXX"
+                      maxLength={10}
+                      required
+                      className={`w-full hv-input border rounded-xl pl-11 pr-3 py-2 text-xs font-mono outline-none focus:border-indigo-500 ${
+                        fieldErrors.mobile ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                      }`}
+                    />
+                  </div>
+                  {fieldErrors.mobile && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.mobile}</p>
+                  )}
+                </div>
+
+                {/* Official Email ID */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>{isHindi ? 'आधिकारिक ईमेल आईडी' : 'Official Email ID'}</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                    }}
+                    placeholder="ca.name@firm.in"
+                    maxLength={200}
+                    required
+                    className={`w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-indigo-500 ${
+                      fieldErrors.email ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                    }`}
+                  />
+                  {fieldErrors.email && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.email}</p>
+                  )}
+                </div>
+
+                {/* Client / Entity Name Being Audited */}
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>{isHindi ? 'क्लाइंट / संस्था का नाम (ऑडिट हेतु)' : 'Client / Entity Name Being Audited'}</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={clientName}
+                    onChange={(e) => {
+                      setClientName(e.target.value);
+                      if (fieldErrors.clientName) setFieldErrors((p) => ({ ...p, clientName: undefined }));
+                    }}
+                    placeholder={isHindi ? 'जैसे: ABC Traders Pvt Ltd' : 'e.g. ABC Traders Pvt Ltd'}
+                    maxLength={160}
+                    required
+                    className={`w-full hv-input border rounded-xl px-3 py-2 text-xs outline-none focus:border-indigo-500 ${
+                      fieldErrors.clientName ? 'border-rose-500' : 'border-[var(--border-subtle)]'
+                    }`}
+                  />
+                  {fieldErrors.clientName && (
+                    <p className="text-[11px] font-semibold text-rose-500">{fieldErrors.clientName}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? 'सत्यापित पहचान सभी ऑडिट एक्सपोर्ट एवं सेशन लॉग में दर्ज होगी।'
+                      : 'Verified identity will appear in the auditor banner & session logs.'}
+                  </span>
+                </span>
+                <button
+                  type="submit"
+                  disabled={isSubmittingVerification}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white text-xs font-extrabold shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  {isSubmittingVerification ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <BadgeCheck className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isSubmittingVerification
+                      ? isHindi ? 'सत्यापित किया जा रहा है...' : 'Verifying...'
+                      : isHindi ? 'सत्यापित करें और ऑडिटर मोड अनलॉक करें' : 'Verify & Unlock Auditor Mode'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="hv-elevated border border-emerald-500/40 rounded-2xl p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl hv-pill-emerald border shrink-0">
+                  <BadgeCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-extrabold text-[var(--text-primary)]">
+                      Auditor: {activeVerifiedAuditor?.auditorName} • {activeVerifiedAuditor?.firmName}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded hv-pill-emerald border uppercase">
+                      {isHindi ? 'सत्यापित' : 'Verified'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
+                    {activeVerifiedAuditor?.icaiNo && <span>ICAI: {activeVerifiedAuditor.icaiNo}</span>}
+                    <span>+91 {activeVerifiedAuditor?.mobile}</span>
+                    <span>{activeVerifiedAuditor?.email}</span>
+                    <span className="text-[var(--text-secondary)]">Client: {activeVerifiedAuditor?.clientName}</span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenEditVerification}
+                className="px-2.5 py-1.5 rounded-lg hv-surface border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)] text-[11px] font-bold text-[var(--text-secondary)] flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <PencilLine className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'विवरण बदलें' : 'Update Details'}</span>
+              </button>
+            </div>
+          )}
+
+          {verificationStatusMsg && isAuditorVerified && (
+            <div className="p-3 rounded-xl border hv-pill-emerald text-xs font-semibold flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{verificationStatusMsg}</span>
+            </div>
+          )}
+
+          {/* Sample Demo Audit Card (Locked until verification submitted) */}
+          <div
+            className={`hv-elevated border rounded-2xl p-4 space-y-3 transition ${
+              isAuditorVerified
+                ? 'border-indigo-500/40'
+                : 'border-[var(--border-primary)] opacity-60'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`p-2 rounded-xl border shrink-0 ${isAuditorVerified ? 'hv-pill-indigo' : 'hv-surface border-[var(--border-subtle)]'}`}>
+                  {isAuditorVerified ? (
+                    <Sparkles className="w-4 h-4 text-indigo-500" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-[var(--text-muted)]" />
+                  )}
+                </div>
+                <div className="min-w-0">
                   <h4 className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                     {isHindi ? 'इंटरैक्टिव सैंपल डेमो ऑडिट डेटासेट' : 'Interactive Sample Demo Audit Dataset'}
                   </h4>
-                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono truncate">
                     Bharat Industrial Traders Pvt Ltd — Demo Audit File (GSTIN: 23AABCB9876C1Z9)
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                disabled={!isAuditorVerified}
                 onClick={handleLoadSampleDemo}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 disabled:opacity-70 disabled:cursor-not-allowed text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-normal text-center leading-snug break-words"
               >
-                <Eye className="w-4 h-4 shrink-0" />
+                {isAuditorVerified ? <Eye className="w-4 h-4 shrink-0" /> : <Lock className="w-4 h-4 shrink-0" />}
                 <span>{isHindi ? 'सैंपल ऑडिट डेटा लोड करें (रीड-ओनली)' : 'Load Sample Audit Data (Read-Only)'}</span>
               </button>
             </div>
+            {!isAuditorVerified && (
+              <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>
+                  {isHindi
+                    ? 'अनलॉक करने के लिए ऊपर CA / ऑडिटर सत्यापन पूरा करें।'
+                    : 'Locked — complete CA / Auditor verification above to unlock.'}
+                </span>
+              </p>
+            )}
           </div>
 
-          {/* Dropzone */}
+          {/* Dropzone (Locked until verification submitted) */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              if (isAuditorVerified) setIsDragging(true);
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl p-6 text-center transition cursor-pointer ${
-              isDragging
-                ? 'border-indigo-500 bg-indigo-500/10'
-                : 'border-[var(--border-subtle)] hover:border-indigo-500 hv-elevated'
+            onClick={() => {
+              if (!ensureVerified()) return;
+              fileInputRef.current?.click();
+            }}
+            className={`border-2 border-dashed rounded-2xl p-6 text-center transition ${
+              !isAuditorVerified
+                ? 'border-[var(--border-primary)] hv-elevated opacity-60 cursor-not-allowed'
+                : isDragging
+                  ? 'border-indigo-500 bg-indigo-500/10 cursor-pointer'
+                  : 'border-[var(--border-subtle)] hover:border-indigo-500 hv-elevated cursor-pointer'
             }`}
           >
             <input
               ref={fileInputRef}
               type="file"
               accept=".hvbackup,.json"
+              disabled={!isAuditorVerified}
               onChange={handleFileInput}
               className="hidden"
             />
-            <div className="w-12 h-12 rounded-2xl hv-pill-indigo border flex items-center justify-center mx-auto mb-3">
-              <Upload className="w-6 h-6" />
+            <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto mb-3 ${isAuditorVerified ? 'hv-pill-indigo' : 'hv-surface border-[var(--border-subtle)] text-[var(--text-muted)]'}`}>
+              {isAuditorVerified ? <Upload className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
             </div>
             <p className="text-sm font-extrabold text-[var(--text-primary)]">
               {isHindi
@@ -298,15 +730,24 @@ export const CaAuditorFileModal: React.FC<CaAuditorFileModalProps> = ({
             </p>
             <button
               type="button"
+              disabled={!isAuditorVerified}
               onClick={(e) => {
                 e.stopPropagation();
+                if (!ensureVerified()) return;
                 fileInputRef.current?.click();
               }}
-              className="mt-3.5 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer whitespace-normal text-center leading-snug break-words"
+              className="mt-3.5 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 disabled:opacity-70 disabled:cursor-not-allowed text-white hv-keep-white text-xs font-extrabold shadow transition cursor-pointer whitespace-normal text-center leading-snug break-words"
             >
-              <FolderOpen className="w-4 h-4 shrink-0" />
+              {isAuditorVerified ? <FolderOpen className="w-4 h-4 shrink-0" /> : <Lock className="w-4 h-4 shrink-0" />}
               <span>{isHindi ? 'फ़ाइल ब्राउज़ करें (.hvbackup / .json)' : 'Browse Client File (.hvbackup / .json)'}</span>
             </button>
+            {!isAuditorVerified && (
+              <p className="mt-2.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                {isHindi
+                  ? 'अनलॉक करने के लिए पहले अपनी CA / ऑडिटर पहचान सत्यापित करें।'
+                  : 'Complete Step 1 verification above to unlock client file browsing.'}
+              </p>
+            )}
           </div>
 
           {pendingEncryptedFile && (

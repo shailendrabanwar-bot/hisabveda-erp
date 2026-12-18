@@ -1402,6 +1402,95 @@
         }
       },
       "required": ["id", "type", "ownerUid", "ownerEmail", "registeredHardwareId", "attemptedHardwareId", "message", "status", "createdAtMs", "createdAtIso", "updatedAtMs", "updatedAtIso"]
+    },
+    "CaAuditorLead": {
+      "title": "CA / Auditor Verification Access Log",
+      "description": "Mandatory identity verification log submitted before unlocking the Free CA Auditor Read-Only Viewer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique CA auditor access log document ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional Firebase Auth UID if signed in"
+        },
+        "auditorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Auditor full name"
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "CA firm or practice name"
+        },
+        "icaiNo": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ICAI Membership No. or Practitioner ID"
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[6-9][0-9]{9}$",
+          "description": "10-digit Indian mobile number"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$",
+          "description": "Official auditor email ID"
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Client or entity name being audited"
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Verification ISO-8601 timestamp"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["CA_AUDITOR_VIEWER"],
+          "description": "Source identifier for CA Auditor Viewer verification"
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["Mobile", "Desktop"],
+          "description": "Client device type"
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Client browser/machine fingerprint ID"
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Browser user agent string"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Creation ISO-8601 timestamp"
+        }
+      },
+      "required": ["id", "auditorName", "firmName", "mobile", "email", "clientName", "timestamp", "source", "createdAtMs", "createdAtIso"]
     }
   },
   "firestore": {
@@ -1488,6 +1577,10 @@
     "/website_leads/{leadId}": {
       "schema": "WebsiteLead",
       "description": "Public website Free Trial download leads and OTP download logs readable/deletable strictly by Super Admin."
+    },
+    "/ca_auditor_leads/{leadId}": {
+      "schema": "CaAuditorLead",
+      "description": "Verified CA / Auditor identity logs captured prior to unlocking Read-Only Viewer mode; readable and deletable strictly by Super Admin."
     },
     "/admin_notifications/{notificationId}": {
       "schema": "AdminNotification",

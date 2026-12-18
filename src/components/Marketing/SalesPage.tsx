@@ -58,7 +58,10 @@ import {
   Menu,
   ChevronUp,
   Home,
-  Factory
+  Factory,
+  History,
+  RotateCcw,
+  BadgeCheck
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -618,10 +621,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       num: '02.',
       icon: ScanLine,
       accent: 'text-emerald-600 bg-emerald-50 border-emerald-100',
-      title: isHindi ? 'AI परचेज बिल PDF/फोटो स्कैनर' : 'AI Purchase Bill PDF & Photo Scanner',
+      title: isHindi ? 'AI मल्टी-पेज Tally PDF OCR & बिल स्कैनर' : 'AI Multi-Page Tally PDF OCR & Bill Scanner',
       desc: isHindi
-        ? 'सप्लायर का PDF या फोटो बिल अपलोड करें — सिस्टम स्वतः पार्टी GSTIN, आइटम, HSN, मात्रा, टैक्स और भाड़ा पढ़कर स्टॉक में जोड़ देता है।'
-        : 'Upload supplier PDF or photo bills—AI reads vendor GSTIN, items, HSN codes, taxes, and freight to pre-fill vouchers and update stock automatically.'
+        ? 'सप्लायर का मल्टी-पेज Tally PDF, बिल या फोटो अपलोड करें — स्मार्ट OCR स्वतः हर पृष्ठ से GSTIN, आइटम, HSN, मात्रा, टैक्स और भाड़ा पढ़कर स्टॉक में जोड़ता है।'
+        : 'Upload multi-page Tally PDFs, supplier invoices, or photos—AI OCR extracts vendor GSTIN, items, HSN codes, taxes, and freight across every page automatically.'
     },
     {
       num: '03.',
@@ -1540,6 +1543,80 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             })}
           </div>
 
+          {/* NEW ENTERPRISE COMPLIANCE & AI HIGHLIGHTS */}
+          <div className="mt-10 pt-10 border-t border-slate-200/80">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+              <div>
+                <div className="text-xs font-bold tracking-wider text-emerald-700 uppercase">
+                  {isHindi ? 'नए एंटरप्राइज़ एवं ऑडिट फ़ीचर्स' : 'New Enterprise & Audit Highlights'}
+                </div>
+                <h3 className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-0.5 [text-wrap:balance]">
+                  {isHindi
+                    ? 'MCA ऑडिट अनुपालन, डेटा रिकवरी और AI ऑटोमेशन के लिए तैयार'
+                    : 'Built for MCA Audit Compliance, Zero-Loss Recovery & Smart Automation'}
+                </h3>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-indigo-300 hover:shadow-sm transition-all space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-white border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                  <History className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  {isHindi ? 'MCA ऑडिट ट्रेल & Diff इंस्पेक्टर' : 'MCA Audit Trail & Before/After Diff Inspector'}
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'हर बिक्री, खरीद व वाउचर के हर बदलाव का अपरिवर्तनीय वर्ज़न इतिहास (v1, v2...) और साइड-बाय-साइड Before vs After तुलना देखें।'
+                    : 'Immutable version history (v1, v2...) for every invoice, bill, and voucher with side-by-side Before vs. After field-level diff highlights.'}
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-rose-300 hover:shadow-sm transition-all space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-white border border-rose-200 text-rose-600 flex items-center justify-center">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  {isHindi ? 'सॉफ्ट-डिलीट रिस्टोर वॉल्ट' : 'Soft-Delete Restore Vault'}
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'गलती से डिलीट हुआ कोई भी बिल या वाउचर हमेशा सुरक्षित रहता है — क्लाउड सिंक के साथ रिसाइकिल वॉल्ट से एडमिन 1-क्लिक में रिस्टोर करें।'
+                    : 'Deleted entries never vanish. Every soft-deleted record stays protected in an Admin Recycle Vault synced across Cloud for 1-click audit & restore.'}
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-emerald-300 hover:shadow-sm transition-all space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                  <ScanLine className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  {isHindi ? 'AI मल्टी-पेज Tally PDF OCR' : 'AI Multi-Page Tally PDF OCR'}
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'मल्टी-पेज Tally एक्सपोर्ट PDF या लंबे सप्लायर बिल अपलोड करें — इंटेलिजेंट OCR हर पृष्ठ से आइटम, HSN, GST और राउंड-ऑफ स्वतः पढ़ता है।'
+                    : 'Drop multi-page Tally export PDFs or dense supplier bills to extract every line item, HSN code, GST breakup, and party detail across all pages.'}
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-amber-300 hover:shadow-sm transition-all space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 text-amber-600 flex items-center justify-center">
+                  <BadgeCheck className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  {isHindi ? 'सत्यापित CA ऑडिटर रीड-ओनली पोर्टल' : 'Verified CA Auditor Read-Only Portal'}
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {isHindi
+                    ? 'अनिवार्य CA/ऑडिटर पहचान सत्यापन के साथ सुरक्षित रीड-ओनली पोर्टल — हर सेशन लॉग में ऑडिटर नाम, फ़र्म और ICAI विवरण दर्ज होता है।'
+                    : 'Mandatory auditor identity verification gates client .hvbackup access—every session log and export carries verified auditor & firm credentials.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* 3-WAY CA AUDIT READY ARCHITECTURE */}
           <div className="mt-14 pt-12 border-t border-slate-200/80 space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -1624,16 +1701,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </div>
                 <div>
                   <h4 className="text-base font-bold text-slate-900">
-                    {isHindi ? 'नि:शुल्क HisabVeda CA Auditor Edition' : 'Free HisabVeda CA Auditor Edition'}
+                    {isHindi ? 'सत्यापित CA ऑडिटर रीड-ओनली पोर्टल' : 'Verified CA Auditor Read-Only Portal'}
                   </h4>
                   <div className="text-xs font-medium text-amber-700 mt-0.5">
-                    {isHindi ? 'चार्टर्ड अकाउंटेंट्स हेतु रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Read-Only Viewer for Chartered Accountants — No License Required'}
+                    {isHindi ? 'पहचान सत्यापन के साथ रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Identity-Verified Read-Only Viewer — No License Required'}
                   </div>
                 </div>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   {isHindi
-                    ? 'CA बिना किसी लाइसेंस कुंजी के किसी भी क्लाइंट की .hvbackup या डेटाबेस फ़ाइल सुरक्षित रीड-ओनली मोड में खोल सकते हैं और Tally XML या Excel एक्सपोर्ट कर सकते हैं।'
-                    : 'Chartered Accountants can open any client .hvbackup or database file with zero license key, inspect all ledgers, statements & GST books read-only, and export Tally XML or Excel.'}
+                    ? 'CA अनिवार्य पहचान सत्यापन पूरा कर बिना लाइसेंस किसी भी क्लाइंट की .hvbackup फ़ाइल सुरक्षित रीड-ओनली मोड में खोल सकते हैं और पूर्ण ऑडिट ट्रेल के साथ Tally XML या Excel एक्सपोर्ट कर सकते हैं।'
+                    : 'Chartered Accountants verify their identity once to open any client .hvbackup or database file with zero license key, inspect books & MCA Audit Trail read-only, and export Tally XML or Excel.'}
                 </p>
               </div>
             </div>
@@ -1709,12 +1786,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 hover:shadow-sm transition-all">
                 <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
                   <PiggyBank className="w-4 h-4 text-sky-600 shrink-0" />
-                  <span>{isHindi ? 'बजट कंट्रोल & छेड़छाड़-रोधी ऑडिट लॉग' : 'Expense Budgeting & Audit Trail'}</span>
+                  <span>{isHindi ? 'बजट कंट्रोल, Audit Diff & रिस्टोर वॉल्ट' : 'Expense Budgeting, Audit Diff & Restore Vault'}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                   {isHindi
-                    ? 'हर खर्च श्रेणी के लिए मासिक बजट सीमा तय करें और स्टाफ द्वारा किए गए हर बिल बदलाव या डिलीट का रिकॉर्ड Audit History में सुरक्षित देखें।'
-                    : 'Set monthly category expense limits vs actual spend and inspect every voucher creation, edit, or deletion in the full Audit Log.'}
+                    ? 'मासिक बजट सीमा तय करें, Before/After वर्ज़न तुलना देखें और डिलीट हुए वाउचर सॉफ्ट-डिलीट रिस्टोर वॉल्ट से कभी भी सुरक्षित पुनः प्राप्त करें।'
+                    : 'Set monthly category expense limits, inspect side-by-side Before/After voucher diffs, and recover entries safely from the Soft-Delete Restore Vault.'}
                 </p>
               </div>
 
@@ -2349,17 +2426,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-900">
-                      {isHindi ? '3. फ्री HisabVeda CA Auditor Edition' : '3. Free HisabVeda CA Auditor Edition'}
+                      {isHindi ? '3. सत्यापित CA ऑडिटर रीड-ओनली पोर्टल' : '3. Verified CA Auditor Read-Only Portal'}
                     </span>
                     <Eye className="w-4 h-4 text-amber-600 shrink-0" />
                   </div>
                   <div className="font-medium text-amber-700">
-                    {isHindi ? 'CA के लिए रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Read-Only Viewer for Chartered Accountants — No License Required'}
+                    {isHindi ? 'पहचान सत्यापन के साथ रीड-ओनली व्यूअर — बिना लाइसेंस' : 'Identity-Verified Read-Only Viewer — No License Required'}
                   </div>
                   <p className="text-slate-600 leading-relaxed">
                     {isHindi
-                      ? 'Windows ऐप इंस्टॉल कर स्टार्टअप पर "Open as CA / Auditor" चुनें और बिना लाइसेंस क्लाइंट फ़ाइल देखें।'
-                      : 'Launch the Windows app or Web Viewer as CA / Auditor with no license key to inspect .hvbackup files read-only.'}
+                      ? 'Windows ऐप या वेब व्यूअर में अपनी CA पहचान सत्यापित कर बिना लाइसेंस क्लाइंट की .hvbackup फ़ाइल रीड-ओनली मोड में जांचें।'
+                      : 'Complete mandatory CA/Auditor identity verification on the Windows app or Web Viewer to inspect .hvbackup files read-only.'}
                   </p>
                 </div>
               </div>

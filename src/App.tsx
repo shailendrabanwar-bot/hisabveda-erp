@@ -108,7 +108,7 @@ import {
   pushTabHistory,
   resolveMobileBackAction,
 } from './utils/mobileBackNav';
-import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3 } from 'lucide-react';
+import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3, BadgeCheck } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
 import type { NavTab } from './components/Sidebar';
@@ -359,6 +359,7 @@ import {
   sanitizePlainUserProfile
 } from './utils/rbac';
 import { sanitizeUserErrorMessage } from './utils/errorSanitizer';
+import { VerifiedCaAuditorProfile, clearSavedVerifiedCaAuditor } from './utils/caAuditorLeads';
 
 const safeGetLocalStorage = (key: string): string | null => {
   try {
@@ -453,6 +454,7 @@ export default function App() {
   const [caLoadedFileName, setCaLoadedFileName] = useState<string>('');
   const [caWorkspaces, setCaWorkspaces] = useState<CaLoadedWorkspace[]>([]);
   const [caSelectedWorkspaceId, setCaSelectedWorkspaceId] = useState<string>('');
+  const [verifiedCaAuditor, setVerifiedCaAuditor] = useState<VerifiedCaAuditorProfile | null>(null);
 
   const [data, setData] = useState<AppData>(() => {
     if (sessionUser?.id) {
@@ -2258,23 +2260,47 @@ export default function App() {
     return true;
   };
 
-  const applyCaWorkspaceSelection = (workspaces: CaLoadedWorkspace[], targetId: string) => {
+  const applyCaWorkspaceSelection = (
+    workspaces: CaLoadedWorkspace[],
+    targetId: string,
+    auditorOverride?: VerifiedCaAuditorProfile | null
+  ) => {
     const chosen = workspaces.find((ws) => ws.id === targetId) || workspaces[0];
     if (!chosen) return;
+    const activeAuditor = auditorOverride !== undefined ? auditorOverride : verifiedCaAuditor;
+    const auditorDisplayName = activeAuditor
+      ? `Auditor: ${activeAuditor.auditorName} (${activeAuditor.firmName})`
+      : 'CA / Auditor (Read-Only)';
+    const auditorLogEntry = activeAuditor
+      ? {
+          id: `aud_sess_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: 'CA_AUDITOR_SESSION_START',
+          details: `Verified Auditor: ${activeAuditor.auditorName} • ${activeAuditor.firmName}${activeAuditor.icaiNo ? ` • ICAI: ${activeAuditor.icaiNo}` : ''} • +91 ${activeAuditor.mobile} • ${activeAuditor.email} • Client: ${activeAuditor.clientName} • Source: CA_AUDITOR_VIEWER`,
+          user: auditorDisplayName,
+        }
+      : null;
+    const dataWithAuditorLog = auditorLogEntry
+      ? {
+          ...chosen.data,
+          auditLogs: [auditorLogEntry, ...(chosen.data.auditLogs || [])],
+        }
+      : chosen.data;
+
     setStorageReadOnlyMode(true);
     setCaSelectedWorkspaceId(chosen.id);
-    setData(chosen.data);
+    setData(dataWithAuditorLog);
     setActiveUser({
-      id: 'usr_ca_auditor',
-      name: 'CA / Auditor (Read-Only)',
+      id: activeAuditor?.id || 'usr_ca_auditor',
+      name: auditorDisplayName,
       role: 'AUDITOR',
-      email: chosen.data.company?.email || '',
+      email: activeAuditor?.email || chosen.data.company?.email || '',
       pin: '',
       permissions: ['read'],
     });
     setIsUnlocked(true);
     setSelectedLedgerAccountId(null);
-    const availableFYs = getAvailableFinancialYears(chosen.data);
+    const availableFYs = getAvailableFinancialYears(dataWithAuditorLog);
     const preferredFY =
       availableFYs.find((fy) => !fy.isAllYears && fy.count > 0) ||
       availableFYs.find((fy) => fy.isCurrent) ||
@@ -2289,8 +2315,10 @@ export default function App() {
     formatLabel: string;
     workspaces: CaLoadedWorkspace[];
     selectedWorkspaceId: string;
+    auditor: VerifiedCaAuditorProfile;
   }) => {
     setStorageReadOnlyMode(true);
+    setVerifiedCaAuditor(payload.auditor);
     setCaLoadedFileName(payload.fileName);
     setCaWorkspaces(payload.workspaces);
     setIsCaAuditorMode(true);
@@ -2311,14 +2339,14 @@ export default function App() {
     setShowCompanyModal(false);
     setShowConfigureModal(false);
     setActiveTab('dashboard');
-    applyCaWorkspaceSelection(payload.workspaces, payload.selectedWorkspaceId);
+    applyCaWorkspaceSelection(payload.workspaces, payload.selectedWorkspaceId, payload.auditor);
 
     const chosen =
       payload.workspaces.find((ws) => ws.id === payload.selectedWorkspaceId) || payload.workspaces[0];
     setToastMessage(
       isHindi
-        ? `👁️ CA ऑडिटर रीड-ओनली मोड सक्रिय: "${chosen?.companyName || payload.fileName}" सुरक्षित रूप से लोड हो गया है।`
-        : `👁️ CA Auditor Read-Only Viewer loaded "${chosen?.companyName || payload.fileName}" safely.`
+        ? `👁️ सत्यापित CA ऑडिटर मोड सक्रिय (${payload.auditor.auditorName}): "${chosen?.companyName || payload.fileName}" सुरक्षित रूप से लोड हो गया है।`
+        : `👁️ Verified CA Auditor (${payload.auditor.auditorName} • ${payload.auditor.firmName}) loaded "${chosen?.companyName || payload.fileName}" read-only.`
     );
     setTimeout(() => setToastMessage(null), 5000);
   };
@@ -2330,6 +2358,8 @@ export default function App() {
     setCaLoadedFileName('');
     setCaWorkspaces([]);
     setCaSelectedWorkspaceId('');
+    setVerifiedCaAuditor(null);
+    clearSavedVerifiedCaAuditor();
     setSelectedLedgerAccountId(null);
     setActiveTab('dashboard');
     setShowInvoiceModal(false);
@@ -7088,6 +7118,8 @@ export default function App() {
           isOpen={true}
           isHindi={isHindi}
           hasLoadedClientFile={isCaAuditorMode}
+          verifiedAuditor={verifiedCaAuditor}
+          onAuditorVerified={(profile) => setVerifiedCaAuditor(profile)}
           onLoadClientWorkspaces={handleLoadCaClientWorkspaces}
           onClose={() => setShowCaAuditorFileModal(false)}
         />
@@ -7532,6 +7564,17 @@ export default function App() {
             <span className="font-extrabold tracking-wide text-amber-100">
               CA AUDITOR MODE (READ-ONLY) — Viewing Client Data Safely
             </span>
+            {verifiedCaAuditor && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-100 font-bold text-[11px] max-w-full"
+                title={verifiedCaAuditor.icaiNo ? `ICAI: ${verifiedCaAuditor.icaiNo} · +91 ${verifiedCaAuditor.mobile} · ${verifiedCaAuditor.email}` : `+91 ${verifiedCaAuditor.mobile} · ${verifiedCaAuditor.email}`}
+              >
+                <BadgeCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span className="truncate max-w-[260px] sm:max-w-sm">
+                  Auditor: {verifiedCaAuditor.auditorName} • {verifiedCaAuditor.firmName}
+                </span>
+              </span>
+            )}
             <span className="text-amber-300/80" aria-hidden="true">·</span>
             <span className="text-amber-200 font-semibold truncate max-w-[260px] sm:max-w-xs">
               {data.company?.name}
