@@ -14,7 +14,8 @@ import {
   RefreshCw,
   Calendar,
   X,
-  AlertTriangle
+  AlertTriangle,
+  History
 } from 'lucide-react';
 import { AppData, Voucher, VoucherType, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -32,6 +33,7 @@ interface VoucherListProps {
   onBulkReclassifyVouchers?: (voucherIds: string[], newCounterAccountId: string) => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onViewAuditHistory?: (entityType: 'VOUCHER', entityId: string, entityNumber: string) => void;
 }
 
 export const VoucherList: React.FC<VoucherListProps> = ({
@@ -42,7 +44,8 @@ export const VoucherList: React.FC<VoucherListProps> = ({
   onDeleteBatchVouchers,
   onBulkReclassifyVouchers,
   activeUserRole,
-  permissions
+  permissions,
+  onViewAuditHistory
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -58,6 +61,16 @@ export const VoucherList: React.FC<VoucherListProps> = ({
 
   // Multi-select and bulk delete state
   const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
+
+  const voucherVersionCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of (data.auditVersions || [])) {
+      if (v.entityType === 'VOUCHER') {
+        map.set(v.entityId, Math.max(map.get(v.entityId) || 1, v.versionNumber));
+      }
+    }
+    return map;
+  }, [data.auditVersions]);
   const [showBulkConfirm, setShowBulkConfirm] = useState<boolean>(false);
   const [showReclassifyModal, setShowReclassifyModal] = useState<boolean>(false);
   const [targetReclassifyAccountId, setTargetReclassifyAccountId] = useState<string>('acc_suspense');
@@ -506,7 +519,25 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                           className="rounded border-[var(--border-subtle)] text-indigo-500 focus:ring-0 w-4 h-4 cursor-pointer"
                         />
                       </td>
-                      <td className="p-3 font-bold text-indigo-500">{vch.voucherNumber}</td>
+                      <td className="p-3 font-bold text-indigo-500">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{vch.voucherNumber}</span>
+                          {voucherVersionCountMap.get(vch.id) && voucherVersionCountMap.get(vch.id)! > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onViewAuditHistory?.('VOUCHER', vch.id, vch.voucherNumber);
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border hover:border-amber-500 transition cursor-pointer"
+                              title="View version revision diff & timeline (MCA 2023 Audit Trail)"
+                            >
+                              <History className="w-3 h-3 text-amber-500" />
+                              <span>v{voucherVersionCountMap.get(vch.id)}</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="p-3">
                         <div className="flex flex-col items-start gap-1">
                           <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
@@ -638,7 +669,22 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                           className="mt-0.5 rounded border-[var(--border-subtle)] text-indigo-500 w-4 h-4 shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="font-bold text-xs text-indigo-500">{vch.voucherNumber}</div>
+                          <div className="font-bold text-xs text-indigo-500 flex items-center gap-1.5 flex-wrap">
+                            <span>{vch.voucherNumber}</span>
+                            {voucherVersionCountMap.get(vch.id) && voucherVersionCountMap.get(vch.id)! > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewAuditHistory?.('VOUCHER', vch.id, vch.voucherNumber);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border"
+                              >
+                                <History className="w-3 h-3 text-amber-500" />
+                                <span>v{voucherVersionCountMap.get(vch.id)}</span>
+                              </button>
+                            )}
+                          </div>
                           <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{vch.partyName || vch.narration || '-'}</div>
                           <div className="text-[10px] text-[var(--text-muted)] font-mono">{vch.date} {vch.referenceNo ? `· ${vch.referenceNo}` : ''}</div>
                         </div>

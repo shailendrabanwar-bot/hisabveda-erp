@@ -15,7 +15,8 @@ import {
   Edit3,
   Sparkles,
   Printer,
-  RotateCcw
+  RotateCcw,
+  History
 } from 'lucide-react';
 import { AppData, PurchaseInvoice, PurchaseOrder, DebitCreditNote, PartyMaster, ItemMaster, InvoiceItem, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -49,6 +50,7 @@ interface PurchaseModuleProps {
   onScanVaultUpdated?: () => void;
   onRecordAuditLog?: (action: string, details: string) => void;
   onNavigateTab?: (tab: any, accountId?: string) => void;
+  onViewAuditHistory?: (entityType: 'PURCHASE_BILL', entityId: string, entityNumber: string) => void;
 }
 
 export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
@@ -72,7 +74,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   onUpgradePlan,
   onScanVaultUpdated,
   onRecordAuditLog,
-  onNavigateTab
+  onNavigateTab,
+  onViewAuditHistory
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -80,6 +83,16 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   const bankLedgers = useMemo(() => getBankLedgers(data), [data]);
   const [activeTab, setActiveTab] = useState<'BILLS' | 'ORDERS' | 'DEBIT_NOTES'>('BILLS');
   const [search, setSearch] = useState('');
+
+  const purchaseVersionCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of (data.auditVersions || [])) {
+      if (v.entityType === 'PURCHASE_BILL') {
+        map.set(v.entityId, Math.max(map.get(v.entityId) || 1, v.versionNumber));
+      }
+    }
+    return map;
+  }, [data.auditVersions]);
 
   const vendorOpeningPayables = useMemo(() => {
     let sum = 0;
@@ -519,7 +532,25 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                     const due = Math.max(0, Math.round((b.grandTotal - paid) * 100) / 100);
                     return (
                     <tr key={b.id} className="hover:bg-[var(--hover-surface)] transition">
-                      <td className="p-3 font-mono font-bold text-amber-500">{b.billNumber}</td>
+                      <td className="p-3 font-mono font-bold text-amber-500">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{b.billNumber}</span>
+                          {purchaseVersionCountMap.get(b.id) && purchaseVersionCountMap.get(b.id)! > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onViewAuditHistory?.('PURCHASE_BILL', b.id, b.billNumber);
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border hover:border-amber-500 transition cursor-pointer"
+                              title="View version revision diff & timeline (MCA 2023 Audit Trail)"
+                            >
+                              <History className="w-3 h-3 text-amber-500" />
+                              <span>v{purchaseVersionCountMap.get(b.id)}</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="p-3 font-mono text-[var(--text-primary)]">{b.supplierInvoiceNo}</td>
                       <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{b.date}</td>
                       <td className="p-3">
@@ -668,7 +699,22 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                     <div key={`mob-bill-${b.id}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-mono font-bold text-xs text-amber-500">{b.billNumber} {b.supplierInvoiceNo ? `· ${b.supplierInvoiceNo}` : ''}</div>
+                          <div className="font-mono font-bold text-xs text-amber-500 flex items-center gap-1.5 flex-wrap">
+                            <span>{b.billNumber} {b.supplierInvoiceNo ? `· ${b.supplierInvoiceNo}` : ''}</span>
+                            {purchaseVersionCountMap.get(b.id) && purchaseVersionCountMap.get(b.id)! > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewAuditHistory?.('PURCHASE_BILL', b.id, b.billNumber);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border"
+                              >
+                                <History className="w-3 h-3 text-amber-500" />
+                                <span>v{purchaseVersionCountMap.get(b.id)}</span>
+                              </button>
+                            )}
+                          </div>
                           <div className="font-bold text-xs text-[var(--text-primary)] truncate">{b.partyName}</div>
                           <div className="text-[10px] text-[var(--text-muted)]">{b.date} · {b.items.length} items</div>
                         </div>

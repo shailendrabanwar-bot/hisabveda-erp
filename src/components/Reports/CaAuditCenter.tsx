@@ -12,6 +12,8 @@ import {
   BookOpenCheck,
   ArrowRight,
   AlertTriangle,
+  ShieldCheck,
+  History
 } from 'lucide-react';
 import { AppData, UserRole } from '../../types';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -41,6 +43,7 @@ interface CaAuditCenterProps {
   isHindi: boolean;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onOpenAuditTrailViewer?: () => void;
 }
 
 export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
@@ -50,6 +53,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
   isHindi,
   activeUserRole = 'ADMIN',
   permissions,
+  onOpenAuditTrailViewer,
 }) => {
   const fullSource = masterData || activeFyData;
   const effectiveRole = normalizeUserRole(activeUserRole);
@@ -337,6 +341,18 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
                   className="hv-input px-2 py-1.5 rounded-lg text-xs font-mono border border-[var(--border-primary)] focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
+            )}
+
+            {onOpenAuditTrailViewer && (
+              <button
+                type="button"
+                onClick={onOpenAuditTrailViewer}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white hv-keep-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer whitespace-nowrap ml-auto lg:ml-2"
+                title="Open MCA 2023 Audit Trail & Version Diff Inspector"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-indigo-200" />
+                <span>{isHindi ? 'MCA ऑडिट ट्रेल व डिफ' : 'Audit Trail & Diffs'}</span>
+              </button>
             )}
           </div>
         </div>

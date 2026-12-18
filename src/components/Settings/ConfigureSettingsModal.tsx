@@ -34,7 +34,8 @@ import {
   Layers,
   Mail,
   Loader2,
-  Factory
+  Factory,
+  History
 } from 'lucide-react';
 import {
   AppConfiguration,
@@ -68,6 +69,7 @@ interface ConfigureSettingsModalProps {
   onOpenSwitchDemoModal?: () => void;
   companyIndustryPreset?: IndustryPreset | string;
   companyIndustryType?: IndustryPreset | string;
+  onOpenAuditTrailViewer?: () => void;
 }
 
 export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
@@ -81,6 +83,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   onOpenSwitchDemoModal,
   companyIndustryPreset,
   companyIndustryType,
+  onOpenAuditTrailViewer,
 }) => {
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
@@ -1823,6 +1826,33 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     }`} />
                   </button>
                 </div>
+
+                {onOpenAuditTrailViewer && (
+                  <div className="hv-elevated p-3.5 rounded-xl border border-indigo-500/30 bg-indigo-500/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="font-extrabold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
+                        <History className="w-4 h-4 text-indigo-400 shrink-0" />
+                        <span>{isHindi ? 'ऑडिट ट्रेल व वर्ज़न डिफ इंस्पेक्टर' : 'Audit Trail & Version Diff Inspector'}</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {isHindi 
+                          ? 'अपरिवर्तनीय रिवीज़न टाइमलाइन, साइड-बाय-साइड अंतर तुलना एवं डिलीटेड एंट्री रीसायकल वॉल्ट खोलें।'
+                          : 'Inspect immutable transaction revisions, before vs after diffs, and restore soft-deleted vouchers.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAuditTrailViewer();
+                      }}
+                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-lg transition shadow cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'ऑडिट ट्रेल खोलें' : 'Open Audit Trail'}</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* 6. Period Books Lock Date */}
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition">

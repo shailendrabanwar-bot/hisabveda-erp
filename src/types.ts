@@ -848,6 +848,49 @@ export interface CompanyDetails {
   fssaiNo?: string;
 }
 
+export type AuditVersionAction = 'CREATED' | 'ALTERED' | 'DELETED' | 'RESTORED';
+export type AuditEntityType = 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER';
+
+export interface AuditFieldDiff {
+  field: string;
+  label: string;
+  oldValue: any;
+  newValue: any;
+}
+
+export interface AuditVersionRecord {
+  id: string;
+  entityType: AuditEntityType;
+  entityId: string;
+  entityNumber: string;
+  versionNumber: number;
+  action: AuditVersionAction;
+  timestamp: string;
+  timestampIso: string;
+  userName: string;
+  userRole?: string;
+  device?: string;
+  changedFields?: AuditFieldDiff[];
+  snapshotData: any;
+  remarks?: string;
+}
+
+export interface DeletedEntryVaultRecord {
+  id: string;
+  entityType: AuditEntityType;
+  entityId: string;
+  entityNumber: string;
+  partyName?: string;
+  amount: number;
+  date: string;
+  deletedAt: string;
+  deletedBy: string;
+  device?: string;
+  reason?: string;
+  data: any;
+  versionCount: number;
+}
+
 export interface AuditLog {
   id: string;
   timestamp: string;
@@ -1512,6 +1555,8 @@ export interface AppData {
   bankStatements: BankStatementLine[];
   auditLogs: AuditLog[];
   auditTrail?: AuditLog[];
+  auditVersions?: AuditVersionRecord[];
+  deletedVault?: DeletedEntryVaultRecord[];
   securityPin: string | null;
   pinRequired: boolean;
   budgets?: CategoryBudget[];

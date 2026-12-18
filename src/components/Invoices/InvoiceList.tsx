@@ -24,7 +24,8 @@ import {
   MapPin,
   ExternalLink,
   Info,
-  AlertCircle
+  AlertCircle,
+  History
 } from 'lucide-react';
 import { 
   AppData, 
@@ -61,6 +62,7 @@ interface InvoiceListProps {
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  onViewAuditHistory?: (entityType: 'SALES_INVOICE', entityId: string, entityNumber: string) => void;
 }
 
 export const InvoiceList: React.FC<InvoiceListProps> = ({
@@ -82,7 +84,8 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   onConvertChallanToInvoice,
   initialSearchQuery = '',
   activeUserRole,
-  permissions
+  permissions,
+  onViewAuditHistory
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -119,6 +122,16 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payMode, setPayMode] = useState<string>('CASH');
   const [payAccountId, setPayAccountId] = useState<string>(() => cashLedgers[0]?.id || 'acc_cash');
+
+  const versionCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of (data.auditVersions || [])) {
+      if (v.entityType === 'SALES_INVOICE') {
+        map.set(v.entityId, Math.max(map.get(v.entityId) || 1, v.versionNumber));
+      }
+    }
+    return map;
+  }, [data.auditVersions]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Separate regular invoices and delivery challans cleanly
@@ -865,6 +878,20 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span>{inv.invoiceNumber}</span>
+                            {versionCountMap.get(inv.id) && versionCountMap.get(inv.id)! > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewAuditHistory?.('SALES_INVOICE', inv.id, inv.invoiceNumber);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border hover:border-amber-500 transition cursor-pointer"
+                                title="View version revision diff & timeline (MCA 2023 Audit Trail)"
+                              >
+                                <History className="w-3 h-3 text-amber-500" />
+                                <span>v{versionCountMap.get(inv.id)}</span>
+                              </button>
+                            )}
                             {inv.isRecurring && (
                               <span 
                                 className="inline-flex items-center gap-1 hv-pill-amber border px-1.5 py-0.5 rounded text-[10px] font-semibold"
@@ -1079,9 +1106,22 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           onChange={() => toggleSelectInvoice(inv.id)}
                           className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
                         />
-                        <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-bold text-sm text-indigo-500">{inv.invoiceNumber}</span>
-                          <span className="text-[11px] text-[var(--text-muted)] ml-2">{inv.date}</span>
+                          {versionCountMap.get(inv.id) && versionCountMap.get(inv.id)! > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onViewAuditHistory?.('SALES_INVOICE', inv.id, inv.invoiceNumber);
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold hv-pill-amber border"
+                            >
+                              <History className="w-3 h-3 text-amber-500" />
+                              <span>v{versionCountMap.get(inv.id)}</span>
+                            </button>
+                          )}
+                          <span className="text-[11px] text-[var(--text-muted)] ml-1">{inv.date}</span>
                         </div>
                       </div>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
