@@ -163,7 +163,7 @@ export const Header: React.FC<HeaderProps> = ({
   onResetSampleData,
   zoomLevel = 100,
   onUpdateZoom,
-  theme = 'slate',
+  theme = 'light',
   onUpdateTheme,
   onNavigateTab,
   onSelectInvoice,
@@ -2374,11 +2374,11 @@ export const Header: React.FC<HeaderProps> = ({
                         onChange={(e) => onUpdateTheme(e.target.value as AppTheme)}
                         className="w-full bg-[var(--bg-input)] text-[var(--text-primary)] font-bold border border-[var(--border-subtle)] rounded-xl p-2 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer"
                       >
-                        <option value="slate">Dark Slate (डार्क स्लेट - मानक)</option>
+                        <option value="light">Crisp Light ERP (क्लासिक लाइट - डिफ़ॉल्ट)</option>
+                        <option value="slate">Dark Slate (डार्क स्लेट)</option>
                         <option value="navy">Midnight Navy (मिडनाइट नेवी)</option>
                         <option value="emerald">Forest Emerald (फॉरेस्ट एमराल्ड)</option>
                         <option value="purple">Cyber Purple (साइबर पर्पल)</option>
-                        <option value="light">Classic Light ERP (क्लासिक लाइट)</option>
                       </select>
                     </div>
                   )}

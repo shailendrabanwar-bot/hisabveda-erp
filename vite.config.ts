@@ -203,6 +203,7 @@ export default defineConfig(({ mode, command }) => {
     build: {
       sourcemap: false,
       modulePreload: false,
+      reportCompressedSize: false,
       chunkSizeWarningLimit: 3500,
       rollupOptions: {
         output: {
@@ -211,6 +212,11 @@ export default defineConfig(({ mode, command }) => {
             if (id.includes('pdfjs-dist')) return 'lazy-pdfjs';
             if (id.includes('xlsx')) return 'lazy-xlsx';
             if (id.includes('jspdf') || id.includes('html2canvas')) return 'lazy-pdf-export';
+            if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
+            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('@zxing')) return 'vendor-zxing';
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'vendor-react';
             return 'vendor';
           },
         },

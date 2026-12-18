@@ -597,10 +597,10 @@ export default function App() {
     safeSetLocalStorage('sna_zoom_level', clamped.toString());
   };
 
-  // Theme Color Customization State
+  // Theme Color Customization State (defaults new sessions to crisp Light Mode)
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = safeGetLocalStorage('sna_theme_mode');
-    return (saved as AppTheme) || 'slate';
+    return (saved as AppTheme) || 'light';
   });
 
   const handleUpdateTheme = (newTheme: AppTheme) => {
@@ -615,11 +615,11 @@ export default function App() {
       navy: '#0b1120',
       emerald: '#062c22',
       purple: '#1e1035',
-      light: '#ffffff',
+      light: '#f8fafc',
     };
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', themeColorMap[theme] || '#0f172a');
+      metaTheme.setAttribute('content', themeColorMap[theme] || '#f8fafc');
     }
   }, [theme]);
 

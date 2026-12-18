@@ -61,9 +61,65 @@ body {
 
 /* ============================================================
    GLOBAL 5-THEME CSS VARIABLE ARCHITECTURE
-   Themes: slate (default), navy, emerald, purple, light (Classic Light ERP)
+   Themes: light (default Crisp Light ERP), slate, navy, emerald, purple
    ============================================================ */
 :root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8fafc;
+  --bg-input: rgba(248, 250, 252, 0.72);
+  --bg-header: #ffffff;
+  --bg-sidebar: #0f172a;
+  --bg-sidebar-card: #0b1120;
+  --bg-sidebar-btn: rgba(30, 41, 59, 0.85);
+  --bg-sidebar-btn-hover: rgba(51, 65, 85, 0.95);
+  --border-primary: #e2e8f0;
+  --border-subtle: #e2e8f0;
+  --border-sidebar: #1e293b;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-placeholder: #64748b;
+  --text-sidebar: #ffffff;
+  --text-sidebar-muted: #e2e8f0;
+  --hover-surface: #f1f5f9;
+  --table-stripe: #f8fafc;
+  --shadow-card: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.03);
+  --accent-primary: #4f46e5;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #475569;
+
+  --badge-indigo-bg: #eef2ff;
+  --badge-indigo-text: #4338ca;
+  --badge-indigo-border: #c7d2fe;
+  --badge-emerald-bg: #ecfdf5;
+  --badge-emerald-text: #047857;
+  --badge-emerald-border: #a7f3d0;
+  --badge-amber-bg: #fffbeb;
+  --badge-amber-text: #b45309;
+  --badge-amber-border: #fde68a;
+  --badge-rose-bg: #fff1f2;
+  --badge-rose-text: #be123c;
+  --badge-rose-border: #fecdd3;
+  --badge-cyan-bg: #ecfeff;
+  --badge-cyan-text: #0e7490;
+  --badge-cyan-border: #a5f3fc;
+  --badge-sky-bg: #f0f9ff;
+  --badge-sky-text: #0369a1;
+  --badge-sky-border: #bae6fd;
+  --badge-purple-bg: #faf5ff;
+  --badge-purple-text: #7e22ce;
+  --badge-purple-border: #e9d5ff;
+  --badge-blue-bg: #eff6ff;
+  --badge-blue-text: #1d4ed8;
+  --badge-blue-border: #bfdbfe;
+  --badge-slate-bg: #f1f5f9;
+  --badge-slate-text: #334155;
+  --badge-slate-border: #e2e8f0;
+}
+
 [data-theme="slate"] {
   color-scheme: dark;
   --bg-canvas: #020617;
@@ -204,62 +260,6 @@ body {
   --chart-axis: #ede9fe;
 }
 
-[data-theme="light"] {
-  color-scheme: light;
-  --bg-canvas: #f1f5f9;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f8fafc;
-  --bg-input: #ffffff;
-  --bg-header: #ffffff;
-  --bg-sidebar: #0f172a;
-  --bg-sidebar-card: #0b1120;
-  --bg-sidebar-btn: rgba(30, 41, 59, 0.85);
-  --bg-sidebar-btn-hover: rgba(51, 65, 85, 0.95);
-  --border-primary: #cbd5e1;
-  --border-subtle: #cbd5e1;
-  --border-sidebar: #1e293b;
-  --text-primary: #0f172a;
-  --text-secondary: #1e293b;
-  --text-muted: #475569;
-  --text-placeholder: #64748b;
-  --text-sidebar: #ffffff;
-  --text-sidebar-muted: #e2e8f0;
-  --hover-surface: #f1f5f9;
-  --table-stripe: #f8fafc;
-  --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 1px 2px -1px rgba(15, 23, 42, 0.06);
-  --accent-primary: #4f46e5;
-  --chart-grid: #cbd5e1;
-  --chart-axis: #334155;
-
-  --badge-indigo-bg: #e0e7ff;
-  --badge-indigo-text: #3730a3;
-  --badge-indigo-border: #a5b4fc;
-  --badge-emerald-bg: #d1fae5;
-  --badge-emerald-text: #065f46;
-  --badge-emerald-border: #6ee7b7;
-  --badge-amber-bg: #fef3c7;
-  --badge-amber-text: #92400e;
-  --badge-amber-border: #fcd34d;
-  --badge-rose-bg: #ffe4e6;
-  --badge-rose-text: #9f1239;
-  --badge-rose-border: #fda4af;
-  --badge-cyan-bg: #cffafe;
-  --badge-cyan-text: #155e75;
-  --badge-cyan-border: #67e8f9;
-  --badge-sky-bg: #e0f2fe;
-  --badge-sky-text: #075985;
-  --badge-sky-border: #7dd3fc;
-  --badge-purple-bg: #f3e8ff;
-  --badge-purple-text: #6b21a8;
-  --badge-purple-border: #d8b4fe;
-  --badge-blue-bg: #dbeafe;
-  --badge-blue-text: #1e40af;
-  --badge-blue-border: #93c5fd;
-  --badge-slate-bg: #e2e8f0;
-  --badge-slate-text: #0f172a;
-  --badge-slate-border: #cbd5e1;
-}
-
 /* Reusable Semantic Surface & Typography Helpers */
 .hv-canvas {
   background-color: var(--bg-canvas);
@@ -346,8 +346,11 @@ body {
 .hv-app-shell :is(.text-slate-400, .text-gray-400, .text-gray-300):not(.hv-sidebar *):not(.a4-sheet-paper *):not(.printable-area *):not([id^="printable-"] *) {
   color: var(--text-muted) !important;
 }
-.hv-app-shell :is(.text-slate-500, .text-slate-600, .text-gray-500):not(.hv-sidebar *):not(.a4-sheet-paper *):not(.printable-area *):not([id^="printable-"] *) {
+.hv-app-shell :is(.text-slate-500, .text-gray-500):not(.hv-sidebar *):not(.a4-sheet-paper *):not(.printable-area *):not([id^="printable-"] *) {
   color: var(--text-muted) !important;
+}
+.hv-app-shell .text-slate-600:not(.hv-sidebar *):not(.a4-sheet-paper *):not(.printable-area *):not([id^="printable-"] *) {
+  color: var(--text-secondary) !important;
 }
 .hv-app-shell :is(.text-slate-300, .text-slate-200):not(.hv-sidebar *):not(.a4-sheet-paper *):not(.printable-area *):not([id^="printable-"] *) {
   color: var(--text-secondary) !important;
@@ -398,105 +401,115 @@ body {
 }
 
 /* ============================================================
-   CLASSIC LIGHT ERP THEME (Zoho Books / TallyPrime Enterprise Look)
-   Clean #F1F5F9 canvas, pure #FFFFFF cards with #CBD5E1 borders,
-   high-contrast #0F172A deep navy sidebar with crisp white text.
+   CRISP LIGHT ERP THEME (CA / Auditor Read-Only Viewer Aesthetic)
+   Soft off-white canvas (#F8FAFC), pure white cards (#FFFFFF),
+   hairline borders (#E2E8F0), pastel status pills, sharp slate ink.
    ============================================================ */
 [data-theme="light"] .hv-app-shell {
-  background-color: #f1f5f9 !important;
+  background-color: rgba(248, 250, 252, 0.85) !important;
   color: #0f172a !important;
 }
 
-/* Preserve dark scrim behind modals */
+/* Preserve clean slate scrim behind modals */
 [data-theme="light"] .hv-app-shell .fixed.inset-0:not(.hv-sidebar) {
-  background-color: rgba(15, 23, 42, 0.55) !important;
+  background-color: rgba(15, 23, 42, 0.45) !important;
 }
 
-/* Pure white cards, headers, drawers, dropdowns & modals with #CBD5E1 borders */
+/* Crisp white cards, headers, drawers, dropdowns & modals with hairline slate-200 borders */
 [data-theme="light"] .hv-app-shell :is(header.hv-header, .bg-slate-900, .bg-slate-900\/98, .bg-slate-900\/95, .bg-slate-900\/90, .bg-slate-900\/80, .bg-slate-900\/70, .bg-slate-900\/60, .bg-slate-900\/50):not(.hv-sidebar):not(.hv-sidebar *):not(.a4-sheet-paper):not(.a4-sheet-paper *):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
   background-color: #ffffff !important;
   color: #0f172a !important;
-  border-color: #cbd5e1 !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 
-/* Soft #F8FAFC inset surfaces, table headers & secondary controls */
+/* Soft off-white inset surfaces, table headers & secondary controls */
 [data-theme="light"] .hv-app-shell :is(.bg-slate-800, .bg-slate-800\/95, .bg-slate-800\/90, .bg-slate-800\/85, .bg-slate-800\/80, .bg-slate-800\/70, .bg-slate-800\/60, .bg-slate-800\/50, .bg-slate-800\/40, .bg-slate-800\/30, .bg-slate-700, .bg-slate-700\/80, .bg-slate-700\/60):not(.hv-sidebar):not(.hv-sidebar *):not(.a4-sheet-paper):not(.a4-sheet-paper *):not(.hv-progress-track):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
   background-color: #f8fafc !important;
   color: #0f172a !important;
-  border-color: #cbd5e1 !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 
 [data-theme="light"] .hv-app-shell .hv-progress-track {
   background-color: #e2e8f0 !important;
 }
 
-/* Clean #F1F5F9 canvas / inset panels (excluding modal backdrops & sidebar) */
+/* Soft off-white workspace canvas / inset panels (excluding modal backdrops & sidebar) */
 [data-theme="light"] .hv-app-shell :is(.bg-slate-950, .bg-slate-950\/98, .bg-slate-950\/95, .bg-slate-950\/90, .bg-slate-950\/85, .bg-slate-950\/80, .bg-slate-950\/75, .bg-slate-950\/70, .bg-slate-950\/60, .bg-slate-950\/50, .bg-slate-950\/40, .bg-slate-950\/30):not(.fixed.inset-0):not(.hv-sidebar):not(.hv-sidebar *):not(.a4-sheet-paper):not(.a4-sheet-paper *):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
+  background-color: rgba(248, 250, 252, 0.85) !important;
+  color: #0f172a !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
+}
+
+/* Crisp rounded form inputs, dropdowns & search bars matching CA Auditor modal */
+[data-theme="light"] .hv-app-shell :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):not(.bg-transparent):not(.hv-sidebar *):not(.a4-sheet-paper *):not([id^="printable-"] *):not(#salary-slip-document *) {
+  background-color: rgba(248, 250, 252, 0.65) !important;
+  color: #0f172a !important;
+  border-color: #e2e8f0 !important;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+[data-theme="light"] .hv-app-shell :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):not(.bg-transparent):not(.rounded-full):not(.hv-sidebar *):not(.a4-sheet-paper *):not([id^="printable-"] *):not(#salary-slip-document *) {
+  border-radius: 0.5rem;
+}
+[data-theme="light"] .hv-app-shell :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):not(.bg-transparent):not(.hv-sidebar *):not(.a4-sheet-paper *):not([id^="printable-"] *):not(#salary-slip-document *):focus {
+  background-color: #ffffff !important;
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  outline: none;
+}
+
+/* Subtle hairline hover states on neutral buttons/rows */
+[data-theme="light"] .hv-app-shell :is(.hover\:bg-slate-800, .hover\:bg-slate-800\/90, .hover\:bg-slate-800\/80, .hover\:bg-slate-800\/40, .hover\:bg-slate-700):hover:not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
   background-color: #f1f5f9 !important;
   color: #0f172a !important;
-  border-color: #cbd5e1 !important;
 }
 
-/* Clean white inputs inside light mode */
-[data-theme="light"] .hv-app-shell :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):not(.hv-sidebar *):not(.a4-sheet-paper *):not([id^="printable-"] *):not(#salary-slip-document *) {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-
-/* Light-mode hover states on slate buttons/rows */
-[data-theme="light"] .hv-app-shell :is(.hover\:bg-slate-800, .hover\:bg-slate-800\/90, .hover\:bg-slate-800\/80, .hover\:bg-slate-800\/40, .hover\:bg-slate-700):hover:not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-}
-
-/* Crisp #CBD5E1 borders & dividers */
+/* Crisp hairline slate-200 borders & dividers */
 [data-theme="light"] .hv-app-shell :is(.border-slate-800, .border-slate-800\/80, .border-slate-800\/60, .border-slate-700, .border-slate-700\/80, .border-slate-700\/60, .border-slate-600):not(.hv-sidebar):not(.hv-sidebar *):not(.a4-sheet-paper):not(.a4-sheet-paper *):not([id^="printable-"]):not([id^="printable-"] *):not(#salary-slip-document):not(#salary-slip-document *) {
-  border-color: #cbd5e1 !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 [data-theme="light"] .hv-app-shell :is(.divide-slate-800, .divide-slate-800\/80, .divide-slate-800\/60, .divide-slate-700):not(.hv-sidebar *):not([id^="printable-"] *) > :not(:last-child) {
-  border-color: #cbd5e1 !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 
-/* Neutralize dark gradient banners in Classic Light ERP into crisp white enterprise cards */
+/* Neutralize dark gradient banners into crisp white enterprise cards */
 [data-theme="light"] .hv-app-shell :is([class*="from-slate-900"], [class*="from-indigo-950"], [class*="from-amber-950"], [class*="from-emerald-950"], [class*="from-rose-950"]):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"]):not([id^="printable-"] *) {
   background-image: none !important;
   background-color: #ffffff !important;
   color: #0f172a !important;
-  border-color: #cbd5e1 !important;
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 
-/* Soft high-contrast semantic alert & badge backgrounds in Classic Light ERP */
+/* Subtle pastel status pills matching CA Auditor Viewer (bg-*-50 / text-*-700 / border-*-200) */
 [data-theme="light"] .hv-app-shell :is(.bg-indigo-950, .bg-indigo-950\/90, .bg-indigo-950\/60, .bg-indigo-950\/50, .bg-indigo-950\/40, .bg-indigo-950\/30, .bg-indigo-900\/80, .bg-indigo-500\/20, .bg-indigo-500\/15, .bg-indigo-500\/10, .bg-indigo-600\/20):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #e0e7ff !important;
-  border-color: #a5b4fc !important;
+  background-color: #eef2ff !important;
+  border-color: #c7d2fe !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-emerald-950, .bg-emerald-950\/60, .bg-emerald-950\/50, .bg-emerald-950\/40, .bg-emerald-950\/35, .bg-emerald-950\/30, .bg-emerald-900\/80, .bg-emerald-500\/20, .bg-emerald-500\/15, .bg-emerald-500\/10, .bg-emerald-600\/25, .bg-emerald-600\/20):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #d1fae5 !important;
-  border-color: #6ee7b7 !important;
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-amber-950, .bg-amber-950\/60, .bg-amber-950\/40, .bg-amber-950\/30, .bg-amber-950\/25, .bg-amber-900\/80, .bg-amber-500\/20, .bg-amber-500\/15, .bg-amber-500\/10, .bg-amber-600\/20):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #fef3c7 !important;
-  border-color: #fcd34d !important;
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-rose-950, .bg-rose-950\/60, .bg-rose-950\/40, .bg-rose-950\/35, .bg-rose-950\/30, .bg-rose-900\/80, .bg-rose-500\/20, .bg-rose-500\/15, .bg-rose-500\/10, .bg-rose-600\/20, .bg-red-950, .bg-red-950\/40, .bg-red-500\/20, .bg-red-500\/10):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #ffe4e6 !important;
-  border-color: #fda4af !important;
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-cyan-950, .bg-cyan-950\/50, .bg-cyan-900\/70, .bg-cyan-500\/20, .bg-cyan-500\/15, .bg-cyan-500\/10, .bg-cyan-600\/20):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #cffafe !important;
-  border-color: #67e8f9 !important;
+  background-color: #ecfeff !important;
+  border-color: #a5f3fc !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-sky-950, .bg-sky-950\/50, .bg-sky-900\/70, .bg-sky-500\/20, .bg-sky-500\/15, .bg-sky-500\/10, .bg-blue-950, .bg-blue-950\/40, .bg-blue-500\/20, .bg-blue-500\/10):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #e0f2fe !important;
-  border-color: #7dd3fc !important;
+  background-color: #f0f9ff !important;
+  border-color: #bae6fd !important;
 }
 [data-theme="light"] .hv-app-shell :is(.bg-purple-950, .bg-purple-950\/40, .bg-purple-500\/20, .bg-purple-500\/10, .bg-violet-500\/20):not(.hv-sidebar):not(.hv-sidebar *):not([id^="printable-"] *) {
-  background-color: #f3e8ff !important;
-  border-color: #d8b4fe !important;
+  background-color: #faf5ff !important;
+  border-color: #e9d5ff !important;
 }
 
-/* Deep high-contrast text for light mode (excluding sidebar & solid colored buttons) */
+/* Sharp slate-900 primary text for light mode (excluding sidebar & solid colored buttons) */
 [data-theme="light"] .hv-app-shell :is(.text-white, .text-blue-50, .text-emerald-50, .text-purple-50):not(.hv-sidebar):not(.hv-sidebar *):not(.mirror-btn-active):not(.mirror-btn-active *):not(.hv-keep-white):not(.hv-keep-white *):not(.a4-sheet-paper):not(.a4-sheet-paper *):not([id^="printable-"] *):not(#salary-slip-document *) {
   color: #0f172a !important;
 }
@@ -506,17 +519,17 @@ body {
   color: #0f172a !important;
 }
 
-/* Deep WCAG AA/AAA semantic text colors on light surfaces */
-[data-theme="light"] .hv-app-shell :is(.text-indigo-200, .text-indigo-300, .text-indigo-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #3730a3 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-200, .text-green-300, .text-green-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #065f46 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-amber-200, .text-amber-300, .text-amber-300\/80, .text-amber-400, .text-amber-400\/90, .text-yellow-200, .text-yellow-300, .text-yellow-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #92400e !important; }
-[data-theme="light"] .hv-app-shell :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-200, .text-red-300, .text-red-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #9f1239 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-cyan-200, .text-cyan-300, .text-cyan-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #155e75 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-sky-200, .text-sky-300, .text-sky-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #075985 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-blue-200, .text-blue-300, .text-blue-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #1e40af !important; }
-[data-theme="light"] .hv-app-shell :is(.text-purple-200, .text-purple-300, .text-purple-400, .text-violet-200, .text-violet-300, .text-violet-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #6b21a8 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-teal-200, .text-teal-300, .text-teal-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #115e59 !important; }
-[data-theme="light"] .hv-app-shell :is(.text-orange-200, .text-orange-300, .text-orange-400):not(.hv-sidebar *):not(.hv-keep-white *) { color: #9a3412 !important; }
+/* Crisp WCAG AA/AAA semantic text colors (-200/-300/-400/-500 -> sharp 700 ink) on light surfaces */
+[data-theme="light"] .hv-app-shell :is(.text-indigo-200, .text-indigo-300, .text-indigo-400, .text-indigo-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #4338ca !important; }
+[data-theme="light"] .hv-app-shell :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-emerald-500, .text-green-200, .text-green-300, .text-green-400, .text-green-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #047857 !important; }
+[data-theme="light"] .hv-app-shell :is(.text-amber-200, .text-amber-300, .text-amber-300\/80, .text-amber-400, .text-amber-400\/90, .text-amber-500, .text-yellow-200, .text-yellow-300, .text-yellow-400, .text-yellow-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #b45309 !important; }
+[data-theme="light"] .hv-app-shell :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-rose-500, .text-red-200, .text-red-300, .text-red-400, .text-red-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #be123c !important; }
+[data-theme="light"] .hv-app-shell :is(.text-cyan-200, .text-cyan-300, .text-cyan-400, .text-cyan-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #0e7490 !important; }
+[data-theme="light"] .hv-app-shell :is(.text-sky-200, .text-sky-300, .text-sky-400, .text-sky-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #0369a1 !important; }
+[data-theme="light"] .hv-app-shell :is(.text-blue-200, .text-blue-300, .text-blue-400, .text-blue-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #1d4ed8 !important; }
+[data-theme="light"] .hv-app-shell :is(.text-purple-200, .text-purple-300, .text-purple-400, .text-purple-500, .text-violet-200, .text-violet-300, .text-violet-400, .text-violet-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #7e22ce !important; }
+[data-theme="light"] .hv-app-shell :is(.text-teal-200, .text-teal-300, .text-teal-400, .text-teal-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #0f766e !important; }
+[data-theme="light"] .hv-app-shell :is(.text-orange-200, .text-orange-300, .text-orange-400, .text-orange-500):not(.hv-sidebar *):not(.hv-keep-white *) { color: #c2410c !important; }
 
 /* Brand wordmark readability on Classic Light ERP white header */
 [data-theme="light"] .hv-app-shell .hv-header .hv-logo-hisab {
