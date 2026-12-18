@@ -1162,6 +1162,7 @@ export function mergeCloudAndLocalAppData(
           previousData: entry.previousData ?? existing.previousData,
           updatedData: entry.updatedData ?? existing.updatedData,
           deletedSnapshot: entry.deletedSnapshot ?? existing.deletedSnapshot,
+          restored: Boolean(entry.restored || existing.restored),
           restoredAt: entry.restoredAt || existing.restoredAt,
           restoredBy: entry.restoredBy || existing.restoredBy,
         });

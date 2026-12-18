@@ -6,7 +6,8 @@ import {
   compareSemver,
   normalizeVersionTag,
 } from './utils/version';
-import { AppData, AuditEntityType, AuditLog, SalesInvoice, InvoiceType, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot, ProductionBatchExecutionPayload } from './types';
+import { AppData, AuditEntityType, AuditLog, SalesInvoice, InvoiceType, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot, ProductionBatchExecutionPayload, SocietyMaintenanceBill, SocietyReceipt } from './types';
+import { inferAuditEntityType } from './utils/auditTrailEngine';
 import {
   applySalesInvoiceStockAndBatchChanges,
   applyPurchaseBillStockAndBatchChanges,
@@ -1898,6 +1899,7 @@ export default function App() {
   const handleUpdateInvoiceEwbNumber = (invId: string, ewbNo: string, ewbDate: string) => {
     if (!requirePermission(rbac.canCreateEditTransactions, 'ई-वे बिल अपडेट करना', 'update e-Way Bill number')) return;
     setData(prev => {
+      const oldInv = prev.invoices.find(inv => inv.id === invId);
       const updatedInvoices = prev.invoices.map(inv => {
         if (inv.id === invId) {
           return {
@@ -1908,11 +1910,24 @@ export default function App() {
         }
         return inv;
       });
-      return logAuditAction(
+      const nextInv = updatedInvoices.find(inv => inv.id === invId);
+      const updatedData = logAuditAction(
         { ...prev, invoices: updatedInvoices },
         'e-Way Bill Generated',
-        `Assigned e-Way Bill No. ${ewbNo} dated ${ewbDate} to Sales Invoice ID: ${invId}`
+        `Assigned e-Way Bill No. ${ewbNo} dated ${ewbDate} to Sales Invoice ${oldInv?.invoiceNumber || invId}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        oldInv && nextInv
+          ? {
+              entityType: 'SALES_INVOICE',
+              entityId: nextInv.id,
+              entityNumber: nextInv.invoiceNumber,
+              previousData: oldInv,
+              updatedData: nextInv,
+            }
+          : undefined
       );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
 
     const msg = isHindi
@@ -2858,7 +2873,15 @@ export default function App() {
         invoices: updatedInvoices,
       },
       'Delivery Challan Converted to Invoice',
-      `Delivery Challan ${challan.invoiceNumber} converted to Tax Invoice ${safeTaxInvoice.invoiceNumber} for ${safeTaxInvoice.partyName} by ${activeUser.name} [Duplicate stock deduction skipped]`
+      `Delivery Challan ${challan.invoiceNumber} converted to Tax Invoice ${safeTaxInvoice.invoiceNumber} for ${safeTaxInvoice.partyName} by ${activeUser.name} [Duplicate stock deduction skipped]`,
+      activeUser?.name || effectiveRole || 'Admin',
+      {
+        entityType: 'SALES_INVOICE',
+        entityId: challan.id,
+        entityNumber: challan.invoiceNumber,
+        previousData: challan,
+        updatedData: updatedChallan,
+      }
     );
 
     setData(updatedData);
@@ -4372,7 +4395,7 @@ export default function App() {
 
   // Handler: Soft-Delete Restore from Audit Trail Record Details Modal
   const handleRestoreDeletedAuditEntry = (logEntry: AuditLog) => {
-    if (!requirePermission(!rbac.isReadOnly && (rbac.canDeleteRecords || rbac.canCreateEditTransactions || rbac.canCreateEditVouchers), 'डिलीट की गई प्रविष्टि पुनर्स्थापित करना', 'restore deleted entries')) return;
+    if (!requirePermission(!rbac.isReadOnly && (rbac.canDeleteRecords || rbac.canCreateEditTransactions || rbac.canCreateEditVouchers || rbac.canCreateEditMasters || rbac.canReconcileBank), 'डिलीट की गई प्रविष्टि पुनर्स्थापित करना', 'restore deleted entries')) return;
     if (!requireActiveLicenseForEntry(true)) return;
     if (!logEntry || !logEntry.deletedSnapshot) {
       showErrorToast(isHindi ? 'पुनर्स्थापना के लिए कोई डिलीट स्नैपशॉट उपलब्ध नहीं है।' : 'No deleted snapshot found for this audit entry.');
@@ -4381,17 +4404,22 @@ export default function App() {
 
     const rawSnapshot = JSON.parse(JSON.stringify(logEntry.deletedSnapshot));
     const resolvedType: AuditEntityType =
-      logEntry.entityType ||
-      ('voucherNumber' in rawSnapshot || Array.isArray(rawSnapshot.entries)
-        ? 'VOUCHER'
-        : 'billNumber' in rawSnapshot || 'supplierInvoiceNo' in rawSnapshot
-          ? 'PURCHASE_BILL'
-          : 'SALES_INVOICE');
+      logEntry.entityType || inferAuditEntityType(rawSnapshot);
 
     const currentConfig = loadAppConfig();
     const actorName = activeUser?.name || effectiveRole || 'Admin';
     const restoredTimestamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
-    let restoredDocNumber = logEntry.entityNumber || rawSnapshot.invoiceNumber || rawSnapshot.billNumber || rawSnapshot.voucherNumber || rawSnapshot.id || '';
+    let restoredDocNumber =
+      logEntry.entityNumber ||
+      rawSnapshot.invoiceNumber ||
+      rawSnapshot.billNumber ||
+      rawSnapshot.receiptNumber ||
+      rawSnapshot.voucherNumber ||
+      rawSnapshot.referenceNo ||
+      rawSnapshot.code ||
+      rawSnapshot.name ||
+      rawSnapshot.id ||
+      '';
     let alreadyPresent = false;
 
     setData(prev => {
@@ -4481,7 +4509,7 @@ export default function App() {
             serialNumbers: nextSerials,
           };
         }
-      } else {
+      } else if (resolvedType === 'VOUCHER') {
         const vchSnap = rawSnapshot as Voucher;
         restoredDocNumber = vchSnap.voucherNumber || restoredDocNumber;
         alreadyPresent = (prev.vouchers || []).some(v => v.id === vchSnap.id);
@@ -4492,13 +4520,141 @@ export default function App() {
             vouchers: [vchSnap, ...(prev.vouchers || [])],
           };
         }
+      } else if (resolvedType === 'BANK_TRANSACTION') {
+        if (rawSnapshot.isBatch && Array.isArray(rawSnapshot.lines)) {
+          const existingIds = new Set((prev.bankStatements || []).map(b => b.id));
+          const toRestore = (rawSnapshot.lines as BankStatementLine[]).filter(l => l?.id && !existingIds.has(l.id));
+          alreadyPresent = toRestore.length === 0;
+          restoredDocNumber = `${rawSnapshot.lines.length} Bank Entries`;
+          if (!alreadyPresent) {
+            nextState = {
+              ...nextState,
+              bankStatements: [...toRestore, ...(prev.bankStatements || [])],
+            };
+          }
+        } else {
+          const lineSnap = rawSnapshot as BankStatementLine;
+          restoredDocNumber = lineSnap.referenceNo || lineSnap.description || lineSnap.date || restoredDocNumber;
+          alreadyPresent = (prev.bankStatements || []).some(b => b.id === lineSnap.id);
+          if (!alreadyPresent) {
+            nextState = {
+              ...nextState,
+              bankStatements: [lineSnap, ...(prev.bankStatements || [])],
+            };
+          }
+        }
+      } else if (resolvedType === 'PARTY') {
+        const partySnap = rawSnapshot as PartyMaster;
+        restoredDocNumber = partySnap.name || partySnap.code || restoredDocNumber;
+        alreadyPresent = (prev.parties || []).some(p => p.id === partySnap.id);
+        if (!alreadyPresent) {
+          nextState = syncPartyDetailsAcrossAppData(
+            {
+              ...nextState,
+              parties: [...(prev.parties || []), partySnap],
+            },
+            partySnap
+          );
+        }
+      } else if (resolvedType === 'ITEM') {
+        const itemSnap = rawSnapshot as ItemMaster;
+        restoredDocNumber = itemSnap.name || itemSnap.code || restoredDocNumber;
+        alreadyPresent = (prev.items || []).some(i => i.id === itemSnap.id);
+        if (!alreadyPresent) {
+          nextState = {
+            ...nextState,
+            items: [...(prev.items || []), itemSnap],
+          };
+        }
+      } else if (resolvedType === 'SOCIETY_BILL') {
+        const { _linkedInvoice, _linkedReceipts, _linkedVouchers, ...cleanBill } = rawSnapshot as SocietyMaintenanceBill & {
+          _linkedInvoice?: SalesInvoice;
+          _linkedReceipts?: SocietyReceipt[];
+          _linkedVouchers?: Voucher[];
+        };
+        restoredDocNumber = cleanBill.billNumber || restoredDocNumber;
+        alreadyPresent = (prev.societyBills || []).some(b => b.id === cleanBill.id);
+        if (!alreadyPresent) {
+          let nextInvoices = [...(prev.invoices || [])];
+          if (_linkedInvoice && !nextInvoices.some(i => i.id === _linkedInvoice.id)) {
+            nextInvoices = [_linkedInvoice, ...nextInvoices];
+          }
+          let nextReceipts = [...(prev.societyReceipts || [])];
+          if (Array.isArray(_linkedReceipts)) {
+            _linkedReceipts.forEach(rc => {
+              if (rc?.id && !nextReceipts.some(r => r.id === rc.id)) {
+                nextReceipts = [rc, ...nextReceipts];
+              }
+            });
+          }
+          let nextVouchers = [...(prev.vouchers || [])];
+          if (Array.isArray(_linkedVouchers)) {
+            _linkedVouchers.forEach(v => {
+              if (v?.id && !nextVouchers.some(x => x.id === v.id)) {
+                nextVouchers = [v, ...nextVouchers];
+              }
+            });
+          }
+          nextState = {
+            ...nextState,
+            societyBills: [cleanBill, ...(prev.societyBills || [])],
+            societyReceipts: nextReceipts,
+            invoices: nextInvoices,
+            vouchers: nextVouchers,
+          };
+        }
+      } else if (resolvedType === 'SOCIETY_RECEIPT') {
+        const { _linkedVouchers, ...cleanReceipt } = rawSnapshot as SocietyReceipt & {
+          _linkedVouchers?: Voucher[];
+        };
+        restoredDocNumber = cleanReceipt.receiptNumber || restoredDocNumber;
+        alreadyPresent = (prev.societyReceipts || []).some(r => r.id === cleanReceipt.id);
+        if (!alreadyPresent) {
+          let nextVouchers = [...(prev.vouchers || [])];
+          if (Array.isArray(_linkedVouchers)) {
+            _linkedVouchers.forEach(v => {
+              if (v?.id && !nextVouchers.some(x => x.id === v.id)) {
+                nextVouchers = [v, ...nextVouchers];
+              }
+            });
+          }
+          const nextBills = (prev.societyBills || []).map(b => {
+            if (b.id !== cleanReceipt.billId) return b;
+            const nextPaid = Math.min(b.grandTotal, Math.round(((b.amountPaid || 0) + (cleanReceipt.amount || 0)) * 100) / 100);
+            const nextLfPaid = Math.round(((b.lateFeePaid || 0) + (cleanReceipt.lateFeeCollected || 0)) * 100) / 100;
+            const nextStatus: SocietyMaintenanceBill['status'] =
+              nextPaid >= b.grandTotal - 0.01 ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
+            return { ...b, amountPaid: nextPaid, lateFeePaid: nextLfPaid, status: nextStatus };
+          });
+          const targetBill = nextBills.find(b => b.id === cleanReceipt.billId);
+          const nextInvoices = (prev.invoices || []).map(inv => {
+            if (!targetBill || inv.id !== targetBill.linkedInvoiceId) return inv;
+            return {
+              ...inv,
+              amountPaid: targetBill.amountPaid,
+              status: targetBill.status,
+            };
+          });
+          nextState = {
+            ...nextState,
+            societyReceipts: [cleanReceipt, ...(prev.societyReceipts || [])],
+            societyBills: nextBills,
+            invoices: nextInvoices,
+            vouchers: nextVouchers,
+          };
+        }
       }
 
       const markRestored = (logs?: AuditLog[]) =>
         Array.isArray(logs)
           ? logs.map(l =>
               l.id === logEntry.id
-                ? { ...l, restoredAt: l.restoredAt || restoredTimestamp, restoredBy: l.restoredBy || actorName }
+                ? {
+                    ...l,
+                    restored: true,
+                    restoredAt: l.restoredAt || restoredTimestamp,
+                    restoredBy: l.restoredBy || actorName,
+                  }
                 : l
             )
           : logs;
@@ -4514,28 +4670,43 @@ export default function App() {
         return nextState;
       }
 
-      const entityLabel =
-        resolvedType === 'SALES_INVOICE'
-          ? 'Sales Invoice'
-          : resolvedType === 'PURCHASE_BILL'
-            ? 'Purchase Bill'
-            : 'Accounting Voucher';
+      const entityLabelMap: Record<AuditEntityType, string> = {
+        SALES_INVOICE: 'Sales Invoice',
+        PURCHASE_BILL: 'Purchase Bill',
+        VOUCHER: 'Accounting Voucher',
+        BANK_TRANSACTION: 'Bank Statement Entry',
+        PARTY: 'Party Master',
+        ITEM: 'Inventory Item',
+        SOCIETY_BILL: 'Society Maintenance Bill',
+        SOCIETY_RECEIPT: 'Society Receipt',
+      };
+      const entityLabel = entityLabelMap[resolvedType] || 'Record';
 
       const partyOrNarration =
         rawSnapshot.partyName ||
+        rawSnapshot.memberName ||
+        rawSnapshot.name ||
+        rawSnapshot.description ||
         rawSnapshot.narration ||
-        (rawSnapshot.type ? `${rawSnapshot.type} Voucher` : '');
-      const amountVal = Number(rawSnapshot.grandTotal ?? rawSnapshot.totalAmount ?? rawSnapshot.subtotal ?? 0);
+        (rawSnapshot.type ? `${rawSnapshot.type}` : '');
+      const amountVal = Number(
+        rawSnapshot.grandTotal ??
+          rawSnapshot.totalReceived ??
+          rawSnapshot.totalAmount ??
+          rawSnapshot.amount ??
+          rawSnapshot.subtotal ??
+          0
+      );
 
       const finalState = logAuditAction(
         nextState,
-        'Entry Restored by Admin',
-        `Restored ${entityLabel} ${restoredDocNumber}${partyOrNarration ? ` (${partyOrNarration})` : ''}${amountVal > 0 ? ` [Amount: ${amountVal}]` : ''} and associated stock/ledger impact back into active books by ${actorName}.`,
+        'Restored by Admin',
+        `Restored ${entityLabel} ${restoredDocNumber}${partyOrNarration && partyOrNarration !== restoredDocNumber ? ` (${partyOrNarration})` : ''}${amountVal > 0 ? ` [Amount: ${amountVal}]` : ''} back into active state by ${actorName}.`,
         actorName,
         {
           entityType: resolvedType,
           entityId: rawSnapshot.id,
-          entityNumber: restoredDocNumber,
+          entityNumber: String(restoredDocNumber),
           updatedData: rawSnapshot,
         }
       );
@@ -4547,7 +4718,7 @@ export default function App() {
     setToastMessage(
       alreadyPresent
         ? (isHindi ? `ℹ️ प्रविष्टि ${restoredDocNumber} पहले से सक्रिय बहियों में मौजूद है।` : `ℹ️ Entry ${restoredDocNumber} is already active in books.`)
-        : (isHindi ? `✅ ${restoredDocNumber} को सफलतापूर्वक सक्रिय बहियों और स्टॉक में पुनर्स्थापित किया गया!` : `✅ Restored ${restoredDocNumber} & stock back into active books!`)
+        : (isHindi ? `✅ ${restoredDocNumber} को सफलतापूर्वक सक्रिय बहियों में पुनर्स्थापित किया गया!` : `✅ Restored ${restoredDocNumber} back into active books!`)
     );
     setTimeout(() => setToastMessage(null), 4000);
   };
@@ -4606,18 +4777,33 @@ export default function App() {
   // Handler: Reconcile Bank Match
   const handleReconcileMatch = (lineId: string, matchedType: 'INVOICE' | 'VOUCHER', matchedId: string) => {
     if (!requirePermission(rbac.canReconcileBank, 'बैंक मिलान (BRS)', 'match bank reconciliation lines')) return;
-    const updatedLines = data.bankStatements.map(line => {
-      if (line.id === lineId) {
-        return { ...line, isReconciled: true, matchedTxId: matchedId, matchedTxType: matchedType };
-      }
-      return line;
+    setData(prev => {
+      const oldLine = prev.bankStatements.find(l => l.id === lineId);
+      const updatedLines = prev.bankStatements.map(line => {
+        if (line.id === lineId) {
+          return { ...line, isReconciled: true, reconciled: true, matchedTxId: matchedId, matchedTxType: matchedType };
+        }
+        return line;
+      });
+      const nextLine = updatedLines.find(l => l.id === lineId);
+      const updatedData = logAuditAction(
+        { ...prev, bankStatements: updatedLines },
+        'Bank Reconciliation Matched',
+        `Reconciled statement line ${oldLine?.description || lineId} with ${matchedType} #${matchedId}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        oldLine && nextLine
+          ? {
+              entityType: 'BANK_TRANSACTION',
+              entityId: nextLine.id,
+              entityNumber: nextLine.referenceNo || nextLine.date || nextLine.id,
+              previousData: oldLine,
+              updatedData: nextLine,
+            }
+          : undefined
+      );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
-    const updatedData = logAuditAction(
-      { ...data, bankStatements: updatedLines },
-      'Bank Reconciliation Matched',
-      `Reconciled statement line #${lineId} with ${matchedType} #${matchedId}`
-    );
-    setData(updatedData);
   };
 
   // Handler: Add Statement Line
@@ -4682,22 +4868,63 @@ export default function App() {
 
   const handleDeleteStatementLine = (lineId: string) => {
     if (!requirePermission(rbac.canDeleteRecords, 'बैंक स्टेटमेंट लाइन हटाना', 'delete bank statement entries')) return;
-    const updatedData = logAuditAction(
-      { ...data, bankStatements: data.bankStatements.filter(s => s.id !== lineId) },
-      'Bank Statement Entry Deleted',
-      `Deleted bank statement entry #${lineId}`
-    );
-    setData(updatedData);
+    setData(prev => {
+      const targetLine = prev.bankStatements.find(s => s.id === lineId);
+      const updatedData = logAuditAction(
+        { ...prev, bankStatements: prev.bankStatements.filter(s => s.id !== lineId) },
+        'Bank Statement Entry Deleted',
+        `Deleted bank statement entry ${targetLine?.description || `#${lineId}`}${targetLine ? ` (${targetLine.type}: ${targetLine.amount})` : ''}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        targetLine
+          ? {
+              entityType: 'BANK_TRANSACTION',
+              entityId: targetLine.id,
+              entityNumber: targetLine.referenceNo || targetLine.date || targetLine.id,
+              deletedSnapshot: targetLine,
+            }
+          : undefined
+      );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
+    });
   };
 
   const handleClearAllBankStatements = () => {
     if (!requirePermission(rbac.canDeleteRecords, 'सभी बैंक स्टेटमेंट हटाना', 'clear all bank statement entries')) return;
-    const updatedData = logAuditAction(
-      { ...data, bankStatements: [] },
-      'All Bank Statement Entries Cleared',
-      `Cleared all imported bank statement entries`
-    );
-    setData(updatedData);
+    setData(prev => {
+      const prevLines = prev.bankStatements || [];
+      const batchId = `bank_batch_${Date.now()}`;
+      const snapshotPayload =
+        prevLines.length === 1
+          ? prevLines[0]
+          : prevLines.length > 1
+            ? {
+                id: batchId,
+                isBatch: true,
+                lines: prevLines,
+                description: `${prevLines.length} Bank Statement Entries`,
+                referenceNo: `${prevLines.length} Entries`,
+                date: prevLines[0]?.date || new Date().toISOString().split('T')[0],
+                amount: prevLines.reduce((sum, l) => sum + Number(l.amount || 0), 0),
+              }
+            : undefined;
+      const updatedData = logAuditAction(
+        { ...prev, bankStatements: [] },
+        'All Bank Statement Entries Cleared',
+        `Cleared all imported bank statement entries (${prevLines.length} entries)`,
+        activeUser?.name || effectiveRole || 'Admin',
+        snapshotPayload
+          ? {
+              entityType: 'BANK_TRANSACTION',
+              entityId: snapshotPayload.id,
+              entityNumber: prevLines.length === 1 ? (prevLines[0].referenceNo || prevLines[0].date || prevLines[0].id) : `${prevLines.length} Entries`,
+              deletedSnapshot: snapshotPayload,
+            }
+          : undefined
+      );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
+    });
   };
 
   const handlePostBankVouchersBatch = (lines: BankStatementLine[], bankAccountId: string) => {
@@ -5171,6 +5398,7 @@ export default function App() {
   const handleUpdateItem = (updatedItem: ItemMaster) => {
     if (!requirePermission(rbac.canCreateEditMasters, 'स्टॉक आइटम संपादित करना', 'update stock items')) return;
     setData(prev => {
+      const oldItem = prev.items.find(i => i.id === updatedItem.id);
       const updatedItems = prev.items.map(i => {
         if (i.id !== updatedItem.id) return i;
         const stockChanged = Math.abs((Number(i.currentStock) || 0) - (Number(updatedItem.currentStock) || 0)) > 0.0005;
@@ -5185,12 +5413,23 @@ export default function App() {
         }
         return updatedItem;
       });
+      const nextItem = updatedItems.find(i => i.id === updatedItem.id) || updatedItem;
       const updatedData = logAuditAction(
         { ...prev, items: updatedItems },
         'Item Updated',
-        `Updated item master details for ${updatedItem.name} (${updatedItem.code})`
+        `Updated item master details for ${updatedItem.name} (${updatedItem.code})`,
+        activeUser?.name || effectiveRole || 'Admin',
+        oldItem
+          ? {
+              entityType: 'ITEM',
+              entityId: nextItem.id,
+              entityNumber: nextItem.code || nextItem.name,
+              previousData: oldItem,
+              updatedData: nextItem,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5217,13 +5456,23 @@ export default function App() {
       return;
     }
     setData(prev => {
+      const targetItem = prev.items.find(i => i.id === itemId) || item;
       const updatedItems = prev.items.filter(i => i.id !== itemId);
       const updatedData = logAuditAction(
         { ...prev, items: updatedItems },
         'Item Deleted',
-        `Deleted item master ${item.name || itemId}`
+        `Deleted item master ${targetItem.name || itemId}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        targetItem
+          ? {
+              entityType: 'ITEM',
+              entityId: targetItem.id,
+              entityNumber: targetItem.code || targetItem.name,
+              deletedSnapshot: targetItem,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5281,13 +5530,24 @@ export default function App() {
 
       const existingAdjustments = prev.stockAdjustments || [];
       const updatedAdjustments = [newAdjRecord, ...existingAdjustments];
+      const nextItem = updatedItems.find(i => i.id === itemId);
 
       const updatedData = logAuditAction(
         { ...prev, godowns: godownsList, items: updatedItems, stockAdjustments: updatedAdjustments },
         'Stock Adjustment',
-        `Adjusted stock for ${item.name} (${targetGodown?.name || 'Godown'}): ${oldQty} -> ${cleanNewQty} (${diff >= 0 ? '+' + diff : diff} ${item.unit || 'PCS'}) - Reason: ${reason} | Comment: ${commentText}`
+        `Adjusted stock for ${item.name} (${targetGodown?.name || 'Godown'}): ${oldQty} -> ${cleanNewQty} (${diff >= 0 ? '+' + diff : diff} ${item.unit || 'PCS'}) - Reason: ${reason} | Comment: ${commentText}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        nextItem
+          ? {
+              entityType: 'ITEM',
+              entityId: item.id,
+              entityNumber: item.code || item.name,
+              previousData: item,
+              updatedData: nextItem,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5519,6 +5779,7 @@ export default function App() {
   const handleUpdateParty = (party: PartyMaster) => {
     if (!requirePermission(rbac.canCreateEditMasters, 'पार्टी विवरण संपादित करना', 'update party details')) return;
     setData(prev => {
+      const oldParty = prev.parties.find(p => p.id === party.id);
       const updatedParties = prev.parties.map(p => p.id === party.id ? party : p);
       const synced = syncPartyDetailsAcrossAppData(
         { ...prev, parties: updatedParties },
@@ -5527,7 +5788,17 @@ export default function App() {
       const updatedData = logAuditAction(
         synced,
         'Party Master Updated',
-        `Updated party details for ${party.name}${party.gstin ? ` (GSTIN: ${party.gstin})` : ''} and synced invoices`
+        `Updated party details for ${party.name}${party.gstin ? ` (GSTIN: ${party.gstin})` : ''} and synced invoices`,
+        activeUser?.name || effectiveRole || 'Admin',
+        oldParty
+          ? {
+              entityType: 'PARTY',
+              entityId: party.id,
+              entityNumber: party.code || party.name,
+              previousData: oldParty,
+              updatedData: party,
+            }
+          : undefined
       );
       saveAppData(updatedData, sessionUser?.id);
       return updatedData;
@@ -5562,13 +5833,23 @@ export default function App() {
       return;
     }
     setData(prev => {
+      const targetParty = prev.parties.find(p => p.id === partyId) || party;
       const updatedParties = prev.parties.filter(p => p.id !== partyId);
       const updatedData = logAuditAction(
         { ...prev, parties: updatedParties },
         'Party Master Deleted',
-        `Deleted party ${party.name || partyId}`
+        `Deleted party ${targetParty.name || partyId}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        targetParty
+          ? {
+              entityType: 'PARTY',
+              entityId: targetParty.id,
+              entityNumber: targetParty.code || targetParty.name,
+              deletedSnapshot: targetParty,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -8014,11 +8295,106 @@ export default function App() {
               isHindi={isHindi}
               permissions={rbac}
               onUpdateData={(nextData, auditSummary) => {
-                const audited = auditSummary
-                  ? logAuditAction(nextData, 'Housing Society Updated', auditSummary)
-                  : nextData;
-                setData(audited);
-                saveAppData(audited, sessionUser?.id);
+                setData(prev => {
+                  const prevBills = prev.societyBills || [];
+                  const nextBills = nextData.societyBills || [];
+                  const prevReceipts = prev.societyReceipts || [];
+                  const nextReceipts = nextData.societyReceipts || [];
+                  const actorName = activeUser?.name || effectiveRole || 'Admin';
+
+                  const nextBillIds = new Set(nextBills.map(b => b.id));
+                  const nextReceiptIds = new Set(nextReceipts.map(r => r.id));
+                  const deletedBills = prevBills.filter(b => !nextBillIds.has(b.id));
+                  const deletedReceipts = prevReceipts.filter(r => !nextReceiptIds.has(r.id));
+
+                  let audited = nextData;
+
+                  if (deletedBills.length === 1) {
+                    const delBill = deletedBills[0];
+                    const linkedInvoice = delBill.linkedInvoiceId
+                      ? (prev.invoices || []).find(i => i.id === delBill.linkedInvoiceId && !(nextData.invoices || []).some(ni => ni.id === i.id))
+                      : undefined;
+                    const linkedReceipts = deletedReceipts.filter(rc => rc.billId === delBill.id);
+                    const linkedVouchers = (prev.vouchers || []).filter(v => !(nextData.vouchers || []).some(nv => nv.id === v.id));
+                    audited = logAuditAction(
+                      nextData,
+                      'Society Bill Deleted',
+                      auditSummary || `Deleted Society Bill ${delBill.billNumber} (${delBill.unitNumber})`,
+                      actorName,
+                      {
+                        entityType: 'SOCIETY_BILL',
+                        entityId: delBill.id,
+                        entityNumber: delBill.billNumber,
+                        deletedSnapshot: {
+                          ...delBill,
+                          ...(linkedInvoice ? { _linkedInvoice: linkedInvoice } : {}),
+                          ...(linkedReceipts.length > 0 ? { _linkedReceipts: linkedReceipts } : {}),
+                          ...(linkedVouchers.length > 0 ? { _linkedVouchers: linkedVouchers } : {}),
+                        },
+                      }
+                    );
+                  } else if (deletedReceipts.length === 1) {
+                    const delRc = deletedReceipts[0];
+                    const linkedVouchers = (prev.vouchers || []).filter(
+                      v =>
+                        (v.id === delRc.linkedVoucherId || v.id === delRc.linkedLateFeeVoucherId) &&
+                        !(nextData.vouchers || []).some(nv => nv.id === v.id)
+                    );
+                    audited = logAuditAction(
+                      nextData,
+                      'Society Receipt Deleted',
+                      auditSummary || `Reversed Society Receipt ${delRc.receiptNumber}`,
+                      actorName,
+                      {
+                        entityType: 'SOCIETY_RECEIPT',
+                        entityId: delRc.id,
+                        entityNumber: delRc.receiptNumber,
+                        deletedSnapshot: {
+                          ...delRc,
+                          ...(linkedVouchers.length > 0 ? { _linkedVouchers: linkedVouchers } : {}),
+                        },
+                      }
+                    );
+                  } else if (auditSummary) {
+                    const modifiedBill = nextBills.find(nb => {
+                      const pb = prevBills.find(b => b.id === nb.id);
+                      return pb && JSON.stringify(pb) !== JSON.stringify(nb);
+                    });
+                    const prevModifiedBill = modifiedBill ? prevBills.find(b => b.id === modifiedBill.id) : undefined;
+                    const modifiedReceipt = nextReceipts.find(nr => {
+                      const pr = prevReceipts.find(r => r.id === nr.id);
+                      return pr && JSON.stringify(pr) !== JSON.stringify(nr);
+                    });
+                    const prevModifiedReceipt = modifiedReceipt ? prevReceipts.find(r => r.id === modifiedReceipt.id) : undefined;
+
+                    audited = logAuditAction(
+                      nextData,
+                      'Housing Society Updated',
+                      auditSummary,
+                      actorName,
+                      modifiedBill && prevModifiedBill
+                        ? {
+                            entityType: 'SOCIETY_BILL',
+                            entityId: modifiedBill.id,
+                            entityNumber: modifiedBill.billNumber,
+                            previousData: prevModifiedBill,
+                            updatedData: modifiedBill,
+                          }
+                        : modifiedReceipt && prevModifiedReceipt
+                          ? {
+                              entityType: 'SOCIETY_RECEIPT',
+                              entityId: modifiedReceipt.id,
+                              entityNumber: modifiedReceipt.receiptNumber,
+                              previousData: prevModifiedReceipt,
+                              updatedData: modifiedReceipt,
+                            }
+                          : undefined
+                    );
+                  }
+
+                  saveAppData(audited, sessionUser?.id);
+                  return audited;
+                });
               }}
             />
           )}

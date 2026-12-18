@@ -849,7 +849,15 @@ export interface CompanyDetails {
 }
 
 export type AuditVersionAction = 'CREATED' | 'ALTERED' | 'DELETED' | 'RESTORED';
-export type AuditEntityType = 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER';
+export type AuditEntityType =
+  | 'SALES_INVOICE'
+  | 'PURCHASE_BILL'
+  | 'VOUCHER'
+  | 'BANK_TRANSACTION'
+  | 'PARTY'
+  | 'ITEM'
+  | 'SOCIETY_BILL'
+  | 'SOCIETY_RECEIPT';
 
 export interface AuditFieldDiff {
   field: string;
@@ -903,6 +911,7 @@ export interface AuditLog {
   previousData?: any;
   updatedData?: any;
   deletedSnapshot?: any;
+  restored?: boolean;
   restoredAt?: string;
   restoredBy?: string;
 }

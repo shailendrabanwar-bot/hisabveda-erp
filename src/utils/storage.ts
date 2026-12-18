@@ -1,4 +1,4 @@
-import { Account, AccountGroup, AppData, CompanyDetails, Currency, LicenseInfo } from '../types';
+import { Account, AccountGroup, AppData, AuditEntityType, CompanyDetails, Currency, LicenseInfo } from '../types';
 import { initialSampleData } from '../data/sampleData';
 import { createDefaultMainGodown, ensureGodowns, ensureUniqueItemBarcodes } from './inventoryBatches';
 import { encryptHvBackupPayload } from './backupCrypto';
@@ -1255,11 +1255,7 @@ export function saveAppData(
 }
 
 export interface AuditLogSnapshotExtras {
-  entityType?: AppData['auditVersions'] extends Array<infer T>
-    ? T extends { entityType: infer E }
-      ? E
-      : 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER'
-    : 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER';
+  entityType?: AuditEntityType;
   entityId?: string;
   entityNumber?: string;
   previousData?: any;

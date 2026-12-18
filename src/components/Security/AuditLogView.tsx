@@ -20,12 +20,22 @@ import {
   FileSpreadsheet,
   GitCompare,
   Undo2,
-  AlertTriangle
+  AlertTriangle,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  Layers
 } from 'lucide-react';
-import { AppData, AuditLog, UserRole } from '../../types';
+import { AppData, AuditEntityType, AuditLog, UserRole } from '../../types';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { filterBusinessAuditLogs } from '../../utils/auditFilter';
-import { computeAuditFieldDiffs, inferAuditEntityType } from '../../utils/auditTrailEngine';
+import {
+  computeFullAuditFieldInspection,
+  inferAuditEntityType,
+} from '../../utils/auditTrailEngine';
 import { formatCurrency } from '../../utils/storage';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
@@ -58,6 +68,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   const [noteDetails, setNoteDetails] = useState('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
+  const [showUnchangedFields, setShowUnchangedFields] = useState(false);
 
   // Primary business accounting audit trail retrieval (excluding internal licensing/sub-license records)
   const auditList: AuditLog[] = filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []);
@@ -67,17 +78,75 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
 
   const isDeletedEntryAlreadyRestored = (log: AuditLog): boolean => {
     if (!log.deletedSnapshot) return false;
-    if (log.restoredAt) return true;
+    if (log.restored || log.restoredAt) return true;
     const snapId = log.deletedSnapshot?.id || log.entityId;
     if (!snapId) return false;
-    const resolvedType = log.entityType || inferAuditEntityType(log.deletedSnapshot);
+    const resolvedType: AuditEntityType = log.entityType || inferAuditEntityType(log.deletedSnapshot);
     if (resolvedType === 'SALES_INVOICE') {
       return (data.invoices || []).some(i => i.id === snapId);
     }
     if (resolvedType === 'PURCHASE_BILL') {
       return (data.purchaseInvoices || []).some(b => b.id === snapId);
     }
-    return (data.vouchers || []).some(v => v.id === snapId);
+    if (resolvedType === 'VOUCHER') {
+      return (data.vouchers || []).some(v => v.id === snapId);
+    }
+    if (resolvedType === 'BANK_TRANSACTION') {
+      if (log.deletedSnapshot?.isBatch && Array.isArray(log.deletedSnapshot.lines)) {
+        const ids = new Set((data.bankStatements || []).map(b => b.id));
+        return log.deletedSnapshot.lines.length > 0 && log.deletedSnapshot.lines.every((l: any) => ids.has(l.id));
+      }
+      return (data.bankStatements || []).some(b => b.id === snapId);
+    }
+    if (resolvedType === 'PARTY') {
+      return (data.parties || []).some(p => p.id === snapId);
+    }
+    if (resolvedType === 'ITEM') {
+      return (data.items || []).some(i => i.id === snapId);
+    }
+    if (resolvedType === 'SOCIETY_BILL') {
+      return (data.societyBills || []).some(b => b.id === snapId);
+    }
+    if (resolvedType === 'SOCIETY_RECEIPT') {
+      return (data.societyReceipts || []).some(r => r.id === snapId);
+    }
+    return false;
+  };
+
+  const getDeletedSnapshotSummary = (log: AuditLog) => {
+    const snap = log.deletedSnapshot || {};
+    const resolvedType: AuditEntityType = log.entityType || inferAuditEntityType(snap);
+    const docNumber =
+      snap.invoiceNumber ||
+      snap.billNumber ||
+      snap.receiptNumber ||
+      snap.voucherNumber ||
+      snap.referenceNo ||
+      snap.code ||
+      log.entityNumber ||
+      snap.name ||
+      snap.id ||
+      '—';
+    const partyOrNarration =
+      snap.partyName ||
+      snap.memberName ||
+      (snap.unitNumber ? `${snap.wingName ? `${snap.wingName} ` : ''}${snap.unitNumber}` : '') ||
+      snap.name ||
+      snap.description ||
+      snap.narration ||
+      (snap.type ? `${snap.type}` : '—');
+    const amount = Number(
+      snap.grandTotal ??
+        snap.totalReceived ??
+        snap.totalAmount ??
+        snap.amount ??
+        snap.salesPrice ??
+        snap.openingBalance ??
+        snap.subtotal ??
+        0
+    );
+    const dateVal = snap.date || snap.billDate || snap.createdAt?.slice(0, 10) || '—';
+    return { resolvedType, docNumber, partyOrNarration, amount, dateVal };
   };
 
   // Filter logs based on category and search query
@@ -96,14 +165,36 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       return (
         log.entityType === 'SALES_INVOICE' ||
         log.entityType === 'PURCHASE_BILL' ||
+        log.entityType === 'SOCIETY_BILL' ||
+        log.entityType === 'SOCIETY_RECEIPT' ||
         actLow.includes('invoice') ||
         actLow.includes('purchase bill') ||
+        actLow.includes('society bill') ||
+        actLow.includes('society receipt') ||
         actLow.includes('payment') ||
         actLow.includes('receipt')
       );
     }
-    if (selectedCategory === 'VOUCHERS') return log.entityType === 'VOUCHER' || actLow.includes('voucher');
-    if (selectedCategory === 'MASTERS') return actLow.includes('master') || actLow.includes('party') || actLow.includes('item') || actLow.includes('account') || actLow.includes('stock') || actLow.includes('godown');
+    if (selectedCategory === 'VOUCHERS') {
+      return (
+        log.entityType === 'VOUCHER' ||
+        log.entityType === 'BANK_TRANSACTION' ||
+        actLow.includes('voucher') ||
+        actLow.includes('bank')
+      );
+    }
+    if (selectedCategory === 'MASTERS') {
+      return (
+        log.entityType === 'PARTY' ||
+        log.entityType === 'ITEM' ||
+        actLow.includes('master') ||
+        actLow.includes('party') ||
+        actLow.includes('item') ||
+        actLow.includes('account') ||
+        actLow.includes('stock') ||
+        actLow.includes('godown')
+      );
+    }
     if (selectedCategory === 'SECURITY') return actLow.includes('pin') || actLow.includes('system') || actLow.includes('currency') || actLow.includes('audit') || actLow.includes('user') || actLow.includes('login') || actLow.includes('role') || actLow.includes('password') || actLow.includes('restored');
 
     return true;
@@ -139,7 +230,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   // Helper for Icon based on Action Name
   const getActionIcon = (actionName: string) => {
     const act = actionName.toLowerCase();
-    if (act.includes('invoice') || act.includes('sales')) {
+    if (act.includes('restored')) {
+      return <Undo2 className="w-4 h-4 text-emerald-400" />;
+    }
+    if (act.includes('invoice') || act.includes('sales') || act.includes('society bill') || act.includes('society receipt')) {
       return <Receipt className="w-4 h-4 text-emerald-400" />;
     }
     if (act.includes('voucher') || act.includes('payment') || act.includes('receipt')) {
@@ -148,7 +242,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
     if (act.includes('bank') || act.includes('reconcil')) {
       return <Landmark className="w-4 h-4 text-sky-400" />;
     }
-    if (act.includes('item') || act.includes('master')) {
+    if (act.includes('item') || act.includes('master') || act.includes('stock')) {
       return <Package className="w-4 h-4 text-amber-400" />;
     }
     if (act.includes('party')) {
@@ -331,7 +425,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
             {filteredLogs.map((log) => (
               <div 
                 key={log.id} 
-                onClick={() => setSelectedLogId(log.id)}
+                onClick={() => {
+                  setShowUnchangedFields(false);
+                  setSelectedLogId(log.id);
+                }}
                 className="p-4 hover:bg-[var(--hover-surface)] cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
               >
                 <div className="flex items-start gap-3.5">
@@ -457,25 +554,53 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       {selectedLog && (() => {
         const hasEditSnapshots = Boolean(selectedLog.previousData && selectedLog.updatedData);
         const hasDeletedSnapshot = Boolean(selectedLog.deletedSnapshot);
-        const editDiffs = hasEditSnapshots
-          ? computeAuditFieldDiffs(
+        const resolvedEditType = hasEditSnapshots
+          ? (selectedLog.entityType || inferAuditEntityType(selectedLog.updatedData))
+          : undefined;
+        const editInspection = hasEditSnapshots
+          ? computeFullAuditFieldInspection(
               selectedLog.previousData,
               selectedLog.updatedData,
-              selectedLog.entityType || inferAuditEntityType(selectedLog.updatedData)
+              resolvedEditType
             )
-          : [];
-        const deletedSnap = selectedLog.deletedSnapshot;
-        const deletedEntityType = hasDeletedSnapshot
-          ? (selectedLog.entityType || inferAuditEntityType(deletedSnap))
           : null;
+
+        // Compute Version Revision (e.g. v1 -> v2) chronologically for this entity
+        const matchingEditLogs = hasEditSnapshots
+          ? auditList
+              .filter(l => {
+                if (!l.previousData || !l.updatedData) return false;
+                if (selectedLog.entityId && l.entityId) return l.entityId === selectedLog.entityId;
+                if (selectedLog.entityNumber && l.entityNumber) return l.entityNumber === selectedLog.entityNumber;
+                return l.id === selectedLog.id;
+              })
+              .slice()
+              .reverse() // oldest first
+          : [];
+        const editRevIndex = Math.max(0, matchingEditLogs.findIndex(l => l.id === selectedLog.id));
+        const prevVersionNum = editRevIndex + 1;
+        const nextVersionNum = editRevIndex + 2;
+
+        const changedLineItems = editInspection
+          ? editInspection.lineItemDiffs.filter(r => r.status !== 'UNCHANGED')
+          : [];
+        const totalChangedCount = editInspection
+          ? editInspection.changedFields.length + changedLineItems.length
+          : 0;
+        const netImpact = editInspection?.netFinancialImpact || 0;
+        const hasPositiveImpact = netImpact > 0.005;
+        const hasNegativeImpact = netImpact < -0.005;
+
+        const deletedSummary = hasDeletedSnapshot ? getDeletedSnapshotSummary(selectedLog) : null;
+        const deletedEntityType = deletedSummary?.resolvedType || null;
         const alreadyRestored = hasDeletedSnapshot ? isDeletedEntryAlreadyRestored(selectedLog) : false;
-        const deletedDocNumber = deletedSnap?.invoiceNumber || deletedSnap?.billNumber || deletedSnap?.voucherNumber || selectedLog.entityNumber || deletedSnap?.id || '—';
-        const deletedPartyOrNarration = deletedSnap?.partyName || deletedSnap?.narration || (deletedSnap?.type ? `${deletedSnap.type} Voucher` : '—');
-        const deletedAmount = Number(deletedSnap?.grandTotal ?? deletedSnap?.totalAmount ?? deletedSnap?.subtotal ?? 0);
+        const deletedDocNumber = deletedSummary?.docNumber || '—';
+        const deletedPartyOrNarration = deletedSummary?.partyOrNarration || '—';
+        const deletedAmount = deletedSummary?.amount || 0;
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-            <div className={`bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl w-full ${hasEditSnapshots || hasDeletedSnapshot ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] flex flex-col p-6 shadow-2xl space-y-4 overflow-hidden`}>
+            <div className={`bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl w-full ${hasEditSnapshots || hasDeletedSnapshot ? 'max-w-3xl' : 'max-w-lg'} max-h-[90vh] flex flex-col p-6 shadow-2xl space-y-4 overflow-hidden`}>
               <div className="shrink-0 flex items-center justify-between border-b border-[var(--border-primary)] pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 hv-pill-indigo rounded-xl border">
@@ -490,7 +615,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
                 </div>
 
                 <button 
-                  onClick={() => setSelectedLogId(null)}
+                  onClick={() => {
+                    setShowUnchangedFields(false);
+                    setSelectedLogId(null);
+                  }}
                   className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-lg font-bold cursor-pointer"
                 >
                   ✕
@@ -524,69 +652,320 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
 
                 <div className="space-y-1">
                   <label className="block text-[var(--text-secondary)] font-bold">{isHindi ? 'पूर्ण ऑडिट विवरण (Complete Audit Narrative):' : 'Full Narrative & Change Record:'}</label>
-                  <div className="bg-[var(--bg-elevated)] p-3.5 rounded-xl border border-[var(--border-primary)] text-[var(--text-primary)] font-mono leading-relaxed text-xs max-h-32 overflow-y-auto">
+                  <div className="bg-[var(--bg-elevated)] p-3.5 rounded-xl border border-[var(--border-primary)] text-[var(--text-primary)] font-mono leading-relaxed text-xs max-h-28 overflow-y-auto">
                     {selectedLog.details}
                   </div>
                 </div>
 
-                {/* Before vs. After Side-by-Side Diff View (for Edited Events) */}
-                {hasEditSnapshots && (
-                  <div className="space-y-2.5 pt-2 border-t border-[var(--border-primary)]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold text-xs uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
-                        <GitCompare className="w-4 h-4 text-indigo-500" />
-                        <span>{isHindi ? 'पहले बनाम बाद तुलना (Before vs. After)' : 'Before vs. After Comparison'}</span>
-                      </span>
-                      <div className="flex items-center gap-2 text-[10px] font-bold">
-                        <span className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-500">
-                          {isHindi ? 'पुराना (Old)' : 'Old (Before)'}
+                {/* Dynamic & Interactive Before vs. After Visual Diff Inspector */}
+                {hasEditSnapshots && editInspection && (
+                  <div className="space-y-3 pt-3 border-t border-[var(--border-primary)]">
+                    {/* Header Summary Strip */}
+                    <div className="bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-xs uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                          <GitCompare className="w-4 h-4 text-indigo-500" />
+                          <span>{isHindi ? 'पहले बनाम बाद विज़ुअल डिफ़ इंस्पेक्टर' : 'Before vs. After Visual Diff Inspector'}</span>
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-500">
-                          {isHindi ? 'नया (New)' : 'New (After)'}
+                        {resolvedEditType && (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md hv-pill-slate border">
+                            {resolvedEditType.replace(/_/g, ' ')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Version Revision Badge */}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold hv-pill-indigo border font-mono">
+                          <History className="w-3.5 h-3.5" />
+                          <span>v{prevVersionNum} → v{nextVersionNum}</span>
                         </span>
+
+                        {/* Modified Fields Count Badge */}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] tabular-nums">
+                          <Layers className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>
+                            {totalChangedCount}{' '}
+                            {isHindi
+                              ? (totalChangedCount === 1 ? 'फ़ील्ड बदला गया' : 'फ़ील्ड्स बदले गए')
+                              : (totalChangedCount === 1 ? 'Field Changed' : 'Fields Changed')}
+                          </span>
+                        </span>
+
+                        {/* Net Financial Impact Pill */}
+                        {hasPositiveImpact ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-500/15 border border-amber-500/45 text-amber-600 dark:text-amber-300 tabular-nums">
+                            <TrendingUp className="w-3.5 h-3.5" />
+                            <span>
+                              +{formatCurrency(netImpact, data.company.currency)}{' '}
+                              {isHindi ? 'वृद्धि' : 'Increase'}
+                            </span>
+                          </span>
+                        ) : hasNegativeImpact ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-500/15 border border-rose-500/45 text-rose-600 dark:text-rose-300 tabular-nums">
+                            <TrendingDown className="w-3.5 h-3.5" />
+                            <span>
+                              -{formatCurrency(Math.abs(netImpact), data.company.currency)}{' '}
+                              {isHindi ? 'कमी' : 'Decrease'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] tabular-nums">
+                            <Minus className="w-3.5 h-3.5" />
+                            <span>
+                              {formatCurrency(0, data.company.currency)}{' '}
+                              {isHindi ? 'गैर-वित्तीय संपादन' : 'Non-Financial Edit'}
+                            </span>
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {editDiffs.length === 0 ? (
+                    {/* Side-by-Side Field Diff Cards */}
+                    {editInspection.changedFields.length === 0 && changedLineItems.length === 0 ? (
                       <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] text-center text-[var(--text-muted)]">
                         {isHindi ? 'मुख्य फ़ील्ड्स में कोई अंतर नहीं मिला (केवल मेटाडेटा सहेजा गया)।' : 'No field-level changes detected between previous and updated snapshots.'}
                       </div>
                     ) : (
-                      <div className="space-y-2.5">
-                        {editDiffs.map((diff) => (
-                          <div
-                            key={diff.field}
-                            className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl p-3 space-y-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                                <span>{diff.label}</span>
+                      <>
+                        {editInspection.changedFields.length > 0 && (
+                          <div className="space-y-2.5">
+                            {editInspection.changedFields.map((diff) => (
+                              <div
+                                key={diff.field}
+                                className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl p-3 space-y-2"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                                    <span>{diff.label}</span>
+                                  </span>
+                                  <span className="font-mono text-[10px] text-[var(--text-muted)] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-primary)]">
+                                    {diff.field}
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
+                                  <div className="bg-rose-500/10 border border-rose-500/35 rounded-xl p-2.5 space-y-1">
+                                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
+                                      {isHindi ? 'पहले / पुराना मान (Before)' : 'Before / Previous'}
+                                    </span>
+                                    <div className="text-xs font-medium text-rose-600 dark:text-rose-300 line-through break-words leading-relaxed">
+                                      {String(diff.oldValue ?? '—')}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-center">
+                                    <div className="w-6 h-6 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-emerald-500 shadow-sm">
+                                      <ArrowRight className="w-3.5 h-3.5 rotate-90 sm:rotate-0" />
+                                    </div>
+                                  </div>
+
+                                  <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-2.5 space-y-1">
+                                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
+                                      {isHindi ? 'बाद / नया मान (After)' : 'After / Updated'}
+                                    </span>
+                                    <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300 break-words leading-relaxed">
+                                      {String(diff.newValue ?? '—')}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Line-Item Diff Table (for Bills/Invoices & Society Bills) */}
+                        {editInspection.lineItemDiffs.length > 0 && changedLineItems.length > 0 && (
+                          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl overflow-hidden">
+                            <div className="px-3 py-2 border-b border-[var(--border-primary)] flex items-center justify-between bg-[var(--bg-surface)]/60">
+                              <span className="font-extrabold text-[11px] uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                                <Package className="w-3.5 h-3.5 text-indigo-500" />
+                                <span>{isHindi ? 'लाइन-आइटम परिवर्तन तालिका' : 'Line-Item Comparison'}</span>
                               </span>
-                              <span className="font-mono text-[10px] text-[var(--text-muted)]">{diff.field}</span>
+                              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                {changedLineItems.length} / {editInspection.lineItemDiffs.length} {isHindi ? 'परिवर्तित' : 'changed'}
+                              </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <div className="bg-rose-500/10 border border-rose-500/35 rounded-xl p-2.5 space-y-1">
-                                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
-                                  {isHindi ? 'पुराना मान (Old)' : 'Old Value'}
-                                </span>
-                                <div className="text-xs font-medium text-rose-600 dark:text-rose-300 line-through break-words leading-relaxed">
-                                  {String(diff.oldValue ?? '—')}
-                                </div>
-                              </div>
-
-                              <div className="bg-emerald-500/10 border border-emerald-500/35 rounded-xl p-2.5 space-y-1">
-                                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
-                                  {isHindi ? 'नया मान (New)' : 'New Value'}
-                                </span>
-                                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300 break-words leading-relaxed">
-                                  {String(diff.newValue ?? '—')}
-                                </div>
-                              </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-[11px]">
+                                <thead>
+                                  <tr className="border-b border-[var(--border-primary)] text-[10px] uppercase text-[var(--text-muted)] bg-[var(--bg-surface)]/40">
+                                    <th className="py-2 px-2.5 font-bold">Status</th>
+                                    <th className="py-2 px-2.5 font-bold">Item</th>
+                                    <th className="py-2 px-2.5 font-bold text-right">Qty</th>
+                                    <th className="py-2 px-2.5 font-bold text-right">Rate</th>
+                                    <th className="py-2 px-2.5 font-bold text-right">Tax %</th>
+                                    <th className="py-2 px-2.5 font-bold text-right">Total</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--border-primary)]">
+                                  {editInspection.lineItemDiffs.map((row) => {
+                                    const rowBg =
+                                      row.status === 'ADDED'
+                                        ? 'bg-emerald-500/10'
+                                        : row.status === 'REMOVED'
+                                          ? 'bg-rose-500/10'
+                                          : row.status === 'MODIFIED'
+                                            ? 'bg-amber-500/10'
+                                            : 'opacity-70';
+                                    const modLabel =
+                                      row.qtyChanged && row.rateChanged
+                                        ? 'QTY/RATE CHANGED'
+                                        : row.qtyChanged
+                                          ? 'QTY CHANGED'
+                                          : row.rateChanged
+                                            ? 'RATE CHANGED'
+                                            : 'MODIFIED';
+                                    return (
+                                      <tr key={row.key} className={rowBg}>
+                                        <td className="py-2 px-2.5 whitespace-nowrap">
+                                          {row.status === 'ADDED' && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40">
+                                              ADDED
+                                            </span>
+                                          )}
+                                          {row.status === 'REMOVED' && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/40">
+                                              REMOVED
+                                            </span>
+                                          )}
+                                          {row.status === 'MODIFIED' && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/40">
+                                              {modLabel}
+                                            </span>
+                                          )}
+                                          {row.status === 'UNCHANGED' && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-primary)]">
+                                              UNCHANGED
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-2.5 font-semibold text-[var(--text-primary)]">
+                                          <span className={row.status === 'REMOVED' ? 'line-through text-rose-500' : ''}>
+                                            {row.itemName}
+                                          </span>
+                                          {row.hsnSacCode && (
+                                            <span className="block text-[9px] font-mono text-[var(--text-muted)]">
+                                              HSN: {row.hsnSacCode}
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                          {row.status === 'ADDED' && (
+                                            <span className="font-bold text-emerald-500">+{row.newQty} {row.unit || ''}</span>
+                                          )}
+                                          {row.status === 'REMOVED' && (
+                                            <span className="line-through text-rose-500">{row.oldQty} {row.unit || ''}</span>
+                                          )}
+                                          {row.status === 'MODIFIED' && (
+                                            row.qtyChanged ? (
+                                              <span>
+                                                <span className="line-through text-rose-500 mr-1">{row.oldQty}</span>
+                                                <span className="text-emerald-500 font-bold">→ {row.newQty}</span>
+                                              </span>
+                                            ) : (
+                                              <span>{row.newQty} {row.unit || ''}</span>
+                                            )
+                                          )}
+                                          {row.status === 'UNCHANGED' && (
+                                            <span>{row.newQty} {row.unit || ''}</span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                          {row.status === 'ADDED' && (
+                                            <span className="font-bold text-emerald-500">{formatCurrency(row.newRate || 0, data.company.currency)}</span>
+                                          )}
+                                          {row.status === 'REMOVED' && (
+                                            <span className="line-through text-rose-500">{formatCurrency(row.oldRate || 0, data.company.currency)}</span>
+                                          )}
+                                          {row.status === 'MODIFIED' && (
+                                            row.rateChanged ? (
+                                              <span>
+                                                <span className="line-through text-rose-500 mr-1">{formatCurrency(row.oldRate || 0, data.company.currency)}</span>
+                                                <span className="text-emerald-500 font-bold">→ {formatCurrency(row.newRate || 0, data.company.currency)}</span>
+                                              </span>
+                                            ) : (
+                                              <span>{formatCurrency(row.newRate || 0, data.company.currency)}</span>
+                                            )
+                                          )}
+                                          {row.status === 'UNCHANGED' && (
+                                            <span>{formatCurrency(row.newRate || 0, data.company.currency)}</span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                          {row.status === 'REMOVED' ? `${row.oldTaxRate ?? 0}%` : `${row.newTaxRate ?? 0}%`}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap font-bold">
+                                          {row.status === 'ADDED' && (
+                                            <span className="text-emerald-500">{formatCurrency(row.newTotal || 0, data.company.currency)}</span>
+                                          )}
+                                          {row.status === 'REMOVED' && (
+                                            <span className="line-through text-rose-500">{formatCurrency(row.oldTotal || 0, data.company.currency)}</span>
+                                          )}
+                                          {row.status === 'MODIFIED' && (
+                                            Math.abs((row.oldTotal || 0) - (row.newTotal || 0)) > 0.005 ? (
+                                              <span>
+                                                <span className="line-through text-rose-500 font-normal mr-1">{formatCurrency(row.oldTotal || 0, data.company.currency)}</span>
+                                                <span className="text-emerald-500">→ {formatCurrency(row.newTotal || 0, data.company.currency)}</span>
+                                              </span>
+                                            ) : (
+                                              <span>{formatCurrency(row.newTotal || 0, data.company.currency)}</span>
+                                            )
+                                          )}
+                                          {row.status === 'UNCHANGED' && (
+                                            <span>{formatCurrency(row.newTotal || 0, data.company.currency)}</span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           </div>
-                        ))}
+                        )}
+                      </>
+                    )}
+
+                    {/* Collapsible Toggle: Show All Unchanged Fields (collapsed by default) */}
+                    {editInspection.unchangedFields.length > 0 && (
+                      <div className="border border-[var(--border-primary)] rounded-xl overflow-hidden bg-[var(--bg-elevated)]/60">
+                        <button
+                          type="button"
+                          onClick={() => setShowUnchangedFields(v => !v)}
+                          className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] transition cursor-pointer"
+                        >
+                          <span>
+                            {showUnchangedFields
+                              ? (isHindi ? `अपरिवर्तित फ़ील्ड्स छिपाएं (${editInspection.unchangedFields.length})` : `Hide Unchanged Fields (${editInspection.unchangedFields.length})`)
+                              : (isHindi ? `सभी अपरिवर्तित फ़ील्ड्स देखें (${editInspection.unchangedFields.length})` : `Show All Unchanged Fields (${editInspection.unchangedFields.length})`)}
+                          </span>
+                          {showUnchangedFields ? (
+                            <ChevronUp className="w-4 h-4 text-[var(--text-muted)]" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
+                          )}
+                        </button>
+
+                        {showUnchangedFields && (
+                          <div className="p-3 pt-2 border-t border-[var(--border-primary)] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {editInspection.unchangedFields.map((uf) => (
+                              <div
+                                key={uf.field}
+                                className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-lg px-2.5 py-2 flex items-center justify-between gap-2"
+                              >
+                                <span className="text-[11px] font-semibold text-[var(--text-muted)] truncate">
+                                  {uf.label}
+                                </span>
+                                <span className="text-[11px] font-mono font-bold text-[var(--text-primary)] truncate max-w-[55%] text-right">
+                                  {String(uf.value ?? '—')}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -611,26 +990,26 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
                         </div>
                         {deletedEntityType && (
                           <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded hv-pill-slate border">
-                            {deletedEntityType.replace('_', ' ')}
+                            {deletedEntityType.replace(/_/g, ' ')}
                           </span>
                         )}
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-[var(--bg-surface)]/80 p-2.5 rounded-lg border border-[var(--border-primary)]">
                         <div>
-                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Document #</span>
-                          <span className="font-mono font-bold text-[var(--text-primary)]">{deletedDocNumber}</span>
+                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Document / Ref #</span>
+                          <span className="font-mono font-bold text-[var(--text-primary)] break-all">{deletedDocNumber}</span>
                         </div>
                         <div>
                           <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Date</span>
-                          <span className="font-mono font-semibold text-[var(--text-primary)]">{deletedSnap?.date || '—'}</span>
+                          <span className="font-mono font-semibold text-[var(--text-primary)]">{deletedSummary?.dateVal || '—'}</span>
                         </div>
                         <div className="truncate">
-                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Party / Narration</span>
+                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Party / Particulars</span>
                           <span className="font-semibold text-[var(--text-primary)]">{deletedPartyOrNarration}</span>
                         </div>
                         <div className="text-right">
-                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Amount</span>
+                          <span className="block text-[9px] uppercase font-bold text-[var(--text-muted)]">Amount / Value</span>
                           <span className="font-mono font-extrabold text-[var(--text-primary)] tabular-nums">
                             {formatCurrency(deletedAmount, data.company.currency)}
                           </span>
@@ -687,7 +1066,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSelectedLogId(null)}
+                    onClick={() => {
+                      setShowUnchangedFields(false);
+                      setSelectedLogId(null);
+                    }}
                     className="px-4 py-2 rounded-xl text-xs font-bold text-white hv-keep-white bg-indigo-600 hover:bg-indigo-500 transition cursor-pointer"
                   >
                     {isHindi ? 'बंद करें' : 'Close'}
@@ -706,9 +1088,12 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
         title={isHindi ? 'डिलीट की गई प्रविष्टि पुनर्स्थापित करें?' : 'Restore Deleted Entry?'}
         message={
           confirmRestoreLog
-            ? (isHindi
-                ? `क्या आप वाकई "${confirmRestoreLog.deletedSnapshot?.invoiceNumber || confirmRestoreLog.deletedSnapshot?.billNumber || confirmRestoreLog.deletedSnapshot?.voucherNumber || confirmRestoreLog.entityNumber || 'Entry'}" और इसके संबंधित स्टॉक/लेजर प्रभाव को सक्रिय बहियों में वापस पुनर्स्थापित करना चाहते हैं?`
-                : `Are you sure you want to restore "${confirmRestoreLog.deletedSnapshot?.invoiceNumber || confirmRestoreLog.deletedSnapshot?.billNumber || confirmRestoreLog.deletedSnapshot?.voucherNumber || confirmRestoreLog.entityNumber || 'Entry'}" and its stock/ledger impact back into active books?`)
+            ? (() => {
+                const s = getDeletedSnapshotSummary(confirmRestoreLog);
+                return isHindi
+                  ? `क्या आप वाकई "${s.docNumber}" (${s.partyOrNarration}) और इसके संबंधित डेटा/स्टॉक प्रभाव को सक्रिय बहियों में वापस पुनर्स्थापित करना चाहते हैं?`
+                  : `Are you sure you want to restore "${s.docNumber}" (${s.partyOrNarration}) and its associated stock/ledger impact back into active books?`;
+              })()
             : ''
         }
         confirmLabel={isHindi ? 'हाँ, पुनर्स्थापित करें' : 'Yes, Restore Entry'}
