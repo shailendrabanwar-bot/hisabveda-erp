@@ -7558,6 +7558,7 @@ export default function App() {
               isHindi={isHindi}
               activeUserRole={effectiveRole}
               permissions={rbac}
+              onNavigateTab={(tab, accountId) => navigateToTab(tab, accountId)}
               allowAiScanner={editionEntitlements.allowAiScanner}
               aiScannerLockReason={editionEntitlements.aiScannerLockReason}
               onUpgradePlan={() => setShowLicenseModal(true)}

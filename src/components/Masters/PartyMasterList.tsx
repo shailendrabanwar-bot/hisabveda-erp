@@ -8,6 +8,7 @@ import { extractGstinMetadata } from '../../utils/erpSmartHelpers';
 import { getCurrencySymbol } from '../../utils/companyProfile';
 import { printPartyLedger } from '../../utils/printReport';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
 interface PartyMasterListProps {
   data: AppData;
@@ -44,6 +45,8 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
   }, [initialSearchQuery]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingParty, setEditingParty] = useState<PartyMaster | null>(null);
+  const [confirmDeletePartyId, setConfirmDeletePartyId] = useState<string | null>(null);
+  const [confirmEditPartyPayload, setConfirmEditPartyPayload] = useState<PartyMaster | null>(null);
 
   // Form state
   const [code, setCode] = useState('');
@@ -430,7 +433,8 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     }
 
     if (editingParty && onUpdateParty) {
-      onUpdateParty(partyPayload);
+      setConfirmEditPartyPayload(partyPayload);
+      return;
     } else {
       onAddParty(partyPayload);
     }
@@ -651,7 +655,7 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                     )}
                     {perms.canDeleteRecords && (
                       <button
-                        onClick={() => onDeleteParty(pty.id)}
+                        onClick={() => setConfirmDeletePartyId(pty.id)}
                         className="p-1.5 text-[var(--text-muted)] hover:text-rose-500 hover:bg-[var(--hover-surface)] rounded-lg transition"
                         title={isHindi ? 'पार्टी हटाएँ' : 'Delete Party'}
                       >
@@ -1223,6 +1227,40 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
           </div>
         </div>
       )}
+
+      {/* Audit Trail Confirm Delete Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDeletePartyId)}
+        title={isHindi ? 'ऑडिट ट्रेल चेतावनी: पार्टी हटाएँ' : 'Audit Trail Warning: Delete Party'}
+        message={isHindi ? 'क्या आप वाकई इस पार्टी को हटाना चाहते हैं? यह कार्रवाई ऑडिट ट्रेल में दर्ज होगी।' : 'Are you sure you want to delete this party entry? This action is recorded in the compliance audit trail.'}
+        variant="danger"
+        isHindi={isHindi}
+        onConfirm={() => {
+          if (confirmDeletePartyId) {
+            onDeleteParty(confirmDeletePartyId);
+            setConfirmDeletePartyId(null);
+          }
+        }}
+        onCancel={() => setConfirmDeletePartyId(null)}
+      />
+
+      {/* Audit Trail Confirm Edit Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmEditPartyPayload)}
+        title={isHindi ? 'ऑडिट ट्रेल चेतावनी: बदलाव सहेजें' : 'Audit Trail Warning: Save Changes'}
+        message={isHindi ? 'क्या आप वाकई इस पार्टी मास्टर में किए गए बदलावों को सहेजना चाहते हैं?' : 'Audit Trail Warning: Are you sure you want to save changes / delete this entry?'}
+        variant="warning"
+        isHindi={isHindi}
+        confirmLabel={isHindi ? 'हाँ, बदलाव सहेजें' : 'Yes, Confirm'}
+        onConfirm={() => {
+          if (confirmEditPartyPayload && onUpdateParty) {
+            onUpdateParty(confirmEditPartyPayload);
+            setConfirmEditPartyPayload(null);
+            setShowAddModal(false);
+          }
+        }}
+        onCancel={() => setConfirmEditPartyPayload(null)}
+      />
     </div>
   );
 };

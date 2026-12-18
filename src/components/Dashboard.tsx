@@ -79,6 +79,40 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [data.company.financialYearStart]
   );
 
+  const purchaseBillsCount = useMemo(
+    () => (data.purchaseInvoices || []).filter(p => p.status !== 'CANCELLED').length,
+    [data.purchaseInvoices]
+  );
+
+  const vendorOpeningPayables = useMemo(() => {
+    let sum = 0;
+    for (const party of (data.parties || [])) {
+      if (party.type === 'VENDOR' || party.type === 'BOTH') {
+        const op = party.openingBalance || 0;
+        const opType = party.openingBalanceType || party.balanceType || 'CR';
+        if (op > 0) {
+          if (opType === 'CR') sum += op;
+          else sum -= op;
+        }
+      }
+    }
+    if (sum === 0) {
+      const creditorsAcc = data.accounts.find(a => a.id === 'acc_creditors');
+      if (creditorsAcc && (creditorsAcc.openingBalance || 0) > 0) {
+        sum = creditorsAcc.openingBalance;
+      }
+    }
+    return Math.max(0, sum);
+  }, [data.parties, data.accounts]);
+
+  const handlePayablesNavigation = () => {
+    if (purchaseBillsCount === 0 && summary.totalPayables > 0) {
+      onNavigateTab('parties');
+    } else {
+      onNavigateTab('purchases');
+    }
+  };
+
   const cashBankAccounts = useMemo(
     () =>
       data.accounts.filter(isBankAccount).map(acc => {
@@ -470,22 +504,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           )}
 
-          {summary.totalPayables > 0 && isNavTabEnabled('purchases', effectiveConfig) && (
+          {summary.totalPayables > 0 && (
             <div className="hv-pill-indigo border rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 cursor-pointer" onClick={handlePayablesNavigation}>
                 <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {isHindi ? 'सप्लायर देनदारी:' : 'Payables:'} <strong>{formatCurrency(summary.totalPayables, currency)}</strong>
-                </span>
+                <div className="truncate">
+                  <span>{isHindi ? 'सप्लायर देनदारी:' : 'Payables:'} <strong>{formatCurrency(summary.totalPayables, currency)}</strong></span>
+                  {vendorOpeningPayables > 0 && purchaseBillsCount === 0 && (
+                    <span className="block text-[10px] text-amber-500 font-semibold">
+                      {isHindi ? 'ओपनिंग वेंडर बैलेंस' : 'Opening Vendor Balances'}
+                    </span>
+                  )}
+                </div>
               </div>
-              {canAccessTab(effectiveRole, 'purchases') && (
-                <button
-                  onClick={() => onNavigateTab('purchases')}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-semibold px-2 py-1 rounded-lg text-[11px] transition shrink-0 cursor-pointer"
-                >
-                  {isHindi ? 'परचेज' : 'Purchases'}
-                </button>
-              )}
+              <button
+                onClick={handlePayablesNavigation}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-semibold px-2 py-1 rounded-lg text-[11px] transition shrink-0 cursor-pointer"
+              >
+                {purchaseBillsCount === 0 ? (isHindi ? 'पार्टियाँ' : 'Parties') : (isHindi ? 'परचेज' : 'Purchases')}
+              </button>
             </div>
           )}
         </div>
@@ -691,15 +728,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
 
               <div
-                onClick={() => onNavigateTab('purchases')}
+                onClick={handlePayablesNavigation}
                 className="bg-[var(--bg-elevated)] hover:border-amber-500 cursor-pointer rounded-xl p-2.5 border border-[var(--border-subtle)] transition"
               >
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[var(--text-secondary)] font-medium">{isHindi ? 'कुल खरीद' : 'Total Purchases'}</span>
                   <span className="text-amber-500 font-bold tabular-nums">{formatCurrency(summary.totalPurchases, currency)}</span>
                 </div>
-                <div className="flex justify-between items-center text-[11px] mt-1 pt-1 border-t border-[var(--border-subtle)]">
-                  <span className="text-[var(--text-muted)]">{isHindi ? 'विक्रेता देनदारी' : 'Vendor Payables'}</span>
+                <div 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePayablesNavigation();
+                  }}
+                  className="flex justify-between items-center text-[11px] mt-1 pt-1 border-t border-[var(--border-subtle)] cursor-pointer hover:bg-[var(--hover-surface)] px-1 py-0.5 rounded transition"
+                >
+                  <div>
+                    <span className="text-[var(--text-muted)] block">{isHindi ? 'विक्रेता देनदारी' : 'Vendor Payables'}</span>
+                    {vendorOpeningPayables > 0 && purchaseBillsCount === 0 && (
+                      <span className="text-[9px] text-amber-500 font-bold block">Opening Balance Payables</span>
+                    )}
+                  </div>
                   <span className="text-rose-500 font-bold tabular-nums">{formatCurrency(summary.totalPayables, currency)}</span>
                 </div>
               </div>

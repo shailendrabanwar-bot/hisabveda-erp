@@ -48,6 +48,7 @@ interface PurchaseModuleProps {
   onUpgradePlan?: () => void;
   onScanVaultUpdated?: () => void;
   onRecordAuditLog?: (action: string, details: string) => void;
+  onNavigateTab?: (tab: any, accountId?: string) => void;
 }
 
 export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
@@ -70,7 +71,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   aiScannerLockReason = 'NONE',
   onUpgradePlan,
   onScanVaultUpdated,
-  onRecordAuditLog
+  onRecordAuditLog,
+  onNavigateTab
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -78,6 +80,27 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   const bankLedgers = useMemo(() => getBankLedgers(data), [data]);
   const [activeTab, setActiveTab] = useState<'BILLS' | 'ORDERS' | 'DEBIT_NOTES'>('BILLS');
   const [search, setSearch] = useState('');
+
+  const vendorOpeningPayables = useMemo(() => {
+    let sum = 0;
+    for (const party of (data.parties || [])) {
+      if (party.type === 'VENDOR' || party.type === 'BOTH') {
+        const op = party.openingBalance || 0;
+        const opType = party.openingBalanceType || party.balanceType || 'CR';
+        if (op > 0) {
+          if (opType === 'CR') sum += op;
+          else sum -= op;
+        }
+      }
+    }
+    if (sum === 0) {
+      const creditorsAcc = data.accounts.find(a => a.id === 'acc_creditors');
+      if (creditorsAcc && (creditorsAcc.openingBalance || 0) > 0) {
+        sum = creditorsAcc.openingBalance;
+      }
+    }
+    return Math.max(0, sum);
+  }, [data.parties, data.accounts]);
 
   const [showBillModal, setShowBillModal] = useState(false);
   const [editingBill, setEditingBill] = useState<PurchaseInvoice | null>(null);
@@ -433,7 +456,29 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
       {/* Tab 1: Purchase Bills */}
       {activeTab === 'BILLS' && (
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+        <div className="space-y-3">
+          {bills.length === 0 && vendorOpeningPayables > 0 && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-amber-500 shrink-0" />
+                <span className="text-[var(--text-primary)] font-semibold">
+                  {isHindi ? 'वेंडर ओपनिंग पेयेबल:' : 'Vendor Opening Payables:'}{' '}
+                  <strong className="text-amber-500 font-mono">{formatCurrency(vendorOpeningPayables, currency)}</strong>
+                  <span className="text-[var(--text-muted)] ml-1">
+                    ({isHindi ? 'कोई परचेज बिल नहीं है; देयता ओपनिंग बैलेंस से है।' : '0 purchase bills for FY; payable balance comes from vendor opening balances.'})
+                  </span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('parties')}
+                className="text-amber-600 dark:text-amber-400 font-extrabold hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>{isHindi ? 'वेंडर लेज़र देखें →' : 'View Vendor Ledgers →'}</span>
+              </button>
+            </div>
+          )}
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
           <div className="py-2.5 px-4 hv-elevated flex items-center justify-between rounded-t-xl">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-amber-500" />
@@ -692,7 +737,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             </div>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
       {/* Tab 2: Purchase Orders */}
       {activeTab === 'ORDERS' && (
