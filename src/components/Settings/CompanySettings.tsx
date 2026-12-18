@@ -1005,6 +1005,7 @@ FOLDER CONTENTS:
                           numberFormat: newCmpNumberFormat,
                           businessType: newCmpBusinessType,
                           industryPreset: newCmpIndustryPreset,
+                          industryType: newCmpIndustryPreset,
                           gstEnabled: newCmpGstEnabled,
                           gstRegistrationType: newCmpGstEnabled ? newCmpRegType : 'UNREGISTERED',
                           compositionTaxRate: 1,
@@ -1319,7 +1320,41 @@ FOLDER CONTENTS:
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleChange('businessType', 'GENERAL')}
+                  onClick={() => {
+                    setForm((prev) => ({
+                      ...prev,
+                      businessType: 'GENERAL',
+                      industryPreset:
+                        prev.industryPreset === 'RESTAURANT_CAFE' ||
+                        prev.industryPreset === 'HOTEL_RESORT' ||
+                        prev.industryPreset === 'MANUFACTURING_PRODUCTION'
+                          ? 'GENERAL_RETAIL'
+                          : prev.industryPreset || 'GENERAL_RETAIL',
+                      industryType:
+                        prev.industryPreset === 'RESTAURANT_CAFE' ||
+                        prev.industryPreset === 'HOTEL_RESORT' ||
+                        prev.industryPreset === 'MANUFACTURING_PRODUCTION'
+                          ? 'GENERAL_RETAIL'
+                          : prev.industryType || prev.industryPreset || 'GENERAL_RETAIL',
+                    }));
+                    updateConfigSetting(
+                      {
+                        enableRestaurantKotPos: false,
+                        enableHotelRoomBooking: false,
+                        enableManufacturing: false,
+                        enableHousingSociety: false,
+                        societyModuleManualOverride: false,
+                        industryPreset:
+                          localAppConfig.industryPreset === 'RESTAURANT_CAFE' ||
+                          localAppConfig.industryPreset === 'HOTEL_RESORT' ||
+                          localAppConfig.industryPreset === 'MANUFACTURING_PRODUCTION' ||
+                          localAppConfig.industryPreset === 'HOUSING_SOCIETY'
+                            ? 'GENERAL_RETAIL'
+                            : localAppConfig.industryPreset,
+                      },
+                      isHindi ? 'जनरल ट्रेडिंग मोड सक्रिय हो गया' : 'General Trading mode active!'
+                    );
+                  }}
                   className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
                     (form.businessType || 'GENERAL') === 'GENERAL' && localAppConfig.industryPreset !== 'MANUFACTURING_PRODUCTION'
                       ? 'hv-pill-indigo border-indigo-500'
@@ -1331,13 +1366,22 @@ FOLDER CONTENTS:
                 <button
                   type="button"
                   onClick={() => {
-                    handleChange('businessType', 'RESTAURANT');
-                    if (!localAppConfig.enableRestaurantKotPos && !localAppConfig.enableHotelRoomBooking) {
-                      updateConfigSetting(
-                        { enableRestaurantKotPos: true, industryPreset: 'RESTAURANT_CAFE' },
-                        isHindi ? 'रेस्टोरेंट व होटल POS सक्षम हो गया' : 'Restaurant & Hotel POS enabled!'
-                      );
-                    }
+                    setForm((prev) => ({
+                      ...prev,
+                      businessType: 'RESTAURANT',
+                      industryPreset: 'RESTAURANT_CAFE',
+                      industryType: 'RESTAURANT_CAFE',
+                    }));
+                    updateConfigSetting(
+                      {
+                        enableRestaurantKotPos: true,
+                        enableManufacturing: false,
+                        enableHousingSociety: false,
+                        societyModuleManualOverride: false,
+                        industryPreset: 'RESTAURANT_CAFE',
+                      },
+                      isHindi ? 'रेस्टोरेंट व होटल POS सक्षम हो गया' : 'Restaurant & Hotel POS enabled!'
+                    );
                   }}
                   className={`py-2.5 px-3.5 rounded-xl border text-left text-xs font-bold transition cursor-pointer ${
                     form.businessType === 'RESTAURANT'
@@ -1350,9 +1394,23 @@ FOLDER CONTENTS:
                 <button
                   type="button"
                   onClick={() => {
-                    handleChange('businessType', 'GENERAL');
+                    setForm((prev) => ({
+                      ...prev,
+                      businessType: 'GENERAL',
+                      industryPreset: 'MANUFACTURING_PRODUCTION',
+                      industryType: 'MANUFACTURING_PRODUCTION',
+                    }));
                     updateConfigSetting(
-                      { enableManufacturing: true, maintainBatches: true, enableMultiGodown: true, industryPreset: 'MANUFACTURING_PRODUCTION' },
+                      {
+                        enableManufacturing: true,
+                        enableRestaurantKotPos: false,
+                        enableHotelRoomBooking: false,
+                        enableHousingSociety: false,
+                        societyModuleManualOverride: false,
+                        maintainBatches: true,
+                        enableMultiGodown: true,
+                        industryPreset: 'MANUFACTURING_PRODUCTION',
+                      },
                       isHindi ? 'मैन्युफैक्चरिंग एवं BOM मोड सक्षम हो गया' : 'Manufacturing & BOM Mode enabled!'
                     );
                   }}

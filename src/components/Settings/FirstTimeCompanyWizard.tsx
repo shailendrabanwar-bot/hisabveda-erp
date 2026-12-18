@@ -200,9 +200,14 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       booksBeginningFrom: financialYearStart || '2026-04-01',
       businessType,
       industryPreset: selectedIndustryPreset,
+      industryType: selectedIndustryPreset,
       gstEnabled: !isUnregistered,
       gstRegistrationType: isUnregistered ? 'UNREGISTERED' : effectiveGstRegType,
-      ewayBillEnabled: !isUnregistered,
+      ewayBillEnabled:
+        !isUnregistered &&
+        !['RESTAURANT_CAFE', 'HOTEL_RESORT', 'SCHOOL_COACHING', 'SERVICE_AGENCY', 'HOUSING_SOCIETY'].includes(
+          selectedIndustryPreset
+        ),
       batchGodownEnabled: selectedOpt?.defaultBatchGodown ?? false,
       currency: data.company?.currency || 'INR',
       country: data.company?.country || 'India',
@@ -217,9 +222,13 @@ export const FirstTimeCompanyWizard: React.FC<FirstTimeCompanyWizardProps> = ({
       enableRestaurantKotPos:
         selectedIndustryPreset === 'RESTAURANT_CAFE' || selectedIndustryPreset === 'HOTEL_RESORT'
           ? enableRestaurantKot || true
-          : enableRestaurantKot,
+          : false,
       enableHotelRoomBooking:
-        selectedIndustryPreset === 'HOTEL_RESORT' ? true : enableHotelRooms,
+        selectedIndustryPreset === 'HOTEL_RESORT'
+          ? true
+          : selectedIndustryPreset === 'RESTAURANT_CAFE'
+            ? enableHotelRooms
+            : false,
     });
 
     onCompleteCreateCompany(configuredCompany);

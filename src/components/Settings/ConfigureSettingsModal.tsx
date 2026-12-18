@@ -66,6 +66,8 @@ interface ConfigureSettingsModalProps {
   allowAllIndustryPresets?: boolean;
   onUpgradePlan?: () => void;
   onOpenSwitchDemoModal?: () => void;
+  companyIndustryPreset?: IndustryPreset | string;
+  companyIndustryType?: IndustryPreset | string;
 }
 
 export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
@@ -77,6 +79,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   allowAllIndustryPresets = true,
   onUpgradePlan,
   onOpenSwitchDemoModal,
+  companyIndustryPreset,
+  companyIndustryType,
 }) => {
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
@@ -94,7 +98,19 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
     }
   }, [isOpen, initialSection]);
 
+  useEffect(() => {
+    if (activeSection === 'inventory' && config.accountingWithoutInventory) {
+      setActiveSection('features');
+    }
+  }, [activeSection, config.accountingWithoutInventory]);
+
   if (!isOpen) return null;
+
+  const isSocietyActive =
+    companyIndustryType === 'HOUSING_SOCIETY' ||
+    companyIndustryPreset === 'HOUSING_SOCIETY' ||
+    config.industryPreset === 'HOUSING_SOCIETY' ||
+    Boolean(config.enableHousingSociety);
 
   const handleToggle = (key: keyof AppConfiguration) => {
     setConfig(prev => {
@@ -107,6 +123,18 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
       }
       if (key === 'maintainBatches') {
         return { ...prev, maintainBatches: nextVal, enableBatchExpiry: nextVal };
+      }
+      if (key === 'enableRetailBarcodePos' || key === 'enableBarcodePos') {
+        return { ...prev, enableRetailBarcodePos: nextVal, enableBarcodePos: nextVal };
+      }
+      if (key === 'enablePayrollAttendance' || key === 'enablePayroll') {
+        return { ...prev, enablePayrollAttendance: nextVal, enablePayroll: nextVal };
+      }
+      if (key === 'enableBudgetingCostCenters' || key === 'enableBudgeting') {
+        return { ...prev, enableBudgetingCostCenters: nextVal, enableBudgeting: nextVal };
+      }
+      if (key === 'enableHousingSociety') {
+        return { ...prev, enableHousingSociety: nextVal, societyModuleManualOverride: true };
       }
       return { ...prev, [key]: nextVal };
     });
@@ -232,18 +260,20 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
             <span>{isHindi ? '2. फास्ट वाउचर' : '2. Fast Voucher'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveSection('inventory')}
-            className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
-              activeSection === 'inventory' 
-                ? 'bg-indigo-600 text-white hv-keep-white shadow' 
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5" />
-            <span>{isHindi ? '3. इन्वेंट्री व बारकोड' : '3. Inventory & Stock'}</span>
-          </button>
+          {!config.accountingWithoutInventory && (
+            <button
+              type="button"
+              onClick={() => setActiveSection('inventory')}
+              className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                activeSection === 'inventory' 
+                  ? 'bg-indigo-600 text-white hv-keep-white shadow' 
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>{isHindi ? '3. इन्वेंट्री व बारकोड' : '3. Inventory & Stock'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -255,7 +285,11 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
             }`}
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>{isHindi ? '4. इनवॉइस व ई-वे' : '4. Invoicing & e-Way'}</span>
+            <span>
+              {config.enableEwayBillEinvoice && !config.accountingWithoutInventory
+                ? (isHindi ? '4. इनवॉइस व ई-वे' : '4. Invoicing & e-Way')
+                : (isHindi ? '4. इनवॉइस व प्रिंट' : '4. Invoicing & Print')}
+            </span>
           </button>
 
           <button
@@ -461,11 +495,18 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Category 1: Inventory & Item Fields */}
                   <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
-                    <h6 className="font-bold text-xs text-indigo-500 flex items-center gap-1.5">
-                      <Package className="w-4 h-4" />
-                      <span>{isHindi ? '1. इन्वेंट्री और आइटम फील्ड्स' : '1. Inventory & Item Fields'}</span>
-                    </h6>
-                    <div className="space-y-2.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h6 className="font-bold text-xs text-indigo-500 flex items-center gap-1.5">
+                        <Package className="w-4 h-4" />
+                        <span>{isHindi ? '1. इन्वेंट्री और आइटम फील्ड्स' : '1. Inventory & Item Fields'}</span>
+                      </h6>
+                      {config.accountingWithoutInventory && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border">
+                          {isHindi ? 'अकाउंट्स-ओनली (छुपा है)' : 'Accounts-Only (Hidden)'}
+                        </span>
+                      )}
+                    </div>
+                    <div className={`space-y-2.5 text-[11px] ${config.accountingWithoutInventory ? 'opacity-60' : ''}`}>
                       {[
                         { key: 'enableBatchExpiry', labelEn: 'Batch No. & Mfg/Expiry Tracking (FEFO)', labelHi: 'बैच नंबर व निर्माण/एक्सपायरी डेट (FEFO)' },
                         { key: 'enableManufacturing', labelEn: 'Manufacturing & Bill of Materials (BOM)', labelHi: 'मैन्युफैक्चरिंग एवं बिल ऑफ मटेरियल्स (BOM)' },
@@ -497,11 +538,11 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Category 2: Billing & POS Modes */}
+                  {/* Category 2: Billing, Purchases & POS Modes */}
                   <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
                     <h6 className="font-bold text-xs text-cyan-500 flex items-center gap-1.5">
                       <ScanBarcode className="w-4 h-4" />
-                      <span>{isHindi ? '2. बिलिंग और POS मोड' : '2. Billing & POS Modes'}</span>
+                      <span>{isHindi ? '2. बिलिंग, खरीद और POS मोड' : '2. Billing, Purchases & POS Modes'}</span>
                     </h6>
                     <div className="space-y-2.5 text-[11px]">
                       {[
@@ -510,6 +551,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                         { key: 'enableHotelRoomBooking', labelEn: 'Hotel Room Booking & Check-In', labelHi: 'होटल रूम बुकिंग व चेक-इन' },
                         { key: 'enableDoctorPatientFields', labelEn: 'Doctor / Patient Prescription Fields', labelHi: 'डॉक्टर / मरीज प्रिस्क्रिप्शन फील्ड्स' },
                         { key: 'enableTransporterVehicleDetails', labelEn: 'Transporter & Vehicle Details (e-Way)', labelHi: 'ट्रांसपोर्टर व वाहन विवरण (ई-वे बिल)' },
+                        { key: 'enablePurchases', labelEn: 'Purchases & Supplier Bills Module', labelHi: 'खरीद और सप्लायर बिल मॉड्यूल' },
+                        { key: 'enableBankReconciliation', labelEn: 'Bank Reconciliation & Auto-Match', labelHi: 'बैंक समाधान एवं मिलान मॉड्यूल' },
                       ].map((item) => {
                         const val = Boolean((config as any)[item.key]);
                         return (
@@ -540,6 +583,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     </h6>
                     <div className="space-y-2.5 text-[11px]">
                       {[
+                        { key: 'enableTaxCompliance', labelEn: 'Tax & GST Returns Module (Sidebar)', labelHi: 'टैक्स व GST रिटर्न मॉड्यूल (साइडबार)' },
                         { key: 'enableGstCompliance', labelEn: 'GST Compliance (GSTR-1 / 3B / 9)', labelHi: 'GST अनुपालन (GSTR-1 / 3B / 9)' },
                         { key: 'enableEwayBillEinvoice', labelEn: 'E-Way Bill & E-Invoice Integration', labelHi: 'ई-वे बिल और ई-इनवॉइस एकीकरण' },
                         { key: 'enableTdsTcsAutomation', labelEn: 'TDS & TCS Tax Automation', labelHi: 'TDS और TCS टैक्स ऑटोमेशन' },
@@ -567,15 +611,17 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Category 4: HR & Extra Modules */}
+                  {/* Category 4: HR, Society & Extra Modules */}
                   <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] space-y-3">
                     <h6 className="font-bold text-xs text-purple-500 flex items-center gap-1.5">
                       <Users className="w-4 h-4" />
-                      <span>{isHindi ? '4. HR, पोर्टल और एआई टूल्स' : '4. HR, Portal & AI Modules'}</span>
+                      <span>{isHindi ? '4. HR, सोसायटी और एआई मॉड्यूल' : '4. HR, Portal, Society & AI Modules'}</span>
                     </h6>
                     <div className="space-y-2.5 text-[11px]">
                       {[
                         { key: 'enablePayrollAttendance', labelEn: 'Payroll, Salary Slips & Attendance', labelHi: 'पेरोल, वेतन पर्ची और अटेंडेंस' },
+                        { key: 'enableHousingSociety', labelEn: 'Society Management (RWA Flats & Maintenance)', labelHi: 'सोसायटी प्रबंधन (RWA फ्लैट्स व मेंटेनेंस)' },
+                        { key: 'enableAuditLog', labelEn: 'Audit Log & MCA History', labelHi: 'ऑडिट लॉग व MCA इतिहास' },
                         { key: 'enableCustomerPortalModule', labelEn: 'Customer Portal & Ledger Link', labelHi: 'कस्टमर पोर्टल और लेजर लिंक' },
                         { key: 'enableAiComplianceCopilotModule', labelEn: 'AI Compliance Copilot & Tax Advisor', labelHi: 'एआई कम्प्लायंस कोपायलट व टैक्स एडवाइजर' },
                       ].map((item) => {
@@ -600,6 +646,15 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
+                {isSocietyActive && (
+                  <div className="hv-pill-cyan border rounded-xl p-3 text-[11px] flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      {isHindi
+                        ? '🏢 सोसायटी प्रबंधन (RWA) सक्रिय है: कमर्शियल स्टॉक और ई-वे बिल विकल्प स्वतः छुपे रहेंगे।'
+                        : '🏢 Society Management (RWA) Active: Commercial Inventory & e-Way Bill clutter is hidden automatically.'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Primary Mode Switch: Accounting Without Inventory */}
@@ -700,6 +755,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </div>
 
                 {/* 2. Negative Stock Policy (Allow / Warn / Block) */}
+                {!config.accountingWithoutInventory && (
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition">
                   <div className="space-y-1">
                     <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
@@ -749,6 +805,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     })}
                   </div>
                 </div>
+                )}
 
                 {/* 3. Auto Round Off */}
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
@@ -1390,6 +1447,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </div>
 
                 {/* 4. e-Way Bill Threshold */}
+                {config.enableEwayBillEinvoice && !config.accountingWithoutInventory && (
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition md:col-span-2">
                   <div className="space-y-1">
                     <div className="font-bold text-[var(--text-primary)] text-xs">
@@ -1406,6 +1464,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     className="w-28 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-right font-mono text-xs font-bold"
                   />
                 </div>
+                )}
 
               </div>
             </div>
@@ -1785,6 +1844,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </div>
 
                 {/* 7. Barcode Auto-Increment Quantity */}
+                {!config.accountingWithoutInventory && (config.enableBarcodePos || config.enableRetailBarcodePos) && (
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
                   <div className="space-y-1">
                     <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
@@ -1807,6 +1867,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     }`} />
                   </button>
                 </div>
+                )}
 
                 {/* 8. Bank Reconciliation Clearance Tolerance */}
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition">

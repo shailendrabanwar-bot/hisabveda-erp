@@ -38,8 +38,10 @@ import {
 } from '../../utils/companyProfile';
 import { formatCurrency } from '../../utils/storage';
 import {
+  DEFAULT_APP_CONFIG,
   INDUSTRY_PROFILE_OPTIONS,
   IndustryPreset,
+  applyIndustryPreset,
   getIndustryProfileOption,
 } from '../../utils/appConfig';
 
@@ -212,7 +214,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       } else {
         setGstEnabled(true);
         setGstRegistrationType((prev) => (prev === 'UNREGISTERED' ? 'REGULAR' : prev));
-        setEwayBillEnabled(true);
+        setEwayBillEnabled(applyIndustryPreset(DEFAULT_APP_CONFIG, nextPreset).enableEwayBillEinvoice);
       }
     }
   };
@@ -322,6 +324,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       numberFormat,
       businessType,
       industryPreset,
+      industryType: industryPreset,
       isConfigured: true,
       gstEnabled: !isUnregistered,
       gstRegistrationType: effectiveRegType,

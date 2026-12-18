@@ -2531,10 +2531,34 @@ export function switchIndustryDemoData(currentData: AppData, preset: IndustryPre
   const societyBills = [...(packageDef.societyBills || []), ...(cleanData.societyBills || [])];
   const societyReceipts = [...(packageDef.societyReceipts || []), ...(cleanData.societyReceipts || [])];
 
-  const accounts = ensureSocietyAccounts(cleanData.accounts || []);
+  const accounts =
+    preset === 'HOUSING_SOCIETY'
+      ? ensureSocietyAccounts(cleanData.accounts || [])
+      : cleanData.accounts || [];
+
+  const targetBusinessType: 'GENERAL' | 'RESTAURANT' =
+    preset === 'RESTAURANT_CAFE' || preset === 'HOTEL_RESORT' ? 'RESTAURANT' : 'GENERAL';
+  const nextCompany = cleanData.company
+    ? {
+        ...cleanData.company,
+        industryPreset: preset,
+        industryType: preset,
+        businessType: targetBusinessType,
+        ...(preset === 'HOUSING_SOCIETY' && packageDef.societySettings
+          ? { societyGstApplicable: Boolean(packageDef.societySettings.gstApplicable) }
+          : {}),
+      }
+    : cleanData.company;
+  const nextCompaniesList = Array.isArray(cleanData.companiesList)
+    ? cleanData.companiesList.map((c) =>
+        nextCompany && (c.id === nextCompany.id || c.name === nextCompany.name) ? nextCompany : c
+      )
+    : cleanData.companiesList;
 
   const nextData: AppData = {
     ...cleanData,
+    company: nextCompany,
+    companiesList: nextCompaniesList,
     accounts,
     godowns,
     items,

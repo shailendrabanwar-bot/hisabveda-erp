@@ -117,6 +117,7 @@ export interface AppConfiguration {
   enableAiComplianceCopilotModule: boolean;
   enableManufacturing: boolean;
   enableHousingSociety: boolean;
+  societyModuleManualOverride?: boolean;
 
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
@@ -391,7 +392,8 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableCustomerPortalModule: true,
   enableAiComplianceCopilotModule: true,
   enableManufacturing: false,
-  enableHousingSociety: true,
+  enableHousingSociety: false,
+  societyModuleManualOverride: false,
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
@@ -402,7 +404,16 @@ export function applyIndustryPreset(
   current: AppConfiguration,
   preset: IndustryPreset
 ): AppConfiguration {
-  const base = { ...current, industryPreset: preset };
+  const base: AppConfiguration = {
+    ...current,
+    industryPreset: preset,
+    societyModuleManualOverride: false,
+    enablePurchases: true,
+    enableBankReconciliation: true,
+    enableTaxCompliance: true,
+    enablePayroll: true,
+    enableAuditLog: true,
+  };
   switch (preset) {
     case 'MEDICAL_PHARMACY':
       return {
@@ -425,6 +436,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -455,6 +467,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -485,6 +498,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -515,6 +529,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -545,6 +560,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -575,6 +591,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: false,
         enableTdsTcsAutomation: false,
+        enableBudgeting: false,
         enableBudgetingCostCenters: false,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -605,6 +622,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: false,
         enableTdsTcsAutomation: false,
+        enableBudgeting: false,
         enableBudgetingCostCenters: false,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -635,6 +653,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: false,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: true,
         enablePayrollAttendance: true,
@@ -666,6 +685,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: true,
         enablePayrollAttendance: true,
@@ -696,6 +716,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: true,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: false,
         enablePayrollAttendance: true,
@@ -726,6 +747,7 @@ export function applyIndustryPreset(
         enableGstCompliance: true,
         enableEwayBillEinvoice: false,
         enableTdsTcsAutomation: true,
+        enableBudgeting: true,
         enableBudgetingCostCenters: true,
         enableRecurringInvoices: true,
         enablePayrollAttendance: true,
@@ -773,7 +795,7 @@ export function applyIndustryPreset(
       };
     case 'CUSTOM':
     default:
-      return base;
+      return { ...current, industryPreset: preset };
   }
 }
 
@@ -783,8 +805,10 @@ export function buildAppConfigForCompany(
     Pick<
       CompanyDetails,
       | 'industryPreset'
+      | 'industryType'
       | 'businessType'
       | 'gstEnabled'
+      | 'societyGstApplicable'
       | 'ewayBillEnabled'
       | 'tdsTcsEnabled'
       | 'batchGodownEnabled'
@@ -794,15 +818,31 @@ export function buildAppConfigForCompany(
 ): AppConfiguration {
   const targetPreset: IndustryPreset =
     company.industryPreset ||
+    (company.industryType as IndustryPreset | undefined) ||
     (company.businessType === 'RESTAURANT' ? 'RESTAURANT_CAFE' : 'GENERAL_RETAIL');
   const presetCfg = applyIndustryPreset(current, targetPreset);
-  const gstActive = company.gstEnabled !== false;
-  const ewayActive = gstActive && (typeof company.ewayBillEnabled === 'boolean' ? company.ewayBillEnabled : presetCfg.enableEwayBillEinvoice);
+  const isSociety = targetPreset === 'HOUSING_SOCIETY';
+  const gstActive = isSociety
+    ? (typeof company.societyGstApplicable === 'boolean' ? company.societyGstApplicable : company.gstEnabled !== false)
+    : company.gstEnabled !== false;
+  const ewayActive = isSociety
+    ? gstActive && company.ewayBillEnabled === true
+    : gstActive && (typeof company.ewayBillEnabled === 'boolean' ? company.ewayBillEnabled : presetCfg.enableEwayBillEinvoice);
   const tdsActive = typeof company.tdsTcsEnabled === 'boolean' ? company.tdsTcsEnabled : presetCfg.enableTdsTcsAutomation;
-  const forceBatchGodown = company.batchGodownEnabled === true;
+  const forceBatchGodown = !isSociety && company.batchGodownEnabled === true;
+
+  const preserveManualSociety =
+    Boolean(current.societyModuleManualOverride) &&
+    current.industryPreset === targetPreset;
 
   return {
     ...presetCfg,
+    enableHousingSociety: isSociety
+      ? true
+      : preserveManualSociety
+        ? Boolean(current.enableHousingSociety)
+        : false,
+    societyModuleManualOverride: preserveManualSociety ? current.societyModuleManualOverride : false,
     enableGstCompliance: gstActive,
     enableEwayBillEinvoice: ewayActive,
     enableTds: tdsActive,
@@ -847,6 +887,9 @@ export function loadAppConfig(): AppConfiguration {
       Number.isFinite(Number(parsed.itemCodeNextNumber)) && Number(parsed.itemCodeNextNumber) >= 1
         ? Math.floor(Number(parsed.itemCodeNextNumber))
         : DEFAULT_APP_CONFIG.itemCodeNextNumber;
+    if (merged.industryPreset !== 'HOUSING_SOCIETY' && !parsed.societyModuleManualOverride) {
+      merged.enableHousingSociety = false;
+    }
     return merged;
   } catch (e) {
     console.error('Failed to parse app config:', e);
@@ -966,7 +1009,7 @@ export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean 
     case 'manufacturing':
       return Boolean(config.enableManufacturing);
     case 'society':
-      return Boolean(config.enableHousingSociety ?? true);
+      return Boolean(config.enableHousingSociety);
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

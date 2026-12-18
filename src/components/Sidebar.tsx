@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
-import { BusinessType, UserRole } from '../types';
+import { BusinessType, IndustryPreset, UserRole } from '../types';
 import { canAccessTab, normalizeUserRole, ROLE_METADATA } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
 import { getDisplayAppVersion } from '../utils/version';
@@ -79,6 +79,8 @@ interface SidebarProps {
   isOwner?: boolean;
   allowPayroll?: boolean;
   businessType?: BusinessType;
+  industryPreset?: IndustryPreset | string;
+  industryType?: IndustryPreset | string;
   onOpenWebsite?: () => void;
   onOpenFeedback?: () => void;
 }
@@ -113,6 +115,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOwner = false,
   allowPayroll = true,
   businessType = 'GENERAL',
+  industryPreset,
+  industryType,
   onOpenWebsite,
   onOpenFeedback
 }) => {
@@ -263,10 +267,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: Building2,
       iconColor: 'text-sky-400',
-      badge: isNavTabEnabled('society', effectiveConfig) ? 'RWA' : (isHindi ? 'RWA • चालू करें' : 'RWA • Enable'),
-      badgeColor: isNavTabEnabled('society', effectiveConfig)
-        ? 'bg-sky-500/25 text-sky-300 border-sky-500/40'
-        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+      badge: 'RWA',
+      badgeColor: 'bg-sky-500/25 text-sky-300 border-sky-500/40'
     },
 
     // 2. MASTERS & LEDGERS
@@ -408,13 +410,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const normalizedRole = normalizeUserRole(activeUserRole);
   const roleMeta = ROLE_METADATA[normalizedRole];
 
-  // Enforce strict role-based navigation, customer-view restrictions, and enabled ERP module switches
+  const isSocietyCompany =
+    industryType === 'HOUSING_SOCIETY' || industryPreset === 'HOUSING_SOCIETY';
+
+  // Enforce strict role-based navigation, customer-view restrictions, and industry/module visibility switches
   const menuItems = rawMenuItems.filter((item) => {
+    if (!canAccessTab(normalizedRole, item.id, isCustomerView)) return false;
     if (item.id === 'society') {
-      // Keep Society Management visible in the left sidebar at all times
-      return canAccessTab(normalizedRole, item.id, isCustomerView);
+      return isSocietyCompany || Boolean(effectiveConfig.enableHousingSociety);
     }
-    return canAccessTab(normalizedRole, item.id, isCustomerView) && isNavTabEnabled(item.id, effectiveConfig);
+    return isNavTabEnabled(item.id, effectiveConfig);
   });
 
   const handleTabClick = (tabId: NavTab) => {

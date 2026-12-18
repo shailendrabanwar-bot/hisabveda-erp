@@ -402,9 +402,9 @@ test('CSV/Excel Member Row Parser creates wings, maps ownership/types, and skips
 
 test('HOUSING_SOCIETY 12th Demo Preset & AppConfig Module Toggle & Clear Demo Safety', () => {
   const defaultCfg = DEFAULT_APP_CONFIG;
-  assert.equal(defaultCfg.enableHousingSociety, true);
-  assert.equal(isNavTabEnabled('society', defaultCfg), true);
-  assert.equal(isNavTabEnabled('society', { ...defaultCfg, enableHousingSociety: false }), false);
+  assert.equal(defaultCfg.enableHousingSociety, false);
+  assert.equal(isNavTabEnabled('society', defaultCfg), false);
+  assert.equal(isNavTabEnabled('society', { ...defaultCfg, enableHousingSociety: true }), true);
 
   const societyCfg = applyIndustryPreset(DEFAULT_APP_CONFIG, 'HOUSING_SOCIETY');
   assert.equal(societyCfg.industryPreset, 'HOUSING_SOCIETY');

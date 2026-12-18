@@ -528,19 +528,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
-      setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
-    }
-  }, [activeTab, appConfig]);
-
-  useEffect(() => {
     const isSociety = data.company?.industryType === 'HOUSING_SOCIETY' || data.company?.industryPreset === 'HOUSING_SOCIETY';
-    if (isSociety && !appConfig.enableHousingSociety) {
+    if (isSociety && !appConfig.enableHousingSociety && !appConfig.societyModuleManualOverride) {
       const nextConfig = { ...appConfig, enableHousingSociety: true };
       setAppConfig(nextConfig);
       saveAppConfig(nextConfig);
+      return;
     }
-  }, [data.company?.industryType, data.company?.industryPreset, appConfig]);
+    if (!isSociety && appConfig.enableHousingSociety && !appConfig.societyModuleManualOverride) {
+      const nextConfig = { ...appConfig, enableHousingSociety: false };
+      setAppConfig(nextConfig);
+      saveAppConfig(nextConfig);
+      return;
+    }
+    if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
+      setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
+    } else if (activeTab === 'society' && !isSociety && !isNavTabEnabled('society', appConfig)) {
+      setActiveTab('dashboard');
+    } else if ((activeTab === 'pos' || activeTab === 'items' || activeTab === 'restaurant-pos') && !isNavTabEnabled(activeTab, appConfig)) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, data.company?.industryType, data.company?.industryPreset, appConfig]);
 
   // Active Financial Year Filter State (defaults to current running Indian FY, e.g. FY 2026-27)
   const currentFYStart = getCurrentFinancialYearStart();
@@ -1309,12 +1317,14 @@ export default function App() {
       showErrorToast(getRbacDenialMessage(`टैब (${tab}) खोलना`, `open module "${tab}"`, effectiveRole, isHindi));
       return;
     }
-    if (tab === 'society' && !isNavTabEnabled('society', appConfig)) {
-      const nextConfig = { ...appConfig, enableHousingSociety: true };
-      setAppConfig(nextConfig);
-      saveAppConfig(nextConfig);
-      setToastMessage(isHindi ? 'सोसायटी प्रबंधन (RWA) मॉड्यूल चालू हो गया!' : 'Society Management (RWA) module enabled!');
-    } else if (!isNavTabEnabled(tab, appConfig)) {
+    const isSocietyCompany =
+      data.company?.industryType === 'HOUSING_SOCIETY' ||
+      data.company?.industryPreset === 'HOUSING_SOCIETY';
+    const isTabAllowed =
+      tab === 'society'
+        ? isSocietyCompany || isNavTabEnabled('society', appConfig)
+        : isNavTabEnabled(tab, appConfig);
+    if (!isTabAllowed) {
       showErrorToast(
         isHindi
           ? `मॉड्यूल "${tab}" अभी Features & Modules सेटिंग्स से Disabled है। इसे चालू करने के लिए Configure Features पर क्लिक करें।`
@@ -3189,19 +3199,15 @@ export default function App() {
 
     const nextMode = cmp.negativeStockMode;
     setAppConfig((prevCfg) => {
-      let nextCfg: AppConfiguration = prevCfg;
-      if (cmp.industryPreset && cmp.industryPreset !== prevCfg.industryPreset) {
-        nextCfg = buildAppConfigForCompany(prevCfg, cmp);
-      } else if (nextMode) {
+      let nextCfg: AppConfiguration = buildAppConfigForCompany(prevCfg, cmp);
+      if (nextMode) {
         nextCfg = {
-          ...prevCfg,
+          ...nextCfg,
           negativeStockMode: nextMode,
           negativeStockWarning: nextMode !== 'ALLOW',
         };
       }
-      if (nextCfg !== prevCfg) {
-        saveAppConfig(nextCfg);
-      }
+      saveAppConfig(nextCfg);
       return nextCfg;
     });
 
@@ -5206,13 +5212,20 @@ export default function App() {
     setActiveNumberFormat(nextProfile.numberFormat);
     const latestCfg = loadAppConfig();
     const nextNegMode = comp.negativeStockMode || latestCfg.negativeStockMode;
+    const targetIndustry = comp.industryPreset || comp.industryType;
+    const prevIndustry = data.company?.industryPreset || data.company?.industryType;
+    const industryChanged =
+      Boolean(targetIndustry && targetIndustry !== 'CUSTOM' && targetIndustry !== prevIndustry) ||
+      Boolean(targetIndustry && targetIndustry !== 'CUSTOM' && targetIndustry !== latestCfg.industryPreset) ||
+      Boolean(comp.businessType && comp.businessType !== data.company?.businessType);
+    const baseNextCfg = industryChanged ? buildAppConfigForCompany(latestCfg, comp) : latestCfg;
     const nextCfg: AppConfiguration = {
-      ...latestCfg,
-      enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : latestCfg.enableTds,
+      ...baseNextCfg,
+      enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : baseNextCfg.enableTds,
       enableTdsTcsAutomation:
-        typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : latestCfg.enableTdsTcsAutomation,
+        typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : baseNextCfg.enableTdsTcsAutomation,
       enableGstCompliance: comp.gstEnabled !== false,
-      maintainBatches: typeof comp.batchGodownEnabled === 'boolean' ? comp.batchGodownEnabled : latestCfg.maintainBatches,
+      maintainBatches: typeof comp.batchGodownEnabled === 'boolean' ? comp.batchGodownEnabled : baseNextCfg.maintainBatches,
       negativeStockMode: nextNegMode,
       negativeStockWarning: nextNegMode !== 'ALLOW',
     };
@@ -7009,6 +7022,8 @@ export default function App() {
           isOwner={isOwner}
           allowPayroll={editionEntitlements.allowPayroll}
           businessType={data.company?.businessType}
+          industryPreset={data.company?.industryPreset}
+          industryType={data.company?.industryType}
           onOpenAdminLicenseGenerator={
             isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
           }
@@ -7987,11 +8002,51 @@ export default function App() {
           isHindi={isHindi}
           initialSection={configureSection}
           allowAllIndustryPresets={editionEntitlements.allowAllIndustryPresets}
+          companyIndustryPreset={data.company?.industryPreset}
+          companyIndustryType={data.company?.industryType}
           onUpgradePlan={() => {
             setShowConfigureModal(false);
             setShowLicenseModal(true);
           }}
-          onConfigSaved={(cfg) => setAppConfig(cfg)}
+          onConfigSaved={(cfg) => {
+            setAppConfig(cfg);
+            if (cfg.industryPreset && cfg.industryPreset !== 'CUSTOM') {
+              const currentPreset = data.company?.industryPreset || data.company?.industryType;
+              if (cfg.industryPreset !== currentPreset || data.company?.industryType !== cfg.industryPreset) {
+                const isSocietyPreset = cfg.industryPreset === 'HOUSING_SOCIETY';
+                const targetBusinessType =
+                  cfg.industryPreset === 'RESTAURANT_CAFE' || cfg.industryPreset === 'HOTEL_RESORT'
+                    ? 'RESTAURANT'
+                    : 'GENERAL';
+                const nextCompany: CompanyDetails = {
+                  ...data.company,
+                  industryPreset: cfg.industryPreset,
+                  industryType: cfg.industryPreset,
+                  businessType: targetBusinessType,
+                };
+                const nextAccounts = isSocietyPreset ? ensureSocietyAccounts(data.accounts || []) : data.accounts;
+                const nextSocietySettings = isSocietyPreset
+                  ? normalizeSocietySettings({
+                      ...(data.societySettings || {}),
+                      societyName: nextCompany.name,
+                      gstApplicable: Boolean(nextCompany.societyGstApplicable ?? nextCompany.gstEnabled),
+                    })
+                  : data.societySettings;
+                const nextCompaniesList = (data.companiesList || [data.company]).map((c) =>
+                  c.id === nextCompany.id || c.name === nextCompany.name ? nextCompany : c
+                );
+                const nextData = {
+                  ...data,
+                  company: nextCompany,
+                  accounts: nextAccounts,
+                  societySettings: nextSocietySettings,
+                  companiesList: nextCompaniesList,
+                };
+                setData(nextData);
+                saveAppData(nextData, sessionUser?.id);
+              }
+            }
+          }}
           onOpenSwitchDemoModal={() => setShowSwitchDemoModal(true)}
         />
       )}
