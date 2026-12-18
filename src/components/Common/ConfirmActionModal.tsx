@@ -7,7 +7,7 @@ export interface ConfirmActionModalProps {
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  variant?: 'danger' | 'warning' | 'primary';
+  variant?: 'danger' | 'warning' | 'primary' | 'success';
   isHindi?: boolean;
   isLoading?: boolean;
   onConfirm: () => void;
@@ -65,6 +65,8 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
       ? 'bg-rose-500/20 text-rose-500 border border-rose-500/30'
       : variant === 'warning'
       ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
+      : variant === 'success'
+      ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/30'
       : 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30';
 
   const confirmBtnBg =
@@ -72,6 +74,8 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
       ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30'
       : variant === 'warning'
       ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30'
+      : variant === 'success'
+      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
       : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30';
 
   return (

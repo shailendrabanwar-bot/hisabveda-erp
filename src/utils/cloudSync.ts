@@ -617,6 +617,7 @@ export function assembleAppDataFromShardsAndHeader(
       societyComplaints: headerData.societyComplaints || [],
       gstPortalData: headerData.gstPortalData || {},
       auditLogs: headerData.auditLogs || [],
+      auditTrail: headerData.auditLogs || [],
       auditVersions: headerData.auditVersions || [],
       deletedVault: headerData.deletedVault || [],
       companiesList: headerData.companiesList || undefined,
@@ -702,6 +703,7 @@ export function assembleAppDataFromShardsAndHeader(
     societyNotices: readShardedArray('societyNotices'),
     societyComplaints: readShardedArray('societyComplaints'),
     auditLogs: readShardedArray('auditLogs'),
+    auditTrail: readShardedArray('auditLogs'),
     auditVersions: readShardedArray('auditVersions'),
     deletedVault: readShardedArray('deletedVault'),
     companiesList: companiesList.length > 0 ? companiesList : undefined,
@@ -788,9 +790,12 @@ export function mergeCloudAndLocalAppData(
       remoteData.company?.id || '',
       { company: remoteData.company, societySettings: remoteData.societySettings }
     );
+    const syncedLogs = remoteData.auditLogs || remoteData.auditTrail || [];
     return {
       ...remoteData,
       company,
+      auditLogs: syncedLogs,
+      auditTrail: syncedLogs,
       societySettings,
       societyWings: remoteData.societyWings || [],
       societyUnits: remoteData.societyUnits || [],
@@ -1131,12 +1136,51 @@ export function mergeCloudAndLocalAppData(
     mergedSocietySettings.gstApplicable = mergedCompany.societyGstApplicable;
   }
 
+  const mergeAuditLogArrays = () => {
+    const remoteLogs = Array.isArray(remoteData.auditLogs)
+      ? remoteData.auditLogs
+      : Array.isArray(remoteData.auditTrail)
+        ? remoteData.auditTrail
+        : [];
+    const localLogs = Array.isArray(localData.auditLogs)
+      ? localData.auditLogs
+      : Array.isArray(localData.auditTrail)
+        ? localData.auditTrail
+        : [];
+    const byId = new Map<string, any>();
+    const orderedIds: string[] = [];
+    const upsertLog = (entry: any) => {
+      if (!entry || !entry.id) return;
+      const existing = byId.get(entry.id);
+      if (!existing) {
+        byId.set(entry.id, entry);
+        orderedIds.push(entry.id);
+      } else {
+        byId.set(entry.id, {
+          ...existing,
+          ...entry,
+          previousData: entry.previousData ?? existing.previousData,
+          updatedData: entry.updatedData ?? existing.updatedData,
+          deletedSnapshot: entry.deletedSnapshot ?? existing.deletedSnapshot,
+          restoredAt: entry.restoredAt || existing.restoredAt,
+          restoredBy: entry.restoredBy || existing.restoredBy,
+        });
+      }
+    };
+    remoteLogs.forEach(upsertLog);
+    localLogs.forEach(upsertLog);
+    return orderedIds.map((id) => byId.get(id)).slice(0, 200);
+  };
+  const mergedAuditLogs = mergeAuditLogArrays();
+
   return {
     ...remoteData,
     company: mergedCompany,
     parties: mergedParties,
     invoices: mergedInvoices,
     vouchers: mergedVouchers,
+    auditLogs: mergedAuditLogs,
+    auditTrail: mergedAuditLogs,
     societySettings: mergedSocietySettings,
     societyWings: mergedWings,
     societyUnits: mergedUnits,

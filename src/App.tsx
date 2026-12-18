@@ -6,7 +6,7 @@ import {
   compareSemver,
   normalizeVersionTag,
 } from './utils/version';
-import { AppData, SalesInvoice, InvoiceType, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot, ProductionBatchExecutionPayload } from './types';
+import { AppData, AuditEntityType, AuditLog, SalesInvoice, InvoiceType, Voucher, VoucherType, BankStatementLine, Account, AccountCategory, AccountGroup, ItemMaster, PartyMaster, CompanyDetails, Currency, CategoryBudget, PurchaseInvoice, PurchaseOrder, Employee, PayrollRecord, StockAdjustmentRecord, UserRole, Godown, ItemBatch, StockTransfer, CustomerNotificationItem, DailySyncSlot, ProductionBatchExecutionPayload } from './types';
 import {
   applySalesInvoiceStockAndBatchChanges,
   applyPurchaseBillStockAndBatchChanges,
@@ -2784,11 +2784,21 @@ export default function App() {
         serialNumbers: updatedSerialNumbers,
       },
       isExisting ? 'Sales Invoice Updated' : (options?.fromPos ? 'POS Bill Completed' : 'Sales Invoice Created'),
-      `Invoice ${sanitizedInv.invoiceNumber} ${isExisting ? 'updated' : 'created'} for ${sanitizedInv.partyName} (Total: ${sanitizedInv.grandTotal}) by ${activeUser.name} [${skipStockAndSerial ? (sanitizedInv.skipStockDeduction ? 'Challan-Converted / No Duplicate Stock Deduction' : 'Accounts-Only Mode') : 'Stock & Batch Adjusted'}]`
+      `Invoice ${sanitizedInv.invoiceNumber} ${isExisting ? 'updated' : 'created'} for ${sanitizedInv.partyName} (Total: ${sanitizedInv.grandTotal}) by ${activeUser.name} [${skipStockAndSerial ? (sanitizedInv.skipStockDeduction ? 'Challan-Converted / No Duplicate Stock Deduction' : 'Accounts-Only Mode') : 'Stock & Batch Adjusted'}]`,
+      activeUser?.name || effectiveRole || 'Admin',
+      isExisting && oldInv
+        ? {
+            entityType: 'SALES_INVOICE',
+            entityId: sanitizedInv.id,
+            entityNumber: sanitizedInv.invoiceNumber,
+            previousData: oldInv,
+            updatedData: sanitizedInv,
+          }
+        : undefined
     );
 
     setData(updatedData);
-    saveAppData(updatedData);
+    saveAppData(updatedData, sessionUser?.id);
     if (!options?.fromPos) {
       setShowInvoiceModal(false);
       setInvoiceModalDefaultType(undefined);
@@ -3060,10 +3070,20 @@ export default function App() {
           parties: updatedParties
         },
         isExisting ? 'Purchase Bill Updated' : 'Purchase Bill Recorded',
-        `Purchase Bill ${bill.billNumber} (Supplier Inv: ${bill.supplierInvoiceNo}) recorded for ${bill.partyName} with ${bill.items.length} item(s) (Total: ₹${bill.grandTotal})${currentConfig.accountingWithoutInventory ? ' [Accounts-Only Mode]' : ''}`
+        `Purchase Bill ${bill.billNumber} (Supplier Inv: ${bill.supplierInvoiceNo}) recorded for ${bill.partyName} with ${bill.items.length} item(s) (Total: ₹${bill.grandTotal})${currentConfig.accountingWithoutInventory ? ' [Accounts-Only Mode]' : ''}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        isExisting && oldBill
+          ? {
+              entityType: 'PURCHASE_BILL',
+              entityId: normalizedBill.id,
+              entityNumber: normalizedBill.billNumber,
+              previousData: oldBill,
+              updatedData: normalizedBill,
+            }
+          : undefined
       );
 
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
 
@@ -3778,9 +3798,18 @@ export default function App() {
           serialNumbers: updatedSerials,
         },
         'Sales Invoice Deleted',
-        `Deleted invoice ${inv?.invoiceNumber || invId} for ${inv?.partyName || 'Unknown Party'} [${skipRestore ? 'Converted Invoice / Stock Untouched' : 'Stock & Batch Restored'}]`
+        `Deleted invoice ${inv?.invoiceNumber || invId} for ${inv?.partyName || 'Unknown Party'} [${skipRestore ? 'Converted Invoice / Stock Untouched' : 'Stock & Batch Restored'}]`,
+        activeUser?.name || effectiveRole || 'Admin',
+        inv
+          ? {
+              entityType: 'SALES_INVOICE',
+              entityId: inv.id,
+              entityNumber: inv.invoiceNumber,
+              deletedSnapshot: inv,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -3841,18 +3870,38 @@ export default function App() {
         });
       });
 
-      const updatedData = logAuditAction(
-        {
-          ...prev,
-          invoices: updatedInvoices,
-          items: curItems,
-          itemBatches: curBatches,
-          serialNumbers: curSerials,
-        },
-        'Sales Invoices Deleted',
-        `Deleted ${invIds.length} sales invoices in bulk [Converted invoices skipped stock restore]`
-      );
-      saveAppData(updatedData);
+      let updatedData: AppData = {
+        ...prev,
+        invoices: updatedInvoices,
+        items: curItems,
+        itemBatches: curBatches,
+        serialNumbers: curSerials,
+      };
+      const actorName = activeUser?.name || effectiveRole || 'Admin';
+      if (deletedInvoices.length === 0) {
+        updatedData = logAuditAction(
+          updatedData,
+          'Sales Invoices Deleted',
+          `Deleted ${invIds.length} sales invoices in bulk [Converted invoices skipped stock restore]`,
+          actorName
+        );
+      } else {
+        for (const delInv of deletedInvoices) {
+          updatedData = logAuditAction(
+            updatedData,
+            'Sales Invoice Deleted',
+            `Deleted invoice ${delInv.invoiceNumber} for ${delInv.partyName || 'Unknown Party'} (Bulk delete) [${delInv.skipStockDeduction ? 'Converted Invoice / Stock Untouched' : 'Stock & Batch Restored'}]`,
+            actorName,
+            {
+              entityType: 'SALES_INVOICE',
+              entityId: delInv.id,
+              entityNumber: delInv.invoiceNumber,
+              deletedSnapshot: delInv,
+            }
+          );
+        }
+      }
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -3920,12 +3969,23 @@ export default function App() {
       });
 
       const inv = prev.invoices.find(i => i.id === invId);
+      const nextInv = updatedInvoices.find(i => i.id === invId);
       const updatedData = logAuditAction(
         { ...prev, invoices: updatedInvoices },
         'Payment Received',
-        `Recorded payment of ${amount} via ${paymentMode} (${paymentAccountId || 'auto ledger'}) for Invoice ${inv?.invoiceNumber}`
+        `Recorded payment of ${amount} via ${paymentMode} (${paymentAccountId || 'auto ledger'}) for Invoice ${inv?.invoiceNumber}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        inv && nextInv
+          ? {
+              entityType: 'SALES_INVOICE',
+              entityId: nextInv.id,
+              entityNumber: nextInv.invoiceNumber,
+              previousData: inv,
+              updatedData: nextInv,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -3955,12 +4015,23 @@ export default function App() {
       });
 
       const bill = (prev.purchaseInvoices || []).find(b => b.id === billId);
+      const nextBill = updatedPurchases.find(b => b.id === billId);
       const updatedData = logAuditAction(
         { ...prev, purchaseInvoices: updatedPurchases },
         'Vendor Payment Recorded',
-        `Recorded vendor payment of ${amount} via ${paymentMode} (${paymentAccountId || 'auto ledger'}) for Purchase Bill ${bill?.billNumber}`
+        `Recorded vendor payment of ${amount} via ${paymentMode} (${paymentAccountId || 'auto ledger'}) for Purchase Bill ${bill?.billNumber}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        bill && nextBill
+          ? {
+              entityType: 'PURCHASE_BILL',
+              entityId: nextBill.id,
+              entityNumber: nextBill.billNumber,
+              previousData: bill,
+              updatedData: nextBill,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -3987,6 +4058,7 @@ export default function App() {
 
     setData(prev => {
       const existingIdx = prev.vouchers.findIndex(x => x.id === normalizedVoucher.id);
+      const oldVoucher = existingIdx >= 0 ? prev.vouchers[existingIdx] : null;
       let updatedVouchers = [...prev.vouchers];
       if (existingIdx >= 0) {
         updatedVouchers[existingIdx] = normalizedVoucher;
@@ -3996,7 +4068,17 @@ export default function App() {
       const updated = logAuditAction(
         { ...prev, vouchers: updatedVouchers },
         existingIdx >= 0 ? 'Voucher Updated' : 'Voucher Posted',
-        `${existingIdx >= 0 ? 'Updated' : 'Posted'} ${normalizedVoucher.type} voucher ${normalizedVoucher.voucherNumber} (Amount: ${normalizedVoucher.totalAmount}) by ${activeUser.name}`
+        `${existingIdx >= 0 ? 'Updated' : 'Posted'} ${normalizedVoucher.type} voucher ${normalizedVoucher.voucherNumber} (Amount: ${normalizedVoucher.totalAmount}) by ${activeUser.name}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        oldVoucher
+          ? {
+              entityType: 'VOUCHER',
+              entityId: normalizedVoucher.id,
+              entityNumber: normalizedVoucher.voucherNumber,
+              previousData: oldVoucher,
+              updatedData: normalizedVoucher,
+            }
+          : undefined
       );
       saveAppData(updated, sessionUser?.id);
       return updated;
@@ -4096,11 +4178,22 @@ export default function App() {
     setData(prev => {
       const v = prev.vouchers.find(x => x.id === vId);
       const updatedVouchers = prev.vouchers.filter(x => x.id !== vId);
-      return logAuditAction(
+      const updatedData = logAuditAction(
         { ...prev, vouchers: updatedVouchers },
         'Voucher Deleted',
-        `Deleted ${v?.type} voucher ${v?.voucherNumber || vId}`
+        `Deleted ${v?.type} voucher ${v?.voucherNumber || vId}`,
+        activeUser?.name || effectiveRole || 'Admin',
+        v
+          ? {
+              entityType: 'VOUCHER',
+              entityId: v.id,
+              entityNumber: v.voucherNumber,
+              deletedSnapshot: v,
+            }
+          : undefined
       );
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
   };
 
@@ -4118,12 +4211,35 @@ export default function App() {
       return;
     }
     setData(prev => {
+      const deletedVouchers = prev.vouchers.filter(x => idSet.has(x.id));
       const updatedVouchers = prev.vouchers.filter(x => !idSet.has(x.id));
-      return logAuditAction(
-        { ...prev, vouchers: updatedVouchers },
-        'Vouchers Deleted',
-        `Deleted ${vIds.length} vouchers in bulk`
-      );
+      let updatedData: AppData = { ...prev, vouchers: updatedVouchers };
+      const actorName = activeUser?.name || effectiveRole || 'Admin';
+      if (deletedVouchers.length === 0) {
+        updatedData = logAuditAction(
+          updatedData,
+          'Vouchers Deleted',
+          `Deleted ${vIds.length} vouchers in bulk`,
+          actorName
+        );
+      } else {
+        for (const delV of deletedVouchers) {
+          updatedData = logAuditAction(
+            updatedData,
+            'Voucher Deleted',
+            `Deleted ${delV.type} voucher ${delV.voucherNumber} (Bulk delete)`,
+            actorName,
+            {
+              entityType: 'VOUCHER',
+              entityId: delV.id,
+              entityNumber: delV.voucherNumber,
+              deletedSnapshot: delV,
+            }
+          );
+        }
+      }
+      saveAppData(updatedData, sessionUser?.id);
+      return updatedData;
     });
   };
 
@@ -4163,9 +4279,18 @@ export default function App() {
       const updatedData = logAuditAction(
         { ...prev, purchaseInvoices: updatedBills, items: res.items, itemBatches: res.itemBatches, serialNumbers: nextSerials },
         'Purchase Bill Deleted',
-        `Deleted purchase bill ${bill?.billNumber || billId} [Stock & Batch Deducted: ${bill?.items?.length || 0} items]`
+        `Deleted purchase bill ${bill?.billNumber || billId} [Stock & Batch Deducted: ${bill?.items?.length || 0} items]`,
+        activeUser?.name || effectiveRole || 'Admin',
+        bill
+          ? {
+              entityType: 'PURCHASE_BILL',
+              entityId: bill.id,
+              entityNumber: bill.billNumber,
+              deletedSnapshot: bill,
+            }
+          : undefined
       );
-      saveAppData(updatedData);
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -4209,14 +4334,222 @@ export default function App() {
         });
       });
 
-      const updatedData = logAuditAction(
-        { ...prev, purchaseInvoices: updatedBills, items: curItems, itemBatches: curBatches, serialNumbers: curSerials },
-        'Purchase Bills Deleted',
-        `Deleted ${billIds.length} purchase bills in bulk [Stock Deducted]`
-      );
-      saveAppData(updatedData);
+      let updatedData: AppData = {
+        ...prev,
+        purchaseInvoices: updatedBills,
+        items: curItems,
+        itemBatches: curBatches,
+        serialNumbers: curSerials,
+      };
+      const actorName = activeUser?.name || effectiveRole || 'Admin';
+      if (deletedBills.length === 0) {
+        updatedData = logAuditAction(
+          updatedData,
+          'Purchase Bills Deleted',
+          `Deleted ${billIds.length} purchase bills in bulk [Stock Deducted]`,
+          actorName
+        );
+      } else {
+        for (const delBill of deletedBills) {
+          updatedData = logAuditAction(
+            updatedData,
+            'Purchase Bill Deleted',
+            `Deleted purchase bill ${delBill.billNumber} (Bulk delete) [Stock & Batch Deducted: ${delBill.items?.length || 0} items]`,
+            actorName,
+            {
+              entityType: 'PURCHASE_BILL',
+              entityId: delBill.id,
+              entityNumber: delBill.billNumber,
+              deletedSnapshot: delBill,
+            }
+          );
+        }
+      }
+      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
+  };
+
+  // Handler: Soft-Delete Restore from Audit Trail Record Details Modal
+  const handleRestoreDeletedAuditEntry = (logEntry: AuditLog) => {
+    if (!requirePermission(!rbac.isReadOnly && (rbac.canDeleteRecords || rbac.canCreateEditTransactions || rbac.canCreateEditVouchers), 'डिलीट की गई प्रविष्टि पुनर्स्थापित करना', 'restore deleted entries')) return;
+    if (!requireActiveLicenseForEntry(true)) return;
+    if (!logEntry || !logEntry.deletedSnapshot) {
+      showErrorToast(isHindi ? 'पुनर्स्थापना के लिए कोई डिलीट स्नैपशॉट उपलब्ध नहीं है।' : 'No deleted snapshot found for this audit entry.');
+      return;
+    }
+
+    const rawSnapshot = JSON.parse(JSON.stringify(logEntry.deletedSnapshot));
+    const resolvedType: AuditEntityType =
+      logEntry.entityType ||
+      ('voucherNumber' in rawSnapshot || Array.isArray(rawSnapshot.entries)
+        ? 'VOUCHER'
+        : 'billNumber' in rawSnapshot || 'supplierInvoiceNo' in rawSnapshot
+          ? 'PURCHASE_BILL'
+          : 'SALES_INVOICE');
+
+    const currentConfig = loadAppConfig();
+    const actorName = activeUser?.name || effectiveRole || 'Admin';
+    const restoredTimestamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
+    let restoredDocNumber = logEntry.entityNumber || rawSnapshot.invoiceNumber || rawSnapshot.billNumber || rawSnapshot.voucherNumber || rawSnapshot.id || '';
+    let alreadyPresent = false;
+
+    setData(prev => {
+      let nextState: AppData = { ...prev };
+
+      if (resolvedType === 'SALES_INVOICE') {
+        const invSnap = rawSnapshot as SalesInvoice;
+        restoredDocNumber = invSnap.invoiceNumber || restoredDocNumber;
+        alreadyPresent = (prev.invoices || []).some(i => i.id === invSnap.id);
+
+        if (!alreadyPresent) {
+          let nextInvoices = [invSnap, ...(prev.invoices || [])];
+          if (invSnap.sourceChallanId) {
+            nextInvoices = nextInvoices.map(i =>
+              i.id === invSnap.sourceChallanId
+                ? {
+                    ...i,
+                    deliveryStatus: 'Converted to Invoice' as const,
+                    convertedToInvoiceId: invSnap.id,
+                    convertedToInvoiceNumber: invSnap.invoiceNumber,
+                  }
+                : i
+            );
+          }
+
+          const skipStockAndSerial = Boolean(currentConfig.accountingWithoutInventory || invSnap.skipStockDeduction);
+          const stockRes = skipStockAndSerial
+            ? { items: prev.items, itemBatches: prev.itemBatches || [] }
+            : applySalesInvoiceStockAndBatchChanges({
+                items: prev.items,
+                batches: prev.itemBatches || [],
+                godowns: prev.godowns,
+                previousInvoice: null,
+                nextInvoice: invSnap,
+              });
+          const nextSerials = skipStockAndSerial
+            ? (prev.serialNumbers || [])
+            : applySalesInvoiceSerialChanges({
+                serialNumbers: prev.serialNumbers || [],
+                items: stockRes.items,
+                previousInvoice: null,
+                nextInvoice: invSnap,
+              });
+
+          nextState = {
+            ...nextState,
+            godowns: ensureGodowns(prev.godowns),
+            invoices: nextInvoices,
+            items: stockRes.items,
+            itemBatches: stockRes.itemBatches,
+            serialNumbers: nextSerials,
+          };
+        }
+      } else if (resolvedType === 'PURCHASE_BILL') {
+        const billSnap = rawSnapshot as PurchaseInvoice;
+        restoredDocNumber = billSnap.billNumber || restoredDocNumber;
+        alreadyPresent = (prev.purchaseInvoices || []).some(b => b.id === billSnap.id);
+
+        if (!alreadyPresent) {
+          const nextBills = [billSnap, ...(prev.purchaseInvoices || [])];
+          const skipStockAndSerial = Boolean(currentConfig.accountingWithoutInventory);
+          const stockRes = skipStockAndSerial
+            ? { items: prev.items, itemBatches: prev.itemBatches || [] }
+            : applyPurchaseBillStockAndBatchChanges({
+                items: prev.items,
+                batches: prev.itemBatches || [],
+                godowns: prev.godowns,
+                previousBill: null,
+                nextBill: billSnap,
+              });
+          const nextSerials = skipStockAndSerial
+            ? (prev.serialNumbers || [])
+            : applyPurchaseBillSerialChanges({
+                serialNumbers: prev.serialNumbers || [],
+                items: stockRes.items,
+                godowns: prev.godowns,
+                previousBill: null,
+                nextBill: billSnap,
+              });
+
+          nextState = {
+            ...nextState,
+            godowns: ensureGodowns(prev.godowns),
+            purchaseInvoices: nextBills,
+            items: stockRes.items,
+            itemBatches: stockRes.itemBatches,
+            serialNumbers: nextSerials,
+          };
+        }
+      } else {
+        const vchSnap = rawSnapshot as Voucher;
+        restoredDocNumber = vchSnap.voucherNumber || restoredDocNumber;
+        alreadyPresent = (prev.vouchers || []).some(v => v.id === vchSnap.id);
+
+        if (!alreadyPresent) {
+          nextState = {
+            ...nextState,
+            vouchers: [vchSnap, ...(prev.vouchers || [])],
+          };
+        }
+      }
+
+      const markRestored = (logs?: AuditLog[]) =>
+        Array.isArray(logs)
+          ? logs.map(l =>
+              l.id === logEntry.id
+                ? { ...l, restoredAt: l.restoredAt || restoredTimestamp, restoredBy: l.restoredBy || actorName }
+                : l
+            )
+          : logs;
+
+      nextState = {
+        ...nextState,
+        auditLogs: markRestored(nextState.auditLogs) || [],
+        auditTrail: markRestored(nextState.auditTrail || nextState.auditLogs),
+      };
+
+      if (alreadyPresent) {
+        saveAppData(nextState, sessionUser?.id);
+        return nextState;
+      }
+
+      const entityLabel =
+        resolvedType === 'SALES_INVOICE'
+          ? 'Sales Invoice'
+          : resolvedType === 'PURCHASE_BILL'
+            ? 'Purchase Bill'
+            : 'Accounting Voucher';
+
+      const partyOrNarration =
+        rawSnapshot.partyName ||
+        rawSnapshot.narration ||
+        (rawSnapshot.type ? `${rawSnapshot.type} Voucher` : '');
+      const amountVal = Number(rawSnapshot.grandTotal ?? rawSnapshot.totalAmount ?? rawSnapshot.subtotal ?? 0);
+
+      const finalState = logAuditAction(
+        nextState,
+        'Entry Restored by Admin',
+        `Restored ${entityLabel} ${restoredDocNumber}${partyOrNarration ? ` (${partyOrNarration})` : ''}${amountVal > 0 ? ` [Amount: ${amountVal}]` : ''} and associated stock/ledger impact back into active books by ${actorName}.`,
+        actorName,
+        {
+          entityType: resolvedType,
+          entityId: rawSnapshot.id,
+          entityNumber: restoredDocNumber,
+          updatedData: rawSnapshot,
+        }
+      );
+
+      saveAppData(finalState, sessionUser?.id);
+      return finalState;
+    });
+
+    setToastMessage(
+      alreadyPresent
+        ? (isHindi ? `ℹ️ प्रविष्टि ${restoredDocNumber} पहले से सक्रिय बहियों में मौजूद है।` : `ℹ️ Entry ${restoredDocNumber} is already active in books.`)
+        : (isHindi ? `✅ ${restoredDocNumber} को सफलतापूर्वक सक्रिय बहियों और स्टॉक में पुनर्स्थापित किया गया!` : `✅ Restored ${restoredDocNumber} & stock back into active books!`)
+    );
+    setTimeout(() => setToastMessage(null), 4000);
   };
 
   // Handler: Delete Debit/Credit Note
@@ -7812,6 +8145,7 @@ export default function App() {
               activeUserRole={effectiveRole}
               permissions={rbac}
               onAddLog={handleAddAuditLog}
+              onRestoreDeletedEntry={handleRestoreDeletedAuditEntry}
             />
           )}
 

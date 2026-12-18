@@ -897,6 +897,14 @@ export interface AuditLog {
   action: string; // e.g. "Invoice Created", "Payment Voucher Added"
   details: string;
   user: string;
+  entityType?: AuditEntityType;
+  entityId?: string;
+  entityNumber?: string;
+  previousData?: any;
+  updatedData?: any;
+  deletedSnapshot?: any;
+  restoredAt?: string;
+  restoredBy?: string;
 }
 
 export interface CategoryBudget {

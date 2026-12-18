@@ -1254,19 +1254,57 @@ export function saveAppData(
   }
 }
 
-export function logAuditAction(data: AppData, action: string, details: string, user = 'Admin'): AppData {
+export interface AuditLogSnapshotExtras {
+  entityType?: AppData['auditVersions'] extends Array<infer T>
+    ? T extends { entityType: infer E }
+      ? E
+      : 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER'
+    : 'SALES_INVOICE' | 'PURCHASE_BILL' | 'VOUCHER';
+  entityId?: string;
+  entityNumber?: string;
+  previousData?: any;
+  updatedData?: any;
+  deletedSnapshot?: any;
+}
+
+function cloneAuditSnapshotValue<T>(val: T): T | undefined {
+  if (val === undefined || val === null) return undefined;
+  try {
+    return JSON.parse(JSON.stringify(val));
+  } catch {
+    return undefined;
+  }
+}
+
+export function logAuditAction(
+  data: AppData,
+  action: string,
+  details: string,
+  user = 'Admin',
+  extras?: AuditLogSnapshotExtras
+): AppData {
   if (storageReadOnlyMode) {
     return data;
   }
   if (isLicensingAuditLog({ action, details })) {
     return data;
   }
+  const clonedPrev = extras?.previousData !== undefined ? cloneAuditSnapshotValue(extras.previousData) : undefined;
+  const clonedNext = extras?.updatedData !== undefined ? cloneAuditSnapshotValue(extras.updatedData) : undefined;
+  const clonedDeleted = extras?.deletedSnapshot !== undefined ? cloneAuditSnapshotValue(extras.deletedSnapshot) : undefined;
+
   const newLog = {
-    id: 'log_' + Date.now(),
+    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     timestamp: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' }),
     action,
     details,
-    user
+    user,
+    ...(extras?.entityType ? { entityType: extras.entityType } : {}),
+    ...(extras?.entityId ? { entityId: extras.entityId } : {}),
+    ...(extras?.entityNumber ? { entityNumber: extras.entityNumber } : {}),
+    ...(clonedPrev !== undefined ? { previousData: clonedPrev } : {}),
+    ...(clonedNext !== undefined ? { updatedData: clonedNext } : {}),
+    ...(clonedDeleted !== undefined ? { deletedSnapshot: clonedDeleted } : {}),
   };
   const existingLogs = filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []);
   const updatedLogs = [newLog, ...existingLogs].slice(0, 200);

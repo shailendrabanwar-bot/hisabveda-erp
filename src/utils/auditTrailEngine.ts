@@ -34,22 +34,37 @@ export function formatAuditTimestamp(dateObj = new Date()): { formatted: string;
   };
 }
 
+export function inferAuditEntityType(obj: any): AuditEntityType {
+  if (obj && typeof obj === 'object') {
+    if ('voucherNumber' in obj || Array.isArray(obj.entries)) return 'VOUCHER';
+    if ('billNumber' in obj || 'supplierInvoiceNo' in obj) return 'PURCHASE_BILL';
+  }
+  return 'SALES_INVOICE';
+}
+
 /**
  * Compares two snapshots and calculates field-level differences
  */
 export function computeAuditFieldDiffs(
   oldObj: any,
   newObj: any,
-  entityType: AuditEntityType
+  entityType?: AuditEntityType
 ): AuditFieldDiff[] {
   if (!oldObj || !newObj) return [];
+  const resolvedType = entityType || inferAuditEntityType(newObj || oldObj);
   const diffs: AuditFieldDiff[] = [];
 
   const checkField = (field: string, label: string, formatter?: (val: any) => any) => {
     const rawOld = oldObj[field];
     const rawNew = newObj[field];
-    const valOld = formatter ? formatter(rawOld) : (rawOld ?? '—');
-    const valNew = formatter ? formatter(rawNew) : (rawNew ?? '—');
+    if (
+      (rawOld === undefined || rawOld === null || rawOld === '') &&
+      (rawNew === undefined || rawNew === null || rawNew === '')
+    ) {
+      return;
+    }
+    const valOld = formatter ? formatter(rawOld) : (rawOld === undefined || rawOld === null || rawOld === '' ? '—' : rawOld);
+    const valNew = formatter ? formatter(rawNew) : (rawNew === undefined || rawNew === null || rawNew === '' ? '—' : rawNew);
 
     if (JSON.stringify(valOld) !== JSON.stringify(valNew)) {
       diffs.push({
@@ -66,35 +81,68 @@ export function computeAuditFieldDiffs(
     return Number(v).toFixed(2);
   };
 
-  if (entityType === 'SALES_INVOICE' || entityType === 'PURCHASE_BILL') {
-    checkField('partyName', entityType === 'SALES_INVOICE' ? 'Customer / Buyer' : 'Supplier / Vendor');
-    checkField('date', 'Invoice Date');
-    checkField(entityType === 'SALES_INVOICE' ? 'invoiceNumber' : 'billNumber', 'Document #');
+  const boolFormatter = (v: any) => (v ? 'Yes' : 'No');
+
+  if (resolvedType === 'SALES_INVOICE' || resolvedType === 'PURCHASE_BILL') {
+    checkField(resolvedType === 'SALES_INVOICE' ? 'invoiceNumber' : 'billNumber', resolvedType === 'SALES_INVOICE' ? 'Invoice Number' : 'Purchase Bill #');
+    if (resolvedType === 'SALES_INVOICE') {
+      checkField('invoiceType', 'Invoice Type');
+    } else {
+      checkField('supplierInvoiceNo', 'Supplier Invoice #');
+      checkField('poReferenceNo', 'PO Reference #');
+    }
+    checkField('date', resolvedType === 'SALES_INVOICE' ? 'Invoice Date' : 'Bill Date');
+    checkField('dueDate', 'Due Date');
+    checkField('partyName', resolvedType === 'SALES_INVOICE' ? 'Customer / Buyer' : 'Supplier / Vendor');
+    checkField('partyGstin', 'Party GSTIN');
+    if (resolvedType === 'SALES_INVOICE') {
+      checkField('placeOfSupply', 'Place of Supply');
+    }
+    checkField('isInterState', 'Inter-State Supply (IGST)', boolFormatter);
     checkField('subtotal', 'Taxable Amount', currencyFormatter);
+    checkField('totalDiscount', 'Discount Total', currencyFormatter);
+    checkField('cgstAmount', 'CGST Amount', currencyFormatter);
+    checkField('sgstAmount', 'SGST Amount', currencyFormatter);
+    checkField('igstAmount', 'IGST Amount', currencyFormatter);
     checkField('totalTax', 'GST / Tax Total', currencyFormatter);
+    checkField('roundOff', 'Round Off', currencyFormatter);
     checkField('grandTotal', 'Grand Total', currencyFormatter);
+    checkField('amountPaid', 'Amount Paid', currencyFormatter);
     checkField('paymentMode', 'Payment Mode');
     checkField('status', 'Payment Status');
+    checkField('godownName', 'Godown / Warehouse');
+    checkField('ewayBillNumber', 'E-Way Bill #');
+    checkField('vehicleNo', 'Vehicle #');
     checkField('notes', 'Narration / Notes');
+    if (resolvedType === 'SALES_INVOICE') {
+      checkField('termsConditions', 'Terms & Conditions');
+    }
 
-    // Compare Items count & line overview
     const oldItems = Array.isArray(oldObj.items) ? oldObj.items : [];
     const newItems = Array.isArray(newObj.items) ? newObj.items : [];
+    const formatLine = (i: any) =>
+      `${i.itemName || 'Item'} (Qty: ${i.quantity ?? 0} ${i.unit || ''}, Rate: ${Number(i.rate ?? 0).toFixed(2)}, Disc: ${Number(i.discountPercent ?? 0)}%, Tax: ${Number(i.taxRate ?? 0)}%, Total: ${Number(i.totalAmount ?? 0).toFixed(2)})`;
+
     if (oldItems.length !== newItems.length) {
       diffs.push({
         field: 'items',
-        label: 'Line Items Count',
-        oldValue: `${oldItems.length} items (${oldItems.map((i: any) => i.itemName).slice(0, 2).join(', ')}${oldItems.length > 2 ? '...' : ''})`,
-        newValue: `${newItems.length} items (${newItems.map((i: any) => i.itemName).slice(0, 2).join(', ')}${newItems.length > 2 ? '...' : ''})`
+        label: 'Line Items',
+        oldValue: `${oldItems.length} item(s): ${oldItems.map(formatLine).join(' | ') || 'None'}`,
+        newValue: `${newItems.length} item(s): ${newItems.map(formatLine).join(' | ') || 'None'}`
       });
     } else {
-      // Check if item quantities or rates changed
       let hasItemChanges = false;
       for (let i = 0; i < oldItems.length; i++) {
         if (
           oldItems[i].itemId !== newItems[i].itemId ||
+          oldItems[i].itemName !== newItems[i].itemName ||
           Number(oldItems[i].quantity) !== Number(newItems[i].quantity) ||
-          Number(oldItems[i].rate) !== Number(newItems[i].rate)
+          Number(oldItems[i].rate) !== Number(newItems[i].rate) ||
+          Number(oldItems[i].discountPercent || 0) !== Number(newItems[i].discountPercent || 0) ||
+          Number(oldItems[i].taxRate || 0) !== Number(newItems[i].taxRate || 0) ||
+          Number(oldItems[i].totalAmount || 0) !== Number(newItems[i].totalAmount || 0) ||
+          (oldItems[i].batchNumber || '') !== (newItems[i].batchNumber || '') ||
+          (oldItems[i].godownId || '') !== (newItems[i].godownId || '')
         ) {
           hasItemChanges = true;
           break;
@@ -104,26 +152,33 @@ export function computeAuditFieldDiffs(
         diffs.push({
           field: 'items',
           label: 'Items & Rates Breakdown',
-          oldValue: oldItems.map((i: any) => `${i.itemName} (Qty: ${i.quantity} @ ₹${i.rate})`).join('; '),
-          newValue: newItems.map((i: any) => `${i.itemName} (Qty: ${i.quantity} @ ₹${i.rate})`).join('; ')
+          oldValue: oldItems.map(formatLine).join(' | '),
+          newValue: newItems.map(formatLine).join(' | ')
         });
       }
     }
-  } else if (entityType === 'VOUCHER') {
+  } else if (resolvedType === 'VOUCHER') {
+    checkField('voucherNumber', 'Voucher Number');
     checkField('type', 'Voucher Type');
     checkField('date', 'Voucher Date');
-    checkField('voucherNumber', 'Voucher Number');
+    checkField('partyName', 'Party Name');
+    checkField('paymentMode', 'Payment Mode');
+    checkField('instrumentNumber', 'Cheque / Instrument #');
+    checkField('referenceNo', 'Reference #');
     checkField('totalAmount', 'Total Voucher Amount', currencyFormatter);
     checkField('narration', 'Narration / Description');
+    checkField('isReconciled', 'Bank Reconciled', boolFormatter);
 
     const oldEntries = Array.isArray(oldObj.entries) ? oldObj.entries : [];
     const newEntries = Array.isArray(newObj.entries) ? newObj.entries : [];
+    const formatEntry = (e: any) =>
+      `${e.accountName || e.accountId || 'Account'}: Dr ${Number(e.debit || 0).toFixed(2)} / Cr ${Number(e.credit || 0).toFixed(2)}`;
     if (JSON.stringify(oldEntries) !== JSON.stringify(newEntries)) {
       diffs.push({
         field: 'entries',
         label: 'Debit/Credit Accounting Legs',
-        oldValue: oldEntries.map((e: any) => `${e.accountName}: Dr ₹${e.debit || 0} / Cr ₹${e.credit || 0}`).join(' | '),
-        newValue: newEntries.map((e: any) => `${e.accountName}: Dr ₹${e.debit || 0} / Cr ₹${e.credit || 0}`).join(' | ')
+        oldValue: oldEntries.map(formatEntry).join(' | ') || 'None',
+        newValue: newEntries.map(formatEntry).join(' | ') || 'None'
       });
     }
   }
