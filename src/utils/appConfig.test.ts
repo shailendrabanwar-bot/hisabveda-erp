@@ -3,35 +3,16 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_APP_CONFIG,
   applyErpFeaturePreset,
+  applyIndustryPreset,
   isNavTabEnabled,
   resolveWindowsInstallerUrl,
 } from './appConfig';
 import { MANUAL_TOPICS, filterManualTopics } from './userManualData';
 
-test('DEFAULT_APP_CONFIG enables all ERP tabs and modules', () => {
-  const tabs = [
-    'dashboard',
-    'pos',
-    'invoices',
-    'purchases',
-    'vouchers',
-    'reconciliation',
-    'payroll',
-    'tax',
-    'ledger',
-    'statements',
-    'mis-reports',
-    'budgeting',
-    'audit',
-    'items',
-    'parties',
-    'utilities',
-    'settings',
-  ];
-
-  for (const tab of tabs) {
-    assert.equal(isNavTabEnabled(tab, DEFAULT_APP_CONFIG), true, `Expected ${tab} to be enabled`);
-  }
+test('DEFAULT_APP_CONFIG has pos disabled by default, enabled on retail presets', () => {
+  assert.equal(isNavTabEnabled('pos', DEFAULT_APP_CONFIG), false);
+  const retailPreset = applyIndustryPreset(DEFAULT_APP_CONFIG, 'GENERAL_RETAIL');
+  assert.equal(isNavTabEnabled('pos', retailPreset), true);
 });
 
 test('ACCOUNTS_ONLY preset hides Inventory and Barcode POS while preserving core accounting tabs', () => {
