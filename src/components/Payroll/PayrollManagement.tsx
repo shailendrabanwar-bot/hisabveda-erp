@@ -28,6 +28,7 @@ import { SalarySlipModal } from './SalarySlipModal';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { isBankLedger, isCashLedger } from '../../utils/accounting';
 import { calculateIndianStatutoryPayroll } from '../../utils/enterpriseErpHelpers';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 export interface PayrollBatchSaveOptions {
   postVoucher: boolean;
@@ -352,233 +353,232 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
     setActiveTab('SLIPS');
   };
 
+  const totalMonthlyGross = monthPayrolls.reduce((sum, p) => sum + p.grossSalary, 0);
+  const totalMonthlyPfEsi = monthPayrolls.reduce((sum, p) => sum + p.pfDeduction + p.esiDeduction, 0);
+  const totalMonthlyPtTds = monthPayrolls.reduce((sum, p) => sum + (p.professionalTax || 0) + p.tdsDeduction, 0);
+  const totalSlipsGross = filteredPayrolls.reduce((sum, p) => sum + p.grossSalary, 0);
+  const totalSlipsDeductions = filteredPayrolls.reduce((sum, p) => sum + p.totalDeductions, 0);
+  const totalSlipsNet = filteredPayrolls.reduce((sum, p) => sum + p.netSalary, 0);
+
+  const payrollTabs: ModuleHeaderTab[] = [
+    { id: 'PROCESSING', label: isHindi ? 'मासिक पेरोल' : 'Monthly Payroll', icon: Calendar, badge: monthPayrolls.length },
+    { id: 'SLIPS', label: isHindi ? 'सैलरी स्लिप्स' : 'Salary Slips', icon: FileCheck2, badge: filteredPayrolls.length },
+    { id: 'EMPLOYEES', label: isHindi ? 'कर्मचारी सूची' : 'Employees', icon: Users, badge: employees.length },
+  ];
+
+  const payrollActiveOptionCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (!applyAutoPf12 || !applyAutoEsic || !applyAutoPt || capPfAt15k ? 1 : 0);
+
   return (
-    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 max-w-7xl mx-auto w-full md:overflow-hidden">
-      {/* Top Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-4 rounded-2xl shadow-xl">
-        <div>
-          <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Briefcase className="w-5 h-5 text-indigo-400" />
-            <span>{isHindi ? 'पेरोल एवं कर्मचारी वेतन प्रबंधन' : 'Payroll Management & Salary Slip Engine'}</span>
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            {isHindi 
-              ? 'कर्मचारियों का रिकॉर्ड, स्वचालित वेतन गणना, ईपीएफ/ईएसआई/टीडीएस कटौती एवं वेतन पर्ची प्रिंट करें'
-              : 'Complete employee master, automated monthly payroll calculations, statutory deductions & printable pay slips'}
-          </p>
+    <div className="w-full space-y-3 pb-8">
+      <ModuleHeaderBar
+        title={isHindi ? 'पेरोल एवं वेतन' : 'Payroll & Salary'}
+        badge={`${selectedMonth} · ${monthPostedCount}/${monthPayrolls.length} Posted`}
+        tabs={payrollTabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as 'EMPLOYEES' | 'PROCESSING' | 'SLIPS')}
+        isHindi={isHindi}
+        activeFilterCount={payrollActiveOptionCount}
+        headerRightExtra={
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="hv-input text-indigo-400 font-mono font-bold text-xs rounded-lg px-2 py-1 outline-none border border-[var(--border-subtle)]"
+          />
+        }
+        primaryActions={
+          perms.canManagePayroll ? (
+            <div className="flex items-center gap-1.5">
+              {activeTab === 'PROCESSING' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSaveDraftOnly}
+                    className="px-2.5 py-1.5 hv-elevated hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs rounded-lg border border-[var(--border-subtle)] transition cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {isHindi ? 'ड्राफ्ट' : 'Draft'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExecutePayrollBatch}
+                    className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <BookCheck className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'पोस्ट पेरोल' : 'Post Payroll'}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddEmp()}
+                  className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? '+ कर्मचारी' : '+ Employee'}</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'कर्मचारी / स्लिप खोजें' : 'Search Employee / Slips'}
+              </label>
+              <input
+                type="text"
+                placeholder={isHindi ? 'नाम, कोड या विभाग खोजें...' : 'Search name, code, department...'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full hv-input text-xs rounded-lg px-2.5 py-1.5 outline-none border border-[var(--border-subtle)]"
+              />
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'भुगतान खाता (Settlement)' : 'Settlement Ledger'}
+              </label>
+              <select
+                value={settlementMode}
+                onChange={(e) => handleSettlementModeChange(e.target.value as 'PAYABLE' | 'BANK' | 'CASH')}
+                className="w-full hv-input text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none border border-[var(--border-subtle)]"
+              >
+                <option value="BANK">{isHindi ? 'बैंक से भुगतान (Bank)' : 'Bank Account Payout'}</option>
+                <option value="CASH">{isHindi ? 'नकद भुगतान (Cash)' : 'Cash Payout'}</option>
+                <option value="PAYABLE">{isHindi ? 'देय वेतन बकाया (Payable)' : 'Accrue in Salary Payable'}</option>
+              </select>
+              {settlementMode !== 'PAYABLE' && (
+                <select
+                  value={settlementAccountId}
+                  onChange={(e) => setSettlementAccountId(e.target.value)}
+                  className="w-full hv-input border border-emerald-500/40 text-emerald-400 text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none"
+                >
+                  {(settlementMode === 'CASH' ? cashLedgers : bankLedgers).map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      [{acc.code}] {acc.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'स्वचालित भारतीय कटौती' : 'Statutory Deductions'}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] select-none">
+                  <input type="checkbox" checked={applyAutoPf12} onChange={(e) => setApplyAutoPf12(e.target.checked)} className="accent-indigo-500" />
+                  <span>PF 12%</span>
+                </label>
+                {applyAutoPf12 && (
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] select-none">
+                    <input type="checkbox" checked={capPfAt15k} onChange={(e) => setCapPfAt15k(e.target.checked)} className="accent-indigo-500" />
+                    <span>PF ₹15k Cap</span>
+                  </label>
+                )}
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] select-none">
+                  <input type="checkbox" checked={applyAutoEsic} onChange={(e) => setApplyAutoEsic(e.target.checked)} className="accent-emerald-500" />
+                  <span>ESIC ≤₹21k</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] select-none">
+                  <input type="checkbox" checked={applyAutoPt} onChange={(e) => setApplyAutoPt(e.target.checked)} className="accent-amber-500" />
+                  <span>Prof. Tax</span>
+                </label>
+              </div>
+            </div>
+
+            {perms.canManagePayroll && (
+              <div className="pt-2 border-t border-[var(--border-primary)]">
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddEmp()}
+                  className="w-full px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? '+ नया कर्मचारी जोड़ें' : '+ Add New Employee'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        }
+      />
+
+      {/* Slim 1-Row Payroll KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'सक्रिय कर्मचारी' : 'Active Payroll Staff'}</span>
+            <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+            {monthPayrolls.length} <span className="text-[11px] font-normal text-[var(--text-muted)]">/ {employees.length} Total</span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {perms.canManagePayroll && (
-            <button
-              onClick={() => handleOpenAddEmp()}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg transition cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>{isHindi ? '+ नया कर्मचारी जोड़ें' : '+ Add New Employee'}</span>
-            </button>
-          )}
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'कुल ग्रॉस वेतन' : 'Earned Gross Payroll'}</span>
+            <DollarSign className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+            ₹{totalMonthlyGross.toLocaleString('en-IN')}
+          </div>
         </div>
-      </div>
 
-      {/* Tabs */}
-      <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-[var(--border-primary)] pb-2">
-        <button
-          onClick={() => setActiveTab('PROCESSING')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            activeTab === 'PROCESSING'
-              ? 'bg-indigo-600 text-white hv-keep-white shadow-lg'
-              : 'hv-surface text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          <span>{isHindi ? '1. मासिक पेरोल प्रोसेसिंग' : '1. Monthly Payroll Processing'}</span>
-        </button>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'वैधानिक व एडवांस कटौती' : 'Statutory & Advance'}</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-400 mt-0.5">
+            -₹{(totalMonthlyStatutory + totalMonthlyAdvance).toLocaleString('en-IN')}
+          </div>
+        </div>
 
-        <button
-          onClick={() => setActiveTab('SLIPS')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            activeTab === 'SLIPS'
-              ? 'bg-indigo-600 text-white hv-keep-white shadow-lg'
-              : 'hv-surface text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <FileCheck2 className="w-4 h-4" />
-          <span>{isHindi ? '2. सैलरी स्लिप प्रिंट एवं देखें' : '2. Salary Slips & History'}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('EMPLOYEES')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            activeTab === 'EMPLOYEES'
-              ? 'bg-indigo-600 text-white hv-keep-white shadow-lg'
-              : 'hv-surface text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>{isHindi ? '3. कर्मचारी सूची (Employee Directory)' : '3. Employee Master Directory'} ({employees.length})</span>
-        </button>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'शुद्ध वेतन देय' : 'Total Net Payout'}</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-400 mt-0.5">
+            ₹{totalMonthlyPayout.toLocaleString('en-IN')}
+          </div>
+        </div>
       </div>
 
       {/* TAB 1: MONTHLY PROCESSING */}
       {activeTab === 'PROCESSING' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          {/* Month, Statutory Switches & Settlement Controls */}
-          <div className="shrink-0 hv-surface p-3.5 md:p-4 rounded-2xl space-y-3">
-            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-xs text-[var(--text-secondary)]">
-                    {isHindi ? 'पेरोल माह:' : 'Payroll Month:'}
-                  </span>
-                  <input
-                    type="month"
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="hv-input text-indigo-300 font-mono font-bold text-xs rounded-xl px-3 py-1.5 outline-none"
-                  />
-                </div>
-
-                {/* Settlement Mode & Bank/Cash Picker */}
-                <div className="flex flex-wrap items-center gap-2 hv-elevated px-3 py-1.5 rounded-xl">
-                  <Landmark className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-                    {isHindi ? 'भुगतान खाता:' : 'Settle Via:'}
-                  </span>
-                  <select
-                    value={settlementMode}
-                    onChange={(e) => handleSettlementModeChange(e.target.value as 'PAYABLE' | 'BANK' | 'CASH')}
-                    className="hv-input text-xs font-bold rounded-lg px-2 py-1 outline-none"
-                  >
-                    <option value="BANK">{isHindi ? 'बैंक से भुगतान (Bank Payment)' : 'Bank Account Payout'}</option>
-                    <option value="CASH">{isHindi ? 'नकद भुगतान (Cash in Hand)' : 'Cash Payout'}</option>
-                    <option value="PAYABLE">{isHindi ? 'देय वेतन बकाया (Salary Payable)' : 'Accrue in Salary Payable'}</option>
-                  </select>
-
-                  {settlementMode !== 'PAYABLE' && (
-                    <select
-                      value={settlementAccountId}
-                      onChange={(e) => setSettlementAccountId(e.target.value)}
-                      className="hv-input border-emerald-500/40 text-emerald-300 text-xs font-bold rounded-lg px-2 py-1 outline-none max-w-[200px]"
-                    >
-                      {(settlementMode === 'CASH' ? cashLedgers : bankLedgers).map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          [{acc.code}] {acc.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-between lg:justify-end">
-                <div className="flex items-center gap-4 text-right">
-                  <div>
-                    <span className="text-[10px] text-[var(--text-secondary)] block font-bold uppercase">
-                      {isHindi ? 'वैधानिक व एडवांस कटौती' : 'Statutory & Adv.'}
-                    </span>
-                    <span className="text-sm font-bold text-rose-400 font-mono">
-                      -₹{(totalMonthlyStatutory + totalMonthlyAdvance).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[var(--text-secondary)] block font-bold uppercase">
-                      {isHindi ? 'कुल शुद्ध वेतन देय' : 'Total Net Payout'}
-                    </span>
-                    <span className="text-lg font-extrabold text-emerald-400 font-mono">
-                      ₹{totalMonthlyPayout.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
-
-                {perms.canManagePayroll && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSaveDraftOnly}
-                      className="px-3 py-2.5 hv-elevated hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs rounded-xl transition cursor-pointer"
-                    >
-                      {isHindi ? 'केवल ड्राफ्ट सेव' : 'Save Draft'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExecutePayrollBatch}
-                      className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition active:scale-95 cursor-pointer"
-                    >
-                      <BookCheck className="w-4 h-4" />
-                      <span>{isHindi ? 'खातों में पेरोल पोस्ट करें' : 'Post Payroll to Accounts'}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+        <div className="space-y-2.5">
+          {/* Compact settlement status line */}
+          <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <Landmark className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>
+                {isHindi ? 'भुगतान:' : 'Settle:'} <strong className="text-[var(--text-primary)]">{settlementMode}</strong>
+                {settlementMode !== 'PAYABLE' && settlementAccountId
+                  ? ` (${(data.accounts || []).find(a => a.id === settlementAccountId)?.name || ''})`
+                  : ''}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                · {[applyAutoPf12 && 'PF 12%', applyAutoEsic && 'ESIC', applyAutoPt && 'PT'].filter(Boolean).join(', ') || 'Manual'}
+              </span>
             </div>
-
-            {/* Automatic Indian Statutory Deduction Switches */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-primary)] text-xs">
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
-                  {isHindi ? 'स्वचालित भारतीय कटौती:' : 'Auto Indian Statutory Rules:'}
-                </span>
-
-                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] font-medium select-none">
-                  <input
-                    type="checkbox"
-                    checked={applyAutoPf12}
-                    onChange={(e) => setApplyAutoPf12(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"
-                  />
-                  <span>PF 12% (Basic)</span>
-                </label>
-
-                {applyAutoPf12 && (
-                  <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] font-medium select-none">
-                    <input
-                      type="checkbox"
-                      checked={capPfAt15k}
-                      onChange={(e) => setCapPfAt15k(e.target.checked)}
-                      className="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"
-                    />
-                    <span>PF ₹15k Ceiling</span>
-                  </label>
-                )}
-
-                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] font-medium select-none">
-                  <input
-                    type="checkbox"
-                    checked={applyAutoEsic}
-                    onChange={(e) => setApplyAutoEsic(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer"
-                  />
-                  <span>ESIC 0.75% / 3.25% (≤ ₹21k)</span>
-                </label>
-
-                <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] font-medium select-none">
-                  <input
-                    type="checkbox"
-                    checked={applyAutoPt}
-                    onChange={(e) => setApplyAutoPt(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer"
-                  />
-                  <span>Prof. Tax (PT Slab)</span>
-                </label>
-              </div>
-
-              {monthPostedCount > 0 && (
-                <span className="text-[11px] font-bold hv-pill-emerald border px-2.5 py-1 rounded-lg">
-                  {isHindi
-                    ? `${monthPostedCount} कर्मचारी खातों में पोस्टेड`
-                    : `${monthPostedCount} Posted to Accounts`}
-                </span>
-              )}
-            </div>
+            {monthPostedCount > 0 && (
+              <span className="text-[11px] font-bold hv-pill-emerald border px-2 py-0.5 rounded-md">
+                {isHindi ? `${monthPostedCount} पोस्टेड` : `${monthPostedCount} Posted to Accounts`}
+              </span>
+            )}
           </div>
 
           {/* Table */}
-          <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl overflow-hidden shadow-xl">
-            <div className="flex-1 min-h-0 overflow-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] shadow-sm">
-                  <tr className="hv-elevated border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm">
+              <table className="w-full text-left border-collapse text-xs min-w-[900px]">
+                <thead className="bg-slate-50 dark:bg-slate-900">
+                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
                     <th className="p-3">Employee</th>
                     <th className="p-3 text-center">Working / LOP Days</th>
                     <th className="p-3 text-right">Earned Gross</th>
@@ -736,33 +736,40 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                     );
                   })}
                 </tbody>
+                {monthPayrolls.length > 0 && (
+                  <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-mono font-extrabold text-xs">
+                    <tr>
+                      <td className="p-3 font-sans text-[var(--text-primary)] uppercase" colSpan={2}>
+                        {isHindi ? 'मासिक पेरोल योग' : 'Monthly Payroll Total'} ({monthPayrolls.length})
+                      </td>
+                      <td className="p-3 text-right text-[var(--text-primary)]">₹{totalMonthlyGross.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyPfEsi.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyPtTds.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyAdvance.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-emerald-400 text-sm">₹{totalMonthlyPayout.toLocaleString('en-IN')}</td>
+                      <td className="p-3"></td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
-            </div>
           </div>
         </div>
       )}
 
       {/* TAB 2: SALARY SLIPS & HISTORY */}
       {activeTab === 'SLIPS' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Search salary slips by employee name or month..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full hv-input text-xs rounded-xl pl-9 pr-4 py-2 outline-none focus:border-indigo-500"
-              />
+        <div className="space-y-3">
+          {searchQuery.trim() && (
+            <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex items-center justify-between text-xs">
+              <span>Filtering slips by <strong>&ldquo;{searchQuery}&rdquo;</strong> ({filteredPayrolls.length})</span>
+              <button type="button" onClick={() => setSearchQuery('')} className="text-indigo-500 font-bold cursor-pointer">Reset</button>
             </div>
-          </div>
+          )}
 
-          <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-2xl overflow-hidden shadow-xl">
-            <div className="flex-1 min-h-0 overflow-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] shadow-sm">
-                  <tr className="hv-elevated border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm">
+              <table className="w-full text-left border-collapse text-xs min-w-[820px]">
+                <thead className="bg-slate-50 dark:bg-slate-900">
+                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
                     <th className="p-3">Month</th>
                     <th className="p-3">Employee Name</th>
                     <th className="p-3">Code</th>
@@ -829,29 +836,34 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                     </tr>
                   )}
                 </tbody>
+                {filteredPayrolls.length > 0 && (
+                  <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-mono font-extrabold text-xs">
+                    <tr>
+                      <td className="p-3 font-sans text-[var(--text-primary)] uppercase" colSpan={4}>
+                        {isHindi ? 'कुल स्लिप्स योग' : 'Total Salary Slips'} ({filteredPayrolls.length})
+                      </td>
+                      <td className="p-3 text-right text-[var(--text-primary)]">₹{totalSlipsGross.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-400">-₹{totalSlipsDeductions.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-emerald-400">₹{totalSlipsNet.toLocaleString('en-IN')}</td>
+                      <td className="p-3" colSpan={2}></td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
-            </div>
           </div>
         </div>
       )}
 
       {/* TAB 3: EMPLOYEES DIRECTORY */}
       {activeTab === 'EMPLOYEES' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Search staff directory..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full hv-input text-xs rounded-xl pl-9 pr-4 py-2 outline-none focus:border-indigo-500"
-              />
+        <div className="space-y-3">
+          {searchQuery.trim() && (
+            <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex items-center justify-between text-xs">
+              <span>Filtering staff by <strong>&ldquo;{searchQuery}&rdquo;</strong> ({filteredEmployees.length})</span>
+              <button type="button" onClick={() => setSearchQuery('')} className="text-indigo-500 font-bold cursor-pointer">Reset</button>
             </div>
-          </div>
+          )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredEmployees.map((emp) => (
               <div key={emp.id} className="hv-surface rounded-2xl p-5 space-y-4 shadow-lg hover:border-[var(--border-subtle)] transition">
@@ -920,7 +932,6 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                 </div>
               </div>
             ))}
-          </div>
           </div>
         </div>
       )}

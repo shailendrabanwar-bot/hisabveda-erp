@@ -66,6 +66,7 @@ import {
   upsertPartyForSocietyUnit,
 } from '../../utils/societyManagement';
 import { SocietyBillReceiptPrintModal } from './SocietyBillReceiptPrintModal';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 type SocietySubTab = 'wings_members' | 'billing' | 'receipts' | 'reports' | 'settings';
 
@@ -1083,67 +1084,240 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
 
   const societyDisplayName = (settings.societyName || '').trim() || data.company?.name || 'Housing Society';
 
-  return (
-    <div className="space-y-4">
-      {/* Header Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <Building2 className="w-6 h-6 text-indigo-400 shrink-0" />
-            <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)]">
-              {isHindi ? 'सोसाइटी और अपार्टमेंट प्रबंधन (RWA)' : 'Housing Society & Apartment (RWA)'}
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-            {societyDisplayName}
-            {settings.registrationNumber ? ` · Reg. No: ${settings.registrationNumber}` : ''}
-            {' · '}
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('settings')}
-              className="underline decoration-dotted hover:text-[var(--text-primary)] cursor-pointer font-semibold"
-            >
-              {getBillingFrequencyLabel(settings.billingFrequency, isHindi)}
-              {' · '}
-              {settings.gstApplicable
-                ? isHindi
-                  ? `GST लागू: हाँ (> ₹${settings.gstThresholdMonthly}/माह @ ${settings.gstRate}%)`
-                  : `GST Applicable: Yes (> ₹${settings.gstThresholdMonthly.toLocaleString('en-IN')}/mo @ ${settings.gstRate}%)`
-                : isHindi
-                  ? 'GST लागू: नहीं (0% Non-GST सोसाइटी)'
-                  : 'GST Applicable: No (0% Non-GST Society)'}
-            </button>
-          </p>
-        </div>
+  const societyTabs: ModuleHeaderTab[] = [
+    { id: 'billing', label: isHindi ? 'मेंटेनेंस बिलिंग' : 'Maintenance Billing', icon: FileText, badge: bills.length },
+    { id: 'wings_members', label: isHindi ? 'विंग व सदस्य' : 'Wings & Members', icon: Users, badge: units.length },
+    { id: 'receipts', label: isHindi ? 'रसीदें' : 'Receipts', icon: Receipt, badge: receipts.length },
+    { id: 'reports', label: isHindi ? 'बकाया व ऑडिट' : 'Defaulters & Audit', icon: Landmark, badge: defaulterRows.length > 0 ? defaulterRows.length : undefined },
+    { id: 'settings', label: isHindi ? 'सेटिंग्स व हेड्स' : 'Settings & Heads', icon: Settings },
+  ];
 
-        <div className="flex flex-wrap items-center gap-2">
-          {permissions.canCreateEditTransactions && (
-            <button
-              type="button"
-              onClick={() => openCollectModalForBill()}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Receipt className="w-4 h-4" />
-              <span>{isHindi ? 'मेंटेनेंस रसीद काटें' : 'Collect Maintenance'}</span>
-            </button>
-          )}
-          {permissions.canCreateEditMasters && (
-            <button
-              type="button"
-              onClick={openAddUnit}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl hv-surface hover:bg-[var(--hover-surface)] border text-[var(--text-primary)] text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isHindi ? 'फ्लैट/सदस्य जोड़ें' : 'Add Flat / Member'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+  const societyActiveFilterCount =
+    (memberSearch ? 1 : 0) +
+    (wingFilter !== 'ALL' ? 1 : 0) +
+    (ownershipFilter !== 'ALL' ? 1 : 0) +
+    (billSearch ? 1 : 0) +
+    (billMonthFilter !== 'ALL' ? 1 : 0) +
+    (billStatusFilter !== 'ALL' ? 1 : 0) +
+    (receiptSearch ? 1 : 0) +
+    (defaulterWingFilter !== 'ALL' ? 1 : 0) +
+    (defaulterSearch ? 1 : 0);
+
+  return (
+    <div className="w-full space-y-3 pb-8">
+      <ModuleHeaderBar
+        title={isHindi ? 'सोसाइटी प्रबंधन (RWA)' : 'Housing Society (RWA)'}
+        badge={`${societyDisplayName} · ${settings.gstApplicable ? `GST ${settings.gstRate}%` : 'Non-GST'}`}
+        tabs={societyTabs}
+        activeTab={activeSubTab}
+        onTabChange={(tabId) => setActiveSubTab(tabId as SocietySubTab)}
+        isHindi={isHindi}
+        activeFilterCount={societyActiveFilterCount}
+        primaryActions={
+          <div className="flex items-center gap-1.5">
+            {permissions.canCreateEditTransactions && (
+              <button
+                type="button"
+                onClick={() => openCollectModalForBill()}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'रसीद' : 'Collect'}</span>
+              </button>
+            )}
+            {permissions.canCreateEditMasters && (
+              <button
+                type="button"
+                onClick={openAddUnit}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'फ्लैट' : 'Add Flat'}</span>
+              </button>
+            )}
+          </div>
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            <div className="hv-elevated border border-[var(--border-subtle)] rounded-lg p-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-[var(--text-primary)] truncate">{societyDisplayName}</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {getBillingFrequencyLabel(settings.billingFrequency, isHindi)} ·{' '}
+                  {settings.gstApplicable ? `GST ${settings.gstRate}% (>₹${settings.gstThresholdMonthly})` : '0% Non-GST'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('settings')}
+                className="px-2 py-1 rounded bg-indigo-600/15 text-indigo-500 font-bold text-[11px] hover:bg-indigo-600/25 cursor-pointer shrink-0"
+              >
+                {isHindi ? 'सेटिंग्स' : 'Settings'}
+              </button>
+            </div>
+
+            {activeSubTab === 'wings_members' && (
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">Search Flats & Members</label>
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Search Flat, Member, Mobile..."
+                  className="w-full hv-input border rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={wingFilter}
+                    onChange={(e) => setWingFilter(e.target.value)}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="ALL">All Wings</option>
+                    {wings.map((w) => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={ownershipFilter}
+                    onChange={(e) => setOwnershipFilter(e.target.value as 'ALL' | 'OWNER' | 'TENANT')}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="ALL">Owner & Tenant</option>
+                    <option value="OWNER">Owner Only</option>
+                    <option value="TENANT">Tenant Only</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {activeSubTab === 'billing' && (
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">Filter Maintenance Bills</label>
+                <input
+                  type="text"
+                  value={billSearch}
+                  onChange={(e) => setBillSearch(e.target.value)}
+                  placeholder="Bill No / Flat / Member..."
+                  className="w-full hv-input border rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={billMonthFilter}
+                    onChange={(e) => setBillMonthFilter(e.target.value)}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="ALL">All Periods</option>
+                    {availableBillMonths.map((m) => (
+                      <option key={m} value={m}>{formatBillingMonthLabel(m)}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={billStatusFilter}
+                    onChange={(e) => setBillStatusFilter(e.target.value)}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="ALL">All Status</option>
+                    <option value="UNPAID">Unpaid</option>
+                    <option value="PARTIAL">Partial</option>
+                    <option value="PAID">Paid</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {activeSubTab === 'receipts' && (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">Search Receipts</label>
+                <input
+                  type="text"
+                  value={receiptSearch}
+                  onChange={(e) => setReceiptSearch(e.target.value)}
+                  placeholder="Receipt No / Flat / Ref..."
+                  className="w-full hv-input border rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            )}
+
+            {activeSubTab === 'reports' && (
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">Defaulters & Audit Scope</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="date"
+                    value={defaulterAsOfDate}
+                    onChange={(e) => setDefaulterAsOfDate(e.target.value)}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  />
+                  <select
+                    value={defaulterWingFilter}
+                    onChange={(e) => setDefaulterWingFilter(e.target.value)}
+                    className="hv-input border rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="ALL">All Wings</option>
+                    {wings.map((w) => (
+                      <option key={w.id} value={w.name}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  value={defaulterSearch}
+                  onChange={(e) => setDefaulterSearch(e.target.value)}
+                  placeholder="Search Unit / Member..."
+                  className="w-full hv-input border rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[var(--border-primary)] flex flex-wrap gap-1.5">
+              {permissions.canImportData && (
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg hv-elevated border text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Import CSV</span>
+                </button>
+              )}
+              {permissions.canExportData && (
+                <button
+                  type="button"
+                  onClick={activeSubTab === 'reports' ? handleExportDefaultersCsv : handleExportMembersCsv}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg hv-elevated border text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{activeSubTab === 'reports' ? 'Ageing CSV' : 'Members CSV'}</span>
+                </button>
+              )}
+              {societyActiveFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemberSearch('');
+                    setWingFilter('ALL');
+                    setOwnershipFilter('ALL');
+                    setBillSearch('');
+                    setBillMonthFilter('ALL');
+                    setBillStatusFilter('ALL');
+                    setReceiptSearch('');
+                    setDefaulterWingFilter('ALL');
+                    setDefaulterSearch('');
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg hv-pill-rose border text-xs font-bold cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      />
 
       {/* Toast Notice */}
       {notice && (
         <div
-          className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
+          className={`px-3.5 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
             notice.type === 'success'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
               : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
@@ -1159,91 +1333,47 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
         </div>
       )}
 
-      {/* 4 KPI Strip (Single-level elevation, tabular-nums, clean metrics) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
-            <span>{isHindi ? 'सक्रिय विंग व फ्लैट्स' : 'Wings & Active Flats'}</span>
-            <Users className="w-4 h-4 text-indigo-400" />
+      {/* Slim 1-Row KPI Summary Strip */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+            <span className="truncate">{isHindi ? 'विंग व सक्रिय फ्लैट्स' : 'Wings & Active Flats'}</span>
+            <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
           </div>
-          <p className="text-base sm:text-lg font-bold text-[var(--text-primary)] mt-1 tabular-nums">
-            {activeUnitsCount} <span className="text-xs font-medium text-[var(--text-secondary)]">Units</span>
-          </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            {wings.length} Wings · {units.filter((u) => u.ownershipType === 'TENANT').length} Rented / Tenant
+          <p className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-0.5 font-mono tabular-nums">
+            {activeUnitsCount} <span className="text-[11px] font-normal text-[var(--text-muted)]">({wings.length}W · {units.filter((u) => u.ownershipType === 'TENANT').length}R)</span>
           </p>
         </div>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
-            <span>{isHindi ? 'बकाया मेंटेनेंस (Dues)' : 'Pending Member Dues'}</span>
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+            <span className="truncate">{isHindi ? 'बकाया मेंटेनेंस (Dues)' : 'Pending Member Dues'}</span>
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           </div>
-          <p className="text-base sm:text-lg font-bold text-amber-400 mt-1 tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-amber-400 mt-0.5 font-mono tabular-nums">
             {formatCurrency(incomeExpenseReport.totalPendingReceivables, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-            {defaulterRows.length} Defaulter Units · {formatCurrency(defaulterTotals.lateFee, currency)} Est. Late Fee
-          </p>
         </div>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
-            <span>{isHindi ? 'सिंकिंग व रिपेयर फंड' : 'Sinking & Repair Reserve'}</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+            <span className="truncate">{isHindi ? 'सिंकिंग व रिपेयर रिजर्व' : 'Sinking & Repair Reserve'}</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           </div>
-          <p className="text-base sm:text-lg font-bold text-emerald-400 mt-1 tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-emerald-400 mt-0.5 font-mono tabular-nums">
             {formatCurrency(incomeExpenseReport.totalSocietyReserves, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-            Sinking: {formatCurrency(incomeExpenseReport.sinkingFundBalance, currency)} · Repair:{' '}
-            {formatCurrency(incomeExpenseReport.repairFundBalance, currency)}
-          </p>
         </div>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
-            <span>{isHindi ? 'कुल बिलिंग बनाम संग्रह' : 'Total Billed vs Collected'}</span>
-            <IndianRupee className="w-4 h-4 text-sky-400" />
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+            <span className="truncate">{isHindi ? 'कुल संग्रह बनाम बिलिंग' : 'Collected vs Billed'}</span>
+            <IndianRupee className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           </div>
-          <p className="text-base sm:text-lg font-bold text-[var(--text-primary)] mt-1 tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-0.5 font-mono tabular-nums">
             {formatCurrency(incomeExpenseReport.totalCollectedInPeriod, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-            Billed: {formatCurrency(incomeExpenseReport.totalBilledInPeriod, currency)} · {receipts.length} Receipts
-          </p>
         </div>
-      </div>
-
-      {/* Sub-navigation Tabs */}
-      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-2 py-2.5 px-1 rounded-xl">
-        {(
-          [
-            { id: 'billing', labelEn: 'Maintenance Billing & Generator', labelHi: 'मेंटेनेंस बिलिंग व जेनरेटर', icon: FileText },
-            { id: 'wings_members', labelEn: 'Wings & Members Master', labelHi: 'विंग व सदस्य मास्टर', icon: Users },
-            { id: 'receipts', labelEn: 'Maintenance Receipts', labelHi: 'मेंटेनेंस रसीदें', icon: Receipt },
-            { id: 'reports', labelEn: 'Defaulters & Audit Reports', labelHi: 'बकाया व सोसाइटी ऑडिट', icon: Landmark },
-            { id: 'settings', labelEn: 'Society Settings & Heads', labelHi: 'सोसाइटी सेटिंग्स व हेड्स', icon: Settings },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'hv-surface border hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{isHindi ? tab.labelHi : tab.labelEn}</span>
-            </button>
-          );
-        })}
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════════ */}
@@ -1391,9 +1521,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {/* Members Table */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                   <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Wing & Unit</th>
                     <th className="py-2.5 px-3 font-semibold">Member Details</th>
@@ -1653,9 +1783,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {showBulkPreview && bulkPreviewRows.length > 0 && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto mt-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto mt-3">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                     <tr className="text-[var(--text-secondary)]">
                       <th className="py-2 px-2">Unit</th>
                       <th className="py-2 px-2">Member</th>
@@ -1732,9 +1862,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                   <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Bill No. &amp; Period</th>
                     <th className="py-2.5 px-3 font-semibold">Flat &amp; Member</th>
@@ -1924,9 +2054,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                 <tr className="text-[var(--text-secondary)]">
                   <th className="py-2.5 px-3 font-semibold">Receipt No & Date</th>
                   <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
@@ -2091,9 +2221,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               ))}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                   <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Opening</th>
@@ -2594,9 +2724,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                   <tr className="text-[var(--text-secondary)]">
                     <th className="py-2.5 px-3 font-semibold">Head Name & Code</th>
                     <th className="py-2.5 px-3 font-semibold">Basis</th>

@@ -53,6 +53,7 @@ import { LedgerDrilldownModal } from './LedgerDrilldownModal';
 import { CashFlowStatementView } from './CashFlowStatementView';
 import { calculateCashFlowStatement, buildCashFlowExcelWorkbook, buildStandaloneCashFlowHtmlDocument } from '../../utils/cashFlow';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import {
   buildPrimaryGroupHierarchy,
   buildSubGroupHierarchy,
@@ -982,353 +983,312 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     });
   };
 
+  const statementTabs: ModuleHeaderTab[] = [
+    { id: 'TRADING_PL', label: isHindi ? 'व्यापारिक व P&L' : 'Trading & P&L', shortcutTitle: 'Alt+1' },
+    { id: 'BS', label: isHindi ? 'बैलेंस शीट' : 'Balance Sheet', shortcutTitle: 'Alt+2' },
+    { id: 'TB', label: isHindi ? 'ट्रायल बैलेंस' : 'Trial Balance', shortcutTitle: 'Alt+3' },
+    { id: 'CASH_FLOW', label: isHindi ? 'कैश फ्लो (AS-3)' : 'Cash Flow (AS-3)', icon: Activity, shortcutTitle: 'Alt+4' },
+    { id: 'SCH34', label: isHindi ? 'Schedule III/IV' : 'Schedule III/IV', icon: Building2, shortcutTitle: 'Alt+5' },
+    { id: 'SCH3_VERTICAL', label: isHindi ? 'Sch-III CY/PY' : 'Sch-III CY/PY', icon: Building2 },
+  ];
+
+  const fsActiveOptionCount =
+    (periodScope !== 'ACTIVE_FY' ? 1 : 0) +
+    (granularity !== 'SUMMARY' ? 1 : 0) +
+    (viewMode !== 'condensed' ? 1 : 0);
+
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-3 md:p-4 gap-2.5 w-full md:overflow-hidden">
-      {/* Compact Single-Row Header Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 hv-surface px-4 py-2.5 rounded-2xl border border-[var(--border-primary)] shadow-md">
-        <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-          <PieChart className="w-5 h-5 text-indigo-500 shrink-0" />
-          <h2 className="text-base md:text-lg font-bold text-[var(--text-primary)] truncate">
-            {isHindi ? 'वित्तीय विवरण (Trading, P&L, Balance Sheet & TB)' : 'Financial Statements ERP'}
-          </h2>
-          <button
-            type="button"
-            onClick={() => setShowSettingsPopover(prev => !prev)}
-            className="hv-pill-indigo border text-[11px] px-2.5 py-0.5 rounded-full font-bold font-mono cursor-pointer hover:opacity-90 transition"
-            title={isHindi ? 'अवधि, ग्रैन्युलैरिटी और दृश्य बदलें' : 'Click to adjust Period Scope, Granularity or View Mode'}
-          >
-            {statementPeriodLabel} • {granularity} • {viewMode === 'condensed' ? (isHindi ? 'संक्षिप्त' : 'Condensed') : (isHindi ? 'विस्तृत' : 'Detailed')}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
-          {perms.canExportData && (
-            <>
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-3 py-2 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
-                title={isHindi ? 'साफ़-सुथरी न्यूमेरिक Excel (.xlsx) फ़ाइल डाउनलोड करें' : 'Export clean multi-level numeric Excel (.xlsx)'}
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'Excel (.xlsx)' : 'Export Excel'}</span>
-              </button>
-
+    <div className="w-full space-y-3 pb-8">
+      <ModuleHeaderBar
+        title={isHindi ? 'वित्तीय विवरण' : 'Financial Statements'}
+        badge={`${statementPeriodLabel} · ${granularity} · ${viewMode === 'condensed' ? (isHindi ? 'संक्षिप्त' : 'Condensed') : (isHindi ? 'विस्तृत' : 'Detailed')}`}
+        tabs={statementTabs}
+        activeTab={activeReport}
+        onTabChange={(tabId) => setActiveReport(tabId as 'TRADING_PL' | 'BS' | 'TB' | 'CASH_FLOW' | 'SCH34' | 'SCH3_VERTICAL')}
+        isHindi={isHindi}
+        viewOptionsLabel={isHindi ? 'व्यू व सेटिंग्स' : 'View & Options'}
+        activeFilterCount={fsActiveOptionCount}
+        isViewOptionsOpen={showSettingsPopover}
+        onViewOptionsOpenChange={setShowSettingsPopover}
+        primaryActions={
+          <div className="flex items-center gap-1.5">
+            {perms.canExportData && (
               <button
                 type="button"
                 onClick={() => setShowPrintModal(true)}
-                className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
-                title={isHindi ? 'A4 साइज़ में प्रिंट पूर्वावलोकन देखें व PDF डाउनलोड करें' : 'Open authentic A4 paper preview and download real A4 PDF'}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                title={isHindi ? 'A4 प्रिंट व PDF' : 'A4 Preview & PDF'}
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'A4 PDF / प्रिंट' : 'A4 Preview & PDF'}</span>
+                <span>{isHindi ? 'A4 PDF' : 'A4 PDF'}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  printFinancialStatementReport(activeReport, data, isHindi, statementPeriodLabel, {
-                    showOpening: tbShowOpening,
-                    showTransactions: tbShowTransactions,
-                    showClosing: tbShowClosing
-                  })
-                }
-                className="hidden sm:flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs px-3 py-2 rounded-xl border border-[var(--border-subtle)] transition cursor-pointer whitespace-nowrap shrink-0"
-                title={isHindi ? 'सिस्टम ब्राउज़र प्रिंट डायलॉग' : 'Quick browser print'}
-              >
-                <Printer className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                <span>{isHindi ? 'ब्राउज़र प्रिंट' : 'Print'}</span>
-              </button>
-            </>
-          )}
-
-          {/* Unified Report Settings Dropdown Popover */}
-          <div className="relative" ref={settingsPopoverRef}>
+            )}
             <button
               type="button"
-              onClick={() => setShowSettingsPopover(prev => !prev)}
-              className={`flex items-center justify-center gap-1.5 font-extrabold text-xs px-3.5 py-2 rounded-xl border shadow transition cursor-pointer whitespace-nowrap shrink-0 ${
-                showSettingsPopover
-                  ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400'
-                  : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border-indigo-500/40'
-              }`}
-              title={isHindi ? 'अवधि, ग्रैन्युलैरिटी, संक्षिप्त/विस्तृत और मूल्यांकन सेटिंग्स' : 'Report Settings (Period Scope, Granularity, Condensed/Detailed, Expand/Collapse & Valuation)'}
+              onClick={() => setIsFullScreen(true)}
+              className="flex items-center gap-1 hv-elevated hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] transition cursor-pointer whitespace-nowrap shrink-0"
+              title={isHindi ? 'फुल-स्क्रीन (F11)' : 'Full-Screen View (F11)'}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'रिपोर्ट सेटिंग्स' : 'Report Settings'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showSettingsPopover ? 'rotate-180' : ''}`} />
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isHindi ? 'फुल-स्क्रीन' : 'Full Screen'}</span>
             </button>
-
-            {showSettingsPopover && (
-              <div className="absolute right-0 mt-2 w-[92vw] sm:w-[440px] max-w-[92vw] z-[85] hv-surface border border-[var(--border-subtle)] rounded-2xl shadow-2xl p-4 space-y-3.5 text-xs animate-fadeIn">
-                <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
-                  <span className="font-extrabold text-[var(--text-primary)] flex items-center gap-1.5">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>{isHindi ? 'रिपोर्ट प्रदर्शन व अवधि नियंत्रण' : 'Report View, Scope & Granularity'}</span>
-                  </span>
+          </div>
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            {/* 1. Condensed vs Detailed + Expand/Collapse */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[var(--text-secondary)]">
+                  {isHindi ? 'विवरण स्तर (Alt+F1)' : 'View Density (Alt+F1)'}
+                </span>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShowSettingsPopover(false)}
-                    className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] cursor-pointer"
+                    onClick={expandAllTreeNodes}
+                    className="px-2 py-0.5 rounded font-bold text-indigo-500 hover:bg-indigo-500/10 cursor-pointer text-[11px]"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    {isHindi ? 'सभी खोलें' : 'Expand All'}
                   </button>
-                </div>
-
-                {/* 1. Condensed vs Detailed + Expand/Collapse */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[var(--text-secondary)]">
-                      {isHindi ? 'विवरण स्तर (Alt+F1)' : 'View Density (Alt+F1)'}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={expandAllTreeNodes}
-                        className="px-2 py-1 rounded-lg font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer text-[11px]"
-                      >
-                        {isHindi ? 'सभी खोलें' : 'Expand All'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setViewMode('condensed');
-                          collapseAllTreeNodes();
-                        }}
-                        className="px-2 py-1 rounded-lg font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] transition cursor-pointer text-[11px]"
-                      >
-                        {isHindi ? 'बंद करें' : 'Collapse All'}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 hv-elevated p-1 rounded-xl border border-[var(--border-subtle)]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setViewMode('condensed');
-                        collapseAllTreeNodes();
-                      }}
-                      className={`px-3 py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        viewMode === 'condensed'
-                          ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <Layers className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{isHindi ? 'संक्षिप्त (Condensed)' : 'Condensed'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('detailed')}
-                      className={`px-3 py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        viewMode === 'detailed'
-                          ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <ListTree className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{isHindi ? 'विस्तृत (Detailed)' : 'Detailed'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. Statement Period Scope (F2) */}
-                <div className="space-y-2 pt-2 border-t border-[var(--border-primary)]">
-                  <div className="flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
-                    <Calendar className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>{isHindi ? 'रिपोर्ट अवधि (Period Scope - F2)' : 'Statement Period Scope (F2)'}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPeriodScope('ACTIVE_FY')}
-                      className={`px-2 py-1.5 rounded-xl font-bold border transition cursor-pointer text-[11px] ${
-                        periodScope === 'ACTIVE_FY'
-                          ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400 shadow'
-                          : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
-                      }`}
-                    >
-                      {isHindi ? 'सक्रिय FY' : 'Active FY'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPeriodScope('FY_RANGE')}
-                      className={`px-2 py-1.5 rounded-xl font-bold border transition flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
-                        periodScope === 'FY_RANGE'
-                          ? 'bg-emerald-600 text-white hv-keep-white border-emerald-400 shadow'
-                          : 'hv-pill-emerald hover:brightness-95'
-                      }`}
-                    >
-                      <Globe2 className="w-3 h-3" />
-                      <span>{isHindi ? 'FY-से-FY' : 'FY Range'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPeriodScope('CUSTOM_RANGE')}
-                      className={`px-2 py-1.5 rounded-xl font-bold border transition cursor-pointer text-[11px] ${
-                        periodScope === 'CUSTOM_RANGE'
-                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                          : 'hv-pill-amber hover:brightness-95'
-                      }`}
-                    >
-                      {isHindi ? 'कस्टम तारीख' : 'Custom Dates'}
-                    </button>
-                  </div>
-
-                  {periodScope === 'FY_RANGE' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-1.5 hv-input px-2.5 py-1.5 rounded-xl border border-emerald-500/40">
-                        <span className="text-[10px] text-emerald-500 font-bold shrink-0">{isHindi ? 'से:' : 'From:'}</span>
-                        <select
-                          value={fromFyStart}
-                          onChange={(e) => setFromFyStart(e.target.value)}
-                          className="w-full bg-transparent text-[var(--text-primary)] font-mono text-[11px] font-bold outline-none cursor-pointer"
-                        >
-                          {availableFysAsc.map((fy) => (
-                            <option key={fy.fyStart} value={fy.fyStart}>
-                              {fy.label} ({fy.count})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="flex items-center gap-1.5 hv-input px-2.5 py-1.5 rounded-xl border border-emerald-500/40">
-                        <span className="text-[10px] text-emerald-500 font-bold shrink-0">{isHindi ? 'तक:' : 'To:'}</span>
-                        <select
-                          value={toFyStart}
-                          onChange={(e) => setToFyStart(e.target.value)}
-                          className="w-full bg-transparent text-[var(--text-primary)] font-mono text-[11px] font-bold outline-none cursor-pointer"
-                        >
-                          {availableFysAsc.map((fy) => (
-                            <option key={fy.fyStart} value={fy.fyStart}>
-                              {fy.label} ({fy.count})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {periodScope === 'CUSTOM_RANGE' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-1 hv-input px-2 py-1 rounded-xl border border-[var(--border-subtle)]">
-                        <span className="text-[10px] text-[var(--text-muted)] font-bold">{isHindi ? 'से:' : 'From:'}</span>
-                        <input
-                          type="date"
-                          value={customFrom}
-                          onChange={(e) => setCustomFrom(e.target.value)}
-                          className="w-full bg-transparent text-[var(--text-primary)] font-mono text-[11px] outline-none cursor-pointer"
-                        />
-                      </div>
-                      <div className="flex items-center gap-1 hv-input px-2 py-1 rounded-xl border border-[var(--border-subtle)]">
-                        <span className="text-[10px] text-[var(--text-muted)] font-bold">{isHindi ? 'तक:' : 'To:'}</span>
-                        <input
-                          type="date"
-                          value={customTo}
-                          onChange={(e) => setCustomTo(e.target.value)}
-                          className="w-full bg-transparent text-[var(--text-primary)] font-mono text-[11px] outline-none cursor-pointer"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Report Details Granularity */}
-                <div className="space-y-2 pt-2 border-t border-[var(--border-primary)]">
-                  <div className="flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
-                    <Clock className="w-3.5 h-3.5 text-amber-500" />
-                    <span>{isHindi ? 'रिपोर्ट विवरण अंतराल (Granularity)' : 'Report Details Granularity'}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {([
-                      { id: 'SUMMARY', en: 'Summary', hi: 'सारांश' },
-                      { id: 'DAILY', en: 'Daily', hi: 'दैनिक' },
-                      { id: 'MONTHLY', en: 'Monthly', hi: 'मासिक' },
-                      { id: 'QUARTERLY', en: 'Quarterly', hi: 'तिमाही' },
-                      { id: 'YEARLY', en: 'Yearly', hi: 'वार्षिक' }
-                    ] as { id: ReportGranularity; en: string; hi: string }[]).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setGranularity(opt.id);
-                          setExpandedPeriodKey(null);
-                        }}
-                        className={`px-2.5 py-1.5 rounded-xl font-bold border transition cursor-pointer text-[11px] ${
-                          granularity === opt.id
-                            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                            : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
-                        }`}
-                      >
-                        {isHindi ? opt.hi : opt.en}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 4. Valuation, Zero-Balance & Trial Balance Columns Modal */}
-                <div className="pt-2 border-t border-[var(--border-primary)] flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    {isHindi ? 'स्टॉक विधि, शून्य-शेष व TB कॉलम' : 'Stock Valuation, Zero Ledgers & TB Columns'}
-                  </span>
                   <button
                     type="button"
                     onClick={() => {
-                      setShowSettingsPopover(false);
-                      setSettingsNotice(null);
-                      setClosingStockDraft(
-                        fullSource.company.manualClosingStock !== undefined
-                          ? String(fullSource.company.manualClosingStock)
-                          : String(Math.round(autoComputedClosingStock * 100) / 100)
-                      );
-                      setShowReportSettings(true);
+                      setViewMode('condensed');
+                      collapseAllTreeNodes();
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer transition"
+                    className="px-2 py-0.5 rounded font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer text-[11px]"
                   >
-                    {isHindi ? 'उन्नत सेटिंग्स खोलें' : 'Valuation & TB Rules'}
+                    {isHindi ? 'बंद करें' : 'Collapse All'}
                   </button>
                 </div>
               </div>
-            )}
+              <div className="grid grid-cols-2 gap-1.5 hv-elevated p-1 rounded-lg border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('condensed');
+                    collapseAllTreeNodes();
+                  }}
+                  className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    viewMode === 'condensed'
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{isHindi ? 'संक्षिप्त' : 'Condensed'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('detailed')}
+                  className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    viewMode === 'detailed'
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <ListTree className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{isHindi ? 'विस्तृत' : 'Detailed'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Statement Period Scope (F2) */}
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
+                <Calendar className="w-3.5 h-3.5 text-emerald-500" />
+                <span>{isHindi ? 'रिपोर्ट अवधि (F2)' : 'Statement Period Scope (F2)'}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPeriodScope('ACTIVE_FY')}
+                  className={`px-2 py-1.5 rounded-lg font-bold border transition cursor-pointer text-[11px] ${
+                    periodScope === 'ACTIVE_FY'
+                      ? 'bg-indigo-600 text-white hv-keep-white border-indigo-400 shadow'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
+                  }`}
+                >
+                  {isHindi ? 'सक्रिय FY' : 'Active FY'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodScope('FY_RANGE')}
+                  className={`px-2 py-1.5 rounded-lg font-bold border transition flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
+                    periodScope === 'FY_RANGE'
+                      ? 'bg-emerald-600 text-white hv-keep-white border-emerald-400 shadow'
+                      : 'hv-pill-emerald hover:brightness-95'
+                  }`}
+                >
+                  <Globe2 className="w-3 h-3" />
+                  <span>{isHindi ? 'FY-से-FY' : 'FY Range'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodScope('CUSTOM_RANGE')}
+                  className={`px-2 py-1.5 rounded-lg font-bold border transition cursor-pointer text-[11px] ${
+                    periodScope === 'CUSTOM_RANGE'
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
+                      : 'hv-pill-amber hover:brightness-95'
+                  }`}
+                >
+                  {isHindi ? 'कस्टम' : 'Custom'}
+                </button>
+              </div>
+
+              {periodScope === 'FY_RANGE' && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={fromFyStart}
+                    onChange={(e) => setFromFyStart(e.target.value)}
+                    className="hv-input px-2 py-1.5 rounded-lg border border-emerald-500/40 font-mono text-[11px] font-bold"
+                  >
+                    {availableFysAsc.map((fy) => (
+                      <option key={fy.fyStart} value={fy.fyStart}>
+                        From: {fy.label} ({fy.count})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={toFyStart}
+                    onChange={(e) => setToFyStart(e.target.value)}
+                    className="hv-input px-2 py-1.5 rounded-lg border border-emerald-500/40 font-mono text-[11px] font-bold"
+                  >
+                    {availableFysAsc.map((fy) => (
+                      <option key={fy.fyStart} value={fy.fyStart}>
+                        To: {fy.label} ({fy.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {periodScope === 'CUSTOM_RANGE' && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="hv-input px-2 py-1 rounded-lg border border-[var(--border-subtle)] font-mono text-[11px]"
+                  />
+                  <input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="hv-input px-2 py-1 rounded-lg border border-[var(--border-subtle)] font-mono text-[11px]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 3. Report Details Granularity */}
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
+                <Clock className="w-3.5 h-3.5 text-amber-500" />
+                <span>{isHindi ? 'रिपोर्ट विवरण अंतराल (Granularity)' : 'Report Details Granularity'}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { id: 'SUMMARY', en: 'Summary', hi: 'सारांश' },
+                  { id: 'DAILY', en: 'Daily', hi: 'दैनिक' },
+                  { id: 'MONTHLY', en: 'Monthly', hi: 'मासिक' },
+                  { id: 'QUARTERLY', en: 'Quarterly', hi: 'तिमाही' },
+                  { id: 'YEARLY', en: 'Yearly', hi: 'वार्षिक' }
+                ] as { id: ReportGranularity; en: string; hi: string }[]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setGranularity(opt.id);
+                      setExpandedPeriodKey(null);
+                    }}
+                    className={`px-2 py-1 rounded-lg font-bold border transition cursor-pointer text-[11px] ${
+                      granularity === opt.id
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
+                        : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
+                    }`}
+                  >
+                    {isHindi ? opt.hi : opt.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Exports, Print & Valuation Rules */}
+            <div className="pt-2 border-t border-[var(--border-primary)] flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsPopover(false);
+                  setSettingsNotice(null);
+                  setClosingStockDraft(
+                    fullSource.company.manualClosingStock !== undefined
+                      ? String(fullSource.company.manualClosingStock)
+                      : String(Math.round(autoComputedClosingStock * 100) / 100)
+                  );
+                  setShowReportSettings(true);
+                }}
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer"
+              >
+                {isHindi ? 'मूल्यांकन व TB नियम' : 'Valuation & TB Rules'}
+              </button>
+              {perms.canExportData && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-[11px] cursor-pointer flex items-center gap-1"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printFinancialStatementReport(activeReport, data, isHindi, statementPeriodLabel, {
+                        showOpening: tbShowOpening,
+                        showTransactions: tbShowTransactions,
+                        showClosing: tbShowClosing
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg hv-elevated border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-[11px] cursor-pointer flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
+        }
+      />
 
-          <button
-            type="button"
-            onClick={() => setIsFullScreen(true)}
-            className="flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white hv-keep-white font-extrabold text-xs px-3 py-2 rounded-xl shadow transition cursor-pointer whitespace-nowrap shrink-0"
-            title={isHindi ? 'फुल-स्क्रीन व्यू खोलें (F11 या Alt+F)' : 'Open distraction-free Full-Screen View (F11 or Alt+F)'}
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'फुल-स्क्रीन' : 'Full Screen'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Zero-Difference Accounting Integrity Bar */}
+      {/* Slim 1-Row Zero-Difference Accounting Integrity Strip */}
       <div
-        className={`shrink-0 rounded-xl px-4 py-2 border flex flex-wrap items-center justify-between gap-3 text-sm ${
+        className={`rounded-xl px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 text-xs ${
           zeroDiffAudit.isZeroDifference && zeroDiffAudit.suspenseBalance < 0.001
             ? 'hv-pill-emerald'
             : 'hv-pill-amber'
         }`}
       >
-        <div className="flex items-center gap-2 font-bold">
+        <div className="flex items-center gap-1.5 font-bold">
           {zeroDiffAudit.isZeroDifference ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           )}
           <span>
             {zeroDiffAudit.isZeroDifference
               ? isHindi
-                ? 'शून्य-अंतर लेखा सत्यापित (Zero-Difference Verified)'
-                : 'Zero-Difference Books Verified (TB & Balance Sheet Reconciled)'
+                ? 'शून्य-अंतर लेखा सत्यापित'
+                : 'Zero-Difference Books Verified (TB & BS Reconciled)'
               : isHindi
-              ? 'खाता मिलान चेतावनी (Reconciliation Notice)'
+              ? 'खाता मिलान चेतावनी'
               : 'Reconciliation Diagnostic Notice'}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-xs">
+        <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[11px]">
           <span>
             TB Diff:{' '}
             <strong className={Math.abs(zeroDiffAudit.trialBalanceDiff) < 0.001 ? 'text-emerald-500' : 'text-rose-500'}>
@@ -1343,92 +1303,21 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           </span>
           {Math.abs(zeroDiffAudit.openingDiff) >= 0.001 && (
             <span className="text-amber-500">
-              Opening Diff: <strong>{formatCurrency(Math.abs(zeroDiffAudit.openingDiff), currency)}</strong>
+              Op. Diff: <strong>{formatCurrency(Math.abs(zeroDiffAudit.openingDiff), currency)}</strong>
             </span>
           )}
           {zeroDiffAudit.suspenseBalance >= 0.001 && (
             <span className="text-amber-500">
-              Suspense A/c: <strong>{formatCurrency(zeroDiffAudit.suspenseBalance, currency)}</strong>
+              Suspense: <strong>{formatCurrency(zeroDiffAudit.suspenseBalance, currency)}</strong>
             </span>
           )}
         </div>
       </div>
 
-      {/* Navigation Tabs - Mobile Responsive Scroll */}
-      <div className="shrink-0 flex items-center gap-1.5 hv-surface p-1.5 rounded-xl border border-[var(--border-primary)] overflow-x-auto text-nowrap">
-        <button
-          type="button"
-          onClick={() => setActiveReport('TRADING_PL')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeReport === 'TRADING_PL' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <span>{isHindi ? 'व्यापारिक व लाभ-हानि खाता (Trading & P&L)' : 'Trading & Profit Loss A/c'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+1</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveReport('BS')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeReport === 'BS' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <span>{isHindi ? 'बैलेंस शीट (Balance Sheet)' : 'Balance Sheet'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+2</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveReport('TB')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeReport === 'TB' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <span>{isHindi ? 'ट्रायल बैलेंस (Trial Balance)' : 'Standard Trial Balance'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+3</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveReport('CASH_FLOW')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeReport === 'CASH_FLOW' ? 'bg-indigo-600 text-white hv-keep-white shadow-md' : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <Activity className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{isHindi ? 'कैश फ्लो विवरण (Cash Flow AS-3)' : 'Cash Flow (AS-3)'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+4</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveReport('SCH34')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeReport === 'SCH34' ? 'bg-gradient-to-r from-amber-500 to-indigo-600 text-white hv-keep-white shadow-md' : 'text-amber-500 hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <Building2 className="w-3.5 h-3.5" />
-          <span>{isHindi ? 'Schedule III/IV (ITR/Companies Act)' : 'Schedule III/IV Disclosures'}</span>
-          <span className="text-[10px] font-mono opacity-70 hidden xl:inline">Alt+5</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveReport('SCH3_VERTICAL')}
-          className={`px-3 md:px-4 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeReport === 'SCH3_VERTICAL' ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white hv-keep-white shadow-md' : 'text-emerald-500 hover:bg-[var(--hover-surface)]'
-          }`}
-        >
-          <Building2 className="w-3.5 h-3.5" />
-          <span>{isHindi ? 'Schedule-III वर्टिकल (CY vs PY)' : 'Schedule-III Vertical (CY vs PY)'}</span>
-        </button>
-      </div>
-
-      {/* Independent Scrollable / Viewport-Locked Report Workspace (shared between Inline & Full-Screen View) */}
+      {/* Report Workspace (shared between Inline & Full-Screen View) */}
       {(() => {
         const reportWorkspaceBody = (
-          <div className={granularity === 'SUMMARY' && activeReport === 'TB' ? 'flex-1 min-h-0 flex flex-col md:overflow-hidden' : 'flex-1 min-h-0 overflow-auto space-y-5 pr-1'}>
+          <div className={isFullScreen ? 'flex-1 min-h-0 overflow-auto space-y-4 pr-1' : 'space-y-4'}>
 
       {/* PERIODIC BREAKDOWN SCHEDULE (Daily / Monthly / Quarterly / Yearly) */}
       {granularity !== 'SUMMARY' && (
@@ -1477,9 +1366,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 : 'No transactions found in the selected period scope.'}
             </div>
           ) : (
-            <div className={isFullScreen ? 'flex-1 min-h-0 overflow-auto' : 'overflow-auto max-h-[52vh]'}>
+            <div className={isFullScreen ? 'flex-1 min-h-0 overflow-auto' : 'overflow-x-auto'}>
               <table className="w-full text-left text-sm text-[var(--text-secondary)] min-w-[920px] tabular-nums">
-                <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-subtle)]">
+                <thead className="hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-subtle)]">
                   <tr>
                     <th className="p-2.5 w-8"></th>
                     <th className="p-2.5">{isHindi ? 'अवधि (Period)' : 'Period'}</th>
@@ -1574,9 +1463,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                   Sales: {row.invoiceCount} • Purchase: {row.purchaseCount} • Vouchers: {row.voucherCount} • Notes: {row.noteCount}
                                 </span>
                               </div>
-                                <div className="max-h-60 overflow-y-auto overflow-x-auto w-full rounded-xl border border-[var(--border-primary)] bg-[var(--bg-surface)]">
+                                <div className="overflow-x-auto w-full rounded-xl border border-[var(--border-primary)] bg-[var(--bg-surface)]">
                                 <table className="w-full text-sm text-left tabular-nums">
-                                  <thead className="hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase sticky top-0 z-10 border-b border-[var(--border-primary)]">
+                                  <thead className="hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
                                     <tr>
                                       <th className="p-2">Date</th>
                                       <th className="p-2">Ref No</th>
@@ -2402,7 +2291,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       {activeReport === 'TB' && (() => {
         const showClosingCol = tbShowClosing || (!tbShowOpening && !tbShowTransactions);
         return (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 shadow-xl gap-3.5 md:overflow-hidden">
+        <div className="flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 shadow-sm gap-3.5">
           <div className="shrink-0 text-center border-b border-[var(--border-primary)] pb-3">
             <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
             <h3 className="text-xs md:text-sm font-bold text-indigo-500 uppercase tracking-wider mt-0.5">
@@ -2473,9 +2362,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           </div>
 
           {tbYearWise ? (
-            <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-[var(--border-primary)]">
+            <div className="overflow-x-auto rounded-xl border border-[var(--border-primary)]">
               <table className="w-full text-left text-sm text-[var(--text-primary)] min-w-[980px] tabular-nums">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
+                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group' : 'Account Particulars'}</th>
@@ -2592,7 +2481,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     })
                   )}
                 </tbody>
-                <tfoot className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
+                <tfoot className="bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
                   <tr>
                     <td colSpan={3} className="p-3 text-right uppercase">Year-Wise Dr / Cr Totals:</td>
                     {yearWiseColumns.map(col => {
@@ -2620,7 +2509,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               </table>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-[var(--border-primary)]">
+            <div className="overflow-x-auto rounded-xl border border-[var(--border-primary)]">
               <table
                 className={`w-full text-left text-sm text-[var(--text-primary)] tabular-nums ${
                   (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) >= 3
@@ -2630,7 +2519,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       : 'min-w-[720px]'
                 }`}
               >
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
+                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group / Head' : 'Account Particulars'}</th>
@@ -2909,7 +2798,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     );
                   })}
                 </tbody>
-                <tfoot className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
+                <tfoot className="bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
                   <tr>
                     <td colSpan={3} className="p-3 text-right uppercase">Total Trial Balance:</td>
                     {tbShowOpening && (

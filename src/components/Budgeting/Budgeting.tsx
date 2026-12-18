@@ -41,6 +41,7 @@ import {
 } from '../../utils/accounting';
 import { BudgetFormModal } from './BudgetFormModal';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { ModuleHeaderBar } from '../Common/ModuleHeaderBar';
 
 interface BudgetingProps {
   data: AppData;
@@ -71,6 +72,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<string>('2026-07');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OVER_BUDGET' | 'NEAR_LIMIT' | 'WITHIN_BUDGET'>('ALL');
+  const [showCharts, setShowCharts] = useState<boolean>(false);
 
   // Modal State
   const [showModal, setShowModal] = useState<boolean>(false);
@@ -185,167 +187,203 @@ export const Budgeting: React.FC<BudgetingProps> = ({
     return date.toLocaleString(isHindi ? 'hi-IN' : 'en-US', { month: 'long', year: 'numeric' });
   };
 
-  return (
-    <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-4 max-w-7xl mx-auto w-full md:overflow-hidden text-[var(--text-primary)]">
-      {/* Top Banner & Action Controls */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-2xl p-4 shadow-md flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl hv-pill-indigo border flex items-center justify-center font-bold">
-              <PiggyBank className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
-                <span>{isHindi ? 'मासिक बजट एवं खर्च सीमा प्रणाली' : 'Monthly Budgeting & Expense Tracker'}</span>
-                <span className="hv-pill-indigo border text-xs px-2.5 py-0.5 rounded-full font-semibold">
-                  ERP Module
-                </span>
-              </h2>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                {isHindi
-                  ? 'खाता श्रेणियों के लिए मासिक खर्च सीमा निर्धारित करें और वास्तविक खर्च की निगरानी करें।'
-                  : 'Set monthly expense limits for account categories and track real-time utilization.'}
-              </p>
-            </div>
-          </div>
-        </div>
+  const budgetActiveFilterCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    (showCharts ? 1 : 0);
 
-        {/* Right Controls: Month Selector & Add Budget Button */}
-        <div className="flex items-center gap-3 flex-wrap w-full lg:w-auto justify-between lg:justify-end">
-          {/* Month Navigator */}
-          <div className="flex items-center bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl p-1 shadow-inner">
+  return (
+    <div className="w-full space-y-3 pb-8 text-[var(--text-primary)]">
+      <ModuleHeaderBar
+        title={isHindi ? 'मासिक बजट (Budgeting)' : 'Monthly Budgeting'}
+        badge={`${formatMonthDisplay(selectedMonth)} · ${budgets.length} Limits`}
+        isHindi={isHindi}
+        activeFilterCount={budgetActiveFilterCount}
+        headerRightExtra={
+          <div className="flex items-center bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg p-0.5">
             <button
+              type="button"
               onClick={handlePrevMonth}
-              className="p-1.5 hover:bg-[var(--hover-surface)] rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="p-1 hover:bg-[var(--hover-surface)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               title={isHindi ? 'पिछला महीना' : 'Previous Month'}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <div className="flex items-center gap-1.5 px-3 py-1 font-mono text-xs font-bold text-[var(--text-primary)]">
-              <Calendar className="w-3.5 h-3.5 text-indigo-500" />
-              <span>{formatMonthDisplay(selectedMonth)}</span>
-            </div>
+            <span className="px-2 font-mono text-[11px] font-bold text-[var(--text-primary)] whitespace-nowrap">
+              {selectedMonth}
+            </span>
             <button
+              type="button"
               onClick={handleNextMonth}
-              className="p-1.5 hover:bg-[var(--hover-surface)] rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="p-1 hover:bg-[var(--hover-surface)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               title={isHindi ? 'अगला महीना' : 'Next Month'}
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
-
-          {perms.canCreateEditVouchers && (
+        }
+        primaryActions={
+          perms.canCreateEditVouchers ? (
             <button
+              type="button"
               onClick={() => handleOpenAddModal()}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 cursor-pointer"
+              className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span>{isHindi ? '+ नया बजट जोड़ें' : '+ Set Budget Limit'}</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'नया बजट' : 'Set Limit'}</span>
             </button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'खोजें' : 'Search Budgets'}
+              </label>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isHindi ? 'बजट खाता या टिप्पणी खोजें...' : 'Search budget accounts or notes...'}
+                className="w-full hv-input text-xs rounded-lg px-2.5 py-1.5 border border-[var(--border-subtle)] focus:outline-none"
+              />
+            </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
-      {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {/* Card 1: Total Budgeted Limit */}
-        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {isHindi ? 'कुल निर्धारित बजट' : 'Total Budgeted Limit'}
-            </span>
-            <div className="w-7 h-7 rounded-lg hv-pill-indigo border flex items-center justify-center">
-              <PiggyBank className="w-3.5 h-3.5" />
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'बजट स्थिति' : 'Budget Status'}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'ALL', label: isHindi ? 'सभी' : 'All' },
+                  { id: 'OVER_BUDGET', label: isHindi ? 'ओवर बजट' : 'Over Budget' },
+                  { id: 'NEAR_LIMIT', label: isHindi ? 'सीमा के पास (>75%)' : 'Near Limit (>75%)' },
+                  { id: 'WITHIN_BUDGET', label: isHindi ? 'सामान्य (<75%)' : 'Within Limit' }
+                ].map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setStatusFilter(st.id as any)}
+                    className={`text-[11px] px-2.5 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
+                      statusFilter === st.id
+                        ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500 shadow-sm'
+                        : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-primary)] space-y-1.5">
+              <button
+                type="button"
+                onClick={() => setShowCharts((v) => !v)}
+                className={`w-full px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-between cursor-pointer ${
+                  showCharts ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500' : 'hv-elevated text-[var(--text-primary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <BarChart2 className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'बजट तुलना चार्ट्स' : 'Analytics Charts'}</span>
+                </span>
+                <span className="text-[10px] opacity-80">{showCharts ? 'Hide' : 'Show'}</span>
+              </button>
+
+              {(searchQuery.trim() || statusFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('ALL');
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg hv-pill-rose border text-xs font-bold cursor-pointer"
+                >
+                  {isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset Filters'}
+                </button>
+              )}
             </div>
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-[var(--text-primary)] mt-1 tabular-nums">
+        }
+      />
+
+      {/* Slim 1-Row Budget KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'निर्धारित बजट' : 'Budgeted Limit'}</span>
+            <PiggyBank className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+          </div>
+          <p className="text-sm sm:text-base font-mono font-bold text-[var(--text-primary)] mt-0.5 tabular-nums">
             {formatCurrency(totalBudgetLimit, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            {isHindi ? `${budgets.length} खर्च खातों पर लागू` : `Across ${budgets.length} expense categories`}
-          </p>
         </div>
 
-        {/* Card 2: Actual Expenses Spent */}
-        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {isHindi ? 'वास्तविक खर्च (Actual Spent)' : 'Actual Expenses Spent'}
-            </span>
-            <div className="w-7 h-7 rounded-lg hv-pill-emerald border flex items-center justify-center">
-              <DollarSign className="w-3.5 h-3.5" />
-            </div>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'वास्तविक खर्च' : 'Actual Spent'}</span>
+            <DollarSign className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-emerald-500 mt-1 tabular-nums">
+          <p className="text-sm sm:text-base font-mono font-bold text-emerald-500 mt-0.5 tabular-nums">
             {formatCurrency(totalActualSpent, currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1">
-            <span>{isHindi ? 'माह के लिए दर्ज वाउचर से' : 'Voucher entries in'}</span>
-            <span className="font-mono text-[var(--text-secondary)] font-semibold">{selectedMonth}</span>
-          </p>
         </div>
 
-        {/* Card 3: Remaining Balance */}
-        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {totalRemaining >= 0 ? (isHindi ? 'शेष बजट राशि' : 'Remaining Unspent') : (isHindi ? 'अतिरिक्त खर्च (Overspent)' : 'Over Budget Amount')}
-            </span>
-            <div className={`w-7 h-7 rounded-lg flex items-center justify-center border ${
-              totalRemaining >= 0 ? 'hv-pill-blue' : 'hv-pill-rose'
-            }`}>
-              {totalRemaining >= 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
-            </div>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{totalRemaining >= 0 ? (isHindi ? 'शेष बजट' : 'Remaining') : (isHindi ? 'अतिरिक्त खर्च' : 'Over Budget')}</span>
+            {totalRemaining >= 0 ? <TrendingDown className="w-3.5 h-3.5 text-blue-500 shrink-0" /> : <TrendingUp className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
           </div>
-          <p className={`text-base sm:text-lg font-mono font-bold mt-1 tabular-nums ${totalRemaining >= 0 ? 'text-blue-500' : 'text-rose-500'}`}>
+          <p className={`text-sm sm:text-base font-mono font-bold mt-0.5 tabular-nums ${totalRemaining >= 0 ? 'text-blue-500' : 'text-rose-500'}`}>
             {formatCurrency(Math.abs(totalRemaining), currency)}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            {totalRemaining >= 0 
-              ? (isHindi ? 'सुरक्षित सीमा के अंदर' : 'Within target limit allowance')
-              : (isHindi ? '🚨 निर्धारित बजट पार कर गया!' : '🚨 Total budget threshold exceeded!')}
-          </p>
         </div>
 
-        {/* Card 4: Overall Progress Utilization */}
-        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {isHindi ? 'बजट उपयोग दर' : 'Budget Utilization Rate'}
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'उपयोग दर' : 'Utilization'}</span>
+            <span className={`text-[10px] font-bold ${overBudgetCount > 0 ? 'text-rose-500' : nearLimitCount > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+              {overBudgetCount > 0 ? `${overBudgetCount} Over` : nearLimitCount > 0 ? `${nearLimitCount} Near` : 'Healthy'}
             </span>
-            <div className="w-7 h-7 rounded-lg hv-pill-amber border flex items-center justify-center">
-              <BarChart2 className="w-3.5 h-3.5" />
+          </div>
+          <div className="flex items-center gap-2 mt-0.5">
+            <span className="text-sm sm:text-base font-mono font-bold tabular-nums">{overallPercent.toFixed(1)}%</span>
+            <div className="flex-1 hv-progress-track h-1.5 rounded-full overflow-hidden border border-[var(--border-subtle)]">
+              <div
+                className={`h-full transition-all duration-500 ${
+                  overallPercent > 100 ? 'bg-rose-500' : overallPercent >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                }`}
+                style={{ width: `${Math.min(100, overallPercent)}%` }}
+              />
             </div>
-          </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <p className="text-base sm:text-lg font-mono font-bold text-[var(--text-primary)] tabular-nums">
-              {overallPercent.toFixed(1)}%
-            </p>
-            {overBudgetCount > 0 && (
-              <span className="text-[10px] font-bold hv-pill-rose border px-2 py-0.5 rounded-full flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3" />
-                {overBudgetCount} Over
-              </span>
-            )}
-          </div>
-          {/* Progress Bar Track */}
-          <div className="w-full hv-progress-track h-2 rounded-full mt-1.5 overflow-hidden border border-[var(--border-subtle)]">
-            <div 
-              className={`h-full transition-all duration-500 ${
-                overallPercent > 100 
-                  ? 'bg-rose-500 shadow-sm shadow-rose-500' 
-                  : overallPercent >= 75 
-                  ? 'bg-amber-500' 
-                  : 'bg-emerald-500'
-              }`}
-              style={{ width: `${Math.min(100, overallPercent)}%` }}
-            ></div>
           </div>
         </div>
       </div>
 
-      {/* Visual Analytics Charts Section */}
+      {/* Active filter indicator */}
+      {(searchQuery.trim() || statusFilter !== 'ALL') && (
+        <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--text-secondary)]">
+            Showing <strong>{filteredBudgets.length}</strong> of {budgets.length} budgets
+            {statusFilter !== 'ALL' ? ` · ${statusFilter.replace('_', ' ')}` : ''}
+            {searchQuery ? ` · "${searchQuery}"` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setStatusFilter('ALL');
+            }}
+            className="text-indigo-500 font-bold hover:underline cursor-pointer"
+          >
+            {isHindi ? 'रीसेट' : 'Reset'}
+          </button>
+        </div>
+      )}
+
+      {/* Visual Analytics Charts Section (Collapsed by default; toggle in View & Options) */}
+      {showCharts && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Main Bar Chart: Budget vs Actual */}
         <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 shadow-md space-y-3">
@@ -446,45 +484,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Filter & Search Bar */}
-      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur rounded-xl border border-slate-200 dark:border-slate-800 border-b p-3 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isHindi ? 'बजट खाता या टिप्पणी खोजें...' : 'Search budget accounts or notes...'}
-            className="w-full bg-[var(--bg-input)] text-[var(--text-primary)] text-xs rounded-xl pl-9 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        {/* Status Filter Buttons */}
-        <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto">
-          <Filter className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-          <span className="text-xs text-[var(--text-muted)] font-medium shrink-0 mr-1">{isHindi ? 'स्थिति:' : 'Status:'}</span>
-          {[
-            { id: 'ALL', label: isHindi ? 'सभी' : 'All' },
-            { id: 'OVER_BUDGET', label: isHindi ? '🔴 ओवर बजट' : '🔴 Over Budget' },
-            { id: 'NEAR_LIMIT', label: isHindi ? '🟡 सीमा के पास (>75%)' : '🟡 Near Limit (>75%)' },
-            { id: 'WITHIN_BUDGET', label: isHindi ? '🟢 सामान्य (<75%)' : '🟢 Within Budget' }
-          ].map((st) => (
-            <button
-              key={st.id}
-              onClick={() => setStatusFilter(st.id as any)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition shrink-0 cursor-pointer ${
-                statusFilter === st.id
-                  ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Budget Categories Grid Display */}
       <div className="space-y-4">
@@ -731,7 +731,6 @@ export const Budgeting: React.FC<BudgetingProps> = ({
           </div>
         </div>
       )}
-      </div>
 
       {/* Budget Form Modal */}
       {showModal && (

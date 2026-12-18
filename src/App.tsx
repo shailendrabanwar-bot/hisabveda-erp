@@ -6514,23 +6514,7 @@ export default function App() {
     );
   }
 
-  const isTableLockedView =
-    activeTab === 'restaurant-pos' ||
-    activeTab === 'invoices' ||
-    activeTab === 'purchases' ||
-    activeTab === 'vouchers' ||
-    activeTab === 'items' ||
-    activeTab === 'manufacturing' ||
-    activeTab === 'parties' ||
-    activeTab === 'ledger' ||
-    activeTab === 'statements' ||
-    activeTab === 'mis-reports' ||
-    activeTab === 'ca-audit' ||
-    activeTab === 'tax' ||
-    activeTab === 'payroll' ||
-    activeTab === 'budgeting' ||
-    activeTab === 'audit' ||
-    activeTab === 'settings';
+  const isTableLockedView = activeTab === 'restaurant-pos';
 
   return (
     <React.Suspense fallback={routeSuspenseFallback}>
@@ -7103,17 +7087,6 @@ export default function App() {
               }`}
               style={workspaceScaleStyle}
             >
-              {activeTab === 'reconciliation' && (
-                <div className="p-3 sm:p-4 md:px-6 md:pt-4 pb-0 max-w-7xl mx-auto w-full shrink-0">
-                  <AiComplianceCopilot data={fyData} isHindi={isHindi} mode="BANK" onNavigateTab={(tab) => navigateToTab(tab as NavTab)} />
-                </div>
-              )}
-
-              {activeTab === 'tax' && (
-                <div className="p-4 md:px-6 md:pt-4 pb-0 shrink-0">
-                  <AiComplianceCopilot data={fyData} isHindi={isHindi} mode="TAX" onNavigateTab={(tab) => navigateToTab(tab as NavTab)} />
-                </div>
-              )}
 
           {activeTab === 'invoices' && (
             <InvoiceList
@@ -7266,6 +7239,7 @@ export default function App() {
               onQuickCreateBankChargeVoucher={handleQuickCreateBankChargeVoucher}
               onDeleteStatementLine={handleDeleteStatementLine}
               onClearAllBankStatements={handleClearAllBankStatements}
+              onNavigateTab={(tab) => navigateToTab(tab as NavTab)}
             />
           )}
 
@@ -7349,6 +7323,7 @@ export default function App() {
                   return updated;
                 });
               }}
+              onNavigateTab={(tab) => navigateToTab(tab as NavTab)}
             />
           )}
 

@@ -111,6 +111,7 @@ import {
   computeNetWeightGrams,
   sanitizeHuidNumber,
 } from '../../utils/jewelleryHelpers';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 const DEFAULT_SAMPLE_BOMS: BomRecipe[] = [
   {
@@ -2130,529 +2131,425 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     return getItemStockMovements(selectedLedgerItem, data);
   }, [selectedLedgerItem, data]);
 
-  return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 w-full md:overflow-hidden font-sans">
-      {/* Top Header & Overview Bar */}
-      <div className="shrink-0 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 hv-surface p-4 rounded-3xl border border-[var(--border-primary)] shadow-xl">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl hv-pill-indigo border flex items-center justify-center shadow-inner">
-              <Boxes className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex flex-wrap items-center gap-2">
-                <span>{isHindi ? 'इन्वेंटरी, बैच एवं मल्टी-गोदाम' : 'Inventory, Batch & Multi-Godown'}</span>
-                {valuationReport.lowStockCount > 0 && (
-                  <span className="hv-pill-amber border text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3" />
-                    <span>{valuationReport.lowStockCount} {isHindi ? 'रीऑर्डर' : 'Reorder'}</span>
-                  </span>
-                )}
-                {showMedicalFields && (batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('batches')}
-                    className="hv-pill-rose border text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 hover:brightness-110 transition"
-                  >
-                    <Clock className="w-3 h-3" />
-                    <span>
-                      {batchStats.expiredBatchesCount > 0
-                        ? `${batchStats.expiredBatchesCount} Expired`
-                        : `${batchStats.expiringSoonCount} Expiring <=30d`}
-                    </span>
-                  </button>
-                )}
-              </h1>
-              <p className="text-sm text-[var(--text-muted)]">
-                {isHindi 
-                  ? 'रियल-टाइम स्टॉक, बारकोड लेबल, FEFO बैच/एक्सपायरी एवं मल्टी-गोदाम ट्रांसफर' 
-                  : 'Real-time stock, barcode stickers, FEFO batch/expiry alerts & multi-godown transfers'}
-              </p>
-            </div>
-          </div>
-        </div>
+  const inventoryTabs: ModuleHeaderTab[] = [
+    {
+      id: 'items',
+      label: isHindi ? 'स्टॉक मास्टर' : 'Items Master',
+      icon: Package,
+      badge: data.items.length,
+    },
+    {
+      id: 'reorder',
+      label: isHindi ? 'रीऑर्डर अलर्ट' : 'Reorder',
+      icon: AlertTriangle,
+      badge: valuationReport.lowStockCount > 0 ? valuationReport.lowStockCount : undefined,
+    },
+    {
+      id: 'valuation',
+      label: isHindi ? 'स्टॉक मूल्यांकन' : 'Valuation',
+      icon: TrendingUp,
+    },
+    {
+      id: 'movements',
+      label: isHindi ? 'स्टॉक लेजर' : 'Stock Ledger',
+      icon: History,
+    },
+    ...(showMedicalFields
+      ? [
+          {
+            id: 'batches',
+            label: isHindi ? 'बैच व एक्सपायरी' : 'Batches (FEFO)',
+            icon: Calendar,
+            badge: (batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0
+              ? batchStats.expiredBatchesCount + batchStats.expiringSoonCount
+              : undefined,
+          },
+          {
+            id: 'expiry_alerts',
+            label: isHindi ? 'निकट-एक्सपायरी' : 'Expiry Alerts',
+            icon: ShieldAlert,
+            badge: expiryAlertCounts.totalAlerts > 0 ? expiryAlertCounts.totalAlerts : undefined,
+          },
+        ]
+      : []),
+    ...(showSerialImeiFields
+      ? [{
+          id: 'serials',
+          label: isHindi ? 'IMEI / सीरियल' : 'IMEI / Serials',
+          icon: Smartphone,
+          badge: `${serialStats.inStock}/${serialStats.total}`,
+        }]
+      : []),
+    ...(variantFeaturesActive
+      ? [{
+          id: 'variant_matrix',
+          label: isHindi ? 'साइज × कलर' : 'Size × Color',
+          icon: LayoutGrid,
+          badge: buildVariantMatrixGroups(data.items || []).length,
+        }]
+      : []),
+    ...(showManufacturingFields
+      ? [{
+          id: 'production_bom',
+          label: isHindi ? 'उत्पादन / BOM' : 'Production & BOM',
+          icon: Factory,
+          badge: bomRecipes.length,
+        }]
+      : []),
+    {
+      id: 'godowns',
+      label: isHindi ? 'मल्टी-गोदाम' : 'Godowns',
+      icon: Warehouse,
+      badge: godowns.length,
+    },
+    {
+      id: 'adjustments',
+      label: isHindi ? 'एडजस्टमेंट' : 'Adjustments',
+      icon: SlidersHorizontal,
+      badge: negativeStockItems.length > 0 ? negativeStockItems.length : (data.stockAdjustments || []).length,
+    },
+  ];
 
-        {/* Global Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          {showSerialImeiFields && (
+  const activeInventoryFilterCount =
+    (search.trim() ? 1 : 0) +
+    (categoryFilter !== 'ALL' ? 1 : 0) +
+    (stockStatusFilter !== 'ALL' ? 1 : 0);
+
+  const filteredItemsTotals = filteredItems.reduce(
+    (acc, item) => {
+      const qty = Number(item.currentStock || 0);
+      const valRow = valuationById.get(item.id);
+      const costVal = valRow ? valRow.valuationAmount : qty * (Number(item.purchasePrice) || 0);
+      acc.qty += qty;
+      acc.costVal += costVal;
+      return acc;
+    },
+    { qty: 0, costVal: 0 }
+  );
+
+  return (
+    <div className="w-full space-y-3 pb-8 font-sans">
+      {/* Single Slim Top Header Bar with View & Options Drawer */}
+      <ModuleHeaderBar
+        title={isHindi ? 'इन्वेंटरी एवं स्टॉक' : 'Inventory & Stock'}
+        badge={`${valuationReport.totalItems} SKUs`}
+        tabs={inventoryTabs}
+        activeTab={activeSubTab}
+        onTabChange={(id) => setActiveSubTab(id as any)}
+        isHindi={isHindi}
+        activeFilterCount={activeInventoryFilterCount}
+        primaryActions={
+          perms.canCreateEditMasters ? (
             <button
               type="button"
-              onClick={() => {
-                setSerialLookupQuery('');
-                setSelectedSerialRecord(null);
-                setShowSerialLookupModal(true);
-              }}
-              className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg shadow-violet-600/25 flex items-center gap-1.5 text-xs transition cursor-pointer"
+              onClick={openAddModal}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg shadow-sm flex items-center gap-1.5 text-xs transition cursor-pointer whitespace-nowrap"
             >
-              <Smartphone className="w-4 h-4" />
-              <span>{isHindi ? 'IMEI / सीरियल खोजें' : 'IMEI / Serial Lookup'}</span>
-              {serialRecords.length > 0 && (
-                <span className="bg-white/20 text-white hv-keep-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
-                  {serialStats.inStock}
-                </span>
-              )}
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'नया आइटम' : 'Add Item'}</span>
             </button>
-          )}
-          {onOpenBarcodePos && (
-            <button
-              onClick={onOpenBarcodePos}
-              className="bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg shadow-cyan-600/25 flex items-center gap-1.5 text-xs transition"
-            >
-              <ScanBarcode className="w-4 h-4" />
-              <span>{isHindi ? 'बारकोड POS' : 'Barcode POS'}</span>
-            </button>
-          )}
-          {perms.canCreateEditMasters && (
-            <>
-              <button
-                onClick={openAddModal}
-                className="flex-1 sm:flex-initial bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white hv-keep-white font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 text-xs transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isHindi ? 'नया आइटम जोड़ें' : 'Add New Item'}</span>
-              </button>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            {/* Search & Filters */}
+            <div className="space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                {isHindi ? 'खोजें व फ़िल्टर' : 'Search & Filter Items'}
+              </span>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={isHindi ? 'नाम, कोड, HSN या लोकेशन खोजें...' : 'Search by name, code, HSN, salt, brand...'}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
-              {variantFeaturesActive && (
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">{isHindi ? 'सभी श्रेणियां' : 'All Categories'}</option>
+                  {distinctCategories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+
+                <select
+                  value={stockStatusFilter}
+                  onChange={(e) => setStockStatusFilter(e.target.value as any)}
+                  className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">{isHindi ? 'सभी स्टॉक स्थिति' : 'All Stock Status'}</option>
+                  <option value="NEGATIVE_STOCK">{isHindi ? `नेगेटिव (${negativeStockItems.length})` : `Negative (${negativeStockItems.length})`}</option>
+                  <option value="IN_STOCK">{isHindi ? 'पर्याप्त स्टॉक' : 'In Stock'}</option>
+                  <option value="LOW_STOCK">{isHindi ? 'कम स्टॉक' : 'Low Stock'}</option>
+                  <option value="OUT_OF_STOCK">{isHindi ? 'आउट ऑफ स्टॉक' : 'Out of Stock'}</option>
+                </select>
+              </div>
+
+              {activeInventoryFilterCount > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    setMxBaseName('');
-                    setMxBrand('');
-                    setMxArticleNo('');
-                    setMxFabric('');
-                    setMxCategory('Textiles & Garments');
-                    setMxUnit('PCS');
-                    setMxHsn('6205');
-                    setMxTaxRate(5);
-                    setMxPurchasePrice(0);
-                    setMxSalesPrice(0);
-                    setMxMrp(0);
-                    setMxDefaultQty(5);
-                    setMxSelectedSizes(['S', 'M', 'L', 'XL']);
-                    setMxSelectedColors(['Black', 'Blue']);
-                    setMxCellStocks({});
-                    setMxError(null);
-                    setShowMatrixGeneratorModal(true);
+                    setSearch('');
+                    setCategoryFilter('ALL');
+                    setStockStatusFilter('ALL');
                   }}
-                  className="bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/20 flex items-center gap-1.5 text-xs transition cursor-pointer"
+                  className="text-[11px] font-bold text-indigo-500 hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  <LayoutGrid className="w-4 h-4" />
-                  <span>{isHindi ? '+ साइज × कलर मैट्रिक्स' : '+ Size × Color Matrix'}</span>
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset Active Filters'}</span>
                 </button>
               )}
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setShowStockSmartMergeModal(true)}
-                className="bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 border border-indigo-500/30 px-3.5 py-2.5 rounded-xl font-extrabold flex items-center gap-1.5 text-xs transition cursor-pointer"
-                title={isHindi ? 'AI स्टॉक स्मार्ट मर्ज (डडुप्लीकेशन)' : 'AI Stock Smart Merge & Deduplication'}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'AI स्टॉक स्मार्ट मर्ज' : 'AI Stock Smart Merge'}</span>
-                {stockMergeClusters.length > 0 && (
-                  <span className="bg-indigo-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.2 rounded-full">
-                    {stockMergeClusters.length}
-                  </span>
+            {/* Specialized Tools */}
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                {isHindi ? 'इन्वेंटरी टूल्स व एक्शन' : 'Inventory Tools & Quick Actions'}
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {showSerialImeiFields && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSerialLookupQuery('');
+                      setSelectedSerialRecord(null);
+                      setShowSerialLookupModal(true);
+                    }}
+                    className="flex items-center justify-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'IMEI खोज' : 'IMEI Lookup'}</span>
+                  </button>
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('adjustments')}
-                className={`px-3.5 py-2.5 rounded-xl font-bold flex items-center gap-1.5 text-xs transition cursor-pointer border ${
-                  negativeStockItems.length > 0
-                    ? 'hv-pill-rose shadow'
-                    : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border-[var(--border-subtle)]'
-                }`}
-                title={isHindi ? 'नेगेटिव स्टॉक सुधार व स्टॉक एडजस्टमेंट (F2)' : 'Stock Adjustment & Negative Stock Clearance (F2)'}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'स्टॉक एडजस्टमेंट' : 'Stock Adjustment'}</span>
-                {negativeStockItems.length > 0 && (
-                  <span className="bg-rose-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.2 rounded-full">
-                    {negativeStockItems.length} -ve
-                  </span>
+                {onOpenBarcodePos && (
+                  <button
+                    type="button"
+                    onClick={onOpenBarcodePos}
+                    className="flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <ScanBarcode className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'बारकोड POS' : 'Barcode POS'}</span>
+                  </button>
                 )}
-              </button>
-            </>
-          )}
+                {perms.canCreateEditMasters && variantFeaturesActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMxBaseName('');
+                      setMxBrand('');
+                      setMxArticleNo('');
+                      setMxFabric('');
+                      setMxCategory('Textiles & Garments');
+                      setMxUnit('PCS');
+                      setMxHsn('6205');
+                      setMxTaxRate(5);
+                      setMxPurchasePrice(0);
+                      setMxSalesPrice(0);
+                      setMxMrp(0);
+                      setMxDefaultQty(5);
+                      setMxSelectedSizes(['S', 'M', 'L', 'XL']);
+                      setMxSelectedColors(['Black', 'Blue']);
+                      setMxCellStocks({});
+                      setMxError(null);
+                      setShowMatrixGeneratorModal(true);
+                    }}
+                    className="flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'साइज × कलर' : 'Size × Color'}</span>
+                  </button>
+                )}
+                {perms.canCreateEditMasters && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStockSmartMergeModal(true)}
+                    className="flex items-center justify-center gap-1.5 hv-pill-indigo border font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'AI स्टॉक मर्ज' : 'AI Smart Merge'}</span>
+                  </button>
+                )}
+                {perms.canCreateEditMasters && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('adjustments')}
+                    className="flex items-center justify-center gap-1.5 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-amber-500 font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'एडजस्टमेंट' : 'Adjust Stock'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-          {perms.canExportData && (
-            <>
-              <button
-                onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi)}
-                className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] px-3.5 py-2.5 rounded-xl font-bold flex items-center gap-1.5 text-xs transition"
-              >
-                <Printer className="w-3.5 h-3.5 text-indigo-500" />
-                <span>{isHindi ? 'रिपोर्ट प्रिंट' : 'Print Statement'}</span>
-              </button>
+            {perms.canExportData && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                  {isHindi ? 'प्रिंट व एक्सपोर्ट' : 'Print & Export'}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => printInventoryValuationReport(data, valuationMethod, isHindi)}
+                    className="flex items-center justify-center gap-1.5 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isHindi ? 'प्रिंट रिपोर्ट' : 'Print Statement'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportInventoryValuationCSV(data, valuationMethod)}
+                    className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'CSV एक्सपोर्ट' : 'Export CSV'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        }
+      />
 
-              <button
-                onClick={() => exportInventoryValuationCSV(data, valuationMethod)}
-                className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] px-3 py-2.5 rounded-xl font-bold flex items-center gap-1.5 text-xs transition"
-                title="Download Inventory Valuation CSV"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-500" />
-                <span>{isHindi ? 'CSV' : 'Export'}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* KPI Metric Cards */}
-      <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Card 1: Total Valuation (Cost Basis) */}
-        <div 
+      {/* Ultra-Slim 1-Row KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div
           onClick={() => {
             setActiveSubTab('valuation');
             setValuationMethod('WAC');
             setValCategoryFilter('ALL');
           }}
-          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-indigo-500/50 hover:shadow-xl transition"
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-indigo-500/50 transition"
         >
-          <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
-            <span>{isHindi ? 'कुल स्टॉक लागत मूल्य' : 'Total Inventory Valuation (Cost)'}</span>
-            <Tag className="w-4 h-4 text-indigo-500" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+              {isHindi ? 'कुल लागत मूल्य' : 'Inventory Cost'}
+            </span>
+            <span className="text-[10px] font-mono text-indigo-500 font-bold">{valuationReport.totalStockUnits} Qty</span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-[var(--text-primary)] font-mono tabular-nums tracking-tight">
+          <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
             {formatCurrency(valuationReport.totalCostValuation, currency)}
-          </div>
-          <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 pt-0.5">
-            <span className="text-indigo-500 font-bold tabular-nums">{valuationReport.totalStockUnits}</span>
-            <span>{isHindi ? 'कुल भौतिक इकाइयां (Units on Hand)' : 'Total Physical Units'}</span>
           </div>
         </div>
 
-        {/* Card 2: Retail Realizable Sales Value */}
-        <div 
+        <div
           onClick={() => {
             setActiveSubTab('valuation');
             setValuationMethod('SALES');
             setValCategoryFilter('ALL');
           }}
-          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-emerald-500/50 hover:shadow-xl transition"
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-emerald-500/50 transition"
         >
-          <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
-            <span>{isHindi ? 'बिक्री मूल्य (Realizable Value)' : 'Retail Realizable Value'}</span>
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+              {isHindi ? 'बिक्री मूल्य' : 'Realizable Value'}
+            </span>
+            <span className="text-[10px] font-mono text-emerald-500 font-bold">
+              {valuationReport.overallProfitMarginPercent.toFixed(1)}%
+            </span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-emerald-500 font-mono tabular-nums tracking-tight">
+          <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
             {formatCurrency(valuationReport.totalSalesValuation, currency)}
           </div>
-          <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 pt-0.5">
-            <span className="text-emerald-500 font-bold tabular-nums">+{formatCurrency(valuationReport.totalPotentialProfit, currency)}</span>
-            <span>({valuationReport.overallProfitMarginPercent.toFixed(1)}% {isHindi ? 'मार्जिन' : 'Margin'})</span>
-          </div>
         </div>
 
-        {/* Card 3: Reorder & Low Stock Alerts */}
-        <div 
+        <div
           onClick={() => setActiveSubTab('reorder')}
-          className={`border rounded-2xl p-3.5 shadow-lg space-y-1 cursor-pointer transition ${
-            valuationReport.lowStockCount > 0 
-              ? 'hv-pill-amber hover:brightness-105' 
-              : 'hv-surface border-[var(--border-primary)]'
+          className={`border rounded-xl py-2 px-3 cursor-pointer transition ${
+            valuationReport.lowStockCount > 0 ? 'hv-pill-amber' : 'hv-surface border-[var(--border-primary)]'
           }`}
         >
-          <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
-            <span>{isHindi ? 'रीऑर्डर एवं न्यूनतम स्तर' : 'Reorder Point Alerts'}</span>
-            <AlertTriangle className={`w-4 h-4 ${valuationReport.lowStockCount > 0 ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
-          </div>
-          <div className="text-xl sm:text-2xl font-black text-amber-500 font-mono tabular-nums tracking-tight flex items-center gap-2">
-            <span>{valuationReport.lowStockCount}</span>
-            <span className="text-xs font-sans text-[var(--text-secondary)] font-medium">
-              {isHindi ? 'आइटम तुरंत मंगवाएं' : 'Items to Reorder'}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+              {isHindi ? 'रीऑर्डर अलर्ट' : 'Reorder Alerts'}
             </span>
+            <AlertTriangle className={`w-3.5 h-3.5 ${valuationReport.lowStockCount > 0 ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
           </div>
-          <div className="text-xs text-amber-500 font-medium pt-0.5 truncate">
-            {valuationReport.lowStockCount > 0 
-              ? `${isHindi ? 'अनुमानित लागत:' : 'Est. Restock:'} ${formatCurrency(valuationReport.totalRestockCostRequired, currency)}`
-              : (isHindi ? '✅ सभी आइटम पर्याप्त स्टॉक में हैं' : '✅ All stock levels adequate')}
+          <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+            {valuationReport.lowStockCount} <span className="text-[11px] font-sans font-medium text-[var(--text-secondary)]">{isHindi ? 'आइटम' : 'Items'}</span>
           </div>
         </div>
 
-        {/* Card 4: Total Items & Categories */}
-        <div 
-          onClick={() => {
-            setActiveSubTab('items');
-          }}
-          className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-1 relative overflow-hidden cursor-pointer hover:border-indigo-500/50 hover:shadow-xl transition"
-        >
-          <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
-            <span>{isHindi ? 'सक्रिय मास्टर्स एवं श्रेणियां' : 'Master Items & Categories'}</span>
-            <Layers className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="text-xl sm:text-2xl font-black text-[var(--text-primary)] font-mono tabular-nums tracking-tight">
-            {valuationReport.totalItems} <span className="text-xs font-normal text-[var(--text-muted)] font-sans">{isHindi ? 'आइटम' : 'Items'}</span>
-          </div>
-          <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 pt-0.5">
-            <span className="text-indigo-500 font-bold tabular-nums">{distinctCategories.length}</span>
-            <span>{isHindi ? 'श्रेणियां (Categories) पंजीकृत' : 'Categories Registered'}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-Tabs Navigation */}
-      <div className="shrink-0 flex border-b border-[var(--border-primary)] overflow-x-auto gap-2 text-xs font-bold scrollbar-none">
-        <button
+        <div
           onClick={() => setActiveSubTab('items')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-            activeSubTab === 'items'
-              ? 'border-indigo-500 text-indigo-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-indigo-500/50 transition"
         >
-          <Package className="w-4 h-4" />
-          <span>{isHindi ? 'स्टॉक आइटम मास्टर (All Items)' : 'Stock Items Master'}</span>
-          <span className="hv-pill-slate border text-[10px] px-1.5 py-0.5 rounded-full">{data.items.length}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('reorder')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-            activeSubTab === 'reorder'
-              ? 'border-amber-500 text-amber-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <AlertTriangle className="w-4 h-4" />
-          <span>{isHindi ? 'रीऑर्डर एवं न्यूनतम स्टॉक अलर्ट' : 'Reorder Point Alerts'}</span>
-          {valuationReport.lowStockCount > 0 && (
-            <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
-              {valuationReport.lowStockCount}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+              {isHindi ? 'मास्टर आइटम' : 'Master SKUs'}
             </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('valuation')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-            activeSubTab === 'valuation'
-              ? 'border-emerald-500 text-emerald-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <TrendingUp className="w-4 h-4" />
-          <span>{isHindi ? 'स्टॉक सारांश व मूल्यांकन (Stock Summary)' : 'Stock Summary & Valuation'}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('movements')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-            activeSubTab === 'movements'
-              ? 'border-indigo-500 text-indigo-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <History className="w-4 h-4" />
-          <span>{isHindi ? 'स्टॉक मूवमेंट लेजर (Stock Ledger)' : 'Stock Movement Ledger'}</span>
-        </button>
-
-        {showMedicalFields && (
-          <>
-            <button
-              onClick={() => setActiveSubTab('batches')}
-              className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 ${
-                activeSubTab === 'batches'
-                  ? 'border-rose-500 text-rose-500'
-                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Calendar className="w-4 h-4" />
-              <span>{isHindi ? 'बैच एवं एक्सपायरी (FEFO)' : 'Batch & Expiry Tracker'}</span>
-              {(batchStats.expiredBatchesCount + batchStats.expiringSoonCount) > 0 && (
-                <span className="bg-rose-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
-                  {batchStats.expiredBatchesCount + batchStats.expiringSoonCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('expiry_alerts')}
-              className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-                activeSubTab === 'expiry_alerts'
-                  ? 'border-amber-500 text-amber-500'
-                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4" />
-              <span>{isHindi ? 'निकट-एक्सपायरी व रिटर्न अलर्ट' : 'Near-Expiry & Return Alerts'}</span>
-              {expiryAlertCounts.totalAlerts > 0 && (
-                <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded-full">
-                  {expiryAlertCounts.totalAlerts}
-                </span>
-              )}
-            </button>
-          </>
-        )}
-
-        {showSerialImeiFields && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('serials')}
-            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-              activeSubTab === 'serials'
-                ? 'border-violet-500 text-violet-500'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>{isHindi ? 'IMEI / सीरियल एवं वारंटी' : 'IMEI / Serial & Warranty'}</span>
-            <span className="hv-pill-indigo border text-[10px] px-1.5 py-0.5 rounded-full">
-              {serialStats.inStock} / {serialStats.total}
-            </span>
-          </button>
-        )}
-
-        {variantFeaturesActive && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('variant_matrix')}
-            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-              activeSubTab === 'variant_matrix'
-                ? 'border-amber-500 text-amber-500'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-            <span>{isHindi ? 'साइज एवं कलर स्टॉक मैट्रिक्स' : 'Size & Color Stock Matrix'}</span>
-            <span className="hv-pill-amber border text-[10px] px-1.5 py-0.5 rounded-full">
-              {buildVariantMatrixGroups(data.items || []).length}
-            </span>
-          </button>
-        )}
-
-        {showManufacturingFields && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('production_bom')}
-            className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-              activeSubTab === 'production_bom'
-                ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Factory className="w-4 h-4" />
-            <span>{isHindi ? 'उत्पादन एवं बीओएम (Production & BOM)' : 'Production & BOM'}</span>
-            <span className="hv-pill-emerald border text-[10px] px-1.5 py-0.5 rounded-full">
-              {bomRecipes.length}
-            </span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('godowns')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-            activeSubTab === 'godowns'
-              ? 'border-cyan-500 text-cyan-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Warehouse className="w-4 h-4" />
-          <span>{isHindi ? 'मल्टी-गोदाम एवं ट्रांसफर' : 'Multi-Godown & Transfers'}</span>
-          <span className="hv-pill-slate border text-[10px] px-1.5 py-0.5 rounded-full">{godowns.length}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('adjustments')}
-          className={`pb-3 px-3.5 border-b-2 transition flex items-center gap-2 shrink-0 cursor-pointer ${
-            activeSubTab === 'adjustments'
-              ? 'border-rose-500 text-rose-500'
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span>{isHindi ? 'स्टॉक एडजस्टमेंट (Negative Stock Fix)' : 'Stock Adjustment'}</span>
-          {negativeStockItems.length > 0 ? (
-            <span className="bg-rose-500 text-white hv-keep-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
-              {negativeStockItems.length}
-            </span>
-          ) : (
-            <span className="hv-pill-slate border text-[10px] px-1.5 py-0.5 rounded-full">
-              {(data.stockAdjustments || []).length}
-            </span>
-          )}
-        </button>
+            <span className="text-[10px] font-mono text-indigo-500 font-bold">{distinctCategories.length} Cat</span>
+          </div>
+          <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
+            {valuationReport.totalItems} <span className="text-[11px] font-sans font-medium text-[var(--text-muted)]">{isHindi ? 'आइटम' : 'SKUs'}</span>
+          </div>
+        </div>
       </div>
+
+      {/* Active Filter Pill Strip (only shown when filters are active) */}
+      {activeInventoryFilterCount > 0 && (
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-1.5 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[var(--text-muted)]">{isHindi ? 'सक्रिय फ़िल्टर:' : 'Active filters:'}</span>
+            {search.trim() && (
+              <span className="hv-pill-indigo border px-2 py-0.5 rounded-md font-mono text-[11px]">"{search.trim()}"</span>
+            )}
+            {categoryFilter !== 'ALL' && (
+              <span className="hv-pill-slate border px-2 py-0.5 rounded-md text-[11px]">{categoryFilter}</span>
+            )}
+            {stockStatusFilter !== 'ALL' && (
+              <span className="hv-pill-amber border px-2 py-0.5 rounded-md text-[11px]">{stockStatusFilter}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setCategoryFilter('ALL');
+              setStockStatusFilter('ALL');
+            }}
+            className="text-[11px] font-bold text-indigo-500 hover:underline cursor-pointer"
+          >
+            {isHindi ? 'सभी साफ़ करें' : 'Clear all'}
+          </button>
+        </div>
+      )}
 
       {/* VIEW 1: All Stock Items Master */}
       {activeSubTab === 'items' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          {/* Search & Filter Bar */}
-          <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 hv-surface p-3 rounded-2xl border border-[var(--border-primary)]">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={showMedicalFields
-                  ? (isHindi ? 'दवा नाम, सॉल्ट/कंपोजिशन, पैक, कोड, HSN या लोकेशन से खोजें...' : 'Search by name, salt/composition, pack, code, HSN...')
-                  : showVariantFields
-                  ? (isHindi ? 'नाम, स्टाइल नंबर, साइज, कलर, फैब्रिक या ब्रांड से खोजें...' : 'Search by name, style no., size, color, fabric, brand...')
-                  : showSerialImeiFields
-                  ? (isHindi ? 'नाम, ब्रांड, मॉडल/वैरिएंट, कोड या HSN से खोजें...' : 'Search by name, brand, model/variant, code, HSN...')
-                  : (isHindi ? 'नाम, कोड, एचएसएन या वेयरहाउस लोकेशन से खोजें...' : 'Search by name, code, HSN, location...')}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-indigo-500"
-              />
-              {search && (
-                <button 
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs cursor-pointer"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Category Filter */}
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">{isHindi ? 'सभी श्रेणियां (All Categories)' : 'All Categories'}</option>
-                {distinctCategories.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-
-              {/* Stock Status Filter */}
-              <select
-                value={stockStatusFilter}
-                onChange={(e) => setStockStatusFilter(e.target.value as any)}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">{isHindi ? 'सभी स्टॉक स्थिति' : 'All Stock Status'}</option>
-                <option value="NEGATIVE_STOCK">{isHindi ? `नेगेटिव स्टॉक (< 0 Qty) (${negativeStockItems.length})` : `Negative Stock (< 0 Qty) (${negativeStockItems.length})`}</option>
-                <option value="IN_STOCK">{isHindi ? 'पर्याप्त स्टॉक (> Reorder)' : 'In Stock (> Reorder)'}</option>
-                <option value="LOW_STOCK">{isHindi ? 'कम स्टॉक (At or <= Reorder)' : 'Low Stock (<= Reorder)'}</option>
-                <option value="OUT_OF_STOCK">{isHindi ? 'आउट ऑफ स्टॉक (<= 0 Qty)' : 'Out of Stock (<= 0 Qty)'}</option>
-              </select>
-            </div>
-          </div>
-
+        <div className="space-y-3">
           {/* Items Table */}
-          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="flex-1 min-h-0 overflow-auto">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="overflow-x-auto">
               <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-secondary)]">
-                <thead className="sticky top-0 z-10 hv-elevated">
+                <thead className="hv-elevated">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
-                    <th className="py-3.5 px-4 w-12 text-center">#</th>
-                    <th className="py-3.5 px-4">{isHindi ? 'आइटम विवरण' : 'Item Details'}</th>
-                    <th className="py-3.5 px-3 text-center">{isHindi ? 'इकाई' : 'Unit'}</th>
-                    <th className="py-3.5 px-3 text-right">{isHindi ? 'लागत दर (Cost)' : 'Cost Price'}</th>
-                    <th className="py-3.5 px-3 text-right">{isHindi ? 'बिक्री दर (Sales)' : 'Selling Price'}</th>
-                    <th className="py-3.5 px-4 text-center">{isHindi ? 'वर्तमान स्टॉक स्तर' : 'Stock Quantity'}</th>
-                    <th className="py-3.5 px-3 text-right">{isHindi ? 'रीऑर्डर स्तर' : 'Reorder Point'}</th>
-                    <th className="py-3.5 px-4 text-right">{isHindi ? 'कुल मूल्यांकन (Cost)' : 'Total Valuation'}</th>
-                    <th className="py-3.5 px-4 text-center">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
+                    <th className="py-3 px-4 w-12 text-center">#</th>
+                    <th className="py-3 px-4">{isHindi ? 'आइटम विवरण' : 'Item Details'}</th>
+                    <th className="py-3 px-3 text-center">{isHindi ? 'इकाई' : 'Unit'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'लागत दर (Cost)' : 'Cost Price'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'बिक्री दर (Sales)' : 'Selling Price'}</th>
+                    <th className="py-3 px-4 text-center">{isHindi ? 'वर्तमान स्टॉक स्तर' : 'Stock Quantity'}</th>
+                    <th className="py-3 px-3 text-right">{isHindi ? 'रीऑर्डर स्तर' : 'Reorder Point'}</th>
+                    <th className="py-3 px-4 text-right">{isHindi ? 'कुल मूल्यांकन (Cost)' : 'Total Valuation'}</th>
+                    <th className="py-3 px-4 text-center">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
@@ -2959,6 +2856,23 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     })
                   )}
                 </tbody>
+                {filteredItems.length > 0 && (
+                  <tfoot>
+                    <tr className="hv-elevated border-t-2 border-[var(--border-subtle)] font-bold text-xs text-[var(--text-primary)]">
+                      <td colSpan={5} className="py-3 px-4 text-right uppercase tracking-wider">
+                        {isHindi ? `कुल योग (${filteredItems.length} आइटम):` : `Grand Total (${filteredItems.length} SKUs):`}
+                      </td>
+                      <td className="py-3 px-4 text-center font-mono tabular-nums text-indigo-500">
+                        {filteredItemsTotals.qty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                      </td>
+                      <td></td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                        {formatCurrency(filteredItemsTotals.costVal, currency)}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
 
               {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
@@ -3168,20 +3082,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 2: Reorder Point & Low Stock Alerts */}
       {activeSubTab === 'reorder' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          <div className="shrink-0 hv-pill-amber border p-4 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-2xl hv-pill-amber border flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
+        <div className="space-y-3">
+          <div className="hv-pill-amber border py-2.5 px-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               <div>
-                <h3 className="font-bold text-[var(--text-primary)] text-sm">
-                  {isHindi ? 'रीऑर्डर एवं न्यूनतम स्टॉक अलर्ट प्रणाली' : 'Automated Reorder Point Alerts'}
+                <h3 className="font-bold text-[var(--text-primary)] text-xs sm:text-sm">
+                  {isHindi ? 'रीऑर्डर एवं न्यूनतम स्टॉक अलर्ट' : 'Automated Reorder Point Alerts'} ({lowStockItems.length})
                 </h3>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  {isHindi 
-                    ? `कुल ${lowStockItems.length} आइटम न्यूनतम स्तर (Reorder Point) से नीचे हैं। उत्पादन या बिक्री न रुके, इसलिए समय पर खरीद ऑर्डर जारी करें।`
-                    : `${lowStockItems.length} items have reached or fallen below their reorder points. Place purchase orders to prevent stock-outs.`}
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {isHindi
+                    ? `${lowStockItems.length} आइटम न्यूनतम स्तर से नीचे हैं।`
+                    : `${lowStockItems.length} items have reached or fallen below their reorder points.`}
                 </p>
               </div>
             </div>
@@ -3189,18 +3101,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             {onNavigateToPurchases && (
               <button
                 onClick={onNavigateToPurchases}
-                className="bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-1.5 text-xs transition shrink-0"
+                className="bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg shadow-sm flex items-center gap-1.5 text-xs transition shrink-0 cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4" />
-                <span>{isHindi ? 'खरीद बिल / PO बनाएं' : 'Create Purchase Order / Bill'}</span>
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'खरीद बिल / PO बनाएं' : 'Create Purchase / PO'}</span>
               </button>
             )}
           </div>
 
           {lowStockItems.length === 0 ? (
-            <div className="flex-1 min-h-0 hv-surface border border-[var(--border-primary)] rounded-3xl p-12 text-center text-[var(--text-muted)] space-y-2 flex flex-col items-center justify-center">
-              <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
-              <div className="text-base font-bold text-[var(--text-primary)]">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-10 text-center text-[var(--text-muted)] space-y-2 flex flex-col items-center justify-center">
+              <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+              <div className="text-sm font-bold text-[var(--text-primary)]">
                 {isHindi ? 'शानदार! कोई भी आइटम रीऑर्डर स्तर से नीचे नहीं है।' : 'Great! All inventory levels are above reorder points.'}
               </div>
               <p className="text-xs text-[var(--text-muted)]">
@@ -3210,20 +3122,20 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               </p>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-              <div className="flex-1 min-h-0 overflow-auto">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+              <div className="overflow-x-auto">
                 <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                  <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                  <thead className="bg-[var(--bg-elevated)]">
                     <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
-                      <th className="py-3.5 px-4 w-12 text-center">#</th>
-                      <th className="py-3.5 px-4">{isHindi ? 'आइटम नाम एवं कोड' : 'Item Name & Code'}</th>
-                      <th className="py-3.5 px-3 text-center">{isHindi ? 'वर्तमान स्टॉक' : 'Current Stock'}</th>
-                      <th className="py-3.5 px-3 text-center">{isHindi ? 'रीऑर्डर स्तर' : 'Reorder Level'}</th>
-                      <th className="py-3.5 px-3 text-center">{isHindi ? 'कमी (Deficit)' : 'Shortage'}</th>
-                      <th className="py-3.5 px-3 text-center">{isHindi ? 'सुझाई गई खरीद मात्रा' : 'Suggested Reorder Qty'}</th>
-                      <th className="py-3.5 px-3 text-right">{isHindi ? 'लागत दर' : 'Unit Cost'}</th>
-                      <th className="py-3.5 px-4 text-right">{isHindi ? 'अनुमानित रीस्टॉक लागत' : 'Est. Restock Cost'}</th>
-                      <th className="py-3.5 px-4 text-center">{isHindi ? 'त्वरित कार्रवाई' : 'Action'}</th>
+                      <th className="py-3 px-4 w-12 text-center">#</th>
+                      <th className="py-3 px-4">{isHindi ? 'आइटम नाम एवं कोड' : 'Item Name & Code'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'वर्तमान स्टॉक' : 'Current Stock'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'रीऑर्डर स्तर' : 'Reorder Level'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'कमी (Deficit)' : 'Shortage'}</th>
+                      <th className="py-3 px-3 text-center">{isHindi ? 'सुझाई गई खरीद मात्रा' : 'Suggested Reorder Qty'}</th>
+                      <th className="py-3 px-3 text-right">{isHindi ? 'लागत दर' : 'Unit Cost'}</th>
+                      <th className="py-3 px-4 text-right">{isHindi ? 'अनुमानित रीस्टॉक लागत' : 'Est. Restock Cost'}</th>
+                      <th className="py-3 px-4 text-center">{isHindi ? 'त्वरित कार्रवाई' : 'Action'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-primary)]">
@@ -3352,7 +3264,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 3: Stock Summary & Period Valuation Breakdown */}
       {activeSubTab === 'valuation' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+        <div className="space-y-3">
           {/* Period Filter Bar (Daily / Monthly / Quarterly / Half-Yearly / Yearly / Custom) */}
           <StockPeriodFilterBar
             data={data}
@@ -3364,7 +3276,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           />
 
           {/* Valuation Method Switcher & Control Bar */}
-          <div className="shrink-0 hv-surface p-4 rounded-3xl border border-[var(--border-primary)] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="hv-surface py-2.5 px-3 sm:px-4 rounded-xl border border-[var(--border-primary)] shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
             <div className="space-y-1">
               <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <Tag className="w-4 h-4 text-indigo-500" />
@@ -3425,30 +3337,30 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
 
           {/* Category-Wise Valuation Breakdown */}
-          <div className="shrink-0 max-h-40 overflow-y-auto hv-surface border border-[var(--border-primary)] rounded-3xl p-4 shadow-xl space-y-3">
-            <h3 className="font-bold text-[var(--text-primary)] text-sm flex items-center justify-between">
-              <span>{isHindi ? 'श्रेणी-वार स्टॉक मूल्यांकन सारांश (Category Breakdown)' : 'Category-wise Stock Valuation Breakdown'}</span>
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-3 shadow-sm space-y-2.5">
+            <h3 className="font-bold text-[var(--text-primary)] text-xs sm:text-sm flex items-center justify-between">
+              <span>{isHindi ? 'श्रेणी-वार स्टॉक मूल्यांकन सारांश' : 'Category-wise Stock Valuation Breakdown'}</span>
               <span className="text-xs font-mono tabular-nums text-indigo-500 font-bold">
                 {isHindi ? 'अंतिम कुल योग: ' : 'Closing Total: '} {formatCurrency(periodStockReport.totals.closingValue, currency)}
               </span>
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {periodStockReport.categories.map(cat => (
-                <div key={cat.category} className="hv-elevated p-3 rounded-2xl border border-[var(--border-primary)] space-y-1.5">
+                <div key={cat.category} className="hv-elevated py-2 px-3 rounded-xl border border-[var(--border-primary)] space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[var(--text-primary)] text-xs">{cat.category}</span>
-                    <span className="text-xs font-mono text-[var(--text-muted)]">{cat.itemsCount} {isHindi ? 'आइटम' : 'Items'}</span>
+                    <span className="text-[11px] font-mono text-[var(--text-muted)]">{cat.itemsCount} {isHindi ? 'आइटम' : 'Items'}</span>
                   </div>
                   <div className="flex items-baseline justify-between">
-                    <span className="text-base font-black font-mono tabular-nums text-indigo-500">
+                    <span className="text-sm font-bold font-mono tabular-nums text-indigo-500">
                       {formatCurrency(cat.totalCostValuation, currency)}
                     </span>
-                    <span className="text-xs font-mono tabular-nums font-bold text-emerald-500">
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-500">
                       {cat.sharePercent.toFixed(1)}% Share
                     </span>
                   </div>
-                  <div className="w-full hv-progress-track h-1.5 rounded-full overflow-hidden">
+                  <div className="w-full hv-progress-track h-1 rounded-full overflow-hidden">
                     <div 
                       className="bg-indigo-500 h-full rounded-full" 
                       style={{ width: `${Math.min(100, Math.max(3, cat.sharePercent))}%` }}
@@ -3460,8 +3372,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
 
           {/* Detailed Period Stock Summary & Valuation Table */}
-          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="shrink-0 p-3.5 px-4 border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="py-2.5 px-4 border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2.5">
               <div>
                 <h4 className="font-bold text-[var(--text-primary)] text-sm">
                   {isHindi
@@ -3515,9 +3427,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-auto">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                <thead className="bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                     <th className="py-3 px-3 w-10 text-center">#</th>
                     <th className="py-3 px-3 min-w-[180px]">{isHindi ? 'आइटम नाम & कोड' : 'Item Name & Code'}</th>
@@ -3581,40 +3493,41 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       </td>
                     </tr>
                   ))}
-                  {/* Total Summary Row */}
-                  <tr className="sticky bottom-0 z-10 bg-[var(--bg-elevated)] font-bold text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)] text-xs">
-                    <td colSpan={3} className="py-3.5 px-3 text-right uppercase tracking-wider">
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[var(--bg-elevated)] font-bold text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)] text-xs">
+                    <td colSpan={3} className="py-3 px-3 text-right uppercase tracking-wider">
                       {isHindi ? `कुल योग (${filteredPeriodRows.length}):` : `Grand Total (${filteredPeriodRows.length}):`}
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
                       <div>{periodFilteredTotals.openQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
                       <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.openVal, currency)}</div>
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-600">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-600">
                       <div>+{periodFilteredTotals.inQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
                       <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.inVal, currency)}</div>
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-sky-600">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-sky-600">
                       <div>-{periodFilteredTotals.outQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</div>
                       <div className="text-[10px] text-[var(--text-muted)]">{formatCurrency(periodFilteredTotals.outVal, currency)}</div>
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-indigo-500">
                       {periodFilteredTotals.closeQty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                     </td>
                     <td></td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
                       {formatCurrency(periodFilteredTotals.closeVal, currency)}
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500 text-sm">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-500 text-sm">
                       {formatCurrency(periodFilteredTotals.salesVal, currency)}
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-500">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-500">
                       {periodFilteredTotals.salesVal > 0
                         ? `${Math.max(0, ((periodFilteredTotals.salesVal - periodFilteredTotals.closeVal) / periodFilteredTotals.salesVal) * 100).toFixed(1)}%`
                         : '0.0%'}
                     </td>
                   </tr>
-                </tbody>
+                </tfoot>
               </table>
             </div>
           </div>
@@ -3623,19 +3536,19 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 4: Stock Movement History / Stock Ledger */}
       {activeSubTab === 'movements' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
+        <div className="space-y-3">
           {/* Item Selector Header */}
-          <div className="shrink-0 hv-surface p-4 rounded-3xl border border-[var(--border-primary)] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+          <div className="hv-surface py-2.5 px-4 rounded-xl border border-[var(--border-primary)] shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
             <div className="flex items-center gap-3 w-full md:w-auto">
-              <History className="w-5 h-5 text-indigo-500" />
-              <div className="flex-1">
-                <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
-                  {isHindi ? 'स्टॉक आइटम चुनें (Select Stock Item):' : 'Select Item to View Movements:'}
+              <History className="w-4 h-4 text-indigo-500 shrink-0" />
+              <div className="flex-1 flex flex-wrap items-center gap-2">
+                <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+                  {isHindi ? 'आइटम चुनें:' : 'Item:'}
                 </label>
                 <select
                   value={selectedLedgerItemId}
                   onChange={(e) => setSelectedLedgerItemId(e.target.value)}
-                  className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm font-bold focus:outline-none min-w-[260px]"
+                  className="hv-input border border-[var(--border-subtle)] rounded-lg px-3 py-1.5 text-xs font-bold focus:outline-none min-w-[240px]"
                 >
                   {data.items.map(item => (
                     <option key={item.id} value={item.id}>
@@ -3650,7 +3563,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => printStockLedger(selectedLedgerItem, data, isHindi)}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition shadow-sm cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{isHindi ? 'स्टॉक लेजर प्रिंट' : 'Print Stock Ledger'}</span>
@@ -3661,15 +3574,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           {/* Movement Ledger Table */}
           {selectedLedgerItem && (
-            <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-              <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+              <div className="py-2.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-[var(--text-primary)] text-sm">{selectedLedgerItem.name}</h3>
-                  <p className="text-xs text-[var(--text-muted)] font-mono">
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
                     Code: {selectedLedgerItem.code || '-'} • HSN: {selectedLedgerItem.hsnSacCode || '-'} • Category: {selectedLedgerItem.category}
                   </p>
                 </div>
-                <div className="flex items-center gap-4 text-sm font-mono tabular-nums">
+                <div className="flex items-center gap-4 text-xs sm:text-sm font-mono tabular-nums">
                   <div>
                     <span className="text-[var(--text-muted)]">{isHindi ? 'वर्तमान स्टॉक: ' : 'Closing Stock: '}</span>
                     <span className="text-[var(--text-primary)] font-bold">{selectedLedgerItem.currentStock || 0} {selectedLedgerItem.unit || 'PCS'}</span>
@@ -3683,9 +3596,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-auto">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                  <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                  <thead className="bg-[var(--bg-elevated)]">
                     <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                       <th className="py-3 px-4">{isHindi ? 'दिनांक' : 'Date'}</th>
                       <th className="py-3 px-3">{isHindi ? 'प्रकार (Type)' : 'Voucher Type'}</th>
@@ -3766,78 +3679,78 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           .sort((a, b) => (a.expiryDate || '9999-12-31').localeCompare(b.expiryDate || '9999-12-31'));
 
         return (
-          <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-            <div className="shrink-0 grid grid-cols-2 md:grid-cols-5 gap-2.5">
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
               <button
                 type="button"
                 onClick={() => setExpiryAlertWindow('EXPIRED')}
-                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                className={`text-left rounded-xl py-2 px-3 border transition cursor-pointer ${
                   expiryAlertWindow === 'EXPIRED' ? 'hv-pill-rose ring-2 ring-rose-500/40' : 'hv-surface border-[var(--border-primary)]'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-rose-500">
+                <div className="text-[11px] font-bold uppercase text-rose-500">
                   {isHindi ? 'एक्सपायर हो चुके' : 'Expired'}
                 </div>
-                <div className="text-xl font-black text-rose-500 font-mono">{expiryAlertCounts.expired}</div>
+                <div className="text-base font-bold text-rose-500 font-mono">{expiryAlertCounts.expired}</div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setExpiryAlertWindow('30')}
-                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                className={`text-left rounded-xl py-2 px-3 border transition cursor-pointer ${
                   expiryAlertWindow === '30' ? 'hv-pill-amber ring-2 ring-amber-500/40' : 'hv-surface border-[var(--border-primary)]'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-amber-500">
-                  {isHindi ? '≤ 30 दिन में समाप्ति' : 'Expiring ≤ 30 Days'}
+                <div className="text-[11px] font-bold uppercase text-amber-500">
+                  {isHindi ? '≤ 30 दिन' : '≤ 30 Days'}
                 </div>
-                <div className="text-xl font-black text-amber-500 font-mono">{expiryAlertCounts.d30}</div>
+                <div className="text-base font-bold text-amber-500 font-mono">{expiryAlertCounts.d30}</div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setExpiryAlertWindow('60')}
-                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                className={`text-left rounded-xl py-2 px-3 border transition cursor-pointer ${
                   expiryAlertWindow === '60' ? 'hv-pill-cyan ring-2 ring-cyan-500/40' : 'hv-surface border-[var(--border-primary)]'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-cyan-500">
-                  {isHindi ? '≤ 60 दिन में समाप्ति' : 'Expiring ≤ 60 Days'}
+                <div className="text-[11px] font-bold uppercase text-cyan-500">
+                  {isHindi ? '≤ 60 दिन' : '≤ 60 Days'}
                 </div>
-                <div className="text-xl font-black text-cyan-500 font-mono">{expiryAlertCounts.d60}</div>
+                <div className="text-base font-bold text-cyan-500 font-mono">{expiryAlertCounts.d60}</div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setExpiryAlertWindow('90')}
-                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                className={`text-left rounded-xl py-2 px-3 border transition cursor-pointer ${
                   expiryAlertWindow === '90' ? 'hv-pill-indigo ring-2 ring-indigo-500/40' : 'hv-surface border-[var(--border-primary)]'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-indigo-500">
-                  {isHindi ? '≤ 90 दिन में समाप्ति' : 'Expiring ≤ 90 Days'}
+                <div className="text-[11px] font-bold uppercase text-indigo-500">
+                  {isHindi ? '≤ 90 दिन' : '≤ 90 Days'}
                 </div>
-                <div className="text-xl font-black text-indigo-500 font-mono">{expiryAlertCounts.d90}</div>
+                <div className="text-base font-bold text-indigo-500 font-mono">{expiryAlertCounts.d90}</div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setExpiryAlertWindow('ALL_ALERTS')}
-                className={`col-span-2 md:col-span-1 text-left rounded-2xl p-3 border transition cursor-pointer ${
+                className={`col-span-2 md:col-span-1 text-left rounded-xl py-2 px-3 border transition cursor-pointer ${
                   expiryAlertWindow === 'ALL_ALERTS' ? 'hv-pill-emerald ring-2 ring-emerald-500/40' : 'hv-surface border-[var(--border-primary)]'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
-                  {isHindi ? 'कुल रिटर्न योग्य मूल्य' : 'Distributor Return Value'}
+                <div className="text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                  {isHindi ? 'रिटर्न मूल्य' : 'Return Value'}
                 </div>
-                <div className="text-lg font-black text-emerald-500 font-mono truncate">
+                <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono truncate">
                   {formatCurrency(expiryAlertCounts.returnValue, currency)}
                 </div>
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-              <div className="px-4 py-3 border-b border-[var(--border-primary)] bg-[var(--bg-elevated)] flex flex-wrap items-center justify-between gap-2">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+              <div className="px-4 py-2.5 border-b border-[var(--border-primary)] bg-[var(--bg-elevated)] flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-500" />
                   <span>
@@ -3857,7 +3770,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                         title: 'Near-Expiry-Distributor-Return-List',
                       })
                     }
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>{isHindi ? 'रिटर्न सूची प्रिंट करें' : 'Print Return List'}</span>
@@ -3865,9 +3778,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 )}
               </div>
 
-              <div id="expiry-return-print-area" className="flex-1 min-h-0 overflow-auto">
+              <div id="expiry-return-print-area" className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs text-[var(--text-primary)]">
-                  <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                  <thead className="bg-[var(--bg-elevated)]">
                     <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-[10px]">
                       <th className="py-3 px-4">{isHindi ? 'दवा / आइटम व सॉल्ट' : 'Item & Salt/Composition'}</th>
                       <th className="py-3 px-3">{isHindi ? 'बैच नंबर' : 'Batch No.'}</th>
@@ -3951,58 +3864,46 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 5: Batch & Expiry Tracker (FEFO) */}
       {activeSubTab === 'batches' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="hv-pill-rose border rounded-2xl p-3.5 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-rose-500">
-                {isHindi ? 'एक्सपायर हो चुके बैच' : 'Expired Stock'}
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="hv-pill-rose border rounded-xl py-2 px-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-500">
+                {isHindi ? 'एक्सपायर बैच' : 'Expired Stock'}
               </div>
-              <div className="text-2xl font-black text-rose-500 font-mono tabular-nums">
-                {batchStats.expiredBatchesCount}
-              </div>
-              <div className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
-                Qty: {batchStats.expiredQty} • Loss Val: {formatCurrency(batchStats.expiredStockValue, currency)}
+              <div className="text-sm sm:text-base font-bold text-rose-500 font-mono tabular-nums mt-0.5">
+                {batchStats.expiredBatchesCount} <span className="text-[11px] font-normal">({batchStats.expiredQty} Qty)</span>
               </div>
             </div>
 
-            <div className="hv-pill-amber border rounded-2xl p-3.5 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-500">
-                {isHindi ? '≤ 30 दिन में समाप्ति' : 'Expiring <= 30 Days'}
+            <div className="hv-pill-amber border rounded-xl py-2 px-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-500">
+                {isHindi ? '≤ 30 दिन' : 'Expiring ≤ 30d'}
               </div>
-              <div className="text-2xl font-black text-amber-500 font-mono tabular-nums">
-                {batchStats.expiringSoonCount}
-              </div>
-              <div className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
-                Units at risk: {batchStats.expiringSoonQty}
+              <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+                {batchStats.expiringSoonCount} <span className="text-[11px] font-normal">({batchStats.expiringSoonQty} Qty)</span>
               </div>
             </div>
 
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 {isHindi ? '31–90 दिन निगरानी' : '31–90 Day Watch'}
               </div>
-              <div className="text-2xl font-black text-cyan-500 font-mono tabular-nums">
+              <div className="text-sm sm:text-base font-bold text-cyan-500 font-mono tabular-nums mt-0.5">
                 {batchStats.watchCount}
-              </div>
-              <div className="text-xs text-[var(--text-muted)]">
-                {isHindi ? 'FEFO में प्राथमिकता' : 'Prioritized in FEFO'}
               </div>
             </div>
 
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {isHindi ? 'सक्रिय स्वस्थ बैच' : 'Healthy Active Batches'}
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {isHindi ? 'स्वस्थ बैच' : 'Healthy Batches'}
               </div>
-              <div className="text-2xl font-black text-emerald-500 font-mono tabular-nums">
-                {batchStats.healthyCount}
-              </div>
-              <div className="text-xs text-[var(--text-muted)]">
-                {isHindi ? `कुल बैच: ${batches.length}` : `Total registered: ${batches.length}`}
+              <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+                {batchStats.healthyCount} <span className="text-[11px] text-[var(--text-muted)]">/ {batches.length}</span>
               </div>
             </div>
           </div>
 
-          <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-2xl p-3 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
@@ -4010,7 +3911,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 value={batchSearch}
                 onChange={(e) => setBatchSearch(e.target.value)}
                 placeholder={isHindi ? 'आइटम, बैच नंबर, बारकोड या गोदाम खोजें...' : 'Search item, batch no., barcode, or godown...'}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm focus:border-rose-500 focus:outline-none"
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-9 pr-4 py-1.5 text-xs focus:border-rose-500 focus:outline-none"
               />
             </div>
 
@@ -4018,7 +3919,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               <select
                 value={batchBucketFilter}
                 onChange={(e) => setBatchBucketFilter(e.target.value as any)}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs"
               >
                 <option value="ALL">{isHindi ? 'सभी एक्सपायरी स्थिति' : 'All Expiry Buckets'}</option>
                 <option value="EXPIRED">{isHindi ? 'केवल एक्सपायर्ड' : 'Expired Only'}</option>
@@ -4033,7 +3934,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               <select
                 value={batchGodownFilter}
                 onChange={(e) => setBatchGodownFilter(e.target.value)}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-sm"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs"
               >
                 <option value="ALL">{isHindi ? 'सभी गोदाम' : 'All Godowns'}</option>
                 {godowns.map((g) => (
@@ -4045,7 +3946,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => openAddBatchModal()}
-                  className="bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                  className="bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition shadow-sm cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{isHindi ? 'नया बैच जोड़ें' : 'Add Batch'}</span>
@@ -4054,10 +3955,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="flex-1 min-h-0 overflow-auto">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                <thead className="bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                     <th className="py-3 px-4">{isHindi ? 'आइटम / बारकोड' : 'Item & Barcode'}</th>
                     <th className="py-3 px-3">{isHindi ? 'बैच नंबर' : 'Batch No.'}</th>
@@ -4189,8 +4090,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 6: Multi-Godown & Inter-Godown Transfers */}
       {activeSubTab === 'godowns' && (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-5 pr-1">
-          <div className="flex flex-wrap items-center justify-between gap-3 hv-surface p-4 rounded-3xl border border-[var(--border-primary)]">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 hv-surface py-2.5 px-4 rounded-xl border border-[var(--border-primary)]">
             <div>
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <Warehouse className="w-4 h-4 text-cyan-500" />
@@ -4301,15 +4202,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
 
           {/* Item x Godown Matrix */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-xl">
-            <div className="px-4 py-3 border-b border-[var(--border-primary)] hv-elevated flex items-center justify-between">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="px-4 py-2.5 border-b border-[var(--border-primary)] hv-elevated flex items-center justify-between">
               <h4 className="font-bold text-[var(--text-primary)] text-xs">
                 {isHindi ? 'आइटम × गोदाम स्टॉक वितरण मैट्रिक्स' : 'Item × Godown Stock Distribution Matrix'}
               </h4>
             </div>
-            <div className="overflow-x-auto max-h-[45vh]">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                <thead className="bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase text-xs">
                     <th className="py-3 px-4">{isHindi ? 'आइटम' : 'Item'}</th>
                     {godowns.map((g) => (
@@ -4341,15 +4242,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           </div>
 
           {/* Transfer Register */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-xl">
-            <div className="px-4 py-3 border-b border-[var(--border-primary)] hv-elevated flex items-center justify-between">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="px-4 py-2.5 border-b border-[var(--border-primary)] hv-elevated flex items-center justify-between">
               <h4 className="font-bold text-[var(--text-primary)] text-sm">
                 {isHindi ? 'स्टॉक ट्रांसफर रजिस्टर (Stock Transfer Slips)' : 'Inter-Godown Transfer History'}
               </h4>
             </div>
-            <div className="overflow-x-auto max-h-[45vh]">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                <thead className="bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase text-xs">
                     <th className="py-3 px-4">{isHindi ? 'ट्रांसफर #' : 'Transfer #'}</th>
                     <th className="py-3 px-3">{isHindi ? 'दिनांक' : 'Date'}</th>
@@ -4396,7 +4297,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 7: Stock Adjustment Center (Negative Stock Clearance + Single Particular Item + Comments Log) */}
       {activeSubTab === 'adjustments' && (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-6 pr-1 animate-fadeIn">
+        <div className="space-y-4 animate-fadeIn">
           {/* SECTION A: Negative Stock Reconciliation & Bulk Clearance */}
           <div className="hv-surface border border-rose-500/30 rounded-3xl p-5 shadow-xl space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[var(--border-primary)] pb-3">
@@ -4478,9 +4379,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               </div>
             ) : (
               <form onSubmit={handleApplyBatchNegativeClearance} className="space-y-4">
-                <div className="overflow-x-auto max-h-[45vh] hv-elevated rounded-2xl border border-[var(--border-primary)]">
+                <div className="overflow-x-auto hv-elevated rounded-xl border border-[var(--border-primary)]">
                   <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                    <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                    <thead className="bg-[var(--bg-elevated)]">
                       <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                         <th className="py-3 px-3 w-10 text-center">{isHindi ? 'चुनें' : 'Pick'}</th>
                         <th className="py-3 px-3">{isHindi ? 'स्टॉक आइटम व कोड' : 'Stock Item & Code'}</th>
@@ -4884,9 +4785,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto max-h-[45vh]">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
+                <thead className="bg-[var(--bg-elevated)]">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
                     <th className="py-3 px-4">{isHindi ? 'दिनांक' : 'Date'}</th>
                     <th className="py-3 px-3">{isHindi ? 'आइटम नाम व कोड' : 'Item Name & Code'}</th>
@@ -4943,27 +4844,27 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
       {/* VIEW 8: IMEI / Serial & Warranty Lifecycle Register */}
       {activeSubTab === 'serials' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 md:overflow-hidden">
-          <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
-              <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">{isHindi ? 'कुल पंजीकृत IMEI / सीरियल' : 'Total Tracked Units'}</div>
-              <div className="text-xl font-black font-mono text-[var(--text-primary)]">{serialStats.total}</div>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] uppercase font-bold text-[var(--text-muted)]">{isHindi ? 'कुल पंजीकृत IMEI' : 'Total Tracked Units'}</div>
+              <div className="text-sm sm:text-base font-bold font-mono text-[var(--text-primary)] mt-0.5">{serialStats.total}</div>
             </div>
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
-              <div className="text-[10px] uppercase font-bold text-emerald-500">{isHindi ? 'इन-स्टॉक (बिक्री हेतु)' : 'In Stock (Available)'}</div>
-              <div className="text-xl font-black font-mono text-emerald-500">{serialStats.inStock}</div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] uppercase font-bold text-emerald-500">{isHindi ? 'इन-स्टॉक' : 'In Stock (Available)'}</div>
+              <div className="text-sm sm:text-base font-bold font-mono text-emerald-500 mt-0.5">{serialStats.inStock}</div>
             </div>
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
-              <div className="text-[10px] uppercase font-bold text-indigo-500">{isHindi ? 'बिक चुके यूनिट्स (Sold)' : 'Sold Units'}</div>
-              <div className="text-xl font-black font-mono text-indigo-500">{serialStats.sold}</div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] uppercase font-bold text-indigo-500">{isHindi ? 'बिक चुके यूनिट्स' : 'Sold Units'}</div>
+              <div className="text-sm sm:text-base font-bold font-mono text-indigo-500 mt-0.5">{serialStats.sold}</div>
             </div>
-            <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3">
-              <div className="text-[10px] uppercase font-bold text-cyan-500">{isHindi ? 'सक्रिय वारंटी' : 'Active Under Warranty'}</div>
-              <div className="text-xl font-black font-mono text-cyan-500">{serialStats.activeWarranty}</div>
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+              <div className="text-[11px] uppercase font-bold text-cyan-500">{isHindi ? 'सक्रिय वारंटी' : 'Active Warranty'}</div>
+              <div className="text-sm sm:text-base font-bold font-mono text-cyan-500 mt-0.5">{serialStats.activeWarranty}</div>
             </div>
           </div>
 
-          <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 hv-surface p-3 rounded-2xl border border-[var(--border-primary)]">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 hv-surface p-2.5 rounded-xl border border-[var(--border-primary)]">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-violet-500" />
               <input
@@ -4971,7 +4872,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 value={serialLookupQuery}
                 onChange={(e) => setSerialLookupQuery(e.target.value)}
                 placeholder={isHindi ? 'IMEI-1, IMEI-2, सीरियल, ब्रांड, मॉडल, सप्लायर या ग्राहक का नाम स्कैन/खोजें...' : 'Scan or search IMEI-1, IMEI-2, Serial, Brand, Model, Supplier or Customer...'}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-4 py-2 text-sm font-mono focus:outline-none focus:border-violet-500"
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-9 pr-4 py-1.5 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -4980,7 +4881,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   key={st}
                   type="button"
                   onClick={() => setSerialLookupStatusFilter(st)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
                     serialLookupStatusFilter === st
                       ? 'bg-violet-600 text-white hv-keep-white border-violet-500'
                       : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
@@ -4995,7 +4896,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   setSelectedSerialRecord(exactLookupSerial || filteredSerialRecords[0] || null);
                   setShowSerialLookupModal(true);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'लाइफसाइकिल व्यू' : 'Lookup Card'}</span>
@@ -5003,10 +4904,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="flex-1 min-h-0 overflow-auto">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+            <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs text-[var(--text-secondary)]">
-                <thead className="sticky top-0 z-10 hv-elevated">
+                <thead className="hv-elevated">
                   <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-[11px]">
                     <th className="py-3 px-4">{isHindi ? 'IMEI-1 / IMEI-2 / सीरियल' : 'IMEI / Serial Numbers'}</th>
                     <th className="py-3 px-3">{isHindi ? 'प्रोडक्ट व मॉडल' : 'Item & Brand / Model'}</th>
@@ -5123,9 +5024,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         });
 
         return (
-          <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto pr-1">
+          <div className="space-y-3">
             {/* Toolbar */}
-            <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-2xl p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-2.5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
@@ -5396,36 +5297,29 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         const totalProductionValue = productionBatches.reduce((acc, b) => acc + (b.totalProductionCost || 0), 0);
 
         return (
-          <div className="flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto pr-1">
+          <div className="space-y-3">
             {/* Header & Quick Action Bar */}
-            <div className="hv-surface p-4 sm:p-5 rounded-3xl border border-[var(--border-primary)] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-sm">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0 shadow-inner">
-                  <Factory className="w-6 h-6" />
-                </div>
+            <div className="hv-surface py-2.5 px-4 rounded-xl border border-[var(--border-primary)] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2.5 shadow-sm">
+              <div className="flex items-center gap-2.5">
+                <Factory className="w-4 h-4 text-emerald-500 shrink-0" />
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-black text-[var(--text-primary)]">
-                      {isHindi ? 'उत्पादन एवं बीओएम (Bill of Materials)' : 'Production & Bill of Materials (BOM)'}
+                    <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                      {isHindi ? 'उत्पादन एवं बीओएम (BOM)' : 'Production & Bill of Materials (BOM)'}
                     </h2>
-                    <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                      Manufacturing Mode
+                    <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold px-2 py-0.5 rounded uppercase">
+                      Manufacturing
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                    {isHindi
-                      ? 'कच्चा माल डिडक्शन, वेस्टेज गणना, बैच कॉस्टिंग एवं 1-क्लिक फिनिश्ड गुड्स उत्पादन'
-                      : 'Raw-to-Finished conversion, wastage tracking, direct overhead costing & 1-click batch runs'}
-                  </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 {bomRecipes.length === 0 && (
                   <button
                     type="button"
                     onClick={() => saveBomRecipes(DEFAULT_SAMPLE_BOMS)}
-                    className="px-3.5 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-500/20 transition"
+                    className="px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-500/20 transition"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{isHindi ? 'सैंपल बीओएम लोड करें' : 'Load Sample BOM'}</span>
@@ -5435,10 +5329,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenCreateBomModal()}
-                  className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-bold flex items-center gap-2 text-[var(--text-primary)] cursor-pointer shadow-sm transition"
+                  className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)] cursor-pointer transition"
                 >
-                  <Plus className="w-4 h-4 text-emerald-500" />
-                  <span>{isHindi ? '+ नया बीओएम नुस्खा (BOM)' : '+ New BOM Recipe'}</span>
+                  <Plus className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{isHindi ? 'नया बीओएम' : 'New BOM Recipe'}</span>
                 </button>
 
                 <button
@@ -5447,69 +5341,49 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   onClick={() => {
                     if (bomRecipes.length > 0) handleOpenRunBatchModal(bomRecipes[0]);
                   }}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md ${
+                  className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-sm ${
                     bomRecipes.length === 0
                       ? 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed opacity-60'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white'
                   }`}
                 >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>{isHindi ? '▶ उत्पादन बैच चलाएं' : '▶ Run Production Batch'}</span>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{isHindi ? 'बैच चलाएं' : 'Run Batch'}</span>
                 </button>
               </div>
             </div>
 
-            {/* Metrics KPI Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-                  <Layers className="w-5 h-5" />
+            {/* Slim Metrics KPI Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              <div className="hv-surface py-2 px-3 rounded-xl border border-[var(--border-primary)]">
+                <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                  {isHindi ? 'सक्रिय बीओएम' : 'Active BOMs'}
                 </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
-                    {isHindi ? 'सक्रिय बीओएम' : 'Active BOMs'}
-                  </div>
-                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">{bomRecipes.length}</div>
+                <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono mt-0.5">{bomRecipes.length}</div>
+              </div>
+
+              <div className="hv-surface py-2 px-3 rounded-xl border border-[var(--border-primary)]">
+                <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                  {isHindi ? 'उत्पादित बैच' : 'Batches Executed'}
+                </div>
+                <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono mt-0.5">{totalBatchesCount}</div>
+              </div>
+
+              <div className="hv-surface py-2 px-3 rounded-xl border border-[var(--border-primary)]">
+                <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                  {isHindi ? 'कुल निर्मित इकाइयाँ' : 'Units Produced'}
+                </div>
+                <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono mt-0.5">
+                  {totalUnitsProduced.toLocaleString()}
                 </div>
               </div>
 
-              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
-                  <Boxes className="w-5 h-5" />
+              <div className="hv-surface py-2 px-3 rounded-xl border border-[var(--border-primary)]">
+                <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                  {isHindi ? 'कुल उत्पादन मूल्य' : 'Total Production'}
                 </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
-                    {isHindi ? 'उत्पादित बैच' : 'Batches Executed'}
-                  </div>
-                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">{totalBatchesCount}</div>
-                </div>
-              </div>
-
-              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-500 flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
-                    {isHindi ? 'कुल निर्मित इकाइयाँ' : 'Units Produced'}
-                  </div>
-                  <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">
-                    {totalUnitsProduced.toLocaleString()}
-                  </div>
-                </div>
-              </div>
-
-              <div className="hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-sm flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
-                    {isHindi ? 'कुल उत्पादन मूल्य' : 'Total Production'}
-                  </div>
-                  <div className="text-xl font-black text-amber-500 mt-0.5">
-                    {formatCurrency(totalProductionValue, data.company.currency)}
-                  </div>
+                <div className="text-sm sm:text-base font-bold text-amber-500 font-mono mt-0.5">
+                  {formatCurrency(totalProductionValue, data.company.currency)}
                 </div>
               </div>
             </div>

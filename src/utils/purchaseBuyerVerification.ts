@@ -336,23 +336,65 @@ export function verifyExternalCompanyMatch(params: {
   };
 }
 
+const RIGHT_COLUMN_LABEL_CUTOFF_REGEX =
+  /\s+(?:invoice\s*no\.?|e-?way\s*bill(?:\s*no\.?)?|buyer\s*['’]?\s*s\s*order\s*no\.?|['’]s\s*order\s*no\.?|delivery\s*note(?:\s*date)?|dispatched?\s*(?:doc\.?\s*no\.?|through|by)?|dispatch\b|destination\b|terms\s*of\s*(?:delivery|payment)|mode\s*\/?\s*terms\s*of\s*payment|other\s*references?|reference\s*no\.?(?:\s*&\s*date)?|motor\s*vehicle\s*no\.?|bill\s*of\s*lading(?:\s*\/\s*lr-?rr\s*no\.?)?|suppliers?\s*ref\.?|dated\b(?:\s*[:.\-]|\s+\d|\s*$)).*$/i;
+
+const INVALID_SUPPLIER_TOKEN_REGEX =
+  /\b(?:irn|ack\.?\s*no\.?|ack\.?\s*date|acknowledg(?:e)?ment(?:\s*(?:no\.?|date))?|tax\s*invoice|e-?invoice)\b/i;
+
+export function isInvalidSupplierName(raw?: string | null): boolean {
+  const clean = String(raw || '').trim();
+  if (!clean || clean.length < 2) return true;
+  if (INVALID_SUPPLIER_TOKEN_REGEX.test(clean)) return true;
+  if (/^(?:tax\s*invoice|bill|invoice|supplier\s*vendor|bill\s*of\s*supply|original\s*for|duplicate\s*for|triplicate)$/i.test(clean)) {
+    return true;
+  }
+  if (/^[0-9a-f]{20,}$/i.test(clean)) return true;
+  return false;
+}
+
 function cleanCandidatePartyName(raw: string): string {
-  return raw
+  return String(raw || '')
     .replace(/^(?:m\/s\.?|ms\.?)\s+/i, '')
-    .replace(/\b(?:gstin|gst\s*no|pan|phone|mob|mobile|email|state\s*code)\b.*$/i, '')
-    .replace(/^[\s:\-|]+|[\s:\-|,]+$/g, '')
+    .replace(RIGHT_COLUMN_LABEL_CUTOFF_REGEX, '')
+    .replace(/\b(?:gstin(?:\s*\/\s*uin)?|gst\s*no|uin|pan|cin|phone|ph\.?|tel\.?|mob(?:ile)?|email|state\s*code|state\s*name)\b.*$/i, '')
+    .replace(/\s+(?:[A-Z]{1,6}\/\d{2}(?:-\d{2})?\/\d+|(?:PO|ORD|DN|INV|BILL|REF)[\/\-][A-Z0-9\/\-]+)(?:\s+\d{1,2}[\/\-\.]\s*(?:[A-Za-z]{3,9}|\d{1,2})[\/\-\.]\s*\d{2,4})?\s*$/i, '')
+    .replace(/\s+\d{1,2}[\/\-\.]\s*(?:[A-Za-z]{3,9}|\d{1,2})[\/\-\.]\s*\d{2,4}\s*$/, '')
+    .replace(/^[\s:\-|,]+|[\s:\-|,]+$/g, '')
     .trim();
 }
 
 function isNoiseNameLine(line: string): boolean {
   if (!line || line.length < 2) return true;
-  if (/^(?:tax\s*invoice|invoice|bill\s*of\s*supply|original\s*for|duplicate\s*for|triplicate|page\s*\d+)/i.test(line)) {
+  if (INVALID_SUPPLIER_TOKEN_REGEX.test(line)) {
     return true;
   }
-  if (/^(?:gstin|pan|cin|state\s*code|state|address|place\s*of\s*supply|invoice\s*no|bill\s*no|date|due\s*date|phone|mobile|email|bank|ifsc|hsn|sac|qty|quantity|rate|total|grand\s*total|cgst|sgst|igst)/i.test(line)) {
+  if (/^(?:tax\s*invoice|e-?invoice|invoice|bill\s*of\s*supply|credit\s*note|debit\s*note|proforma\s*invoice|delivery\s*challan|original\s*for|duplicate\s*for|triplicate|page\s*\d+)/i.test(line)) {
     return true;
   }
-  if (/^\d+$/.test(line) || GSTIN_STRICT_REGEX.test(normalizeGstinValue(line))) {
+  if (/^(?:buyer\s*['’]?\s*s\s*order\s*no\.?|['’]s\s*order\s*no\.?|order\s*no\.?|dated?\b|delivery\s*note(?:\s*date)?|dispatched?\b|destination\b|terms\s*of\s*(?:delivery|payment)|mode\s*\/?\s*terms|other\s*references?|reference\s*no\.?|motor\s*vehicle\s*no\.?|bill\s*of\s*lading|e-?way\s*bill|suppliers?\s*ref\.?|consignee(?:\s*\(?\s*ship\s*to\s*\)?)?(?:\s*[:\-]|$)|buyer(?:\s*\(?\s*bill\s*to\s*\)?)?(?:\s*[:\-]|$)|billed?\s*to(?:\s*[:\-]|$)|(?:seller|supplier|vendor)(?:\s+name)?(?:\s*[:\-]|$))/i.test(line)) {
+    return true;
+  }
+  if (/^(?:gstin(?:\s*\/\s*uin)?|uin|pan|cin|state\s*code|state\s*name|state|address|place\s*of\s*supply|invoice\s*no|bill\s*no|date|due\s*date|phone|ph\.?|tel\.?|mobile|mob\.?|email|e-?mail|bank|ifsc|hsn|sac|qty|quantity|rate|total|grand\s*total|cgst|sgst|igst|sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars)/i.test(line)) {
+    return true;
+  }
+  if (/^\d{1,2}[\/\-\.]\s*(?:[A-Za-z]{3,9}|\d{1,2})[\/\-\.]\s*\d{2,4}$/.test(line)) {
+    return true;
+  }
+  if (/^\d+$/.test(line) || /^[0-9a-f]{20,}$/i.test(line) || GSTIN_STRICT_REGEX.test(normalizeGstinValue(line))) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeAddressLine(line: string): boolean {
+  const clean = String(line || '').trim();
+  if (!clean) return true;
+  if (/\b\d{6}\b/.test(clean)) return true;
+  if (/\b(?:pin\s*code|pincode|district|dist\.|taluka|tehsil|state\s*name|road|street|lane|nagar|colony|sector|phase|industrial\s*area|plot\s*no|shop\s*no|floor|near\s+|opp\.?\s+|behind\s+)\b/i.test(clean)) {
+    return true;
+  }
+  if (/^(?:plot|shop|flat|door|house|h\.?\s*no|survey|sy\.?\s*no|khasra|gala|shed|block|ward|\d+[A-Za-z]?(?:\/|\s*,))/i.test(clean)) {
     return true;
   }
   return false;
@@ -365,7 +407,7 @@ export function extractSupplierAndBuyerFromInvoiceText(text: string): ExtractedI
 
   const lines = text
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
   const allGstins: string[] = [];
@@ -376,70 +418,115 @@ export function extractSupplierAndBuyerFromInvoiceText(text: string): ExtractedI
 
   let supplierName = '';
   let supplierGstin = '';
-  let buyerName = '';
-  let buyerGstin = '';
+  let billToBuyerName = '';
+  let billToBuyerGstin = '';
+  let consigneeBuyerName = '';
+  let consigneeBuyerGstin = '';
 
-  const buyerLabelRegex =
-    /^(?:billed?\s*to|buyer(?:\s*\(?bill\s*to\)?)?|customer(?:\s*name)?|recipient(?:\s*name)?|party\s*name|consignee|sold\s*to|details?\s*of\s*receiver|receiver)\b/i;
+  const buyerBillToLabelRegex =
+    /^(?:billed?\s*to|buyer(?!\s*['’]?\s*s\b)(?:\s*\(?\s*bill\s*to\s*\)?)?|customer(?:\s*name)?|recipient(?:\s*name)?|party\s*name|sold\s*to|details?\s*of\s*receiver|receiver)\b/i;
+  const consigneeLabelRegex =
+    /^(?:consignee(?:\s*\(?\s*ship\s*to\s*\)?)?|shipped?\s*to|ship\s*to)\b/i;
+  const anyBuyerLabelRegex = new RegExp(`(?:${buyerBillToLabelRegex.source})|(?:${consigneeLabelRegex.source})`, 'i');
   const supplierLabelRegex =
-    /^(?:billed?\s*from|seller(?:\s*name)?|supplier(?:\s*name)?|vendor(?:\s*name)?|sold\s*by|details?\s*of\s*supplier|consignor)\b/i;
+    /^(?:billed?\s*from|details?\s*of\s*supplier|sold\s*by|consignor(?:\s*[:\-]|$)|(?:seller|supplier|vendor)\s+name\b|(?:seller|supplier|vendor)\s*[:\-])/i;
+  const itemTableHeaderRegex =
+    /^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|item\s*name|particulars|hsn\s*\/?\s*sac)\b/i;
+
+  const extractPartyBlockAt = (startIndex: number, isBillTo: boolean) => {
+    const line = lines[startIndex];
+    const stripRegex = isBillTo
+      ? /^(?:billed?\s*to|buyer(?!\s*['’]?\s*s\b)(?:\s*\(?\s*bill\s*to\s*\)?)?|customer(?:\s*name)?|recipient(?:\s*name)?|party\s*name|sold\s*to|details?\s*of\s*receiver|receiver)\s*(?:\([^)]*\))?\s*[:.\-]?\s*/i
+      : /^(?:consignee(?:\s*\(?\s*ship\s*to\s*\)?)?|shipped?\s*to|ship\s*to)\s*(?:\([^)]*\))?\s*[:.\-]?\s*/i;
+
+    let nameCandidate = '';
+    let fallbackAddressCandidate = '';
+    let gstinCandidate = '';
+
+    const remainder = line.replace(stripRegex, '').trim();
+    const cleanedRemainder = cleanCandidatePartyName(remainder);
+    if (cleanedRemainder && !isNoiseNameLine(cleanedRemainder) && cleanedRemainder.length >= 2) {
+      if (!looksLikeAddressLine(cleanedRemainder)) {
+        nameCandidate = cleanedRemainder;
+      } else {
+        fallbackAddressCandidate = cleanedRemainder;
+      }
+    }
+
+    for (let j = startIndex; j < Math.min(lines.length, startIndex + 9); j++) {
+      const sub = lines[j];
+      if (j > startIndex) {
+        if (
+          supplierLabelRegex.test(sub) ||
+          buyerBillToLabelRegex.test(sub) ||
+          consigneeLabelRegex.test(sub) ||
+          itemTableHeaderRegex.test(sub)
+        ) {
+          break;
+        }
+      }
+      const gMatches = sub.match(GSTIN_INLINE_REGEX);
+      if (gMatches && gMatches.length > 0 && !gstinCandidate) {
+        gstinCandidate = gMatches[0].toUpperCase();
+        // Stop searching for party name once we reach the Buyer's GSTIN/UIN line
+        if (j > startIndex) break;
+      }
+      if (j > startIndex && !nameCandidate) {
+        const cleaned = cleanCandidatePartyName(sub);
+        if (cleaned.length >= 2 && !isNoiseNameLine(cleaned)) {
+          if (!looksLikeAddressLine(cleaned)) {
+            nameCandidate = cleaned;
+          } else if (!fallbackAddressCandidate) {
+            fallbackAddressCandidate = cleaned;
+          }
+        }
+      }
+    }
+
+    return {
+      name: nameCandidate || fallbackAddressCandidate,
+      gstin: gstinCandidate,
+    };
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    // Check Buyer section
-    if (buyerLabelRegex.test(line)) {
-      const remainder = line
-        .replace(
-          /^(?:billed?\s*to|buyer(?:\s*\(?bill\s*to\)?)?|customer(?:\s*name)?|recipient(?:\s*name)?|party\s*name|consignee|sold\s*to|details?\s*of\s*receiver|receiver)\s*(?:\([^)]*\))?\s*[:.\-]?\s*/i,
-          ''
-        )
-        .trim();
-
-      if (!buyerName && remainder && !isNoiseNameLine(remainder)) {
-        const cleaned = cleanCandidatePartyName(remainder);
-        if (cleaned.length >= 2) buyerName = cleaned;
-      }
-
-      // Scan this line + next 6 lines for buyer name and buyer GSTIN
-      for (let j = i; j < Math.min(lines.length, i + 7); j++) {
-        const sub = lines[j];
-        if (j > i && (supplierLabelRegex.test(sub) || /^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|item\s*name|particulars|hsn)/i.test(sub))) {
-          break;
-        }
-        if (!buyerName && j > i && !isNoiseNameLine(sub)) {
-          const cleaned = cleanCandidatePartyName(sub);
-          if (cleaned.length >= 2) buyerName = cleaned;
-        }
-        const gMatches = sub.match(GSTIN_INLINE_REGEX);
-        if (gMatches && gMatches.length > 0 && !buyerGstin) {
-          buyerGstin = gMatches[0].toUpperCase();
-        }
-      }
+    // Check Buyer (Bill to) section
+    if (buyerBillToLabelRegex.test(line)) {
+      const parsed = extractPartyBlockAt(i, true);
+      if (!billToBuyerName && parsed.name) billToBuyerName = parsed.name;
+      if (!billToBuyerGstin && parsed.gstin) billToBuyerGstin = parsed.gstin;
+    } else if (consigneeLabelRegex.test(line)) {
+      const parsed = extractPartyBlockAt(i, false);
+      if (!consigneeBuyerName && parsed.name) consigneeBuyerName = parsed.name;
+      if (!consigneeBuyerGstin && parsed.gstin) consigneeBuyerGstin = parsed.gstin;
     }
 
     // Check explicit Supplier section
     if (supplierLabelRegex.test(line)) {
       const remainder = line
         .replace(
-          /^(?:billed?\s*from|seller(?:\s*name)?|supplier(?:\s*name)?|vendor(?:\s*name)?|sold\s*by|details?\s*of\s*supplier|consignor)\s*(?:\([^)]*\))?\s*[:.\-]?\s*/i,
+          /^(?:billed?\s*from|seller(?!\s*['’]?\s*s\b)(?:\s*name)?|supplier(?!\s*['’]?\s*s\b)(?:\s*name)?|vendor(?:\s*name)?|sold\s*by|details?\s*of\s*supplier|consignor)\s*(?:\([^)]*\))?\s*[:.\-]?\s*/i,
           ''
         )
         .trim();
 
-      if (!supplierName && remainder && !isNoiseNameLine(remainder)) {
-        const cleaned = cleanCandidatePartyName(remainder);
-        if (cleaned.length >= 2) supplierName = cleaned;
+      const cleanedRemainder = cleanCandidatePartyName(remainder);
+      if (!supplierName && cleanedRemainder && !isNoiseNameLine(cleanedRemainder) && !isInvalidSupplierName(cleanedRemainder)) {
+        if (cleanedRemainder.length >= 2) supplierName = cleanedRemainder;
       }
 
-      for (let j = i; j < Math.min(lines.length, i + 7); j++) {
+      for (let j = i; j < Math.min(lines.length, i + 8); j++) {
         const sub = lines[j];
-        if (j > i && (buyerLabelRegex.test(sub) || /^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|item\s*name|particulars|hsn)/i.test(sub))) {
+        if (j > i && (anyBuyerLabelRegex.test(sub) || itemTableHeaderRegex.test(sub))) {
           break;
         }
-        if (!supplierName && j > i && !isNoiseNameLine(sub)) {
+        if (!supplierName && j > i) {
           const cleaned = cleanCandidatePartyName(sub);
-          if (cleaned.length >= 2) supplierName = cleaned;
+          if (cleaned.length >= 2 && !isNoiseNameLine(cleaned) && !isInvalidSupplierName(cleaned)) {
+            supplierName = cleaned;
+          }
         }
         const gMatches = sub.match(GSTIN_INLINE_REGEX);
         if (gMatches && gMatches.length > 0 && !supplierGstin) {
@@ -449,17 +536,79 @@ export function extractSupplierAndBuyerFromInvoiceText(text: string): ExtractedI
     }
   }
 
-  // Fallback supplier name from top header lines if not explicitly labeled
+  let buyerName = billToBuyerName || consigneeBuyerName;
+  let buyerGstin = billToBuyerGstin || consigneeBuyerGstin;
+
+  // Primary Tally / GST e-Invoice Supplier Extraction:
+  // Extract seller/company name from the block printed immediately above Seller's GSTIN/UIN line
+  if (!supplierName || isInvalidSupplierName(supplierName)) {
+    supplierName = '';
+    let sellerGstinLineIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const sub = lines[i];
+      if (anyBuyerLabelRegex.test(sub) || itemTableHeaderRegex.test(sub)) break;
+      const gMatches = sub.match(GSTIN_INLINE_REGEX);
+      if (gMatches && gMatches.length > 0) {
+        const foundG = gMatches[0].toUpperCase();
+        if (!buyerGstin || foundG !== buyerGstin || allGstins.length >= 2) {
+          sellerGstinLineIdx = i;
+          if (!supplierGstin) supplierGstin = foundG;
+          break;
+        }
+      }
+    }
+
+    if (sellerGstinLineIdx > 0) {
+      const blockLines: string[] = [];
+      for (let k = sellerGstinLineIdx - 1; k >= Math.max(0, sellerGstinLineIdx - 8); k--) {
+        const rawLine = lines[k];
+        if (
+          isInvalidSupplierName(rawLine) ||
+          /^(?:original\s*for|duplicate\s*for|triplicate|bill\s*of\s*supply|e-?way\s*bill)/i.test(rawLine)
+        ) {
+          break;
+        }
+        blockLines.unshift(rawLine);
+      }
+
+      const cleanedBlock = blockLines
+        .map((l) => cleanCandidatePartyName(l))
+        .filter(
+          (c) =>
+            c.length >= 2 &&
+            c.length < 90 &&
+            !isNoiseNameLine(c) &&
+            !isInvalidSupplierName(c) &&
+            (!buyerName || c.toLowerCase() !== buyerName.toLowerCase()) &&
+            !/^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(c)
+        );
+
+      const nonAddressCandidate = cleanedBlock.find((c) => !looksLikeAddressLine(c));
+      if (nonAddressCandidate) {
+        supplierName = nonAddressCandidate;
+      } else if (cleanedBlock.length > 0) {
+        supplierName = cleanedBlock[0];
+      }
+    }
+  }
+
+  // Fallback supplier name from top header lines if no Seller GSTIN/UIN block was found
   if (!supplierName) {
     for (const line of lines) {
-      if (buyerLabelRegex.test(line)) break;
-      if (!isNoiseNameLine(line) && line.length > 2 && line.length < 75) {
-        if (!/^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(line) && !/^INV/i.test(line)) {
-          const candidate = cleanCandidatePartyName(line);
-          if (candidate && candidate.toLowerCase() !== buyerName.toLowerCase()) {
-            supplierName = candidate;
-            break;
-          }
+      if (anyBuyerLabelRegex.test(line) || itemTableHeaderRegex.test(line)) break;
+      const candidate = cleanCandidatePartyName(line);
+      if (
+        candidate.length > 2 &&
+        candidate.length < 75 &&
+        !isNoiseNameLine(candidate) &&
+        !isInvalidSupplierName(candidate) &&
+        !looksLikeAddressLine(candidate) &&
+        !/^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(candidate) &&
+        !/^INV/i.test(candidate)
+      ) {
+        if (!buyerName || candidate.toLowerCase() !== buyerName.toLowerCase()) {
+          supplierName = candidate;
+          break;
         }
       }
     }

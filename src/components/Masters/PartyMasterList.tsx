@@ -7,6 +7,7 @@ import { INDIAN_STATE_CODES, fetchGSTINDetailsAsync, parseGstPortalText, saveGST
 import { extractGstinMetadata } from '../../utils/erpSmartHelpers';
 import { getCurrencySymbol } from '../../utils/companyProfile';
 import { printPartyLedger } from '../../utils/printReport';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 interface PartyMasterListProps {
   data: AppData;
@@ -34,6 +35,7 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
   const [search, setSearch] = useState(initialSearchQuery);
+  const [partyTypeFilter, setPartyTypeFilter] = useState<'ALL' | 'CUSTOMER' | 'VENDOR' | 'BOTH'>('ALL');
 
   React.useEffect(() => {
     if (initialSearchQuery) {
@@ -343,14 +345,19 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
   };
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    if (!q) return data.parties;
-    return data.parties.filter(p =>
-      p.name.toLowerCase().includes(q) ||
-      p.code.toLowerCase().includes(q) ||
-      (p.gstin && p.gstin.toLowerCase().includes(q))
-    );
-  }, [data.parties, search]);
+    const q = search.toLowerCase().trim();
+    return data.parties.filter(p => {
+      if (partyTypeFilter !== 'ALL' && p.type !== partyTypeFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        (p.gstin && p.gstin.toLowerCase().includes(q)) ||
+        (p.phone && p.phone.toLowerCase().includes(q)) ||
+        (p.tradeName && p.tradeName.toLowerCase().includes(q))
+      );
+    });
+  }, [data.parties, search, partyTypeFilter]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -431,49 +438,127 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     setShowAddModal(false);
   };
 
+  const customerCount = data.parties.filter(p => p.type === 'CUSTOMER').length;
+  const vendorCount = data.parties.filter(p => p.type === 'VENDOR').length;
+  const bothCount = data.parties.filter(p => p.type === 'BOTH').length;
+  const gstRegisteredCount = data.parties.filter(p => p.gstin && p.gstin !== 'URP' && p.gstin.length === 15).length;
+
+  const partyTabs: ModuleHeaderTab[] = [
+    { id: 'ALL', label: isHindi ? 'सभी पार्टियाँ' : 'All Parties', badge: data.parties.length },
+    { id: 'CUSTOMER', label: isHindi ? 'ग्राहक (Customers)' : 'Customers', badge: customerCount },
+    { id: 'VENDOR', label: isHindi ? 'विक्रेता (Vendors)' : 'Vendors', badge: vendorCount },
+    { id: 'BOTH', label: isHindi ? 'दोनों (Both)' : 'Both', badge: bothCount || undefined },
+  ];
+
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-4 w-full md:overflow-hidden">
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-4 md:p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-500" />
-            <span>{isHindi ? 'ग्राहक एवं विक्रेता मास्टर्स (Party Master Directory)' : 'Customer & Vendor Masters'}</span>
-          </h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'ग्राहकों व सप्लायरों के नाम, जीएसटी नंबर, पता एवं क्रेडिट सीमा प्रबंधित करें'
-              : 'Directory of B2B/B2C Customers, Vendors, GSTIN, Address, and Credit Limits'}
-          </p>
+    <div className="w-full space-y-3 pb-8">
+      <ModuleHeaderBar
+        title={isHindi ? 'पार्टी मास्टर्स' : 'Party Masters'}
+        badge={`${filtered.length} / ${data.parties.length}`}
+        tabs={partyTabs}
+        activeTab={partyTypeFilter}
+        onTabChange={(id) => setPartyTypeFilter(id as 'ALL' | 'CUSTOMER' | 'VENDOR' | 'BOTH')}
+        isHindi={isHindi}
+        activeFilterCount={search.trim() ? 1 : 0}
+        primaryActions={
+          perms.canCreateEditMasters ? (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'नई पार्टी' : 'Add Party'}</span>
+            </button>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-2.5 text-xs">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'पार्टी खोजें' : 'Search Parties'}
+              </label>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={isHindi ? 'नाम, कोड, फोन या GSTIN...' : 'Search name, code, phone, GSTIN...'}
+                className="w-full hv-input text-xs rounded-lg px-2.5 py-1.5 border border-[var(--border-subtle)] focus:outline-none"
+              />
+            </div>
+            {(search.trim() || partyTypeFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setPartyTypeFilter('ALL');
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg hv-pill-rose border text-xs font-bold cursor-pointer"
+              >
+                {isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset Filters'}
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      {/* Slim 1-Row Party KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'कुल पार्टियाँ' : 'Total Parties'}</span>
+            <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+            {data.parties.length}
+          </div>
         </div>
 
-        {perms.canCreateEditMasters && (
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isHindi ? '+ नई पार्टी जोड़ें' : '+ Create Party Master'}</span>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'ग्राहक (Debtors)' : 'Customers'}</span>
+            <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-sky-500 mt-0.5">
+            {customerCount}
+          </div>
+        </div>
+
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'विक्रेता (Creditors)' : 'Vendors'}</span>
+            <Building2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-500 mt-0.5">
+            {vendorCount}
+          </div>
+        </div>
+
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+            <span className="truncate">{isHindi ? 'GST पंजीकृत' : 'GST Registered'}</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-500 mt-0.5">
+            {gstRegisteredCount}
+          </div>
+        </div>
+      </div>
+
+      {search.trim() && (
+        <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex items-center justify-between text-xs">
+          <span className="text-[var(--text-secondary)]">
+            Showing <strong>{filtered.length}</strong> parties matching <strong>&ldquo;{search}&rdquo;</strong>
+          </span>
+          <button type="button" onClick={() => setSearch('')} className="text-indigo-500 font-bold cursor-pointer">
+            {isHindi ? 'रीसेट' : 'Reset'}
           </button>
-        )}
-      </div>
-
-      <div className="shrink-0 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isHindi ? 'पार्टी का नाम या GSTIN खोजें...' : 'Search Party Name, GSTIN...'}
-            className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
-          />
         </div>
-      </div>
+      )}
 
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-auto">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3">Code</th>
                 <th className="p-3">Party Name</th>
@@ -665,7 +750,6 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
               ))
             )}
           </div>
-        </div>
       </div>
 
       {showAddModal && (

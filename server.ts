@@ -839,11 +839,26 @@ function buildApp() {
     const computedGrandTotal = Math.round((computedTaxable + computedTax + roundOff) * 100) / 100;
     const isBalanced = invoiceGrandTotal > 0 ? Math.abs(invoiceGrandTotal - computedGrandTotal) <= 2 : true;
 
+    const rawVendorName = String(raw.vendorName || '').trim();
+    const sanitizedVendorName =
+      /\b(?:irn|ack\.?\s*no\.?|ack\.?\s*date|acknowledg(?:e)?ment|tax\s*invoice|e-?invoice)\b/i.test(rawVendorName) ||
+      /^(?:tax\s*invoice|bill|invoice|supplier\s*vendor)$/i.test(rawVendorName)
+        ? ''
+        : rawVendorName;
+
+    const rawBuyerName = String(raw.buyerName || '')
+      .replace(/\s+(?:buyer\s*['’]?\s*s\s*order\s*no\.?|['’]s\s*order\s*no\.?|delivery\s*note(?:\s*date)?|dispatched?\b|destination\b|terms\s*of\s*delivery|dated\b(?:\s*[:.\-]|\s+\d|\s*$)).*$/i, '')
+      .trim();
+    const sanitizedBuyerName =
+      /^(?:buyer\s*['’]?\s*s\s*order\s*no\.?|['’]s\s*order\s*no\.?|dated?\b|delivery\s*note|dispatched?|destination|terms\s*of\s*delivery)$/i.test(rawBuyerName)
+        ? ''
+        : rawBuyerName;
+
     return {
-      vendorName: String(raw.vendorName || '').trim(),
+      vendorName: sanitizedVendorName,
       gstin: String(raw.gstin || '').trim().toUpperCase(),
       supplierAddress: String(raw.supplierAddress || '').trim(),
-      buyerName: String(raw.buyerName || '').trim(),
+      buyerName: sanitizedBuyerName,
       buyerGstin: String(raw.buyerGstin || '').trim().toUpperCase(),
       invoiceNumber: String(raw.invoiceNumber || '').trim(),
       invoiceDate: String(raw.invoiceDate || '').trim(),
@@ -867,11 +882,19 @@ function buildApp() {
         Array.isArray(pageTexts) && pageTexts.length > 0
           ? pageTexts.map((t: unknown) => String(t || '')).join('\n--- PAGE BREAK ---\n').trim()
           : String(text || '').trim();
-      const rawImages = Array.isArray(pageImages) ? pageImages.slice(0, 4) : [];
+      const rawImages = Array.isArray(pageImages) ? pageImages.slice(0, 20) : [];
 
       const ai = getGeminiClient();
       const inputBlocks: Array<Record<string, any>> = [];
       let attachedImageCount = 0;
+
+      if (cleanBase64 && cleanMime === 'application/pdf') {
+        inputBlocks.push({
+          type: 'document',
+          mime_type: 'application/pdf',
+          data: cleanBase64,
+        });
+      }
 
       for (const img of rawImages) {
         const rawStr = String(img || '').trim();
@@ -892,41 +915,34 @@ function buildApp() {
         attachedImageCount++;
       }
 
-      if (attachedImageCount === 0 && cleanBase64) {
-        if (cleanMime === 'application/pdf') {
-          inputBlocks.push({
-            type: 'document',
-            mime_type: 'application/pdf',
-            data: cleanBase64,
-          });
-        } else {
-          const allowedImgMime = /^image\/(jpeg|jpg|png|webp)$/.test(cleanMime)
-            ? cleanMime === 'image/jpg'
-              ? 'image/jpeg'
-              : cleanMime
-            : 'image/jpeg';
-          inputBlocks.push({
-            type: 'image',
-            mime_type: allowedImgMime,
-            data: cleanBase64,
-          });
-        }
+      if (attachedImageCount === 0 && cleanBase64 && cleanMime !== 'application/pdf') {
+        const allowedImgMime = /^image\/(jpeg|jpg|png|webp)$/.test(cleanMime)
+          ? cleanMime === 'image/jpg'
+            ? 'image/jpeg'
+            : cleanMime
+          : 'image/jpeg';
+        inputBlocks.push({
+          type: 'image',
+          mime_type: allowedImgMime,
+          data: cleanBase64,
+        });
       }
 
       if (inputBlocks.length === 0 && !combinedText) {
         return res.status(400).json({ success: false, error: 'Either fileBase64, pageImages, or text is required.' });
       }
 
+      const totalPagesHint = Math.max(attachedImageCount, Array.isArray(pageTexts) ? pageTexts.length : 0, 1);
       const promptText =
-        `Extract complete structured Indian GST Purchase Invoice data from ALL attached pages and text.\n` +
+        `Extract complete structured Indian GST Purchase Invoice data from ALL attached PDF pages (${totalPagesHint} page(s)), page images, and text.\n` +
         `CRITICAL RULES:\n` +
-        `1. Read EVERY page (${attachedImageCount || 1} page(s)) and extract EVERY SINGLE line item row across all pages. Never summarize, combine, or drop items from later pages.\n` +
-        `2. Distinguish Seller/Supplier (top header / Dispatch From / Billed From) from Buyer/Recipient (Billed To / Shipped To / Consignee). Never invent placeholder text like "Supplier Vendor" or fake items; leave unknown string fields empty "".\n` +
-        `3. Never pick IRN hashes, E-Way Bill numbers, or Acknowledgement numbers as invoiceNumber.\n` +
+        `1. Read EVERY page (${totalPagesHint} page(s)) and extract EVERY SINGLE line item row (Row #1 through Row #N) across all pages. NEVER skip or drop Item #1 (Sl No. 1), even when Row #1 appears immediately below or inline with table column headers (Sl No., Description of Goods, HSN/SAC, Quantity, Rate, per, Amount). Never summarize, combine, or drop items.\n` +
+        `2. Distinguish Seller/Supplier (vendorName: actual seller company name printed immediately above Seller's GSTIN/UIN) from Buyer/Recipient (buyerName: actual buyer entity name printed below Buyer (Bill to) / Consignee (Ship to) and above Buyer's GSTIN/UIN). STRICTLY NEVER pick "IRN", "Ack No", "Ack Date", "Tax Invoice", or "e-Invoice" as vendorName. For two-column GST invoice headers, ignore right-column labels ("Buyer's Order No", "'s Order No", "Dated", "Delivery Note", "Dispatch", "Destination", "Terms of Delivery") when extracting buyerName.\n` +
+        `3. Never pick IRN hashes, E-Way Bill numbers, or Acknowledgement numbers as invoiceNumber. Support two-line invoice headers where "Invoice No." and "Dated" appear on one line and the actual invoice number and date (e.g. DD-MMM-YY or DD/MM/YYYY) appear on the next line; extract invoiceDate accurately in YYYY-MM-DD.\n` +
         `4. For EACH line item extract exact description, hsn, quantity, unit, per-unit rate (before GST), discountPercent, taxableAmount, gstPercent (combine CGST%+SGST% or use IGST% snapped to 0, 5, 12, 18, 28), and taxAmount.\n` +
         `5. MATHEMATICAL VERIFICATION REQUIRED: Verify for every line item that (quantity * rate * (1 - discountPercent/100)) = taxableAmount, and across the entire invoice that (sum of all taxableAmount + additionalCharges + sum of all taxAmount + roundOff) = grandTotal. If a scanned table shows total amount in the rate column, recalculate unit rate = taxableAmount / quantity.\n` +
         `6. Extract extra charges (Freight, Cartage, Hamali, Loading, Packaging, Insurance) into additionalCharges and format dates as YYYY-MM-DD.` +
-        (combinedText ? `\n\nExtracted Multi-Page PDF Text Context:\n${combinedText.slice(0, 45000)}` : '');
+        (combinedText ? `\n\nExtracted Multi-Page PDF Text Context:\n${combinedText.slice(0, 60000)}` : '');
 
       inputBlocks.push({ type: 'text', text: promptText });
 

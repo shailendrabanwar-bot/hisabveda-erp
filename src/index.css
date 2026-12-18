@@ -1281,7 +1281,10 @@ body {
   background-color: #1e293b;
 }
 
-
-
-
-
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

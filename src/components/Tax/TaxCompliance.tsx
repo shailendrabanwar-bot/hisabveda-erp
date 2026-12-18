@@ -42,6 +42,8 @@ import { GstReturnAuditReport } from './GstReturnAuditReport';
 import { TdsAutomation } from './TdsAutomation';
 import { EWayBillTab } from './EWayBillTab';
 import { fetchLiveTaxCirculars, loadTaxRulesConfig, saveTaxRulesConfig, applyTaxCircularImpact } from '../../utils/taxRulesEngine';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { AiComplianceCopilot } from '../Common/AiComplianceCopilot';
 
 interface TaxComplianceProps {
   data: AppData;
@@ -52,6 +54,7 @@ interface TaxComplianceProps {
   onEditInvoice?: (inv: SalesInvoice) => void;
   onOpenEWayBillModal?: (invoiceIds?: string[]) => void;
   onUpdateGstPortalData?: (updater: (prev: GstPortalData) => GstPortalData) => void;
+  onNavigateTab?: (tab: string) => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   allowEWayBill?: boolean;
@@ -102,6 +105,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   onEditInvoice,
   onOpenEWayBillModal,
   onUpdateGstPortalData,
+  onNavigateTab,
   activeUserRole = 'ADMIN',
   permissions,
   allowEWayBill = true,
@@ -116,8 +120,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
   const summary = useMemo(() => getFinancialSummary(data, { balancesMap }), [data, balancesMap]);
 
-  // Active Tab state
+  // Active Tab & View Options state
   const [activeTab, setActiveTab] = useState<'GSTR3B' | 'GSTR1' | 'GSTR2B' | 'GSTR9' | 'GST_AUDIT' | 'TDS' | 'EWAY_BILL' | 'INSPECTOR'>('GSTR3B');
+  const [showAiCopilot, setShowAiCopilot] = useState(false);
 
   // GST Inspector state
   const [testGstin, setTestGstin] = useState(data.company.gstin || '07AAAAA0000A1Z5');
@@ -771,325 +776,264 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     XLSX.writeFile(wb, `GSTR3B_Filing_Summary_${(data.company.name || 'Company').replace(/\s+/g, '_')}_${periodCode}.xlsx`);
   };
 
+  const taxTabs: ModuleHeaderTab[] = [
+    { id: 'GSTR3B', label: isHindi ? 'GSTR-3B' : 'GSTR-3B', icon: Calculator, shortcutTitle: 'Alt + 1' },
+    { id: 'GSTR1', label: isHindi ? 'GSTR-1' : 'GSTR-1', icon: FileText, shortcutTitle: 'Alt + 2' },
+    {
+      id: 'GSTR2B',
+      label: isHindi ? 'GSTR-2A/2B' : 'GSTR-2A/2B',
+      icon: Sparkles,
+      badge: !allowTdsAndGstr2b ? 'ENT' : undefined,
+      shortcutTitle: 'Alt + 3',
+    },
+    { id: 'GSTR9', label: isHindi ? 'GSTR-9' : 'GSTR-9', icon: BookOpenCheck, shortcutTitle: 'Alt + 4' },
+    { id: 'GST_AUDIT', label: isHindi ? 'GST ऑडिट' : 'GST Audit', icon: ClipboardCheck, shortcutTitle: 'Alt + 5' },
+    ...(taxProfile.tdsTcsEnabled
+      ? [{
+          id: 'TDS',
+          label: isHindi ? 'TDS 26Q' : 'TDS 26Q',
+          icon: FileCheck2,
+          badge: !allowTdsAndGstr2b ? 'ENT' : undefined,
+          shortcutTitle: 'Alt + 6',
+        }]
+      : []),
+    ...(taxProfile.gstEnabled && taxProfile.ewayBillEnabled
+      ? [{
+          id: 'EWAY_BILL',
+          label: isHindi ? 'ई-वे बिल' : 'e-Way Bill',
+          icon: Truck,
+          badge: !allowEWayBill ? 'PRO' : undefined,
+          shortcutTitle: 'Alt + 7',
+        }]
+      : []),
+    { id: 'INSPECTOR', label: isHindi ? 'GSTIN जांच' : 'GSTIN Inspector', icon: ShieldCheck, shortcutTitle: 'Alt + 8' },
+  ];
+
+  const activeOptionCount = (filingFrequency !== 'ALL' ? 1 : 0) + (showAiCopilot ? 1 : 0);
+
   return (
-    <div className="flex-1 h-full min-h-0 overflow-y-auto pb-20 flex flex-col p-4 md:p-5 gap-3 w-full">
-      {/* Top Header Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 hv-surface p-4 rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <FileCheck2 className="w-5 h-5 text-emerald-500" />
-            <span>{isHindi ? 'जीएसटी एवं टीडीएस वैधानिक कर अनुपालन केंद्र' : 'GST & TDS Statutory Tax Compliance Center'}</span>
-          </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'मासिक GSTR-3B शुद्ध कर देयता, GSTR-1 विवरणी, और टीडीएस रिटर्न (Form 26Q/24Q/27Q)'
-              : 'Monthly GSTR-3B Net Tax Settlement, GSTR-1 Outward Supplies, and TDS Returns (Form 26Q/24Q/27Q)'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href="https://www.gst.gov.in"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs px-3.5 py-2.5 rounded-xl shadow transition active:scale-95 cursor-pointer"
+    <div className="w-full space-y-3 pb-8">
+      {/* Single Slim Top Header Bar with View & Options Drawer */}
+      <ModuleHeaderBar
+        title={isHindi ? 'जीएसटी व टीडीएस अनुपालन' : 'GST & TDS Compliance'}
+        badge={taxProfile.isComposition ? 'CMP-08' : getPeriodDisplayLabel()}
+        tabs={taxTabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as typeof activeTab)}
+        isHindi={isHindi}
+        activeFilterCount={activeOptionCount}
+        primaryActions={
+          <button
+            type="button"
+            onClick={() => setShowPeriodModal(true)}
+            title={isHindi ? 'रिटर्न अवधि बदलें (F2)' : 'Change Filing Period (F2)'}
+            className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-lg shadow-sm transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Globe className="w-4 h-4 text-slate-950" />
-            <span>{isHindi ? '🌐 जीएसटी पोर्टल (www.gst.gov.in)' : '🌐 Open GST Portal'}</span>
-          </a>
-
-          {perms.canExportData && (
-            <>
-              <button
-                onClick={handleExportGstr3bJson}
-                className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition transform active:scale-95"
-              >
-                <Download className="w-4 h-4" />
-                <span>{isHindi ? 'GSTR-3B JSON डाउनलोड' : 'Export GSTR-3B Portal JSON'}</span>
-              </button>
-
-              <button
-                onClick={handleExportGstr1Json}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow transition active:scale-95 cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>{isHindi ? 'GSTR-1 JSON' : 'Export GSTR-1 JSON'}</span>
-              </button>
-
-              <button
-                onClick={handleExportGstr1Excel}
-                className="flex items-center gap-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition active:scale-95 cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-amber-500" />
-                <span>{isHindi ? 'GSTR-1 Excel' : 'Export GSTR-1 Excel'}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Actionable Tax Tables & Returns Workspace */}
-      <div className="shrink-0 space-y-3">
-
-        {/* Non-GST / Composition Dealer Mode Summary */}
-        {taxProfile.isNonGst && (
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-500">
-                {isHindi ? 'गैर-जीएसटी / अंतर्राष्ट्रीय व्यवसाय मोड सक्रिय है' : 'Non-GST / International Business Mode Active'}
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {isHindi
-                  ? `${data.company.name} के लिए GST अक्षम है (${taxProfile.country} • ${currency})। सभी बिक्री बिल ऑफ सप्लाई (0% GST) के रूप में जारी हो रहे हैं।`
-                  : `GST collection is disabled for ${data.company.name} (${taxProfile.country} • ${currency}). Invoices print as Bill of Supply / Retail Invoice without mandatory GST fields.`}
-              </p>
-            </div>
-            <span className="text-xs font-mono font-bold hv-pill-slate border px-3 py-1 rounded-xl shrink-0">
-              Non-GST Mode
-            </span>
-          </div>
-        )}
-
-        {taxProfile.isComposition && (
-          <div className="hv-surface border border-amber-500/40 rounded-2xl p-3.5 shadow-xl space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-primary)] pb-2">
-              <div>
-                <h3 className="text-xs font-black text-amber-500 uppercase tracking-wider">
-                  {isHindi ? 'कंपोज़िशन डीलर टर्नओवर एवं कर गणना (Form CMP-08)' : 'Composition Scheme Turnover Tax Summary (Form CMP-08)'}
-                </h3>
-                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  {isHindi
-                    ? 'ग्राहक से 0% GST वसूला जाता है; नीचे कुल बिक्री टर्नओवर पर देय कंपोज़िशन कर दर्शाया गया है (ITC अनुमन्य नहीं)।'
-                    : '0% GST collected from buyers on Bills of Supply. Quarterly composition tax is calculated flat on net taxable turnover (ITC ineligible).'}
-                </p>
-              </div>
-              <span className="text-xs font-mono font-bold hv-pill-amber border px-2.5 py-1 rounded-lg shrink-0">
-                Rate: {compositionSummary.compositionTaxRate}% Flat
+            <Calendar className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'अवधि (F2)' : 'Period (F2)'}</span>
+          </button>
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                {isHindi ? 'रिटर्न दाखिल करने की अवधि' : 'Return Filing Period'}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowPeriodModal(true)}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-lg hv-elevated border border-[var(--border-subtle)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-semibold cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  <Filter className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="truncate font-mono">{getPeriodDisplayLabel()}</span>
+                </span>
+                <span className="text-[10px] font-bold text-amber-500 shrink-0 ml-2">F2</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="hv-elevated border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
-                  {isHindi ? 'कुल बिल संख्या / अवधि' : 'Bills of Supply'}
-                </span>
-                <span className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums">
-                  {compositionSummary.invoiceCount}
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="font-bold text-[var(--text-primary)]">
+                  {isHindi ? 'AI अनुपालन कोपायलट' : 'AI Compliance Copilot'}
                 </span>
               </div>
-              <div className="hv-elevated border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
-                  {isHindi ? 'कुल कर-योग्य टर्नओवर' : 'Taxable Turnover'}
-                </span>
-                <span className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
-                  {formatCurrency(compositionSummary.taxableTurnover, currency)}
-                </span>
-              </div>
-              <div className="hv-elevated border border-amber-500/40 rounded-xl p-3 flex items-center justify-between">
-                <span className="text-[11px] font-bold text-amber-500 uppercase">
-                  {isHindi ? `देय कर (${compositionSummary.compositionTaxRate}%)` : `Tax (${compositionSummary.compositionTaxRate}%)`}
-                </span>
-                <span className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
-                  {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowAiCopilot((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  showAiCopilot
+                    ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500'
+                    : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                {showAiCopilot ? (isHindi ? 'छिपाएं' : 'Hide') : (isHindi ? 'दिखाएं' : 'Show')}
+              </button>
             </div>
-          </div>
-        )}
 
-        {/* Total Statutory Tax Payable Summary Card (Matching Dashboard Figure) */}
-        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-[11px] font-black uppercase tracking-wider hv-pill-amber px-2.5 py-1 rounded-lg border">
-              {isHindi ? 'कुल देय कर मिलान (Total Tax Payable)' : 'Total Pending Statutory Tax Liability'}
-            </span>
-            <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
-              {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] hidden xl:block">
-              {isHindi
-                ? 'डैशबोर्ड के कुल देय कर से 100% सटीक मिलान'
-                : 'Consolidated across GST, Composition & TDS duties'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-center">
-              <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">
-                {taxProfile.isComposition ? (isHindi ? 'कंपोज़िशन कर देय' : 'Composition Tax') : (isHindi ? 'जीएसटी नकद देय' : 'Net GST Cash Payable')}
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
+                {isHindi ? 'पोर्टल व एक्सपोर्ट विकल्प' : 'Portal & Statutory Exports'}
               </span>
-              <span className="text-xs font-black text-amber-500 font-mono">
-                {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : totalNetCashPayable, currency)}
-              </span>
-            </div>
+              <a
+                href="https://www.gst.gov.in"
+                target="_blank"
+                rel="noreferrer"
+                className="w-full flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-3 py-2 rounded-lg transition cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'जीएसटी पोर्टल खोलें (gst.gov.in)' : 'Open GST Portal (gst.gov.in)'}</span>
+              </a>
 
-            {taxProfile.tdsTcsEnabled && (
-              <>
-                <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 text-center">
-                  <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">{isHindi ? 'टीडीएस देयता (TDS)' : 'TDS Liability'}</span>
-                  <span className="text-xs font-black text-indigo-500 font-mono">
-                    {formatCurrency(Math.max(0, summary.totalTaxPayable - totalNetCashPayable), currency)}
-                  </span>
+              {perms.canExportData && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleExportGstr3bJson}
+                    className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>GSTR-3B JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportGstr3bExcel}
+                    className="flex items-center justify-center gap-1.5 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-[11px] px-2.5 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>GSTR-3B Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportGstr1Json}
+                    className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[11px] px-2.5 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>GSTR-1 JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportGstr1Excel}
+                    className="flex items-center justify-center gap-1.5 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-[11px] px-2.5 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-amber-500" />
+                    <span>GSTR-1 Excel</span>
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('TDS')}
-                  className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>{isHindi ? 'टीडीएस विवरण देखें' : 'Manage TDS Returns'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
+              )}
+            </div>
           </div>
+        }
+      />
+
+      {/* Collapsible AI Compliance Copilot (Hidden by Default) */}
+      {showAiCopilot && (
+        <AiComplianceCopilot
+          data={data}
+          isHindi={isHindi}
+          mode="TAX"
+          onNavigateTab={onNavigateTab}
+        />
+      )}
+
+      {/* Non-GST / Composition Dealer Mode Banners */}
+      {taxProfile.isNonGst && (
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="text-xs text-[var(--text-secondary)]">
+            <strong className="text-amber-500 mr-1.5">{isHindi ? 'गैर-जीएसटी मोड:' : 'Non-GST Mode:'}</strong>
+            {isHindi
+              ? `${data.company.name} के लिए GST अक्षम है (${taxProfile.country} • ${currency})।`
+              : `GST collection disabled for ${data.company.name} (${taxProfile.country} • ${currency}).`}
+          </div>
+          <span className="text-[11px] font-mono font-bold hv-pill-slate border px-2 py-0.5 rounded shrink-0">
+            Non-GST
+          </span>
+        </div>
+      )}
+
+      {taxProfile.isComposition && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between">
+            <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+              {isHindi ? 'बिल ऑफ सप्लाई (CMP-08)' : 'CMP-08 Bills'}
+            </span>
+            <span className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums">
+              {compositionSummary.invoiceCount}
+            </span>
+          </div>
+          <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between">
+            <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+              {isHindi ? 'टर्नओवर' : 'Taxable Turnover'}
+            </span>
+            <span className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums">
+              {formatCurrency(compositionSummary.taxableTurnover, currency)}
+            </span>
+          </div>
+          <div className="hv-surface border border-amber-500/40 rounded-xl py-2 px-3 flex items-center justify-between">
+            <span className="text-[11px] font-bold text-amber-500 uppercase">
+              {isHindi ? `देय कर (${compositionSummary.compositionTaxRate}%)` : `Tax (${compositionSummary.compositionTaxRate}%)`}
+            </span>
+            <span className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums">
+              {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Ultra-Slim 1-Row Statutory Tax Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+            {isHindi ? 'कुल देय कर' : 'Pending Tax Liability'}
+          </span>
+          <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+            {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
+          </div>
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+            {isHindi ? 'आउटवर्ड GST देयता' : 'Output GST (3.1)'}
+          </span>
+          <div className="text-sm sm:text-base font-bold text-rose-500 font-mono tabular-nums mt-0.5">
+            {formatCurrency(totalOutputGST, currency)}
+          </div>
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
+          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+            {isHindi ? 'उपलब्ध ITC (Table 4)' : 'Available ITC (Table 4)'}
+          </span>
+          <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+            {formatCurrency(totalAvailableITC, currency)}
+          </div>
+        </div>
+
+        <div className="hv-surface border border-amber-500/40 rounded-xl py-2 px-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[11px] font-extrabold text-amber-500 uppercase tracking-wider block truncate">
+              {taxProfile.isComposition ? (isHindi ? 'कंपोज़िशन कर' : 'Composition Tax') : (isHindi ? 'नकद GST देय' : 'Net GST Cash')}
+            </span>
+            <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+              {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : totalNetCashPayable, currency)}
+            </div>
+          </div>
+          {taxProfile.tdsTcsEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('TDS')}
+              className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[10px] rounded-lg transition shrink-0 cursor-pointer"
+              title={isHindi ? 'टीडीएस विवरण देखें' : 'Manage TDS Returns'}
+            >
+              TDS {formatCurrency(Math.max(0, summary.totalTaxPayable - totalNetCashPayable), currency)}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs */}
-      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 border-b shadow-sm">
-        <button
-          type="button"
-          title="Alt + 1"
-          onClick={() => setActiveTab('GSTR3B')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'GSTR3B'
-              ? 'bg-gradient-to-r from-amber-600 to-indigo-600 text-white hv-keep-white shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Calculator className={`w-4 h-4 ${activeTab === 'GSTR3B' ? 'text-white' : 'text-amber-500'}`} />
-          <span>{isHindi ? 'GSTR-3B मासिक देयता' : 'GSTR-3B Monthly Return'}</span>
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+1</span>
-        </button>
-
-        <button
-          type="button"
-          title="Alt + 2"
-          onClick={() => setActiveTab('GSTR1')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'GSTR1'
-              ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>{isHindi ? 'GSTR-1 बाहरी आपूर्ति' : 'GSTR-1 Outward Supplies'}</span>
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+2</span>
-        </button>
-
-        <button
-          type="button"
-          title="Alt + 3"
-          onClick={() => setActiveTab('GSTR2B')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'GSTR2B'
-              ? 'bg-emerald-600 text-white hv-keep-white shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Sparkles className={`w-4 h-4 ${activeTab === 'GSTR2B' ? 'text-white' : 'text-emerald-500'}`} />
-          <span>{isHindi ? 'GSTR-2A एवं 2B मिलान' : 'GSTR-2A & 2B Matcher'}</span>
-          {!allowTdsAndGstr2b && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/40 font-black">
-              ENT
-            </span>
-          )}
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+3</span>
-        </button>
-
-        <button
-          type="button"
-          title="Alt + 4"
-          onClick={() => setActiveTab('GSTR9')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'GSTR9'
-              ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <BookOpenCheck className={`w-4 h-4 ${activeTab === 'GSTR9' ? 'text-white' : 'text-indigo-500'}`} />
-          <span>{isHindi ? 'GSTR-9 वार्षिक रिटर्न' : 'GSTR-9 Annual Return'}</span>
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+4</span>
-        </button>
-
-        <button
-          type="button"
-          title="Alt + 5"
-          onClick={() => setActiveTab('GST_AUDIT')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'GST_AUDIT'
-              ? 'bg-amber-500 text-slate-950 font-black shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <ClipboardCheck className="w-4 h-4" />
-          <span>{isHindi ? 'GST ऑडिट (रिटर्न vs सॉफ्टवेयर)' : 'GST Audit (Return vs Books)'}</span>
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+5</span>
-        </button>
-
-        {taxProfile.tdsTcsEnabled && (
-          <button
-            type="button"
-            title="Alt + 6"
-            onClick={() => setActiveTab('TDS')}
-            className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-              activeTab === 'TDS'
-                ? 'bg-indigo-600 text-white hv-keep-white shadow-md'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <FileCheck2 className={`w-4 h-4 ${activeTab === 'TDS' ? 'text-white' : 'text-indigo-500'}`} />
-            <span>{isHindi ? 'टीडीएस फाइलिंग (26Q)' : 'TDS Return (26Q)'}</span>
-            {!allowTdsAndGstr2b && (
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/40 font-black">
-                ENT
-              </span>
-            )}
-            <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+6</span>
-          </button>
-        )}
-
-        {taxProfile.gstEnabled && taxProfile.ewayBillEnabled && (
-          <button
-            type="button"
-            title="Alt + 7"
-            onClick={() => setActiveTab('EWAY_BILL')}
-            className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-              activeTab === 'EWAY_BILL'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-black shadow-md'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Truck className={`w-4 h-4 ${activeTab === 'EWAY_BILL' ? 'text-slate-950' : 'text-amber-500'}`} />
-            <span>{isHindi ? 'ई-वे बिल JSON' : 'e-Way Bill JSON'}</span>
-            {!allowEWayBill && (
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 border border-amber-500/40 font-black">
-                PRO
-              </span>
-            )}
-            <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+7</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          title="Alt + 8"
-          onClick={() => setActiveTab('INSPECTOR')}
-          className={`px-4 py-2.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'INSPECTOR'
-              ? 'hv-pill-amber border shadow-md'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>{isHindi ? 'जीएसटी नंबर जांच' : 'GSTIN Inspector'}</span>
-          <span className="text-[10px] font-mono opacity-75 hidden xl:inline">Alt+8</span>
-        </button>
-      </div>
-
-      {/* Scrollable Active Statutory Tab Content */}
-      <div className="space-y-5 shrink-0">
+      {/* Active Statutory Tab Content */}
+      <div className="space-y-4">
       {/* TAB: GSTR-9 ANNUAL RETURN FILING */}
       {activeTab === 'GSTR9' && (
         <div className="animate-fadeIn">
@@ -1114,83 +1058,10 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {/* TAB 1: GSTR-3B MONTHLY FILING & NET TAX LIABILITY GENERATOR */}
       {activeTab === 'GSTR3B' && (
-        <div className="space-y-6 animate-fadeIn">
-          {/* Return Filing Period Selector Banner */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 hv-pill-amber rounded-xl border">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
-                  {isHindi ? 'रिटर्न दाखिल करने की अवधि (GSTR-3B Filing Period)' : 'GSTR-3B Statutory Return Filing Period'}
-                </span>
-                <div className="text-sm font-bold text-amber-500 font-mono mt-0.5">
-                  {getPeriodDisplayLabel()}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-end sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setShowPeriodModal(true)}
-                className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs rounded-xl shadow transition active:scale-95 cursor-pointer flex items-center gap-1.5"
-                title={isHindi ? 'रिटर्न अवधि बदलें (शॉर्टकट: F2)' : 'Change Filing Period (Shortcut: F2)'}
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'रिटर्न अवधि बदलें (F2)' : 'Change Filing Period (F2)'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Key Tax Summary KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
-              <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
-                {isHindi ? 'कुल आउटवर्ड टैक्स देयता (Total Output GST)' : 'Total Output GST Liability'}
-              </span>
-              <div className="text-base sm:text-lg font-bold text-rose-500 font-mono tabular-nums">
-                {formatCurrency(totalOutputGST, currency)}
-              </div>
-              <p className="text-[10px] text-[var(--text-muted)]">From Active Sales Invoices (Table 3.1)</p>
-            </div>
-
-            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
-              <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
-                {isHindi ? 'उपलब्ध इनपुट टैक्स क्रेडिट (Available ITC)' : 'Total Available Input Tax Credit'}
-              </span>
-              <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
-                {formatCurrency(totalAvailableITC, currency)}
-              </div>
-              <p className="text-[10px] text-[var(--text-muted)]">From Inward Vouchers & ITC Ledger (Table 4)</p>
-            </div>
-
-            <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm space-y-0.5">
-              <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
-                {isHindi ? 'ITC द्वारा समायोजित टैक्स (ITC Set-Off)' : 'ITC Set-Off Utilized'}
-              </span>
-              <div className="text-base sm:text-lg font-bold text-indigo-500 font-mono tabular-nums">
-                {formatCurrency(totalItcUtilized, currency)}
-              </div>
-              <p className="text-[10px] text-[var(--text-muted)]">Adjusted via Statutory Set-Off Rules</p>
-            </div>
-
-            <div className="hv-surface border border-amber-500/40 rounded-xl p-3 shadow-sm space-y-0.5">
-              <span className="text-[11px] font-extrabold text-amber-500 uppercase tracking-wider block flex items-center justify-between">
-                <span>{isHindi ? 'नकद भुगतान योग्य टैक्स' : 'Net Cash Payable'}</span>
-                <Coins className="w-4 h-4 text-amber-500" />
-              </span>
-              <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums">
-                {formatCurrency(totalNetCashPayable, currency)}
-              </div>
-              <p className="text-[10px] text-amber-500 font-medium">Final Tax to pay via Electronic Cash Ledger</p>
-            </div>
-          </div>
-
+        <div className="space-y-4 animate-fadeIn">
           {/* TABLE 3.1: DETAILS OF OUTWARD SUPPLIES */}
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-indigo-500" />
@@ -1199,7 +1070,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                 <p className="text-[11px] text-[var(--text-muted)]">
                   {isHindi
                     ? `अवधि: ${getPeriodDisplayLabel()} के सक्रिय बिक्री इनवॉइस से संकलित`
-                    : `Aggregated from active sales invoices in the system for ${getPeriodDisplayLabel()}`}
+                    : `Aggregated from active sales invoices for ${getPeriodDisplayLabel()}`}
                 </p>
               </div>
 
@@ -1208,9 +1079,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Nature of Supplies</th>
                     <th className="p-3 text-right">Total Taxable Value</th>
@@ -1258,8 +1129,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                   </tr>
-
-                  <tr className="hv-elevated font-bold text-amber-500 text-xs">
+                </tbody>
+                <tfoot>
+                  <tr className="hv-elevated border-t-2 border-slate-200 dark:border-slate-700 font-bold text-amber-500 text-xs font-mono">
                     <td className="p-3 uppercase font-sans">Total Outward Tax Liabilities (Table 3.1)</td>
                     <td className="p-3 text-right">{formatCurrency(totalB2BSales, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(totalIGST, currency)}</td>
@@ -1267,14 +1139,14 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(totalSGST, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(totalOutwardCess, currency)}</td>
                   </tr>
-                </tbody>
+                </tfoot>
               </table>
             </div>
           </div>
 
           {/* TABLE 4: ELIGIBLE INPUT TAX CREDIT (ITC) */}
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                   <Layers className="w-4 h-4 text-emerald-500" />
@@ -1288,9 +1160,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Details</th>
                     <th className="p-3 text-right text-emerald-500">Integrated Tax (IGST)</th>
@@ -1339,22 +1211,23 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                   </tr>
-
-                  <tr className="hv-pill-emerald border-t-2 font-bold">
+                </tbody>
+                <tfoot>
+                  <tr className="hv-pill-emerald border-t-2 font-bold font-mono">
                     <td className="p-3 uppercase font-sans">(C) NET ITC AVAILABLE (A - B)</td>
                     <td className="p-3 text-right">{formatCurrency(itcIgst, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(itcCgst, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(itcSgst, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(itcCess, currency)}</td>
                   </tr>
-                </tbody>
+                </tfoot>
               </table>
             </div>
           </div>
 
           {/* TABLE 6: PAYMENT OF TAX & SET-OFF SETTLEMENT MATRIX */}
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-amber-500 flex items-center gap-2">
                   <Calculator className="w-4 h-4 text-amber-500" />
@@ -1363,20 +1236,25 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                 <p className="text-[11px] text-[var(--text-muted)]">Automatic set-off rules applied: IGST set off first against IGST/CGST/SGST ITC; CGST/SGST against CGST/SGST/IGST ITC</p>
               </div>
 
-              {perms.canExportData && (
-                <button
-                  onClick={handleExportGstr3bExcel}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-1.5 rounded-xl shadow transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Export GSTR-3B Excel (.xlsx)</span>
-                </button>
-              )}
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  ITC Set-Off: <strong className="text-emerald-500">{formatCurrency(totalItcUtilized, currency)}</strong>
+                </span>
+                {perms.canExportData && (
+                  <button
+                    onClick={handleExportGstr3bExcel}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Export Excel</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="max-h-[calc(100vh-260px)] overflow-auto">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Description</th>
                     <th className="p-3 text-right text-rose-500">Total Tax Payable</th>
@@ -1419,23 +1297,24 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                       {formatCurrency(cashPayableSgst, currency)}
                     </td>
                   </tr>
-
-                  <tr className="hv-elevated border-t-2 border-amber-500/40 font-black text-xs">
+                </tbody>
+                <tfoot>
+                  <tr className="hv-elevated border-t-2 border-amber-500/40 font-black text-xs font-mono">
                     <td className="p-3 font-sans uppercase text-amber-500">TOTAL NET GST LIABILITY SETTLEMENT</td>
                     <td className="p-3 text-right text-rose-500">{formatCurrency(totalOutputGST, currency)}</td>
                     <td className="p-3 text-right text-emerald-500" colSpan={3}>
                       Total ITC Set-Off: {formatCurrency(totalItcUtilized, currency)}
                     </td>
-                    <td className="p-3 text-right hv-pill-amber text-base">
+                    <td className="p-3 text-right hv-pill-amber text-sm sm:text-base">
                       {formatCurrency(totalNetCashPayable, currency)}
                     </td>
                   </tr>
-                </tbody>
+                </tfoot>
               </table>
             </div>
 
             {/* Carry Forward ITC Callout */}
-            <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 hv-elevated text-xs gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-2.5 hv-elevated text-xs gap-2">
               <span className="text-[var(--text-muted)] flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>Remaining ITC carried forward to next filing period:</span>
@@ -1449,8 +1328,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
 
           {/* INWARD SUPPLIES VOUCHERS BREAKDOWN CARD */}
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-lg overflow-hidden">
-            <div className="flex items-center justify-between p-4">
+          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
               <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <FileText className="w-4 h-4 text-indigo-500" />
                 <span>Inward Purchases & Expense Vouchers Contributing to ITC ({inwardVoucherCount})</span>

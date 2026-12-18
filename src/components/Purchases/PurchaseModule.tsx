@@ -25,6 +25,7 @@ import { PurchaseBillModal } from './PurchaseBillModal';
 import { PurchaseOrderModal } from './PurchaseOrderModal';
 import { PurchasePrintModal } from './PurchasePrintModal';
 import { PurchaseBillPDFImporter } from './PurchaseBillPDFImporter';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 interface PurchaseModuleProps {
   data: AppData;
@@ -170,6 +171,42 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
     };
   }, [bills]);
 
+  const filteredBillsTotals = useMemo(() => {
+    let totalTax = 0;
+    let grandTotal = 0;
+    let totalDue = 0;
+    for (const b of filteredBills) {
+      totalTax += Number(b.totalTax) || 0;
+      grandTotal += Number(b.grandTotal) || 0;
+      totalDue += Math.max(0, (Number(b.grandTotal) || 0) - (Number(b.amountPaid) || 0));
+    }
+    return { totalTax, grandTotal, totalDue };
+  }, [filteredBills]);
+
+  const filteredOrdersTotals = useMemo(() => {
+    let grandTotal = 0;
+    for (const o of filteredOrders) {
+      grandTotal += Number(o.grandTotal) || 0;
+    }
+    return { grandTotal };
+  }, [filteredOrders]);
+
+  const filteredDebitNotesTotals = useMemo(() => {
+    let totalTax = 0;
+    let grandTotal = 0;
+    for (const n of filteredDebitNotes) {
+      totalTax += Number(n.totalTax) || 0;
+      grandTotal += Number(n.grandTotal) || 0;
+    }
+    return { totalTax, grandTotal };
+  }, [filteredDebitNotes]);
+
+  const purchaseTabs: ModuleHeaderTab[] = [
+    { id: 'BILLS', label: isHindi ? 'परचेज बिल' : 'Purchase Bills', icon: ShoppingBag, badge: bills.length },
+    { id: 'ORDERS', label: isHindi ? 'परचेज ऑर्डर (PO)' : 'Purchase Orders', icon: FileText, badge: orders.length },
+    { id: 'DEBIT_NOTES', label: isHindi ? 'डेबिट नोट' : 'Debit Notes', icon: RotateCcw, badge: debitNotes.length },
+  ];
+
   const handleConvertPOToBill = (po: PurchaseOrder) => {
     setSelectedPOForConversion(po);
     setEditingBill(null);
@@ -177,176 +214,227 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   };
 
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-4 w-full md:overflow-hidden animate-fadeIn">
-      {/* Top Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hv-surface p-4 md:p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-amber-500" />
-            <span>{isHindi ? 'खरीद एवं परचेज ऑर्डर (Purchase Bills & PO)' : 'Purchase Bills & Purchase Orders'}</span>
-          </h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'सप्लायर एवं विक्रेताओं के परचेज बिल, परचेज ऑर्डर तथा स्टॉक वृद्धि का प्रबंधन'
-              : 'Manage vendor bills, purchase orders (PO), input tax credit (ITC) and stock inflow'}
-          </p>
-        </div>
+    <div className="w-full space-y-3 pb-8 animate-fadeIn">
+      {/* Slim Top Header Bar */}
+      <ModuleHeaderBar
+        title={isHindi ? 'खरीद एवं PO' : 'Purchases'}
+        badge={`${bills.length} ${isHindi ? 'बिल' : 'Bills'}`}
+        tabs={purchaseTabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as 'BILLS' | 'ORDERS' | 'DEBIT_NOTES')}
+        isHindi={isHindi}
+        activeFilterCount={search.trim() ? 1 : 0}
+        primaryActions={
+          perms.canCreateEditVouchers ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {onAddParty && onAddItem && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!allowAiScanner) {
+                      onUpgradePlan?.();
+                      return;
+                    }
+                    setShowPdfImporter(true);
+                  }}
+                  className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                  title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : undefined}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-100" />
+                  <span>{isHindi ? 'AI PDF बिल' : 'AI PDF Bill'}</span>
+                  {!allowAiScanner && (
+                    <span className="text-[9px] bg-black/30 px-1 py-0.2 rounded font-black">
+                      {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
+                    </span>
+                  )}
+                </button>
+              )}
 
-        {perms.canCreateEditVouchers && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onAddParty && onAddItem && (
-              <button
-                onClick={() => {
-                  if (!allowAiScanner) {
-                    onUpgradePlan?.();
-                    return;
-                  }
-                  setShowPdfImporter(true);
-                }}
-                className="flex items-center gap-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition"
-                title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : undefined}
-              >
-                <Sparkles className="w-4 h-4 text-amber-100" />
-                <span>{isHindi ? '📄 AI परचेज बिल PDF इंपोर्ट' : '📄 AI Import PDF Bill'}</span>
-                {!allowAiScanner && (
-                  <span className="text-[9px] bg-black/30 px-1.5 py-0.5 rounded font-black">
-                    {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
-                  </span>
-                )}
-              </button>
+              {activeTab === 'ORDERS' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPO(null);
+                    setPrefilledBillData(null);
+                    setShowPOModal(true);
+                  }}
+                  className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'नया PO' : 'New PO'}</span>
+                </button>
+              ) : activeTab === 'DEBIT_NOTES' && onOpenDebitNoteModal ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDebitNoteModal()}
+                  className="flex items-center gap-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'डेबिट नोट' : 'Debit Note'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBill(null);
+                    setSelectedPOForConversion(null);
+                    setPrefilledBillData(null);
+                    setShowBillModal(true);
+                  }}
+                  className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'परचेज बिल' : 'Purchase Bill'}</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            {/* Search Box */}
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                {isHindi ? 'खोजें (Search)' : 'Search Purchases'}
+              </label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={isHindi ? 'सप्लायर, बिल नं, PO, नोट खोजें...' : 'Search supplier, bill no, PO, note...'}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            {/* Quick Document Actions */}
+            {perms.canCreateEditVouchers && (
+              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {isHindi ? 'त्वरित प्रविष्टि (Quick Create)' : 'Create Document'}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingBill(null);
+                      setSelectedPOForConversion(null);
+                      setPrefilledBillData(null);
+                      setShowBillModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{isHindi ? '+ परचेज बिल' : '+ Purchase Bill'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPO(null);
+                      setPrefilledBillData(null);
+                      setShowPOModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isHindi ? '+ परचेज ऑर्डर' : '+ New PO'}</span>
+                  </button>
+                  {onOpenDebitNoteModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDebitNoteModal()}
+                      className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
+                      <span>{isHindi ? '+ डेबिट नोट' : '+ Debit Note'}</span>
+                    </button>
+                  )}
+                  {onAddParty && onAddItem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!allowAiScanner) {
+                          onUpgradePlan?.();
+                          return;
+                        }
+                        setShowPdfImporter(true);
+                      }}
+                      className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{isHindi ? 'AI PDF स्कैन' : 'AI PDF Import'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
-            <button
-              onClick={() => {
-                setEditingPO(null);
-                setPrefilledBillData(null);
-                setShowPOModal(true);
-              }}
-              className="flex items-center gap-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] font-bold text-xs px-3.5 py-2.5 rounded-xl transition shadow"
-            >
-              <FileText className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? '+ नया परचेज ऑर्डर (PO)' : '+ New Purchase Order'}</span>
-            </button>
-
-            {onOpenDebitNoteModal && (
-              <button
-                onClick={() => onOpenDebitNoteModal()}
-                className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl transition shadow-lg shadow-rose-600/25 whitespace-nowrap cursor-pointer"
-                title={isHindi ? 'परचेज रिटर्न / डेबिट नोट जारी करें' : 'Issue Debit Note (Purchase Return)'}
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>{isHindi ? '+ डेबिट नोट' : '+ Debit Note'}</span>
-              </button>
+            {search.trim() && (
+              <div className="flex justify-end pt-1 border-t border-[var(--border-primary)]">
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="px-3 py-1 hv-elevated text-[var(--text-secondary)] border border-[var(--border-subtle)] rounded-lg font-bold cursor-pointer"
+                >
+                  {isHindi ? 'खोज हटाएँ' : 'Clear Search'}
+                </button>
+              </div>
             )}
-
-            <button
-              onClick={() => {
-                setEditingBill(null);
-                setSelectedPOForConversion(null);
-                setPrefilledBillData(null);
-                setShowBillModal(true);
-              }}
-              className="flex items-center gap-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] font-bold text-xs px-3.5 py-2.5 rounded-xl transition shadow whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 text-amber-500" />
-              <span>{isHindi ? '+ नया परचेज बिल दर्ज करें' : '+ Record Purchase Bill'}</span>
-            </button>
           </div>
-        )}
-      </div>
+        }
+      />
 
-      {/* Metrics Bar */}
-      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
+      {/* Ultra-Slim 1-Row KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="hv-surface py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
-            <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल खरीद मान (Total Purchases)' : 'Total Purchase Value'}</div>
-            <div className="text-base sm:text-lg font-bold text-amber-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPurchaseValue, currency)}</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{bills.length} Purchase Bills Recorded</div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल खरीद मान' : 'Total Purchases'}</div>
+            <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums">{formatCurrency(totalPurchaseValue, currency)}</div>
           </div>
-          <div className="p-2.5 hv-pill-amber rounded-xl border">
+          <div className="p-2 hv-pill-amber rounded-lg border">
             <ShoppingBag className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
+        <div className="hv-surface py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
-            <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'सप्लायर भुगतान (Total Paid)' : 'Total Amount Paid'}</div>
-            <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPaid, currency)}</div>
-            <div className="text-[11px] text-emerald-500 font-medium">Cleared Vendor Dues</div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'सप्लायर भुगतान' : 'Total Paid'}</div>
+            <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums">{formatCurrency(totalPaid, currency)}</div>
           </div>
-          <div className="p-2.5 hv-pill-emerald rounded-xl border">
+          <div className="p-2 hv-pill-emerald rounded-lg border">
             <DollarSign className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="hv-surface p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
+        <div className="hv-surface py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
           <div>
-            <div className="text-xs font-semibold text-[var(--text-muted)]">{isHindi ? 'शेष भुगतान (Outstanding Dues)' : 'Outstanding Payable Dues'}</div>
-            <div className="text-base sm:text-lg font-bold text-rose-500 font-mono tabular-nums mt-0.5">{formatCurrency(totalPayable, currency)}</div>
-            <div className="text-[11px] text-rose-500 font-medium">Payable to Suppliers</div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'शेष देय (Payable)' : 'Outstanding Dues'}</div>
+            <div className="text-sm sm:text-base font-bold text-rose-500 font-mono tabular-nums">{formatCurrency(totalPayable, currency)}</div>
           </div>
-          <div className="p-2.5 hv-pill-rose rounded-xl border">
+          <div className="p-2 hv-pill-rose rounded-lg border">
             <Clock className="w-4 h-4" />
           </div>
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs */}
-      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 border-b">
-        <div className="flex items-center gap-2 overflow-x-auto flex-nowrap">
-          <button
-            onClick={() => setActiveTab('BILLS')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'BILLS'
-                ? 'bg-amber-600 text-white hv-keep-white shadow-lg shadow-amber-600/30'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>{isHindi ? 'परचेज बिल सूची' : 'Purchase Bills'} ({bills.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ORDERS')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'ORDERS'
-                ? 'bg-indigo-600 text-white hv-keep-white shadow-lg shadow-indigo-600/30'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>{isHindi ? 'परचेज ऑर्डर (PO)' : 'Purchase Orders'} ({orders.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('DEBIT_NOTES')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'DEBIT_NOTES'
-                ? 'bg-rose-600 text-white hv-keep-white shadow-lg shadow-rose-600/30'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>{isHindi ? 'डेबिट नोट (परचेज रिटर्न)' : 'Debit Notes (Purchase Return)'} ({debitNotes.length})</span>
+      {/* Active Search Filter Pill */}
+      {search.trim() && (
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-1.5 px-3 flex items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--text-secondary)]">
+            {isHindi ? 'खोज परिणाम:' : 'Filtering by:'} <strong className="text-[var(--text-primary)]">"{search}"</strong>
+          </span>
+          <button type="button" onClick={() => setSearch('')} className="text-rose-500 font-bold hover:underline cursor-pointer">
+            {isHindi ? 'हटाएँ' : 'Clear'}
           </button>
         </div>
-
-        <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search supplier, bill no, PO, note..."
-            className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-amber-500"
-          />
-        </div>
-      </div>
+      )}
 
       {/* Tab 1: Purchase Bills */}
       {activeTab === 'BILLS' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+          <div className="py-2.5 px-4 hv-elevated flex items-center justify-between rounded-t-xl">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-amber-500" />
               <span>{isHindi ? 'दर्ज परचेज बिल सूची' : 'Vendor Purchase Bills & GST Invoices'}</span>
@@ -354,9 +442,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredBills.length} Bills Found</span>
           </div>
 
-          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="overflow-x-auto">
             <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">Bill Ref #</th>
                   <th className="p-3">Supplier Invoice #</th>
@@ -498,6 +586,27 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   })
                 )}
               </tbody>
+              {filteredBills.length > 0 && (
+                <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                  <tr>
+                    <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                      {isHindi ? `कुल योग (${filteredBills.length} बिल)` : `Grand Total (${filteredBills.length} Bills)`}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {formatCurrency(filteredBillsTotals.totalTax, currency)}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums">
+                      <div className="text-amber-500 text-sm">{formatCurrency(filteredBillsTotals.grandTotal, currency)}</div>
+                      {filteredBillsTotals.totalDue > 0.005 && (
+                        <div className="text-[11px] text-rose-500">
+                          {isHindi ? 'कुल शेष:' : 'Due:'} {formatCurrency(filteredBillsTotals.totalDue, currency)}
+                        </div>
+                      )}
+                    </td>
+                    <td colSpan={2} className="p-3" />
+                  </tr>
+                </tfoot>
+              )}
             </table>
 
             {/* Mobile Card View (< 768px) for Purchase Bills */}
@@ -587,8 +696,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
       {/* Tab 2: Purchase Orders */}
       {activeTab === 'ORDERS' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+          <div className="py-2.5 px-4 hv-elevated flex items-center justify-between rounded-t-xl">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <FileText className="w-4 h-4 text-indigo-500" />
               <span>{isHindi ? 'जारी किए गए परचेज ऑर्डर (PO)' : 'Issued Purchase Orders'}</span>
@@ -596,9 +705,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredOrders.length} POs Found</span>
           </div>
 
-          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">PO Number</th>
                   <th className="p-3">Issue Date</th>
@@ -701,6 +810,19 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   ))
                 )}
               </tbody>
+              {filteredOrders.length > 0 && (
+                <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                  <tr>
+                    <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                      {isHindi ? `कुल योग (${filteredOrders.length} PO)` : `Grand Total (${filteredOrders.length} POs)`}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                      {formatCurrency(filteredOrdersTotals.grandTotal, currency)}
+                    </td>
+                    <td colSpan={2} className="p-3" />
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>
@@ -708,8 +830,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
       {/* Tab 3: Debit Notes (Purchase Return) */}
       {activeTab === 'DEBIT_NOTES' && (
-        <div className="flex-1 min-h-0 flex flex-col hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-xl overflow-hidden">
-          <div className="shrink-0 p-3 px-4 hv-elevated flex items-center justify-between">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+          <div className="py-2.5 px-4 hv-elevated flex items-center justify-between rounded-t-xl">
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
               <RotateCcw className="w-4 h-4 text-rose-500" />
               <span>{isHindi ? 'जारी डेबिट नोट्स (परचेज रिटर्न / Dr. Note)' : 'Issued Debit Notes (Purchase Return / Dr. Note)'}</span>
@@ -717,9 +839,9 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredDebitNotes.length} Notes</span>
           </div>
 
-          <div className="flex-1 min-h-0 max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm text-[var(--text-primary)]">
-              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] font-bold uppercase text-xs border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3">Debit Note #</th>
                   <th className="p-3">Vendor / Supplier</th>
@@ -813,6 +935,22 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                   ))
                 )}
               </tbody>
+              {filteredDebitNotes.length > 0 && (
+                <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                  <tr>
+                    <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                      {isHindi ? `कुल योग (${filteredDebitNotes.length} नोट्स)` : `Grand Total (${filteredDebitNotes.length} Notes)`}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {formatCurrency(filteredDebitNotesTotals.totalTax, currency)}
+                    </td>
+                    <td className="p-3 text-right font-mono tabular-nums text-rose-500 text-sm">
+                      {formatCurrency(filteredDebitNotesTotals.grandTotal, currency)}
+                    </td>
+                    <td className="p-3" />
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>

@@ -16,6 +16,7 @@ import { normalizeUserRole } from '../../utils/rbac';
 import { auth } from '../../lib/firebase';
 import {
   extractSupplierAndBuyerFromInvoiceText,
+  isInvalidSupplierName,
   isPreviewAllowedAccount,
   normalizeGstinValue,
   PurchaseBuyerVerificationResult,
@@ -132,38 +133,72 @@ const MONTH_NAME_MAP: Record<string, string> = {
   dec: '12', december: '12'
 };
 
+function isValidCalendarDateParts(year: number, month: number, day: number): boolean {
+  return (
+    Number.isInteger(year) &&
+    Number.isInteger(month) &&
+    Number.isInteger(day) &&
+    year >= 1990 &&
+    year <= 2099 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= 31
+  );
+}
+
 function parseFlexibleInvoiceDate(rawDate?: string): string {
   if (!rawDate) return '';
   const clean = String(rawDate).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    return isValidCalendarDateParts(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3])) ? clean : '';
+  }
 
   // DD-MMM-YY or DD-MMM-YYYY (e.g. 15-Dec-26, 15 Dec 2026, 15/Dec/26)
-  const dMonY = clean.match(/\b(\d{1,2})[\/\-\.\s]+([A-Za-z]{3,9})[\/\-\.\s]+(\d{2,4})\b/);
+  const dMonY = clean.match(/(?:^|[^A-Za-z0-9\/\-])(\d{1,2})[\/\-\.\s]+([A-Za-z]{3,9})[\/\-\.\s]+(\d{2,4})(?:$|[^A-Za-z0-9\/\-])/);
   if (dMonY) {
-    const day = dMonY[1].padStart(2, '0');
+    const dayNum = Number(dMonY[1]);
     const mon = MONTH_NAME_MAP[dMonY[2].toLowerCase()];
     let year = dMonY[3];
     if (year.length === 2) year = `20${year}`;
-    if (mon && year.length === 4) {
-      return `${year}-${mon}-${day}`;
+    const yearNum = Number(year);
+    if (mon && year.length === 4 && isValidCalendarDateParts(yearNum, Number(mon), dayNum)) {
+      return `${year}-${mon}-${String(dayNum).padStart(2, '0')}`;
     }
   }
 
   // YYYY-MM-DD or YYYY/MM/DD
-  const ymd = clean.match(/\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/);
+  const ymd = clean.match(/(?:^|[^A-Za-z0-9\/\-])(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})(?:$|[^A-Za-z0-9\/\-])/);
   if (ymd) {
-    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    const y = Number(ymd[1]);
+    const m = Number(ymd[2]);
+    const d = Number(ymd[3]);
+    if (isValidCalendarDateParts(y, m, d)) {
+      return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    }
   }
 
   // DD-MM-YYYY or DD-MM-YY
-  const dmy = clean.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
+  const dmy = clean.match(/(?:^|[^A-Za-z0-9\/\-])(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(?:$|[^A-Za-z0-9\/\-])/);
   if (dmy) {
+    const d = Number(dmy[1]);
+    const m = Number(dmy[2]);
     let year = dmy[3];
     if (year.length === 2) year = `20${year}`;
-    return `${year}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    const y = Number(year);
+    if (year.length === 4 && isValidCalendarDateParts(y, m, d)) {
+      return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return '';
   }
 
-  return normalizeDateISO(clean);
+  const normalized = normalizeDateISO(clean);
+  const normMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (normMatch && isValidCalendarDateParts(Number(normMatch[1]), Number(normMatch[2]), Number(normMatch[3]))) {
+    return normalized;
+  }
+  return '';
 }
 
 function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
@@ -249,7 +284,7 @@ function extractPdfPageTextWithLines(items: any[]): string {
     tokens.sort((a, b) => b.y - a.y || a.x - b.x);
     const rows: Array<{ y: number; items: Array<{ str: string; x: number; y: number }> }> = [];
     for (const tok of tokens) {
-      const existingRow = rows.find((r) => Math.abs(r.y - tok.y) <= 5.5);
+      const existingRow = rows.find((r) => Math.abs(r.y - tok.y) <= 3.0);
       if (existingRow) {
         existingRow.items.push(tok);
       } else {
@@ -271,7 +306,7 @@ function extractPdfPageTextWithLines(items: any[]): string {
   for (const it of items || []) {
     const str = String(it?.str || '');
     const y = Array.isArray(it?.transform) ? Number(it.transform[5]) : null;
-    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+    if (lastY !== null && y !== null && Math.abs(y - lastY) > 3.0) {
       if (currentLine.trim()) lines.push(currentLine.trim());
       currentLine = str;
     } else {
@@ -300,16 +335,68 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     .replace(/\bIRN\s*[:.\-]?\s*[0-9A-Za-z]{16,}/gi, ' ')
     .replace(/\bAck\.?\s*No\.?\s*[:.\-]?\s*\d{6,}/gi, ' ');
 
-  // 1. Invoice Number (Never pick "IRN", "ACK", "e-Way", "Dated", or vendor name)
+  const headerLines = sanitizedHeaderText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 60);
+
+  // 1. Invoice Number (Supports same-line & two-line headers; never pick IRN/ACK/e-Way/Dated/vendor name)
   let supplierInvoiceNo = '';
-  const strictInvMatches = [
-    ...sanitizedHeaderText.matchAll(/(?:Tax\s*)?(?:Invoice|Bill)\s*(?:No\.?|Num\.?|Number|#|Ref\.?)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9\/\-_]{1,30})/gi)
-  ];
-  for (const m of strictInvMatches) {
-    const candidate = (m[1] || '').trim().replace(/[,;:.]+$/, '');
-    if (!isInvalidInvoiceNoToken(candidate, supplierName)) {
-      supplierInvoiceNo = candidate;
-      break;
+  const pickBestInvoiceTokenFromText = (segment: string): string => {
+    const cleanedSeg = String(segment || '')
+      .replace(/\b(?:e-?way\s*bill\s*no\.?|dated?|date|buyer\s*['’]?\s*s\s*order\s*no\.?|delivery\s*note|ack\.?\s*no\.?|irn)\b/gi, ' ')
+      .trim();
+    const tokens = cleanedSeg.split(/\s+/).map((t) => t.replace(/^[:.\-]+|[,;:.]+$/g, '').trim()).filter(Boolean);
+    const valid = tokens.filter(
+      (t) =>
+        t.length <= 32 &&
+        !isInvalidInvoiceNoToken(t, supplierName) &&
+        !/^\d{1,2}[\/\-\.](?:[A-Za-z]{3,9}|\d{1,2})[\/\-\.]\d{2,4}$/.test(t)
+    );
+    if (valid.length === 0) return '';
+    // Prefer structured slash/dash invoice code (e.g. RE/26-27/1727) over plain numeric e-Way bill numbers
+    const structured = valid.find((t) => /[\/\-]/.test(t) && /[A-Za-z]/.test(t));
+    if (structured) return structured;
+    const nonTwelveDigit = valid.find((t) => !/^\d{12}$/.test(t));
+    return nonTwelveDigit || valid[0];
+  };
+
+  for (let i = 0; i < headerLines.length; i++) {
+    const line = headerLines[i];
+    if (/^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars|hsn\s*\/?\s*sac)\b/i.test(line)) break;
+    const invLabelMatch = line.match(/(?:Tax\s*)?(?:Invoice|Bill)\s*(?:No\.?|Num\.?|Number|#|Ref\.?)\b/i);
+    if (invLabelMatch && !/e-?way\s*bill\s*no/i.test(line.slice(Math.max(0, (invLabelMatch.index || 0) - 8), (invLabelMatch.index || 0) + 15))) {
+      const afterLabel = line.slice((invLabelMatch.index || 0) + invLabelMatch[0].length);
+      const sameLineTok = pickBestInvoiceTokenFromText(afterLabel);
+      if (sameLineTok) {
+        supplierInvoiceNo = sameLineTok;
+        break;
+      }
+      // Two-line header fallback: Invoice No. on line i, value on line i+1 or i+2
+      for (let look = 1; look <= 2 && i + look < headerLines.length; look++) {
+        const nextLine = headerLines[i + look];
+        if (/^(?:buyer|consignee|gstin|state\s*name|sl\.?\s*no|description\s*of\s*goods)\b/i.test(nextLine)) break;
+        const nextTok = pickBestInvoiceTokenFromText(nextLine);
+        if (nextTok) {
+          supplierInvoiceNo = nextTok;
+          break;
+        }
+      }
+      if (supplierInvoiceNo) break;
+    }
+  }
+
+  if (!supplierInvoiceNo) {
+    const strictInvMatches = [
+      ...sanitizedHeaderText.matchAll(/(?:Tax\s*)?(?:Invoice|Bill)\s*(?:No\.?|Num\.?|Number|#|Ref\.?)[ \t]*[:.\-]?[ \t]*([A-Z0-9][A-Z0-9\/\-_]{1,30})/gi)
+    ];
+    for (const m of strictInvMatches) {
+      const candidate = (m[1] || '').trim().replace(/[,;:.]+$/, '');
+      if (!isInvalidInvoiceNoToken(candidate, supplierName)) {
+        supplierInvoiceNo = candidate;
+        break;
+      }
     }
   }
 
@@ -340,15 +427,89 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     supplierInvoiceNo = `BILL-${Date.now().toString().slice(-6)}`;
   }
 
-  // 2. Invoice Date (Support DD-MMM-YY like 15-Dec-26; avoid Ack Date)
-  const textWithoutAckDate = pdfText.replace(/\bAck(?:nowledg(?:e)?ment)?\s*Date\s*[:.\-]?\s*\S+/gi, ' ');
+  // 2. Invoice Date (Supports same-line & two-line Invoice No. / Dated headers and DD-MMM-YY like 15-Dec-26; avoid Ack Date)
   const dateTokenPattern = '(\\d{1,2}[\\/\\-\\.\\s]+(?:[A-Za-z]{3,9}|\\d{1,2})[\\/\\-\\.\\s]+\\d{2,4}|\\d{4}[\\/\\-\\.]\\d{1,2}[\\/\\-\\.]\\d{1,2})';
-  const primaryDateMatch =
-    textWithoutAckDate.match(new RegExp(`(?:Invoice\\s*Date|Bill\\s*Date)\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
-    textWithoutAckDate.match(new RegExp(`\\bDated\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
-    textWithoutAckDate.match(new RegExp(`\\bDate\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i'));
+  const textWithoutAckDate = pdfText
+    .replace(new RegExp(`\\bAck(?:nowledg(?:e)?ment)?\\s*Date\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'gi'), ' ')
+    .replace(/\bAck(?:nowledg(?:e)?ment)?\s*Date\s*[:.\-]?\s*\S+/gi, ' ')
+    .replace(new RegExp(`\\bDelivery\\s*Note\\s*Date\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'gi'), ' ');
 
-  let invoiceDate = parseFlexibleInvoiceDate(primaryDateMatch?.[1]) || new Date().toISOString().split('T')[0];
+  const dateHeaderLines = textWithoutAckDate
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 70);
+
+  const dateGlobalRegex = new RegExp(`(?:^|[^A-Za-z0-9\\/\\-])${dateTokenPattern}(?=$|[^A-Za-z0-9\\/\\-])`, 'gi');
+  const extractValidDateFromText = (segment: string): string => {
+    for (const m of segment.matchAll(dateGlobalRegex)) {
+      const parsedDate = parseFlexibleInvoiceDate(m[1]);
+      if (parsedDate) return parsedDate;
+    }
+    return '';
+  };
+  let invoiceDate = '';
+
+  // Priority A: Explicit "Invoice Date" / "Bill Date" (same line or next line)
+  for (let i = 0; i < dateHeaderLines.length; i++) {
+    const line = dateHeaderLines[i];
+    if (/^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars|hsn\s*\/?\s*sac)\b/i.test(line)) break;
+    const explicitMatch = line.match(new RegExp(`(?:Invoice\\s*Date|Bill\\s*Date)\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i'));
+    if (explicitMatch) {
+      invoiceDate = parseFlexibleInvoiceDate(explicitMatch[1]);
+      if (invoiceDate) break;
+    }
+    if (/\b(?:Invoice\s*Date|Bill\s*Date)\b/i.test(line) && i + 1 < dateHeaderLines.length) {
+      const nextDate = extractValidDateFromText(dateHeaderLines[i + 1]);
+      if (nextDate) {
+        invoiceDate = nextDate;
+        break;
+      }
+    }
+  }
+
+  // Priority B: Two-line or single-line "Dated" paired with Invoice header (prioritize before Buyer's Order No.)
+  if (!invoiceDate) {
+    let fallbackOrderDated = '';
+    for (let i = 0; i < dateHeaderLines.length; i++) {
+      const line = dateHeaderLines[i];
+      if (/^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars|hsn\s*\/?\s*sac)\b/i.test(line)) break;
+      const datedIdx = line.search(/\bDated\b/i);
+      if (datedIdx >= 0) {
+        const isOrderDateLine = /buyer\s*['’]?\s*s\s*order\s*no|delivery\s*note|other\s*references/i.test(line);
+        const afterDated = line.slice(datedIdx);
+        let candidateDate = extractValidDateFromText(afterDated);
+        if (!candidateDate) {
+          for (let look = 1; look <= 2 && i + look < dateHeaderLines.length; look++) {
+            const sub = dateHeaderLines[i + look];
+            if (/^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars|hsn\s*\/?\s*sac)\b/i.test(sub)) break;
+            candidateDate = extractValidDateFromText(sub);
+            if (candidateDate) break;
+          }
+        }
+        if (candidateDate) {
+          if (!isOrderDateLine) {
+            invoiceDate = candidateDate;
+            break;
+          } else if (!fallbackOrderDated) {
+            fallbackOrderDated = candidateDate;
+          }
+        }
+      }
+    }
+    if (!invoiceDate && fallbackOrderDated) {
+      invoiceDate = fallbackOrderDated;
+    }
+  }
+
+  // Priority C: Generic Date fallback across header/document
+  if (!invoiceDate) {
+    const primaryDateMatch =
+      textWithoutAckDate.match(new RegExp(`(?:Invoice\\s*Date|Bill\\s*Date)\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
+      textWithoutAckDate.match(new RegExp(`\\bDated\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i')) ||
+      textWithoutAckDate.match(new RegExp(`\\bDate\\b\\s*[:.\\-]?\\s*${dateTokenPattern}`, 'i'));
+    invoiceDate = parseFlexibleInvoiceDate(primaryDateMatch?.[1]) || extractValidDateFromText(textWithoutAckDate) || new Date().toISOString().split('T')[0];
+  }
 
   // 3. Parse Tally / GST HSN Summary rows:
   //    (a) CGST+SGST: 847989 1,000.00 9% 90.00 9% 90.00 180.00
@@ -479,10 +640,11 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   }
 
   // 6. Parse Multi-Page Tally / GST Line Items across ALL pages:
-  //    Supports single-line and 2-line wrapped rows, with/without HSN or unit tokens
+  //    Never drops Item #1 (Sl No. 1) when attached to or immediately below table headers;
+  //    supports single-line, 2-line wrapped rows, with/without HSN or unit tokens.
   const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)';
   const lineItemRegex = new RegExp(
-    `\\b(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,90}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
+    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+]{1,90}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
     'gi'
   );
 
@@ -506,142 +668,190 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     });
   };
 
-  for (const m of pdfText.matchAll(lineItemRegex)) {
-    const rawDesc = (m[2] || '').replace(/\s+/g, ' ').trim();
-    if (isNoiseItemName(rawDesc)) {
-      continue;
-    }
-    const hsn = m[3];
-    const inlinePct = m[4] ? parseFloat(m[4]) : null;
-    const qty = parseFloat(m[5]) || 1;
-    const unit = (m[6] || 'PCS').toUpperCase();
-    let rate = parseFloat((m[7] || '').replace(/,/g, '')) || 0;
-    const discPct = m[8] ? parseFloat(m[8]) || 0 : 0;
-    const lineAmt = m[9] ? parseFloat(m[9].replace(/,/g, '')) || 0 : 0;
+  // Pre-process lines: split any inline table header attached directly before Row #1 ("1 ...")
+  const rawLines = pdfText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
 
-    if (rate === 0 && lineAmt > 0 && qty > 0) {
-      const factor = qty * (1 - discPct / 100);
-      if (factor > 0) rate = Math.round((lineAmt / factor) * 100) / 100;
-    } else if (lineAmt > 0 && qty > 0) {
-      const factor = qty * (1 - discPct / 100);
-      if (Math.abs(factor * rate - lineAmt) > Math.max(2, lineAmt * 0.03) && Math.abs(rate - lineAmt) < 1 && qty !== 1 && factor > 0) {
-        rate = Math.round((lineAmt / factor) * 100) / 100;
+  const tableHeaderTermsRegex = /\b(?:sl\.?\s*no\.?|s\.?\s*no\.?|description(?:\s+of\s+goods)?|particulars|hsn\s*\/?\s*sac|quantity|qty|rate|per|amount|taxable\s*value)\b/gi;
+  const preprocessedLines: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const cur = rawLines[i];
+    const headerTermMatches = cur.match(tableHeaderTermsRegex) || [];
+    if (headerTermMatches.length >= 2) {
+      // Case A: Table header + "1 ITEM_NAME ..." on the same line
+      const inlineRow1Match = cur.match(/^(.*?\b(?:amount|rate|per|qty|quantity|hsn\s*\/?\s*sac|goods|particulars|value|disc\.?%?|taxable)\b[^0-9\n]*?)\s+(1[.)]?\s+[A-Za-z0-9].+)$/i);
+      if (inlineRow1Match && inlineRow1Match[2]) {
+        preprocessedLines.push(inlineRow1Match[1].trim());
+        preprocessedLines.push(inlineRow1Match[2].trim());
+        continue;
       }
-    } else if (!m[9] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
-      rate = Math.round((rate / qty) * 100) / 100;
+      // Case B: Table header ended with lone " 1" and item description starts on next line
+      const trailingSl1Match = cur.match(/^(.*?\b(?:amount|rate|per|qty|quantity|hsn\s*\/?\s*sac|goods|particulars)\b.*?)\s+(1[.)]?)$/i);
+      if (trailingSl1Match && i + 1 < rawLines.length && /^[A-Za-z]/.test(rawLines[i + 1])) {
+        preprocessedLines.push(trailingSl1Match[1].trim());
+        preprocessedLines.push(`1 ${rawLines[i + 1]}`);
+        i++;
+        continue;
+      }
     }
-
-    const hsnMatch = hsnSummaryMap.get(hsn);
-    const taxRate =
-      inlinePct !== null
-        ? sanitizeGstRate(inlinePct)
-        : hsnMatch
-          ? sanitizeGstRate(hsnMatch.gstRate)
-          : explicitTaxPct !== null
-            ? explicitTaxPct
-            : 18;
-
-    pushUniqueParsedItem({
-      itemName: rawDesc,
-      hsnSacCode: hsn,
-      quantity: qty,
-      unit,
-      rate,
-      discountPercent: discPct,
-      taxRate
-    });
+    preprocessedLines.push(cur);
   }
 
-  // Secondary multi-page line-by-line scan (handles wrapped 2-line Tally rows, rows without units, and rows without inline HSN)
-  if (parsedItems.length === 0) {
-    const rawLines = pdfText
-      .split(/\r?\n/)
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
+  // Combine wrapped 2-line Tally rows where line i begins with "SlNo Text" and line i+1 carries HSN/Qty/Rate/Amount
+  const isSectionOrFooterLine = (s: string) =>
+    /^(?:total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst|tax\s*amount|amount\s*chargeable|buyer|consignee|gstin|state\s*name|invoice\s*no|dated|e-?way|bank\s*details|declaration|authorized)/i.test(s) ||
+    (s.match(tableHeaderTermsRegex) || []).length >= 3;
 
-    // Combine wrapped 2-line Tally rows where line i begins with "SlNo Text" and line i+1 carries HSN/Qty/Rate/Amount
-    const normalizedLines: string[] = [];
-    for (let i = 0; i < rawLines.length; i++) {
-      const cur = rawLines[i];
-      const next = rawLines[i + 1] || '';
-      const startsWithSlOnlyDesc = /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) && !/[\d,]+\.\d{2}\s*$/.test(cur);
-      const nextStartsWithMetrics = next && (/^\d{4,8}\s+\d/.test(next) || new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+\\.\\d{2}`, 'i').test(next));
-      if (startsWithSlOnlyDesc && nextStartsWithMetrics) {
-        normalizedLines.push(`${cur} ${next}`);
-        i++;
-      } else {
-        normalizedLines.push(cur);
+  const normalizedLines: string[] = [];
+  for (let i = 0; i < preprocessedLines.length; i++) {
+    const cur = preprocessedLines[i];
+    const next = preprocessedLines[i + 1] || '';
+    const isLoneSlNo = /^\d{1,3}[.)]?$/.test(cur);
+    const startsWithSlOnlyDesc = /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) && !isSectionOrFooterLine(cur) && !/[\d,]+\.\d{2}\s*$/.test(cur);
+    const nextStartsWithMetrics =
+      Boolean(next) &&
+      !isSectionOrFooterLine(next) &&
+      !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(next) &&
+      (/^\d{4,8}\s+\d/.test(next) ||
+        new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+(?:\\.\\d{1,2})?`, 'i').test(next) ||
+        /^\d+(?:\.\d{1,3})?\s+[\d,]+\.\d{2}\s+[\d,]+\.\d{2}/.test(next));
+
+    if (isLoneSlNo && next && !isSectionOrFooterLine(next) && /^[A-Za-z0-9]/.test(next)) {
+      normalizedLines.push(`${cur} ${next}`);
+      i++;
+    } else if (startsWithSlOnlyDesc && nextStartsWithMetrics) {
+      normalizedLines.push(`${cur} ${next}`);
+      i++;
+    } else {
+      normalizedLines.push(cur);
+    }
+  }
+
+  const noUnitWithHsnRegex =
+    /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{1,90}?)\s+(\d{4,8})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+(?:\.\d{1,2})?)(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+([\d,]+(?:\.\d{1,2})?)(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i;
+  const noHsnWithUnitRegex = new RegExp(
+    `^(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{1,90}?)\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?$`,
+    'i'
+  );
+
+  for (const line of normalizedLines) {
+    if (isSectionOrFooterLine(line)) continue;
+
+    let matchedOnLine = false;
+    lineItemRegex.lastIndex = 0;
+    for (const m of line.matchAll(lineItemRegex)) {
+      const rawDesc = (m[2] || '').replace(/\s+/g, ' ').trim();
+      if (isNoiseItemName(rawDesc)) {
+        continue;
+      }
+      const hsn = m[3];
+      const inlinePct = m[4] ? parseFloat(m[4]) : null;
+      const qty = parseFloat(m[5]) || 1;
+      const unit = (m[6] || 'PCS').toUpperCase();
+      let rate = parseFloat((m[7] || '').replace(/,/g, '')) || 0;
+      const discPct = m[8] ? parseFloat(m[8]) || 0 : 0;
+      const lineAmt = m[9] ? parseFloat(m[9].replace(/,/g, '')) || 0 : 0;
+
+      if (rate === 0 && lineAmt > 0 && qty > 0) {
+        const factor = qty * (1 - discPct / 100);
+        if (factor > 0) rate = Math.round((lineAmt / factor) * 100) / 100;
+      } else if (lineAmt > 0 && qty > 0) {
+        const factor = qty * (1 - discPct / 100);
+        if (Math.abs(factor * rate - lineAmt) > Math.max(2, lineAmt * 0.03) && Math.abs(rate - lineAmt) < 1 && qty !== 1 && factor > 0) {
+          rate = Math.round((lineAmt / factor) * 100) / 100;
+        }
+      } else if (!m[9] && qty > 1 && totalHsnTaxable > 0 && Math.abs(rate - totalHsnTaxable) < 1) {
+        rate = Math.round((rate / qty) * 100) / 100;
+      }
+
+      const hsnMatch = hsnSummaryMap.get(hsn);
+      const taxRate =
+        inlinePct !== null
+          ? sanitizeGstRate(inlinePct)
+          : hsnMatch
+            ? sanitizeGstRate(hsnMatch.gstRate)
+            : explicitTaxPct !== null
+              ? explicitTaxPct
+              : 18;
+
+      const beforeCount = parsedItems.length;
+      pushUniqueParsedItem({
+        itemName: rawDesc,
+        hsnSacCode: hsn,
+        quantity: qty,
+        unit,
+        rate,
+        discountPercent: discPct,
+        taxRate
+      });
+      if (parsedItems.length > beforeCount) {
+        matchedOnLine = true;
       }
     }
 
-    const noUnitWithHsnRegex =
-      /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{2,90}?)\s+(\d{4,8})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+([\d,]+\.\d{2})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i;
-    const noHsnWithUnitRegex = new RegExp(
-      `^(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{2,90}?)\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?\\s+([\\d,]+\\.\\d{2})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?$`,
-      'i'
-    );
+    if (matchedOnLine) continue;
 
-    for (const line of normalizedLines) {
-      const mHsn = line.match(noUnitWithHsnRegex);
-      if (mHsn) {
-        const rawDesc = mHsn[2].trim();
-        const hsn = mHsn[3];
-        const prePct = mHsn[4] ? parseFloat(mHsn[4]) : null;
-        const qty = parseFloat(mHsn[5]) || 0;
-        const rate = parseFloat(mHsn[6].replace(/,/g, '')) || 0;
-        const discPct = mHsn[7] ? parseFloat(mHsn[7]) || 0 : 0;
-        const taxableAmt = parseFloat(mHsn[8].replace(/,/g, '')) || 0;
-        const postPct = mHsn[9] ? parseFloat(mHsn[9]) : null;
-        const factor = qty * (1 - discPct / 100);
-        if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(factor * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
-          const inlinePct = postPct ?? prePct;
-          const hsnMatch = hsnSummaryMap.get(hsn);
-          const taxRate =
-            inlinePct !== null
-              ? sanitizeGstRate(inlinePct)
-              : hsnMatch
-                ? sanitizeGstRate(hsnMatch.gstRate)
-                : explicitTaxPct !== null
-                  ? explicitTaxPct
-                  : 18;
-          pushUniqueParsedItem({
-            itemName: rawDesc,
-            hsnSacCode: hsn,
-            quantity: qty,
-            unit: 'PCS',
-            rate,
-            discountPercent: discPct,
-            taxRate
-          });
-          continue;
-        }
-      }
-
-      const mNoHsn = line.match(noHsnWithUnitRegex);
-      if (mNoHsn) {
-        const rawDesc = mNoHsn[2].trim();
-        const qty = parseFloat(mNoHsn[3]) || 0;
-        const unit = (mNoHsn[4] || 'PCS').toUpperCase();
-        const rate = parseFloat(mNoHsn[5].replace(/,/g, '')) || 0;
-        const taxableAmt = parseFloat(mNoHsn[6].replace(/,/g, '')) || 0;
-        const inlinePct = mNoHsn[7] ? parseFloat(mNoHsn[7]) : null;
-        if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(qty * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
-          const taxRate =
-            inlinePct !== null
-              ? sanitizeGstRate(inlinePct)
+    const mHsn = line.match(noUnitWithHsnRegex);
+    if (mHsn) {
+      const rawDesc = mHsn[2].trim();
+      const hsn = mHsn[3];
+      const prePct = mHsn[4] ? parseFloat(mHsn[4]) : null;
+      const qty = parseFloat(mHsn[5]) || 0;
+      const rate = parseFloat(mHsn[6].replace(/,/g, '')) || 0;
+      const discPct = mHsn[7] ? parseFloat(mHsn[7]) || 0 : 0;
+      const taxableAmt = parseFloat(mHsn[8].replace(/,/g, '')) || 0;
+      const postPct = mHsn[9] ? parseFloat(mHsn[9]) : null;
+      const factor = qty * (1 - discPct / 100);
+      if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(factor * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+        const inlinePct = postPct ?? prePct;
+        const hsnMatch = hsnSummaryMap.get(hsn);
+        const taxRate =
+          inlinePct !== null
+            ? sanitizeGstRate(inlinePct)
+            : hsnMatch
+              ? sanitizeGstRate(hsnMatch.gstRate)
               : explicitTaxPct !== null
                 ? explicitTaxPct
                 : 18;
-          pushUniqueParsedItem({
-            itemName: rawDesc,
-            hsnSacCode: hsnSummaryList[0]?.hsn || '',
-            quantity: qty,
-            unit,
-            rate,
-            discountPercent: 0,
-            taxRate
-          });
-        }
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit: 'PCS',
+          rate,
+          discountPercent: discPct,
+          taxRate
+        });
+        continue;
+      }
+    }
+
+    const mNoHsn = line.match(noHsnWithUnitRegex);
+    if (mNoHsn) {
+      const rawDesc = mNoHsn[2].trim();
+      const qty = parseFloat(mNoHsn[3]) || 0;
+      const unit = (mNoHsn[4] || 'PCS').toUpperCase();
+      const rate = parseFloat(mNoHsn[5].replace(/,/g, '')) || 0;
+      const taxableAmt = parseFloat(mNoHsn[6].replace(/,/g, '')) || 0;
+      const inlinePct = mNoHsn[7] ? parseFloat(mNoHsn[7]) : null;
+      if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(qty * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+        const taxRate =
+          inlinePct !== null
+            ? sanitizeGstRate(inlinePct)
+            : explicitTaxPct !== null
+              ? explicitTaxPct
+              : 18;
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsnSummaryList[0]?.hsn || '',
+          quantity: qty,
+          unit,
+          rate,
+          discountPercent: 0,
+          taxRate
+        });
       }
     }
   }
@@ -818,20 +1028,22 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           }
 
           const isLowTextScan = pdfText.trim().length < 80;
-          const maxRenderPages = Math.min(pdfDoc.numPages, 4);
+          const maxRenderPages = Math.min(pdfDoc.numPages, 20);
+          const renderScale = pdfDoc.numPages > 6 ? 1.5 : 2.0;
+          const jpegQuality = pdfDoc.numPages > 6 ? 0.8 : 0.88;
 
           if (maxRenderPages > 0) {
             setStatusMsg(
               isHindi
                 ? `${maxRenderPages} पेज का हाई-रेज़ोल्यूशन स्कैन तैयार हो रहा है...`
-                : `Rendering ${maxRenderPages} PDF page(s) at 2.0x resolution...`
+                : `Rendering ${maxRenderPages} PDF page(s) at ${renderScale.toFixed(1)}x resolution...`
             );
           }
 
           for (let p = 1; p <= maxRenderPages; p++) {
             try {
               const page = await pdfDoc.getPage(p);
-              const viewport = page.getViewport({ scale: 2.0 });
+              const viewport = page.getViewport({ scale: renderScale });
               const rawCanvas = document.createElement('canvas');
               const rawCtx = rawCanvas.getContext('2d');
               if (!rawCtx) continue;
@@ -858,7 +1070,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 }
               }
 
-              const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', 0.88);
+              const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', jpegQuality);
               if (renderedDataUrl && renderedDataUrl.includes(',')) {
                 pageImages.push(renderedDataUrl);
               }
@@ -870,13 +1082,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           console.warn('PDF text/canvas extraction warning:', pdfErr);
         }
 
-        if (pageImages.length > 0) {
-          sendBase64 = pageImages[0].split(',')[1] || base64;
-          sendMimeType = 'image/jpeg';
-        } else {
-          sendBase64 = base64;
-          sendMimeType = 'application/pdf';
-        }
+        // Always transmit full multi-page PDF along with ALL rendered pageImages and extracted text
+        sendBase64 = base64;
+        sendMimeType = 'application/pdf';
       } else {
         const lowName = file.name.toLowerCase();
         if (lowName.endsWith('.jpg') || lowName.endsWith('.jpeg')) sendMimeType = 'image/jpeg';
@@ -888,11 +1096,13 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       let parsed: ReviewBillData | null = null;
-      const endpointUrl = resolvePurchaseParseEndpoint();
+      const primaryEndpointUrl = resolvePurchaseParseEndpoint();
+      const localFallback = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
 
       // 1. Server-side AI parse with 45-second timeout and 1 automatic retry
       let tries = 0;
       const maxTries = 2;
+      let shouldFallbackToRender = false;
 
       while (tries < maxTries && !parsed) {
         tries++;
@@ -906,21 +1116,27 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
         try {
-          const payloadBase64 = (tries === 2 && isPdf && pageImages.length === 0) ? base64 : sendBase64;
-          const payloadMime = (tries === 2 && isPdf && pageImages.length === 0) ? 'application/pdf' : sendMimeType;
+          const targetEndpoint =
+            tries === 2 && shouldFallbackToRender && primaryEndpointUrl.startsWith('/')
+              ? `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
+              : primaryEndpointUrl;
 
-          const apiRes = await fetch(endpointUrl, {
+          const apiRes = await fetch(targetEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal,
             body: JSON.stringify({
-              fileBase64: payloadBase64,
-              mimeType: payloadMime,
-              pageImages: pageImages.slice(0, 4),
+              fileBase64: sendBase64,
+              mimeType: sendMimeType,
+              pageImages,
               text: pdfText,
               pageTexts
             })
           });
+
+          if (!apiRes.ok && (apiRes.status === 404 || apiRes.status === 405 || apiRes.status >= 502)) {
+            shouldFallbackToRender = true;
+          }
 
           if (apiRes.ok) {
             const apiJson = await apiRes.json();
@@ -930,19 +1146,16 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 ? extractSupplierAndBuyerFromInvoiceText(pdfText)
                 : { supplierName: '', supplierGstin: '', buyerName: '', buyerGstin: '' };
 
-              // Vendor Name (no fake "Supplier Vendor" fallback)
+              // Vendor Name (strictly reject IRN / Ack No / Ack Date / Tax Invoice / e-Invoice / fake placeholders)
               let supplierName = String(serverData.vendorName || serverData.supplierName || '').trim();
-              if (!supplierName || /^(?:tax\s*invoice|bill|invoice|supplier\s*vendor)$/i.test(supplierName)) {
+              if (!supplierName || isInvalidSupplierName(supplierName)) {
                 supplierName = textEntities.supplierName || '';
               }
 
               // Supplier Invoice No
               let supplierInvoiceNo = String(serverData.invoiceNumber || serverData.supplierInvoiceNo || '').trim();
               if (!supplierInvoiceNo || isInvalidInvoiceNoToken(supplierInvoiceNo, supplierName)) {
-                const localFallbackInv = pdfText.trim()
-                  ? parseInvoiceTextLocally(pdfText, file.name).supplierInvoiceNo
-                  : '';
-                supplierInvoiceNo = localFallbackInv || `INV-${Date.now().toString().slice(-6)}`;
+                supplierInvoiceNo = localFallback?.supplierInvoiceNo || `INV-${Date.now().toString().slice(-6)}`;
               }
 
               const parsedItems: ReviewItem[] = [];
@@ -1045,7 +1258,21 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
                 const extractedSupplierGstin = String(serverData.gstin || serverData.supplierGstin || textEntities.supplierGstin || '').toUpperCase().trim();
                 const rawBuyerGstin = String(serverData.buyerGstin || serverData.billedToGstin || serverData.customerGstin || textEntities.buyerGstin || '').toUpperCase().trim();
-                const extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || textEntities.buyerName || '').trim();
+                let extractedBuyerName = String(serverData.buyerName || serverData.billedToName || serverData.customerName || '').trim();
+                if (
+                  !extractedBuyerName ||
+                  /^(?:buyer\s*['’]?\s*s\s*order\s*no|['’]s\s*order\s*no|dated?|delivery\s*note|dispatched?|destination|terms\s*of\s*delivery)/i.test(extractedBuyerName)
+                ) {
+                  extractedBuyerName = textEntities.buyerName || '';
+                }
+
+                const resolvedInvoiceDate =
+                  parseFlexibleInvoiceDate(serverData.invoiceDate) ||
+                  localFallback?.invoiceDate ||
+                  new Date().toISOString().split('T')[0];
+                const resolvedDueDate =
+                  parseFlexibleInvoiceDate(serverData.dueDate || serverData.invoiceDate) ||
+                  resolvedInvoiceDate;
 
                 parsed = {
                   supplierName,
@@ -1054,8 +1281,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   buyerName: extractedBuyerName,
                   buyerGstin: rawBuyerGstin && rawBuyerGstin !== extractedSupplierGstin ? rawBuyerGstin : '',
                   supplierInvoiceNo,
-                  invoiceDate: parseFlexibleInvoiceDate(serverData.invoiceDate) || new Date().toISOString().split('T')[0],
-                  dueDate: parseFlexibleInvoiceDate(serverData.dueDate || serverData.invoiceDate) || new Date().toISOString().split('T')[0],
+                  invoiceDate: resolvedInvoiceDate,
+                  dueDate: resolvedDueDate,
                   items: parsedItems,
                   additionalCharges: parsedCharges,
                   roundOff: extractedRoundOff,
@@ -1065,6 +1292,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             }
           }
         } catch (srvErr) {
+          shouldFallbackToRender = true;
           console.warn(`Server side purchase bill parse try ${tries} warning:`, srvErr);
         } finally {
           window.clearTimeout(timeoutId);

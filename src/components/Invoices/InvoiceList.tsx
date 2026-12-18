@@ -39,6 +39,7 @@ import { formatCurrency, saveAppData } from '../../utils/storage';
 import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 interface InvoiceListProps {
   data: AppData;
@@ -183,6 +184,73 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       (n.partyGstin || '').toLowerCase().includes(q)
     ));
   }, [creditNotes, search]);
+
+  const invoiceSummary = useMemo(() => {
+    let totalInvoiced = 0;
+    let totalCollected = 0;
+    for (const inv of regularInvoices) {
+      totalInvoiced += Number(inv.grandTotal) || 0;
+      totalCollected += Number(inv.amountPaid) || 0;
+    }
+    return {
+      totalInvoiced,
+      totalCollected,
+      totalDue: Math.max(0, totalInvoiced - totalCollected),
+    };
+  }, [regularInvoices]);
+
+  const filteredInvoiceTotals = useMemo(() => {
+    let totalDiscount = 0;
+    let grandTotal = 0;
+    let totalPaid = 0;
+    let totalDue = 0;
+    for (const inv of filtered) {
+      const lineDiscSum = (inv.items || []).reduce(
+        (s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0) * ((Number(it.discountPercent) || 0) / 100),
+        0
+      );
+      const invDiscount = Number(inv.totalDiscount) > 0 ? Number(inv.totalDiscount) : Math.round(lineDiscSum * 100) / 100;
+      const gTotal = Number(inv.grandTotal) || 0;
+      const paid = Number(inv.amountPaid) || 0;
+      totalDiscount += invDiscount;
+      grandTotal += gTotal;
+      totalPaid += paid;
+      totalDue += gTotal - paid;
+    }
+    return { totalDiscount, grandTotal, totalPaid, totalDue };
+  }, [filtered]);
+
+  const filteredChallanTotals = useMemo(() => {
+    let grandTotal = 0;
+    for (const c of filteredChallans) grandTotal += Number(c.grandTotal) || 0;
+    return { grandTotal };
+  }, [filteredChallans]);
+
+  const filteredCreditNoteTotals = useMemo(() => {
+    let totalTax = 0;
+    let grandTotal = 0;
+    for (const n of filteredCreditNotes) {
+      totalTax += Number(n.totalTax) || 0;
+      grandTotal += Number(n.grandTotal) || 0;
+    }
+    return { totalTax, grandTotal };
+  }, [filteredCreditNotes]);
+
+  const invoiceTabs: ModuleHeaderTab[] = [
+    { id: 'INVOICES', label: isHindi ? 'सेल इनवॉइस' : 'Sales Invoices', icon: Receipt, badge: regularInvoices.length },
+    {
+      id: 'DELIVERY_CHALLANS',
+      label: isHindi ? 'डिलीवरी चालान' : 'Delivery Challans',
+      icon: Truck,
+      badge: openChallansCount > 0 ? `${openChallansCount} open` : allDeliveryChallans.length,
+    },
+    { id: 'CREDIT_NOTES', label: isHindi ? 'क्रेडिट नोट' : 'Credit Notes', icon: RotateCcw, badge: creditNotes.length },
+  ];
+
+  const activeInvoiceFilterCount =
+    (search.trim() ? 1 : 0) +
+    (activeSubTab === 'INVOICES' && filterStatus !== 'ALL' ? 1 : 0) +
+    (activeSubTab === 'DELIVERY_CHALLANS' && challanStatusFilter !== 'ALL' ? 1 : 0);
 
   // 1-Click Convert Delivery Challan to Tax Invoice handler
   const handleConvertChallanToInvoice = (challan: SalesInvoice) => {
@@ -359,214 +427,292 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   };
 
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-4 w-full md:overflow-hidden">
-      {/* Header & Controls */}
-      <div className="shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hv-surface p-4 md:p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-indigo-500" />
-            <span>{isHindi ? 'बिक्री एवं इनवॉइस प्रबंधन' : 'Sales & Invoices Management'}</span>
-          </h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'जीएसटी अनुपालन इनवॉइस जारी करें, प्रिंट लें, ई-वे बिल बनाएं और भुगतान ट्रैक करें'
-              : 'Issue GST-compliant invoices, track customer payments, generate e-Way bills, and download PDFs'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {onOpenBarcodePos && perms.canCreateEditTransactions && (
-            <button
-              onClick={onOpenBarcodePos}
-              className="flex items-center gap-1.5 hv-pill-cyan border font-bold text-xs px-4 py-2.5 rounded-xl shadow transition transform active:scale-95 cursor-pointer"
-              title={isHindi ? 'तेज़ बारकोड काउंटर POS खोलें' : 'Launch High-Speed Barcode POS Counter'}
-            >
-              <ScanBarcode className="w-4 h-4" />
-              <span>{isHindi ? 'बारकोड POS बिलिंग' : 'Barcode POS Counter'}</span>
-            </button>
-          )}
-
-          {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
-            <button
-              onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg transition transform active:scale-95 cursor-pointer"
-              title={isHindi ? 'आधिकारिक NIC ई-वे बिल बल्क JSON जनरेटर टूल' : 'Official NIC GST e-Way Bill Bulk JSON Generator Tool'}
-            >
-              <Truck className="w-4 h-4" />
-              <span>{isHindi ? 'e-Way Bill JSON टूल' : 'e-Way Bill JSON Tool'}</span>
-              {selectedIds.length > 0 && (
-                <span className="bg-slate-950 text-amber-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full font-bold ml-1">
-                  {selectedIds.length}
-                </span>
-              )}
-            </button>
-          )}
-
-          {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
-            <button
-              onClick={() => onOpenCreditNoteModal()}
-              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95 whitespace-nowrap cursor-pointer"
-              title={isHindi ? 'सेल्स रिटर्न / क्रेडिट नोट बनाएँ' : 'Issue Credit Note (Sales Return)'}
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
-            </button>
-          )}
-
-          {perms.canCreateEditTransactions && (
-            <button
-              onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
-              className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-lg shadow-amber-600/25 transition transform active:scale-95 whitespace-nowrap cursor-pointer"
-              title={isHindi ? 'नया डिलीवरी चालान बनाएँ (रूल 55)' : 'Issue Delivery Challan (Rule 55)'}
-            >
-              <Truck className="w-4 h-4" />
-              <span>{isHindi ? '+ डिलीवरी चालान' : '+ Delivery Challan'}</span>
-              {openChallansCount > 0 && (
-                <span className="bg-amber-950/80 text-amber-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full font-bold ml-1">
-                  {openChallansCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {perms.canCreateEditTransactions && (
-            <button
-              onClick={onOpenCreateModal}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95 whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isHindi ? 'नया सेल इनवॉइस बनाएँ' : '+ Create Sales Invoice'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Sub-Tabs & Search Bar */}
-      <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
-        <div className="flex items-center gap-2 overflow-x-auto flex-nowrap">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSubTab('INVOICES');
-              setSelectedIds([]);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeSubTab === 'INVOICES'
-                ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'सेल इनवॉइस' : 'Sales Invoices'} ({regularInvoices.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSubTab('DELIVERY_CHALLANS');
-              setSelectedIds([]);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeSubTab === 'DELIVERY_CHALLANS'
-                ? 'bg-amber-600 text-white hv-keep-white shadow'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'डिलीवरी चालान' : 'Delivery Challans'}</span>
-            {openChallansCount > 0 ? (
-              <span className="bg-amber-950/70 text-amber-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full font-bold ml-1">
-                {openChallansCount} open
-              </span>
-            ) : (
-              <span className="text-[10px] opacity-75">({allDeliveryChallans.length})</span>
+    <div className="w-full space-y-3 pb-8">
+      {/* Slim Unified Top Header Bar */}
+      <ModuleHeaderBar
+        title={isHindi ? 'बिक्री एवं इनवॉइस' : 'Sales & Invoices'}
+        badge={`${regularInvoices.length} ${isHindi ? 'इनवॉइस' : 'Invoices'}`}
+        tabs={invoiceTabs}
+        activeTab={activeSubTab}
+        onTabChange={(id) => {
+          setActiveSubTab(id as 'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES');
+          setSelectedIds([]);
+        }}
+        isHindi={isHindi}
+        activeFilterCount={activeInvoiceFilterCount}
+        primaryActions={
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {onOpenBarcodePos && perms.canCreateEditTransactions && (
+              <button
+                type="button"
+                onClick={onOpenBarcodePos}
+                className="flex items-center gap-1 hv-pill-cyan border font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                title={isHindi ? 'तेज़ बारकोड काउंटर POS खोलें' : 'Launch High-Speed Barcode POS Counter'}
+              >
+                <ScanBarcode className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'POS' : 'POS'}</span>
+              </button>
             )}
-          </button>
+            {activeSubTab === 'DELIVERY_CHALLANS' && perms.canCreateEditTransactions ? (
+              <button
+                type="button"
+                onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
+                className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'नया चालान' : 'New Challan'}</span>
+              </button>
+            ) : activeSubTab === 'CREDIT_NOTES' && onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) ? (
+              <button
+                type="button"
+                onClick={() => onOpenCreditNoteModal()}
+                className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'क्रेडिट नोट' : 'Credit Note'}</span>
+              </button>
+            ) : perms.canCreateEditTransactions ? (
+              <button
+                type="button"
+                onClick={onOpenCreateModal}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'नया इनवॉइस' : 'New Invoice'}</span>
+              </button>
+            ) : null}
+          </div>
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            {/* Search Box */}
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                {isHindi ? 'खोजें (Search)' : 'Search Records'}
+              </label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    activeSubTab === 'INVOICES'
+                      ? (isHindi ? 'इनवॉइस नं., ग्राहक या चालान...' : 'Invoice #, Customer, Challan...')
+                      : activeSubTab === 'DELIVERY_CHALLANS'
+                      ? (isHindi ? 'चालान #, वाहन नं., ट्रांसपोर्टर...' : 'Challan #, Vehicle, Party...')
+                      : (isHindi ? 'क्रेडिट नोट #, इनवॉइस #, ग्राहक...' : 'Credit Note #, Invoice #, Party...')
+                  }
+                  className="w-full hv-input text-xs rounded-lg pl-8 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
 
+            {/* Status Filter Pills */}
+            {activeSubTab === 'INVOICES' && (
+              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'भुगतान स्थिति' : 'Payment Status'}</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {['ALL', 'PAID', 'UNPAID', 'PARTIAL'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setFilterStatus(st)}
+                      className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                        filterStatus === st
+                          ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                          : 'hv-elevated text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeSubTab === 'DELIVERY_CHALLANS' && (
+              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'डिलीवरी स्थिति' : 'Challan Status'}</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {['ALL', 'Pending Dispatch', 'In Transit', 'Delivered', 'Converted to Invoice'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setChallanStatusFilter(st)}
+                      className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                        challanStatusFilter === st
+                          ? 'bg-amber-600 text-white hv-keep-white shadow-sm'
+                          : 'hv-elevated text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
+                      }`}
+                    >
+                      {st === 'Pending Dispatch' ? (isHindi ? 'लंबित' : 'Pending') :
+                       st === 'In Transit' ? (isHindi ? 'रास्ते में' : 'In Transit') :
+                       st === 'Delivered' ? (isHindi ? 'पहुंचा' : 'Delivered') :
+                       st === 'Converted to Invoice' ? (isHindi ? 'कन्वर्टेड' : 'Converted') :
+                       st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Document & Compliance Actions */}
+            <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {isHindi ? 'दस्तावेज़ व टूल्स' : 'Documents & Tools'}
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {perms.canCreateEditTransactions && (
+                  <button
+                    type="button"
+                    onClick={onOpenCreateModal}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isHindi ? '+ सेल इनवॉइस' : '+ Sales Invoice'}</span>
+                  </button>
+                )}
+                {perms.canCreateEditTransactions && (
+                  <button
+                    type="button"
+                    onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{isHindi ? '+ चालान' : '+ Challan'}</span>
+                  </button>
+                )}
+                {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCreditNoteModal()}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
+                  </button>
+                )}
+                {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-amber-500 cursor-pointer"
+                  >
+                    <Truck className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'e-Way JSON' : 'e-Way JSON'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {activeInvoiceFilterCount > 0 && (
+              <div className="flex justify-end pt-1 border-t border-[var(--border-primary)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setFilterStatus('ALL');
+                    setChallanStatusFilter('ALL');
+                  }}
+                  className="px-3 py-1 hv-elevated text-[var(--text-secondary)] border border-[var(--border-subtle)] rounded-lg font-bold cursor-pointer"
+                >
+                  {isHindi ? 'फ़िल्टर हटाएँ' : 'Reset Filters'}
+                </button>
+              </div>
+            )}
+          </div>
+        }
+      />
+
+      {/* Ultra-Slim 1-Row KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री' : 'Total Invoiced'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">
+              {formatCurrency(invoiceSummary.totalInvoiced, currency)}
+            </div>
+          </div>
+          <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'प्राप्त भुगतान' : 'Collected'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-500">
+              {formatCurrency(invoiceSummary.totalCollected, currency)}
+            </div>
+          </div>
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'बकाया प्राप्य' : 'Receivable Due'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-500">
+              {formatCurrency(invoiceSummary.totalDue, currency)}
+            </div>
+          </div>
+          <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'खुले चालान / नोट्स' : 'Challans / Cr.Notes'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">
+              {openChallansCount} <span className="text-xs font-normal text-[var(--text-muted)]">/ {creditNotes.length}</span>
+            </div>
+          </div>
+          <Truck className="w-4 h-4 text-amber-500 shrink-0" />
+        </div>
+      </div>
+
+      {/* Active Filter Summary Strip */}
+      {activeInvoiceFilterCount > 0 && (
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-1.5 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+            {search.trim() && (
+              <span className="hv-pill-indigo border px-2 py-0.5 rounded font-semibold">
+                {isHindi ? 'खोज:' : 'Search:'} "{search}"
+              </span>
+            )}
+            {activeSubTab === 'INVOICES' && filterStatus !== 'ALL' && (
+              <span className="hv-pill-slate border px-2 py-0.5 rounded font-semibold">
+                Status: {filterStatus}
+              </span>
+            )}
+            {activeSubTab === 'DELIVERY_CHALLANS' && challanStatusFilter !== 'ALL' && (
+              <span className="hv-pill-amber border px-2 py-0.5 rounded font-semibold">
+                Status: {challanStatusFilter}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => {
-              setActiveSubTab('CREDIT_NOTES');
-              setSelectedIds([]);
+              setSearch('');
+              setFilterStatus('ALL');
+              setChallanStatusFilter('ALL');
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeSubTab === 'CREDIT_NOTES'
-                ? 'bg-emerald-600 text-white hv-keep-white shadow'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] hover:bg-[var(--hover-surface)]'
-            }`}
+            className="text-rose-500 font-bold hover:underline cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'क्रेडिट नोट (सेल्स रिटर्न)' : 'Credit Notes (Sales Return)'} ({creditNotes.length})</span>
+            {isHindi ? 'फ़िल्टर हटाएँ' : 'Clear'}
           </button>
         </div>
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 lg:justify-end">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                activeSubTab === 'INVOICES'
-                  ? (isHindi ? 'इनवॉइस नंबर, ग्राहक या चालान खोजें...' : 'Search Invoice #, Customer, Challan...')
-                  : activeSubTab === 'DELIVERY_CHALLANS'
-                  ? (isHindi ? 'चालान #, वाहन नंबर, ट्रांसपोर्टर या ग्राहक खोजें...' : 'Search Challan #, Vehicle No., Transporter, Party...')
-                  : (isHindi ? 'क्रेडिट नोट #, इनवॉइस # या ग्राहक खोजें...' : 'Search Credit Note #, Invoice #, Party...')
-              }
-              className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-1.5 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          {activeSubTab === 'INVOICES' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap">
-              <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-              {['ALL', 'PAID', 'UNPAID', 'PARTIAL'].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setFilterStatus(st)}
-                  className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold transition shrink-0 whitespace-nowrap ${
-                    filterStatus === st
-                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {activeSubTab === 'DELIVERY_CHALLANS' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap">
-              <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-              {['ALL', 'Pending Dispatch', 'In Transit', 'Delivered', 'Converted to Invoice'].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setChallanStatusFilter(st)}
-                  className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold transition shrink-0 whitespace-nowrap ${
-                    challanStatusFilter === st
-                      ? 'bg-amber-600 text-white hv-keep-white shadow'
-                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
-                  }`}
-                >
-                  {st === 'Pending Dispatch' ? (isHindi ? 'लंबित' : 'Pending') :
-                   st === 'In Transit' ? (isHindi ? 'रास्ते में' : 'In Transit') :
-                   st === 'Delivered' ? (isHindi ? 'पहुंचा' : 'Delivered') :
-                   st === 'Converted to Invoice' ? (isHindi ? 'कन्वर्टेड' : 'Converted') :
-                   st}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* 1-Click Conversion Success Banner */}
       {convertSuccessBanner && (
-        <div className="shrink-0 bg-emerald-500/15 border border-emerald-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md animate-fadeIn">
-          <div className="flex items-center gap-2.5 text-xs">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+        <div className="bg-emerald-500/15 border border-emerald-500/40 rounded-xl p-2.5 px-3 flex flex-wrap items-center justify-between gap-2 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-2 text-xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             <div>
               <span className="font-bold text-[var(--text-primary)]">
                 {isHindi
@@ -587,10 +733,10 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 const convertedInv = data.invoices.find((i) => i.id === convertSuccessBanner.invId);
                 if (convertedInv) onPrintInvoice(convertedInv);
               }}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'नया इनवॉइस प्रिंट करें' : 'Print Tax Invoice'}</span>
+              <span>{isHindi ? 'प्रिंट करें' : 'Print Invoice'}</span>
             </button>
             <button
               type="button"
@@ -599,10 +745,10 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 setSearch(convertSuccessBanner.invNo);
                 setConvertSuccessBanner(null);
               }}
-              className="px-3 py-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-primary)] rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-primary)] rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'इनवॉइस देखें' : 'View Invoice'}</span>
+              <span>{isHindi ? 'देखें' : 'View'}</span>
             </button>
             <button
               type="button"
@@ -616,12 +762,12 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
         </div>
       )}
 
-      {/* Floating / Sticky Batch Action Bar when items selected */}
+      {/* Batch Action Bar when items selected */}
       {(activeSubTab === 'INVOICES' || activeSubTab === 'DELIVERY_CHALLANS') && selectedIds.length > 0 && (
-        <div className="shrink-0 hv-pill-amber p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 shadow-xl animate-fadeIn">
+        <div className="hv-pill-amber py-2 px-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 shadow-sm animate-fadeIn">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-            <span className="font-bold text-[var(--text-primary)] text-sm">
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+            <span className="font-bold text-[var(--text-primary)] text-xs">
               {isHindi
                 ? `${selectedIds.length} ${activeSubTab === 'DELIVERY_CHALLANS' ? 'चालान' : 'इनवॉइस'} चयनित हैं`
                 : `${selectedIds.length} ${activeSubTab === 'DELIVERY_CHALLANS' ? 'challan(s)' : 'invoice(s)'} selected`}
@@ -631,16 +777,18 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           <div className="flex items-center gap-2">
             {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
               <button
+                type="button"
                 onClick={() => onOpenEWayBillModal(selectedIds)}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-3.5 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 cursor-pointer"
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-3 py-1 rounded-lg shadow transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Truck className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'चयनित का e-Way Bill JSON बनाएं' : 'Generate e-Way Bill JSON (Batch)'}</span>
+                <span>{isHindi ? 'e-Way Bill JSON' : 'e-Way Bill JSON (Batch)'}</span>
               </button>
             )}
             <button
+              type="button"
               onClick={() => setSelectedIds([])}
-              className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] text-xs px-2.5 py-1.5 rounded-lg transition"
+              className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] text-xs px-2.5 py-1 rounded-lg transition cursor-pointer"
             >
               {isHindi ? 'चयन हटाएं' : 'Clear Selection'}
             </button>
@@ -650,10 +798,10 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
       {/* Invoices Data Table */}
       {activeSubTab === 'INVOICES' && (
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-auto">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+        <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -881,6 +1029,28 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 })
               )}
             </tbody>
+            {filtered.length > 0 && (
+              <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                <tr>
+                  <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isHindi ? `कुल योग (${filtered.length} इनवॉइस)` : `Grand Total (${filtered.length} Invoices)`}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
+                    {filteredInvoiceTotals.totalDiscount > 0 ? `-${formatCurrency(filteredInvoiceTotals.totalDiscount, currency)}` : '-'}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-[var(--text-primary)] text-sm">
+                    {formatCurrency(filteredInvoiceTotals.grandTotal, currency)}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
+                    {formatCurrency(filteredInvoiceTotals.totalPaid, currency)}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-amber-500">
+                    {formatCurrency(filteredInvoiceTotals.totalDue, currency)}
+                  </td>
+                  <td colSpan={2} className="p-3" />
+                </tr>
+              </tfoot>
+            )}
           </table>
 
           {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
@@ -994,8 +1164,8 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
       {/* Delivery Challans Table & Tracking View */}
       {activeSubTab === 'DELIVERY_CHALLANS' && (
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
-        <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+        <div className="py-2.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2 rounded-t-xl">
           <div className="flex items-center gap-2">
             <Truck className="w-4 h-4 text-amber-500" />
             <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider">
@@ -1013,9 +1183,9 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto">
+        <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -1236,6 +1406,19 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 })
               )}
             </tbody>
+            {filteredChallans.length > 0 && (
+              <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                <tr>
+                  <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isHindi ? `कुल योग (${filteredChallans.length} चालान)` : `Grand Total (${filteredChallans.length} Challans)`}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-[var(--text-primary)] text-sm">
+                    {formatCurrency(filteredChallanTotals.grandTotal, currency)}
+                  </td>
+                  <td colSpan={2} className="p-3" />
+                </tr>
+              </tfoot>
+            )}
           </table>
 
           {/* Mobile Card View for Delivery Challans */}
@@ -1338,17 +1521,17 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
       {/* Credit Notes (Sales Return) Table */}
       {activeSubTab === 'CREDIT_NOTES' && (
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
-        <div className="shrink-0 p-3.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+        <div className="py-2.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2 rounded-t-xl">
           <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider flex items-center gap-2">
             <RotateCcw className="w-4 h-4 text-emerald-500" />
             <span>{isHindi ? 'जारी क्रेडिट नोट्स (सेल्स रिटर्न / Cr. Note)' : 'Issued Credit Notes (Sales Return / Cr. Note)'}</span>
           </h3>
           <span className="text-xs font-semibold text-[var(--text-muted)]">{filteredCreditNotes.length} Notes</span>
         </div>
-        <div className="flex-1 min-h-0 overflow-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3">Credit Note #</th>
                 <th className="p-3">Customer Party</th>
@@ -1444,6 +1627,22 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 ))
               )}
             </tbody>
+            {filteredCreditNotes.length > 0 && (
+              <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                <tr>
+                  <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isHindi ? `कुल योग (${filteredCreditNotes.length} नोट्स)` : `Grand Total (${filteredCreditNotes.length} Notes)`}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                    {formatCurrency(filteredCreditNoteTotals.totalTax, currency)}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-emerald-500 text-sm">
+                    {formatCurrency(filteredCreditNoteTotals.grandTotal, currency)}
+                  </td>
+                  <td className="p-3" />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

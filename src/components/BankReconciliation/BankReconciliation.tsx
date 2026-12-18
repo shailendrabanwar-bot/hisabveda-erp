@@ -63,6 +63,8 @@ import {
   downloadTempScanCopy,
   formatRemainingTimeShort,
 } from '../../utils/tempScanVault';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { AiComplianceCopilot } from '../Common/AiComplianceCopilot';
 
 interface BankReconciliationProps {
   data: AppData;
@@ -82,6 +84,7 @@ interface BankReconciliationProps {
   aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
   onUpgradePlan?: () => void;
   onScanVaultUpdated?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 export interface VoucherMatchSuggestion {
@@ -235,11 +238,13 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   allowAiScanner = true,
   aiScannerLockReason = 'NONE',
   onUpgradePlan,
-  onScanVaultUpdated
+  onScanVaultUpdated,
+  onNavigateTab
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   // Active Tab: RECONCILE | STATEMENT | BOOKS | REPORT
   const [activeTab, setActiveTab] = useState<'RECONCILE' | 'STATEMENT' | 'BOOKS' | 'REPORT'>('RECONCILE');
+  const [showAiCopilot, setShowAiCopilot] = useState<boolean>(false);
   const [activeBankScans, setActiveBankScans] = useState<TempScanVaultRecord[]>(() =>
     listActiveTempScans('BANK_STATEMENT')
   );
@@ -731,9 +736,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left text-xs min-w-[960px]">
-          <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
             <tr>
               <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
               <th className="p-3 w-32 whitespace-nowrap">{isHindi ? 'वाउचर नं.' : 'Voucher No'}</th>
@@ -853,46 +858,56 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
     </div>
   );
 
-  return (
-    <div className="h-full overflow-y-auto pb-20 flex flex-col p-3 sm:p-4 md:p-5 gap-3 max-w-7xl mx-auto w-full">
-      
-      {/* Top Header & Actions Bar */}
-      <div className="shrink-0 hv-surface border border-[var(--border-primary)] p-3.5 md:p-4 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-indigo-600 flex items-center justify-center text-white hv-keep-white shadow-lg shadow-emerald-500/20 shrink-0">
-            <Landmark className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-extrabold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
-              <span>{isHindi ? 'बैंक समाधान विवरण (Bank Reconciliation - BRS)' : 'Bank Reconciliation Statement (BRS)'}</span>
-              {balances.isFullyReconciled ? (
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full hv-pill-emerald border flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {isHindi ? '100% समाधान पूर्ण' : '100% Reconciled'}
-                </span>
-              ) : (
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full hv-pill-amber border flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  {statementLines.filter(l => !(l.reconciled || l.isReconciled)).length} {isHindi ? 'लंबित प्रविष्टियां' : 'Pending'}
-                </span>
-              )}
-            </h1>
-            <p className="text-xs text-[var(--text-muted)] mt-1 flex flex-wrap items-center gap-2">
-              <span>
-                {isHindi 
-                  ? 'लेजर खाता, पासबुक/स्टेटमेंट और बैंक वाउचर्स का ऑटो-मिलान एवं अंतर विश्लेषण।' 
-                  : 'Compare bank statement with company ledgers, auto-match entries, and eliminate book-bank variance.'}
-              </span>
-              <span className="text-[11px] font-mono hv-pill-indigo border px-2 py-0.5 rounded-lg font-bold">
-                {fyRange.label} ({fyRange.displayRange})
-              </span>
-            </p>
-          </div>
-        </div>
+  const brsPendingCount = statementLines.filter(l => !(l.reconciled || l.isReconciled)).length;
+  const brsTabs: ModuleHeaderTab[] = [
+    {
+      id: 'RECONCILE',
+      label: isHindi ? 'मिलान वर्कस्पेस' : 'Reconciliation Match',
+      icon: Layers,
+      badge: periodScopedStatementLines.filter(l => !(l.reconciled || l.isReconciled)).length || undefined,
+    },
+    {
+      id: 'STATEMENT',
+      label: isHindi ? 'स्टेटमेंट रजिस्टर' : 'Statement Register',
+      icon: FileText,
+      badge: periodScopedStatementLines.length,
+    },
+    {
+      id: 'BOOKS',
+      label: isHindi ? 'बैंक वाउचर्स' : 'Books Vouchers',
+      icon: Landmark,
+      badge: periodScopedBankVouchers.length,
+    },
+    {
+      id: 'REPORT',
+      label: isHindi ? 'आधिकारिक BRS रिपोर्ट' : 'Official BRS Report',
+      icon: Printer,
+    },
+  ];
 
-        {/* Bank Account Selector & Import Button */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-          {bankAccounts.length > 0 ? (
+  const brsActiveFilterCount =
+    (searchFilter.trim() ? 1 : 0) +
+    (statusFilter !== 'UNRECONCILED' ? 1 : 0) +
+    (periodGranularity !== 'ALL' ? 1 : 0) +
+    (selectedPeriodKey ? 1 : 0) +
+    (showAiCopilot ? 1 : 0);
+
+  return (
+    <div className="w-full space-y-3 pb-8">
+      <ModuleHeaderBar
+        title={isHindi ? 'बैंक समाधान (BRS)' : 'Bank Reconciliation'}
+        badge={
+          balances.isFullyReconciled
+            ? (isHindi ? '100% समाधान' : '100% Reconciled')
+            : `${brsPendingCount} ${isHindi ? 'लंबित' : 'Pending'}`
+        }
+        tabs={brsTabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as 'RECONCILE' | 'STATEMENT' | 'BOOKS' | 'REPORT')}
+        isHindi={isHindi}
+        activeFilterCount={brsActiveFilterCount}
+        headerRightExtra={
+          bankAccounts.length > 0 ? (
             <select
               value={selectedBank?.id || ''}
               onChange={(e) => {
@@ -900,37 +915,35 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                 setSelectedBankId(e.target.value);
                 setBrsAlert(null);
               }}
-              className="hv-input border border-[var(--border-subtle)] text-xs font-bold rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-emerald-500 focus:outline-none min-w-[200px] flex-1 sm:flex-initial"
+              className="hv-input border border-[var(--border-subtle)] text-xs font-bold rounded-lg px-2.5 py-1.5 focus:outline-none max-w-[180px]"
             >
               {bankAccounts.map(b => (
                 <option key={b.id} value={b.id}>
-                  {b.name} ({b.code}) {b.accountNumber ? `- A/c ****${b.accountNumber.slice(-4)}` : ''}
+                  {b.name} {b.accountNumber ? `(*${b.accountNumber.slice(-4)})` : ''}
                 </option>
               ))}
             </select>
-          ) : (
-            <span className="hv-pill-rose border text-xs font-bold px-3 py-2 rounded-xl">
-              {isHindi ? '⚠️ कोई बैंक लेजर नहीं बना है' : '⚠️ No Bank Ledger Found'}
-            </span>
-          )}
-
-          {perms.canReconcileBank && (
-            <>
+          ) : null
+        }
+        primaryActions={
+          perms.canReconcileBank ? (
+            <div className="flex items-center gap-1.5">
               <button
+                type="button"
                 onClick={handleRunAutoMatch}
-                disabled={!selectedBank || statementLines.filter(l => !(l.reconciled || l.isReconciled)).length === 0}
-                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 transition shadow-lg shadow-indigo-600/20 shrink-0"
+                disabled={!selectedBank || brsPendingCount === 0}
+                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-bold px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>{isHindi ? 'ऑटो-मैच (1-Click)' : 'Auto Match'}</span>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'ऑटो-मैच' : 'Auto Match'}</span>
               </button>
-
               <button
+                type="button"
                 onClick={() => {
                   if (bankAccounts.length === 0) {
                     setBrsAlert(
                       isHindi
-                        ? 'बैंक स्टेटमेंट अपलोड करने से पहले कृपया अपनी कंपनी का बैंक खाता लेजर (Bank Ledger) नीचे जोड़ें। बिना बैंक लेजर के कोई स्टेटमेंट अपलोड नहीं होगा।'
+                        ? 'बैंक स्टेटमेंट अपलोड करने से पहले कृपया अपनी कंपनी का बैंक खाता लेजर (Bank Ledger) नीचे जोड़ें।'
                         : 'Please create your company Bank Account Ledger below before importing a bank statement.'
                     );
                     return;
@@ -938,50 +951,187 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   setBrsAlert(null);
                   setShowImportModal(true);
                 }}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition shadow-lg shadow-emerald-600/30 shrink-0"
+                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Upload className="w-4 h-4" />
-                <span>{isHindi ? '+ स्टेटमेंट इम्पोर्ट' : '+ Import Statement'}</span>
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'इम्पोर्ट' : 'Import'}</span>
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            </div>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono">
+              <span>{fyRange.label} ({fyRange.displayRange})</span>
+              <span>{selectedBank?.name || 'No Bank'}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'स्टेटमेंट खोजें' : 'Search Statement Entries'}
+              </label>
+              <input
+                type="text"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder={isHindi ? 'विवरण, राशि या UTR खोजें...' : 'Search description, amount or UTR...'}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'मिलान स्थिति (Match Status)' : 'Reconciliation Status'}
+              </label>
+              <div className="grid grid-cols-3 gap-1 hv-elevated p-1 rounded-lg border border-[var(--border-subtle)]">
+                {(['UNRECONCILED', 'RECONCILED', 'ALL'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`py-1 px-2 rounded text-[11px] font-bold cursor-pointer ${
+                      statusFilter === st
+                        ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {st === 'UNRECONCILED' ? (isHindi ? 'लंबित' : 'Pending') : st === 'RECONCILED' ? (isHindi ? 'पूर्ण' : 'Matched') : (isHindi ? 'सभी' : 'All')}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
+              <label className="block text-[11px] font-bold uppercase text-[var(--text-muted)]">
+                {isHindi ? 'बैंक अवधि विश्लेषण (Period Breakdown)' : 'Period Breakdown Granularity'}
+              </label>
+              <div className="flex flex-wrap gap-1">
+                {([
+                  { id: 'ALL', hi: 'सभी', en: 'All' },
+                  { id: 'DAILY', hi: 'दैनिक', en: 'Daily' },
+                  { id: 'WEEKLY', hi: 'साप्ताहिक', en: 'Weekly' },
+                  { id: 'MONTHLY', hi: 'मासिक', en: 'Monthly' },
+                  { id: 'QUARTERLY', hi: 'तिमाही', en: 'Quarterly' }
+                ] as { id: BankPeriodGranularity; hi: string; en: string }[]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setPeriodGranularity(opt.id);
+                      setSelectedPeriodKey('');
+                      if (opt.id !== 'ALL') setShowPeriodBreakdown(true);
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      periodGranularity === opt.id
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    {isHindi ? opt.hi : opt.en}
+                  </button>
+                ))}
+              </div>
+              {periodGranularity !== 'ALL' && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <select
+                    value={selectedPeriodKey}
+                    onChange={(e) => setSelectedPeriodKey(e.target.value)}
+                    className="flex-1 hv-input border border-[var(--border-subtle)] text-xs font-bold rounded-lg px-2 py-1.5"
+                  >
+                    <option value="">{isHindi ? `-- सभी ${periodicBuckets.length} अवधियाँ --` : `-- All ${periodicBuckets.length} Periods --`}</option>
+                    {periodicBuckets.map(b => (
+                      <option key={b.key} value={b.key}>
+                        {b.label} ({b.stmtCount + b.bookCount})
+                      </option>
+                    ))}
+                  </select>
+                  {perms.canExportData && periodicBuckets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportBankPeriodCsv}
+                      className="px-2.5 py-1.5 rounded-lg hv-pill-emerald border text-xs font-bold cursor-pointer flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-primary)] space-y-1.5">
+              <button
+                type="button"
+                onClick={() => setShowAiCopilot((v) => !v)}
+                className={`w-full px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-between cursor-pointer ${
+                  showAiCopilot ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500' : 'hv-elevated text-[var(--text-primary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'AI अनुपालन कोपायलट' : 'AI Compliance Copilot'}</span>
+                </span>
+                <span className="text-[10px] opacity-80">{showAiCopilot ? 'Hide' : 'Show'}</span>
+              </button>
+
+              {onClearAllBankStatements && perms.canDeleteRecords && statementLines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearAllBankStatements}
+                  className="w-full px-3 py-1.5 rounded-lg hv-pill-rose border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'सभी स्टेटमेंट साफ़ करें' : 'Clear All Statement Entries'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      />
+
+      {showAiCopilot && (
+        <AiComplianceCopilot
+          data={data}
+          isHindi={isHindi}
+          mode="RECONCILIATION"
+          onNavigateTab={onNavigateTab}
+        />
+      )}
 
       {/* Bank Ledger Missing / Validation Guard Banner */}
       {(bankAccounts.length === 0 || brsAlert) && (
-        <div className="shrink-0 hv-pill-rose border p-3.5 md:p-4 rounded-2xl space-y-2.5 shadow-lg">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold">
+        <div className="hv-pill-rose border p-3 rounded-xl space-y-2 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <h3 className="text-xs font-bold">
                 {isHindi
                   ? 'कंपनी का बैंक खाता लेजर सत्यापन आवश्यक है (Bank Ledger Guard)'
                   : 'Company Bank Account Ledger Verification Required'}
               </h3>
               <p className="text-xs opacity-90">
                 {brsAlert || (isHindi
-                  ? 'बैंक स्टेटमेंट किसी भी अनजान व्यक्ति का अपलोड न हो, इसके लिए कंपनी के Chart of Accounts में वास्तविक बैंक खाता लेजर (और खाता संख्या) होना अनिवार्य है।'
+                  ? 'बैंक स्टेटमेंट किसी भी अनजान व्यक्ति का अपलोड न हो, इसके लिए कंपनी के Chart of Accounts में वास्तविक बैंक खाता लेजर होना अनिवार्य है।'
                   : 'To prevent third-party statements from being imported, your Chart of Accounts must have a configured Company Bank Account Ledger with account number.')}
               </p>
             </div>
           </div>
 
           {bankAccounts.length === 0 && onCreateBankLedgerQuick && perms.canReconcileBank && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
               <input
                 type="text"
                 value={quickBankName}
                 onChange={(e) => setQuickBankName(e.target.value)}
                 placeholder={isHindi ? 'बैंक का नाम (उदा. HDFC Bank)' : 'Bank Name (e.g. HDFC Bank)'}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-emerald-500"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
               />
               <input
                 type="text"
                 value={quickBankAccNo}
                 onChange={(e) => setQuickBankAccNo(e.target.value)}
                 placeholder={isHindi ? 'कंपनी बैंक खाता संख्या (A/c No.)' : 'Company Bank A/c Number'}
-                className="hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none"
               />
               <button
                 type="button"
@@ -993,7 +1143,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                   onCreateBankLedgerQuick(quickBankName.trim(), quickBankAccNo.trim());
                   setBrsAlert(null);
                 }}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-4 py-2 rounded-xl text-xs transition"
+                className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg text-xs transition"
               >
                 {isHindi ? '+ कंपनी बैंक लेजर बनाएं' : '+ Create Company Bank Ledger'}
               </button>
@@ -1004,10 +1154,10 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
 
       {/* 24-HOUR TEMP BANK SCAN AUTO-DELETE NOTICE */}
       {activeBankScans.length > 0 && (
-        <div className="shrink-0 hv-pill-amber border rounded-2xl p-3 text-xs space-y-2">
+        <div className="hv-pill-amber border rounded-xl p-2.5 text-xs space-y-1.5">
           <div className="flex items-start gap-2">
             <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-            <span className="font-bold text-[var(--text-primary)] leading-relaxed">
+            <span className="font-bold text-[var(--text-primary)] leading-snug">
               {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
             </span>
           </div>
@@ -1015,7 +1165,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             {activeBankScans.slice(0, 3).map((scan) => (
               <div
                 key={scan.id}
-                className="inline-flex items-center gap-2 bg-[var(--bg-surface)]/85 border border-[var(--border-primary)] rounded-xl px-2.5 py-1 text-[11px]"
+                className="inline-flex items-center gap-2 bg-[var(--bg-surface)]/85 border border-[var(--border-primary)] rounded-lg px-2 py-1 text-[11px]"
               >
                 <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span className="font-semibold text-[var(--text-primary)] truncate max-w-[160px]">{scan.fileName}</span>
@@ -1025,10 +1175,10 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                 <button
                   type="button"
                   onClick={() => downloadTempScanCopy(scan.id)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
-                  <span>{isHindi ? 'कॉपी सेव करें' : 'Save Local Copy'}</span>
+                  <span>{isHindi ? 'कॉपी सेव करें' : 'Save Copy'}</span>
                 </button>
               </div>
             ))}
@@ -1036,358 +1186,157 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
         </div>
       )}
 
-      {/* EXECUTIVE BRS COMPARISON DASHBOARD (4 Cards) */}
-      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        
-        {/* 1. Bank Balance As Per Company Books */}
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
-          <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
-              <span>{isHindi ? 'लेजर शेष (Books Balance)' : 'Balance as per Books'}</span>
-              <Landmark className="w-4 h-4 text-indigo-500" />
-            </div>
-            <div className="text-base sm:text-lg font-bold text-[var(--text-primary)] font-mono tabular-nums">
-              {formatCurrency(balances.bookBalance, data.company.currency)}
-            </div>
+      {/* Ultra-Slim 1-Row BRS KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[var(--text-muted)] text-[11px] font-bold">
+            <span className="truncate">{isHindi ? 'लेजर शेष (Books)' : 'Books Balance'}</span>
+            <Landmark className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
           </div>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1 font-medium truncate">
-            {selectedBank?.name || 'Bank Account'}
-          </p>
+          <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
+            {formatCurrency(balances.bookBalance, data.company.currency)}
+          </div>
         </div>
 
-        {/* 2. Bank Balance As Per Statement / Passbook */}
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
-          <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
-              <span>{isHindi ? 'बैंक स्टेटमेंट शेष (Passbook)' : 'Balance as per Statement'}</span>
-              <FileCheck2 className="w-4 h-4 text-emerald-500" />
-            </div>
-            <div className="text-base sm:text-lg font-bold text-emerald-500 font-mono tabular-nums">
-              {formatCurrency(balances.statementClosingBalance, data.company.currency)}
-            </div>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[var(--text-muted)] text-[11px] font-bold">
+            <span className="truncate">{isHindi ? 'बैंक स्टेटमेंट शेष' : 'Statement Balance'}</span>
+            <FileCheck2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
           </div>
-          <p className="text-[11px] text-[var(--text-muted)] mt-1 font-medium">
-            {statementLines.length} {isHindi ? 'स्टेटमेंट प्रविष्टियां' : 'Statement Entries'}
-          </p>
+          <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+            {formatCurrency(balances.statementClosingBalance, data.company.currency)}
+          </div>
         </div>
 
-        {/* 3. Uncleared Deposits & Withdrawals */}
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 relative overflow-hidden flex flex-col justify-between h-full">
-          <div>
-            <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-bold mb-1">
-              <span>{isHindi ? 'अलक्षित / अन-रिकन्साइल्ड अंतर' : 'Uncleared Movements'}</span>
-              <Clock className="w-4 h-4 text-amber-500" />
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-mono font-bold tabular-nums">
-              <span className="text-emerald-500">+{formatCurrency(balances.unreconciledCredits, data.company.currency)}</span>
-              <span className="text-rose-500">-{formatCurrency(balances.unreconciledDebits, data.company.currency)}</span>
-            </div>
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
+          <div className="flex items-center justify-between text-[var(--text-muted)] text-[11px] font-bold">
+            <span className="truncate">{isHindi ? 'अन-रिकन्साइल्ड' : 'Uncleared'}</span>
+            <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
           </div>
-          <p className="text-[11px] text-amber-500 mt-1 font-semibold">
-            {statementLines.filter(l => !(l.reconciled || l.isReconciled)).length} {isHindi ? 'स्टेटमेंट लाइनें मिलान बाकी' : 'unmatched statement lines'}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-mono font-bold tabular-nums mt-0.5">
+            <span className="text-emerald-500">+{formatCurrency(balances.unreconciledCredits, data.company.currency)}</span>
+            <span className="text-rose-500">-{formatCurrency(balances.unreconciledDebits, data.company.currency)}</span>
+          </div>
         </div>
 
-        {/* 4. Variance / Difference Meter */}
-        <div className={`p-3 rounded-xl relative overflow-hidden border flex flex-col justify-between h-full ${
-          balances.difference < 0.05 
-            ? 'hv-pill-emerald' 
-            : 'hv-pill-rose'
-        }`}>
-          <div>
-            <div className="flex items-center justify-between text-xs font-bold mb-1">
-              <span>
-                {isHindi ? 'समाधान अंतर (Difference)' : 'Reconciliation Difference'}
-              </span>
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div className="text-base sm:text-lg font-bold font-mono tabular-nums">
-              {formatCurrency(balances.difference, data.company.currency)}
-            </div>
+        <div className={`py-2 px-3 rounded-xl border ${balances.difference < 0.05 ? 'hv-pill-emerald' : 'hv-pill-rose'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold">
+            <span className="truncate">{isHindi ? 'समाधान अंतर' : 'BRS Difference'}</span>
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
           </div>
-          <p className="text-[11px] font-semibold mt-1 opacity-90">
-            {balances.difference < 0.05 
-              ? (isHindi ? '✅ शून्य अंतर - पूर्णतः संतुलित' : '✅ Zero variance - Fully balanced') 
-              : (isHindi ? '⚠️ अंतर समाधान आवश्यक है' : '⚠️ Action needed to reconcile')}
-          </p>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums mt-0.5">
+            {formatCurrency(balances.difference, data.company.currency)}
+          </div>
         </div>
-
       </div>
 
-      {/* PERIOD GRANULARITY BAR: All | Daily | Weekly | Monthly | Quarterly */}
-      <div className="shrink-0 hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-            <Calendar className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>{isHindi ? 'बैंक अवधि विश्लेषण (Period Filter & Grouping):' : 'Bank Period Breakdown (Daily / Weekly / Monthly / Quarterly):'}</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {([
-              { id: 'ALL', hi: 'सभी (All)', en: 'All' },
-              { id: 'DAILY', hi: 'दैनिक (Daily)', en: 'Daily' },
-              { id: 'WEEKLY', hi: 'साप्ताहिक (Weekly)', en: 'Weekly' },
-              { id: 'MONTHLY', hi: 'मासिक (Monthly)', en: 'Monthly' },
-              { id: 'QUARTERLY', hi: 'तिमाही (Quarterly)', en: 'Quarterly' }
-            ] as { id: BankPeriodGranularity; hi: string; en: string }[]).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setPeriodGranularity(opt.id);
-                  setSelectedPeriodKey('');
-                  if (opt.id !== 'ALL') setShowPeriodBreakdown(true);
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                  periodGranularity === opt.id
-                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--hover-surface)]'
-                }`}
-              >
-                {isHindi ? opt.hi : opt.en}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {periodGranularity !== 'ALL' && (
-          <div className="pt-2.5 border-t border-[var(--border-primary)] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={selectedPeriodKey}
-                  onChange={(e) => setSelectedPeriodKey(e.target.value)}
-                  className="hv-input border border-[var(--border-subtle)] text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-amber-400 min-w-[210px]"
-                >
-                  <option value="">
-                    {isHindi
-                      ? `-- सभी ${periodicBuckets.length} अवधियाँ दिखाएँ --`
-                      : `-- All ${periodicBuckets.length} Periods --`}
-                  </option>
-                  {periodicBuckets.map(b => (
-                    <option key={b.key} value={b.key}>
-                      {b.label} ({b.stmtCount + b.bookCount} {isHindi ? 'एंट्रीज़' : 'entries'})
-                    </option>
-                  ))}
-                </select>
-
-                {activePeriodBucket && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPeriodKey('')}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hv-pill-amber border text-xs font-bold transition cursor-pointer"
-                  >
-                    <span>{activePeriodBucket.label}</span>
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {perms.canExportData && periodicBuckets.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleExportBankPeriodCsv}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl hv-pill-emerald border text-xs font-bold transition cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'CSV एक्सपोर्ट' : 'Export CSV'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowPeriodBreakdown(prev => !prev)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold transition cursor-pointer"
-                >
-                  <span>
-                    {showPeriodBreakdown
-                      ? (isHindi ? 'सारांश तालिका छिपाएँ' : 'Hide Summary Table')
-                      : (isHindi ? 'सारांश तालिका दिखाएँ' : 'Show Summary Table')}
-                  </span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showPeriodBreakdown ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            </div>
-
-            {showPeriodBreakdown && (
-              periodicBuckets.length === 0 ? (
-                <div className="p-4 text-center text-xs text-[var(--text-muted)] hv-elevated rounded-xl border border-[var(--border-primary)]">
-                  {isHindi
-                    ? 'इस बैंक खाते के लिए कोई स्टेटमेंट या वाउचर प्रविष्टि उपलब्ध नहीं है।'
-                    : 'No statement lines or bank book vouchers found for this bank account.'}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto hv-surface">
-                  <table className="w-full text-left text-xs min-w-[760px]">
-                    <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="p-2.5">{isHindi ? 'अवधि (Period)' : 'Period'}</th>
-                        <th className="p-2.5 text-right text-emerald-500">{isHindi ? 'बैंक जमा (Cr)' : 'Stmt Deposits (Cr)'}</th>
-                        <th className="p-2.5 text-right text-rose-500">{isHindi ? 'बैंक निकासी (Dr)' : 'Stmt Withdrawals (Dr)'}</th>
-                        <th className="p-2.5 text-right">{isHindi ? 'नेट स्टेटमेंट' : 'Net Stmt Flow'}</th>
-                        <th className="p-2.5 text-right text-indigo-500">{isHindi ? 'बुक्स प्राप्ति' : 'Books Receipts'}</th>
-                        <th className="p-2.5 text-right text-amber-500">{isHindi ? 'बुक्स भुगतान' : 'Books Payments'}</th>
-                        <th className="p-2.5 text-center">{isHindi ? 'मिलान स्थिति' : 'Match Status'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
-                      {periodicBuckets.map(bucket => {
-                        const isSelected = selectedPeriodKey === bucket.key;
-                        return (
-                          <tr
-                            key={bucket.key}
-                            onClick={() => setSelectedPeriodKey(isSelected ? '' : bucket.key)}
-                            className={`cursor-pointer transition ${
-                              isSelected ? 'hv-pill-amber' : 'hover:bg-[var(--hover-surface)]'
-                            }`}
-                          >
-                            <td className="p-2.5">
-                              <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                                <span>{bucket.label}</span>
-                                {isSelected && <Check className="w-3.5 h-3.5 text-amber-500" />}
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                                {bucket.fromDate === bucket.toDate ? bucket.fromDate : `${bucket.fromDate} → ${bucket.toDate}`}
-                              </div>
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold text-emerald-500">
-                              +{formatCurrency(bucket.stmtCredit, data.company.currency)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold text-rose-500">
-                              -{formatCurrency(bucket.stmtDebit, data.company.currency)}
-                            </td>
-                            <td className={`p-2.5 text-right font-mono font-extrabold ${bucket.stmtNetFlow >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                              {formatCurrency(bucket.stmtNetFlow, data.company.currency)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-indigo-500">
-                              {formatCurrency(bucket.bookReceipts, data.company.currency)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-amber-500">
-                              {formatCurrency(bucket.bookPayments, data.company.currency)}
-                            </td>
-                            <td className="p-2.5 text-center font-mono text-[11px]">
-                              <span className="text-emerald-500 font-bold">{bucket.stmtReconciledCount}</span>
-                              <span className="text-[var(--text-muted)]"> / </span>
-                              <span className="text-amber-500 font-bold">{bucket.stmtPendingCount} pending</span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Main Tab Navigation */}
-      <div className="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 flex gap-2 overflow-x-auto no-scrollbar whitespace-nowrap py-1.5 px-1 rounded-t-xl">
-        <button
-          onClick={() => setActiveTab('RECONCILE')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition ${
-            activeTab === 'RECONCILE' 
-              ? 'border-emerald-500 text-emerald-500 hv-pill-emerald rounded-t-xl' 
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>{isHindi ? '1. समाधान मिलान वर्कस्पेस (Reconciliation Match)' : '1. Reconciliation Match Workspace'}</span>
-          {periodScopedStatementLines.filter(l => !(l.reconciled || l.isReconciled)).length > 0 && (
-            <span className="hv-pill-amber border text-[10px] px-1.5 py-0.5 rounded-full font-bold">
-              {periodScopedStatementLines.filter(l => !(l.reconciled || l.isReconciled)).length}
+      {/* Period Summary Breakdown Table (only when granularity selected in View & Options) */}
+      {periodGranularity !== 'ALL' && showPeriodBreakdown && (
+        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-amber-500" />
+              <span>{periodGranularity} Bank Period Summary ({periodicBuckets.length})</span>
             </span>
+            <button
+              type="button"
+              onClick={() => setShowPeriodBreakdown(false)}
+              className="text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {isHindi ? 'छुपाएँ' : 'Hide'}
+            </button>
+          </div>
+          {periodicBuckets.length === 0 ? (
+            <div className="p-4 text-center text-xs text-[var(--text-muted)]">
+              {isHindi ? 'कोई प्रविष्टि उपलब्ध नहीं है।' : 'No statement lines or bank book vouchers found.'}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto hv-surface">
+              <table className="w-full text-left text-xs min-w-[760px]">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="p-2.5">{isHindi ? 'अवधि (Period)' : 'Period'}</th>
+                    <th className="p-2.5 text-right text-emerald-500">{isHindi ? 'बैंक जमा (Cr)' : 'Stmt Deposits (Cr)'}</th>
+                    <th className="p-2.5 text-right text-rose-500">{isHindi ? 'बैंक निकासी (Dr)' : 'Stmt Withdrawals (Dr)'}</th>
+                    <th className="p-2.5 text-right">{isHindi ? 'नेट स्टेटमेंट' : 'Net Stmt Flow'}</th>
+                    <th className="p-2.5 text-right text-indigo-500">{isHindi ? 'बुक्स प्राप्ति' : 'Books Receipts'}</th>
+                    <th className="p-2.5 text-right text-amber-500">{isHindi ? 'बुक्स भुगतान' : 'Books Payments'}</th>
+                    <th className="p-2.5 text-center">{isHindi ? 'मिलान स्थिति' : 'Match Status'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
+                  {periodicBuckets.map(bucket => {
+                    const isSelected = selectedPeriodKey === bucket.key;
+                    return (
+                      <tr
+                        key={bucket.key}
+                        onClick={() => setSelectedPeriodKey(isSelected ? '' : bucket.key)}
+                        className={`cursor-pointer transition ${
+                          isSelected ? 'hv-pill-amber' : 'hover:bg-[var(--hover-surface)]'
+                        }`}
+                      >
+                        <td className="p-2.5">
+                          <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <span>{bucket.label}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-amber-500" />}
+                          </div>
+                          <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                            {bucket.fromDate === bucket.toDate ? bucket.fromDate : `${bucket.fromDate} → ${bucket.toDate}`}
+                          </div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-500">
+                          +{formatCurrency(bucket.stmtCredit, data.company.currency)}
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-bold text-rose-500">
+                          -{formatCurrency(bucket.stmtDebit, data.company.currency)}
+                        </td>
+                        <td className={`p-2.5 text-right font-mono font-extrabold ${bucket.stmtNetFlow >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          {formatCurrency(bucket.stmtNetFlow, data.company.currency)}
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-indigo-500">
+                          {formatCurrency(bucket.bookReceipts, data.company.currency)}
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-amber-500">
+                          {formatCurrency(bucket.bookPayments, data.company.currency)}
+                        </td>
+                        <td className="p-2.5 text-center font-mono text-[11px]">
+                          <span className="text-emerald-500 font-bold">{bucket.stmtReconciledCount}</span>
+                          <span className="text-[var(--text-muted)]"> / </span>
+                          <span className="text-amber-500 font-bold">{bucket.stmtPendingCount} pending</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('STATEMENT')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition ${
-            activeTab === 'STATEMENT' 
-              ? 'border-emerald-500 text-emerald-500 hv-pill-emerald rounded-t-xl' 
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>{isHindi ? '2. बैंक स्टेटमेंट रजिस्टर' : '2. Bank Statement Register'} ({periodScopedStatementLines.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('BOOKS')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition ${
-            activeTab === 'BOOKS' 
-              ? 'border-emerald-500 text-emerald-500 hv-pill-emerald rounded-t-xl' 
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Landmark className="w-4 h-4" />
-          <span>{isHindi ? '3. कंपनी बैंक वाउचर्स' : '3. Books Bank Vouchers'} ({periodScopedBankVouchers.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('REPORT')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition ${
-            activeTab === 'REPORT' 
-              ? 'border-emerald-500 text-emerald-500 hv-pill-emerald rounded-t-xl' 
-              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Printer className="w-4 h-4" />
-          <span>{isHindi ? '4. आधिकारिक BRS ऑडिट रिपोर्ट' : '4. Official BRS Audit Report'}</span>
-        </button>
-      </div>
+        </div>
+      )}
 
       {/* TAB 1: RECONCILIATION WORKSPACE (Side-by-Side Match & Create) */}
       {activeTab === 'RECONCILE' && (
         <div className="flex flex-col gap-3">
-          
-          {/* Filter Bar */}
-          <div className="shrink-0 hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-64">
-                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={searchFilter}
-                  onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder={isHindi ? 'विवरण, राशि या संदर्भ से खोजें...' : 'Search statement entries...'}
-                  className="hv-input border border-[var(--border-subtle)] text-xs rounded-lg pl-8 pr-3 py-1.5 w-full focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="flex rounded-lg hv-elevated p-0.5 border border-[var(--border-subtle)] text-[11px] font-bold">
-                <button
-                  onClick={() => setStatusFilter('UNRECONCILED')}
-                  className={`px-2.5 py-1 rounded transition ${statusFilter === 'UNRECONCILED' ? 'bg-amber-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
-                >
-                  {isHindi ? 'लंबित मिलान (Pending)' : 'Unreconciled'}
-                </button>
-                <button
-                  onClick={() => setStatusFilter('RECONCILED')}
-                  className={`px-2.5 py-1 rounded transition ${statusFilter === 'RECONCILED' ? 'bg-emerald-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
-                >
-                  {isHindi ? 'समाधान पूर्ण (Matched)' : 'Reconciled'}
-                </button>
-                <button
-                  onClick={() => setStatusFilter('ALL')}
-                  className={`px-2.5 py-1 rounded transition ${statusFilter === 'ALL' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
-                >
-                  {isHindi ? 'सभी' : 'All'}
-                </button>
-              </div>
-            </div>
-
-            {onClearAllBankStatements && perms.canDeleteRecords && statementLines.length > 0 && (
+          {(searchFilter.trim() || statusFilter !== 'UNRECONCILED' || activePeriodBucket) && (
+            <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--text-secondary)]">
+                Showing <strong>{visibleStatementLines.length}</strong> entries · Status: <strong>{statusFilter}</strong>
+                {searchFilter ? ` · "${searchFilter}"` : ''}
+                {activePeriodBucket ? ` · ${activePeriodBucket.label}` : ''}
+              </span>
               <button
-                onClick={onClearAllBankStatements}
-                className="text-[var(--text-muted)] hover:text-rose-500 text-xs font-semibold flex items-center gap-1 px-2 py-1 rounded hover:bg-[var(--hover-surface)] transition"
+                type="button"
+                onClick={() => {
+                  setSearchFilter('');
+                  setStatusFilter('UNRECONCILED');
+                  setSelectedPeriodKey('');
+                }}
+                className="text-indigo-500 font-bold hover:underline cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'सभी स्टेटमेंट साफ़ करें' : 'Clear All Statement Entries'}</span>
+                {isHindi ? 'रीसेट' : 'Reset'}
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Statement Lines Match Table */}
           {visibleStatementLines.length === 0 ? (
@@ -1432,9 +1381,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               {periodScopedBankVouchers.length > 0 && renderBooksVouchersSection(true)}
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto hv-surface shadow-xl">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto hv-surface shadow-sm">
               <table className="w-full text-left text-xs min-w-[880px]">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
                     <th className="p-3 min-w-[200px]">{isHindi ? 'बैंक स्टेटमेंट विवरण' : 'Bank Statement Particulars'}</th>
@@ -1594,9 +1543,9 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[780px]">
-              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800 shadow-sm">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-secondary)] uppercase text-[10px] font-bold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3 w-28 whitespace-nowrap">{isHindi ? 'दिनांक' : 'Date'}</th>
                   <th className="p-3 min-w-[200px]">{isHindi ? 'विवरण' : 'Particulars'}</th>

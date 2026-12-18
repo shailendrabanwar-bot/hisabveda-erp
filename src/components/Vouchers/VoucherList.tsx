@@ -21,6 +21,7 @@ import { formatCurrency } from '../../utils/storage';
 import { isCashOrBankLedger } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { VoucherPrintModal } from './VoucherPrintModal';
+import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 interface VoucherListProps {
   data: AppData;
@@ -105,6 +106,43 @@ export const VoucherList: React.FC<VoucherListProps> = ({
     });
   }, [data.vouchers, filterType, fromDate, toDate, search]);
 
+  const voucherTabCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      ALL: data.vouchers.length,
+      JOURNAL: 0,
+      PAYMENT: 0,
+      RECEIPT: 0,
+      CONTRA: 0,
+    };
+    for (const v of data.vouchers) {
+      if (counts[v.type] !== undefined) counts[v.type] += 1;
+    }
+    return counts;
+  }, [data.vouchers]);
+
+  const voucherTotals = useMemo(() => {
+    let totalAmount = 0;
+    let reconciledCount = 0;
+    for (const v of filtered) {
+      totalAmount += Number(v.totalAmount) || 0;
+      if (v.isReconciled) reconciledCount += 1;
+    }
+    return { totalAmount, reconciledCount, pendingCount: Math.max(0, filtered.length - reconciledCount) };
+  }, [filtered]);
+
+  const voucherTabs: ModuleHeaderTab[] = [
+    { id: 'ALL', label: isHindi ? 'सभी' : 'All Vouchers', badge: voucherTabCounts.ALL },
+    { id: 'JOURNAL', label: 'Journal', badge: voucherTabCounts.JOURNAL },
+    { id: 'PAYMENT', label: 'Payment', badge: voucherTabCounts.PAYMENT },
+    { id: 'RECEIPT', label: 'Receipt', badge: voucherTabCounts.RECEIPT },
+    { id: 'CONTRA', label: 'Contra', badge: voucherTabCounts.CONTRA },
+  ];
+
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    (filterType !== 'ALL' ? 1 : 0) +
+    (datePreset !== 'ALL' || fromDate || toDate ? 1 : 0);
+
   const allSelected = filtered.length > 0 && selectedVoucherIds.length === filtered.length;
 
   const toggleSelectAll = () => {
@@ -165,170 +203,231 @@ export const VoucherList: React.FC<VoucherListProps> = ({
   }, [selectedVoucherIds, showBulkConfirm, perms.canDeleteRecords]);
 
   return (
-    <div className="md:h-full md:min-h-0 flex flex-col p-4 md:p-5 gap-3.5 w-full md:overflow-hidden">
-      {/* Top Banner */}
-      <div className="shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hv-surface p-4 md:p-5 rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <ArrowRightLeft className="w-5 h-5 text-indigo-500" />
-            <span>{isHindi ? 'वाउचर प्रबंधन (Journal, Payment, Receipt, Contra)' : 'Voucher Management & Bookkeeping'}</span>
-          </h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            {isHindi 
-              ? 'डबल-एंट्री जर्नल, भुगतान, रसीद एवं कॉण्ट्रा वाउचर दर्ज, संपादित व प्रिंट करें'
-              : 'Record, edit, and print journal, payment, receipt, and contra vouchers'}
-          </p>
+    <div className="w-full space-y-3 pb-8">
+      {/* Unified Slim Top Header Bar */}
+      <ModuleHeaderBar
+        title={isHindi ? 'वाउचर प्रबंधन' : 'Vouchers'}
+        badge={
+          fromDate || toDate
+            ? `${fromDate || '…'} → ${toDate || '…'}`
+            : `${filtered.length} ${isHindi ? 'प्रविष्टियाँ' : 'Entries'}`
+        }
+        tabs={voucherTabs}
+        activeTab={filterType}
+        onTabChange={(id) => {
+          setFilterType(id);
+          setSelectedVoucherIds([]);
+        }}
+        isHindi={isHindi}
+        activeFilterCount={activeFilterCount}
+        primaryActions={
+          perms.canCreateEditVouchers ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('journal')}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'जर्नल' : 'Journal'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('payment')}
+                className="flex items-center gap-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'पेमेंट' : 'Pay'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('receipt')}
+                className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'रसीद' : 'Rcpt'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenQuickModal('contra')}
+                className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'कॉण्ट्रा' : 'Contra'}</span>
+              </button>
+            </div>
+          ) : undefined
+        }
+        viewOptionsContent={
+          <div className="space-y-3 text-xs">
+            {/* Search Box */}
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                {isHindi ? 'खोजें (Search)' : 'Search Vouchers'}
+              </label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={isHindi ? 'वाउचर सं., नारेशन या पार्टी...' : 'Voucher #, Narration, Party, Ref...'}
+                  className="w-full hv-input text-xs rounded-lg pl-8 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            {/* Period Preset & Date Range */}
+            <div className="space-y-2 border-t border-[var(--border-primary)] pt-2.5">
+              <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                <span>{isHindi ? 'अवधि एवं तिथि सीमा' : 'Period & Date Range'}</span>
+              </label>
+              <select
+                value={datePreset}
+                onChange={(e) => handlePresetChange(e.target.value)}
+                className="w-full hv-input font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] outline-none focus:border-indigo-500 cursor-pointer text-xs"
+              >
+                <option value="ALL">{isHindi ? 'सभी समय (All Period)' : 'All Time'}</option>
+                <option value="THIS_MONTH">{isHindi ? 'इस महीने (This Month)' : 'This Month'}</option>
+                <option value="LAST_MONTH">{isHindi ? 'पिछले महीने (Last Month)' : 'Last Month'}</option>
+                <option value="THIS_FY">{isHindi ? 'चालू वित्तीय वर्ष (Current FY)' : 'Current Financial Year'}</option>
+                <option value="CUSTOM">{isHindi ? 'कस्टम सीमा (Custom Range)' : 'Custom Range'}</option>
+              </select>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <span className="block text-[10px] font-bold text-[var(--text-muted)] mb-0.5">{isHindi ? 'से (From)' : 'From'}</span>
+                  <input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setFromDate(e.target.value);
+                      setDatePreset('CUSTOM');
+                    }}
+                    className="w-full hv-input px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] font-mono text-xs outline-none cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-[var(--text-muted)] mb-0.5">{isHindi ? 'तक (To)' : 'To'}</span>
+                  <input
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => {
+                      setToDate(e.target.value);
+                      setDatePreset('CUSTOM');
+                    }}
+                    className="w-full hv-input px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] font-mono text-xs outline-none cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {activeFilterCount > 0 && (
+              <div className="flex justify-end pt-1 border-t border-[var(--border-primary)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setFilterType('ALL');
+                    setFromDate('');
+                    setToDate('');
+                    setDatePreset('ALL');
+                  }}
+                  className="px-3 py-1.5 hv-elevated hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] rounded-lg border border-[var(--border-subtle)] font-bold transition flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'सभी फ़िल्टर हटाएँ' : 'Reset Filters'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        }
+      />
+
+      {/* Ultra-Slim 1-Row KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल वाउचर' : 'Vouchers Shown'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">{filtered.length}</div>
+          </div>
+          <span className="text-[10px] font-bold hv-pill-indigo border px-1.5 py-0.5 rounded">{filterType}</span>
         </div>
 
-        {perms.canCreateEditVouchers && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => onOpenQuickModal('journal')}
-              className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isHindi ? '+ जर्नल वाउचर' : '+ Journal'}</span>
-            </button>
-            <button
-              onClick={() => onOpenQuickModal('payment')}
-              className="flex items-center gap-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition"
-            >
-              <ArrowDownLeft className="w-4 h-4" />
-              <span>{isHindi ? '+ पेमेंट' : '+ Payment'}</span>
-            </button>
-            <button
-              onClick={() => onOpenQuickModal('receipt')}
-              className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              <span>{isHindi ? '+ रसीद' : '+ Receipt'}</span>
-            </button>
-            <button
-              onClick={() => onOpenQuickModal('contra')}
-              className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow transition"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>{isHindi ? '+ कॉण्ट्रा वाउचर' : '+ Contra'}</span>
-            </button>
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल वाउचर राशि' : 'Total Volume'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-indigo-500">
+              {formatCurrency(voucherTotals.totalAmount, currency)}
+            </div>
           </div>
-        )}
+          <ArrowRightLeft className="w-4 h-4 text-indigo-500 shrink-0" />
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'मिलान पूर्ण' : 'Reconciled'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-500">{voucherTotals.reconciledCount}</div>
+          </div>
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+        </div>
+
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'मिलान शेष' : 'Pending Recon'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-500">{voucherTotals.pendingCount}</div>
+          </div>
+          <Filter className="w-4 h-4 text-amber-500 shrink-0" />
+        </div>
       </div>
 
-      {/* Date Range & Period Selection Toolbar */}
-      <div className="shrink-0 hv-surface border border-[var(--border-primary)] p-3 rounded-2xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
-        <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-          <Calendar className="w-4 h-4 text-indigo-500 shrink-0" />
-          <span>{isHindi ? 'अवधि / तिथि चयन (Date & Period Selection):' : 'Select Period & Date Range:'}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 text-sm">
-          {/* Quick Preset Selector */}
-          <select
-            value={datePreset}
-            onChange={(e) => handlePresetChange(e.target.value)}
-            className="hv-input font-bold px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] outline-none focus:border-indigo-500 cursor-pointer text-sm"
+      {/* Active Filter Summary Strip (only when searching or date-filtered) */}
+      {(search.trim() || fromDate || toDate) && (
+        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-1.5 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+            {search.trim() && (
+              <span className="hv-pill-indigo border px-2 py-0.5 rounded font-semibold">
+                {isHindi ? 'खोज:' : 'Search:'} "{search}"
+              </span>
+            )}
+            {(fromDate || toDate) && (
+              <span className="hv-pill-slate border px-2 py-0.5 rounded font-mono">
+                {fromDate || 'Start'} → {toDate || 'Today'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setFromDate('');
+              setToDate('');
+              setDatePreset('ALL');
+            }}
+            className="text-rose-500 hover:underline font-bold cursor-pointer"
           >
-            <option value="ALL">{isHindi ? 'सभी समय (All Period)' : 'All Time'}</option>
-            <option value="THIS_MONTH">{isHindi ? 'इस महीने (This Month)' : 'This Month'}</option>
-            <option value="LAST_MONTH">{isHindi ? 'पिछले महीने (Last Month)' : 'Last Month'}</option>
-            <option value="THIS_FY">{isHindi ? 'चालू वित्तीय वर्ष (Current Financial Year)' : 'Current Financial Year'}</option>
-            <option value="CUSTOM">{isHindi ? 'कस्टम सीमा (Custom Range)' : 'Custom Range'}</option>
-          </select>
-
-          {/* From Date Input */}
-          <div className="flex items-center gap-1.5 hv-input px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)]">
-            <span className="text-[11px] font-bold text-[var(--text-muted)]">{isHindi ? 'से:' : 'From:'}</span>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
-                setDatePreset('CUSTOM');
-              }}
-              className="bg-transparent text-[var(--text-primary)] font-mono text-xs outline-none cursor-pointer"
-            />
-          </div>
-
-          {/* To Date Input */}
-          <div className="flex items-center gap-1.5 hv-input px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)]">
-            <span className="text-[11px] font-bold text-[var(--text-muted)]">{isHindi ? 'तक:' : 'To:'}</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setDatePreset('CUSTOM');
-              }}
-              className="bg-transparent text-[var(--text-primary)] font-mono text-xs outline-none cursor-pointer"
-            />
-          </div>
-
-          {/* Reset / Clear Button */}
-          {(fromDate || toDate) && (
-            <button
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-                setDatePreset('ALL');
-              }}
-              className="px-2.5 py-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] rounded-xl border border-[var(--border-subtle)] font-bold transition flex items-center gap-1"
-              title={isHindi ? 'तिथि फ़िल्टर हटाएं' : 'Clear Date Filter'}
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'रीसेट' : 'Clear'}</span>
-            </button>
-          )}
+            {isHindi ? 'फ़िल्टर हटाएँ' : 'Clear'}
+          </button>
         </div>
-      </div>
-
-      {/* Filter controls */}
-      <div className="shrink-0 flex flex-col md:flex-row items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isHindi ? 'वाउचर सं., नारेशन या पार्टी खोजें...' : 'Search Voucher #, Narration, Ref...'}
-            className="w-full hv-input text-sm rounded-xl pl-9 pr-3 py-2 border border-[var(--border-subtle)] focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto">
-          <Filter className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-          <span className="text-xs text-[var(--text-secondary)] font-semibold shrink-0">{isHindi ? 'प्रकार:' : 'Voucher Type:'}</span>
-          {['ALL', 'JOURNAL', 'PAYMENT', 'RECEIPT', 'CONTRA'].map((tp) => (
-            <button
-              key={tp}
-              onClick={() => setFilterType(tp)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition shrink-0 ${
-                filterType === tp
-                  ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
-              }`}
-            >
-              {tp}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Multi-Delete Action Bar */}
       {selectedVoucherIds.length > 0 && (perms.canDeleteRecords || perms.canBulkReclassify) && (
-        <div className="shrink-0 flex items-center justify-between hv-pill-rose border p-3.5 rounded-2xl text-sm animate-fade-in shadow-xl">
-          <div className="flex items-center gap-2.5 font-bold">
-            <Trash2 className="w-5 h-5 shrink-0" />
+        <div className="flex flex-wrap items-center justify-between gap-2 hv-pill-rose border py-2 px-3 rounded-xl text-xs shadow-sm">
+          <div className="flex items-center gap-2 font-bold">
+            <Trash2 className="w-4 h-4 shrink-0" />
             <span>
               {isHindi 
                 ? `${selectedVoucherIds.length} वाउचर चुने गए` 
                 : `${selectedVoucherIds.length} vouchers selected`}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={toggleSelectAll}
-              className="px-3 py-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] rounded-xl font-semibold border border-[var(--border-subtle)] transition"
+              className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] rounded-lg font-semibold border border-[var(--border-subtle)] transition cursor-pointer"
             >
               {allSelected ? (isHindi ? 'सब अन-सेलेक्ट करें' : 'Deselect All') : (isHindi ? 'सभी चुनें' : 'Select All')}
             </button>
@@ -336,20 +435,20 @@ export const VoucherList: React.FC<VoucherListProps> = ({
               <button
                 type="button"
                 onClick={() => setShowReclassifyModal(true)}
-                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold rounded-xl flex items-center gap-1.5 shadow-lg shadow-indigo-600/30 transition"
+                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
-                <Edit2 className="w-4 h-4" />
-                <span>{isHindi ? `लेज़र ट्रांसफर (${selectedVoucherIds.length})` : `Reclassify Ledger (${selectedVoucherIds.length})`}</span>
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>{isHindi ? `लेज़र ट्रांसफर (${selectedVoucherIds.length})` : `Reclassify (${selectedVoucherIds.length})`}</span>
               </button>
             )}
             {perms.canDeleteRecords && (
               <button
                 type="button"
                 onClick={() => setShowBulkConfirm(true)}
-                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-extrabold rounded-xl flex items-center gap-1.5 shadow-lg shadow-rose-600/30 transition"
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
-                <Trash2 className="w-4 h-4" />
-                <span>{isHindi ? `चयनित ${selectedVoucherIds.length} वाउचर हटाएँ` : `Delete Selected (${selectedVoucherIds.length})`}</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isHindi ? `हटाएँ (${selectedVoucherIds.length})` : `Delete Selected (${selectedVoucherIds.length})`}</span>
               </button>
             )}
           </div>
@@ -357,10 +456,10 @@ export const VoucherList: React.FC<VoucherListProps> = ({
       )}
 
       {/* Vouchers Table */}
-      <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-auto">
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+        <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -504,6 +603,19 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                 })
               )}
             </tbody>
+            {filtered.length > 0 && (
+              <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                <tr>
+                  <td colSpan={6} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isHindi ? `कुल योग (${filtered.length} वाउचर)` : `Grand Total (${filtered.length} Vouchers)`}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                    {formatCurrency(voucherTotals.totalAmount, currency)}
+                  </td>
+                  <td colSpan={3} className="p-3" />
+                </tr>
+              </tfoot>
+            )}
           </table>
 
           {/* Mobile Card View (< 768px) for Vouchers */}
