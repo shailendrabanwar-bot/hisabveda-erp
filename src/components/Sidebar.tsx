@@ -93,8 +93,9 @@ interface MenuItem {
   categoryLabelEng: string;
   icon: React.ComponentType<{ className?: string }>;
   iconColor: string;
-  badge?: string | null;
-  badgeColor?: string;
+  shortcut?: string | null;
+  countAlert?: number;
+  countColor?: string;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -209,7 +210,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: LayoutDashboard,
       iconColor: 'text-indigo-400',
-      badge: null
+      shortcut: 'Alt+D'
     },
     {
       id: 'pos',
@@ -219,8 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: ScanBarcode,
       iconColor: 'text-cyan-400',
-      badge: 'POS',
-      badgeColor: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40'
+      shortcut: 'Alt+R'
     },
     {
       id: 'restaurant-pos' as NavTab,
@@ -230,8 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: UtensilsCrossed,
       iconColor: 'text-emerald-400',
-      badge: 'KOT / Room',
-      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40',
+      shortcut: 'Alt+J'
     },
     {
       id: 'invoices',
@@ -241,8 +240,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: Receipt,
       iconColor: 'text-emerald-400',
-      badge: pendingInvoicesCount > 0 ? `${pendingInvoicesCount} Pending` : null,
-      badgeColor: 'bg-amber-500/25 text-amber-300 border-amber-500/40'
+      shortcut: 'Alt+S',
+      countAlert: pendingInvoicesCount > 0 ? pendingInvoicesCount : undefined,
+      countColor: 'bg-amber-500/30 text-amber-200 border-amber-400/50'
     },
     {
       id: 'purchases',
@@ -252,19 +252,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: ShoppingBag,
       iconColor: 'text-amber-400',
-      badge: isHindi ? 'बिल & PO' : 'Bill & PO',
-      badgeColor: 'bg-amber-500/25 text-amber-300 border-amber-500/40'
+      shortcut: 'Alt+P'
     },
     {
       id: 'vouchers',
-      label: isHindi ? 'वाउचर एंट्रीज़ (F5-F7)' : 'Vouchers & Journals',
+      label: isHindi ? 'वाउचर एंट्रीज़' : 'Vouchers & Journals',
       category: 'core',
       categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
       categoryLabelEng: 'Core Accounting',
       icon: ArrowRightLeft,
       iconColor: 'text-rose-400',
-      badge: 'F5-F7',
-      badgeColor: 'bg-rose-500/25 text-rose-300 border-rose-500/40'
+      shortcut: 'Alt+V'
     },
     {
       id: 'items',
@@ -274,8 +272,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: Package,
       iconColor: 'text-cyan-400',
-      badge: lowStockCount > 0 ? (isHindi ? `${lowStockCount} कम` : `${lowStockCount} Low`) : null,
-      badgeColor: 'bg-rose-500/25 text-rose-300 border-rose-500/40'
+      shortcut: 'Alt+I',
+      countAlert: lowStockCount > 0 ? lowStockCount : undefined,
+      countColor: 'bg-rose-500/30 text-rose-200 border-rose-400/50'
     },
     {
       id: 'manufacturing',
@@ -285,8 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: Factory,
       iconColor: 'text-emerald-400',
-      badge: 'BOM',
-      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+      shortcut: 'Alt+E'
     },
     {
       id: 'society',
@@ -296,8 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Core Accounting',
       icon: Building2,
       iconColor: 'text-sky-400',
-      badge: 'RWA',
-      badgeColor: 'bg-sky-500/25 text-sky-300 border-sky-500/40'
+      shortcut: 'Alt+W'
     },
 
     // 2. MASTERS & LEDGERS
@@ -309,7 +306,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Masters & Ledgers',
       icon: Users,
       iconColor: 'text-sky-400',
-      badge: null
+      shortcut: 'Alt+C'
     },
     {
       id: 'ledger',
@@ -319,7 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Masters & Ledgers',
       icon: BookOpen,
       iconColor: 'text-violet-400',
-      badge: null
+      shortcut: 'Alt+L'
     },
     {
       id: 'reconciliation',
@@ -329,8 +326,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Masters & Ledgers',
       icon: Landmark,
       iconColor: 'text-teal-400',
-      badge: unreconciledCount > 0 ? `${unreconciledCount}` : null,
-      badgeColor: 'bg-rose-500/25 text-rose-300 border-rose-500/40'
+      shortcut: 'Alt+B',
+      countAlert: unreconciledCount > 0 ? unreconciledCount : undefined,
+      countColor: 'bg-rose-500/30 text-rose-200 border-rose-400/50'
     },
 
     // 3. TAX & REPORTS
@@ -342,8 +340,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: FileCheck2,
       iconColor: 'text-emerald-400',
-      badge: 'GSTR-1/3B',
-      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+      shortcut: 'Alt+G'
     },
     {
       id: 'statements',
@@ -353,8 +350,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: PieChart,
       iconColor: 'text-indigo-400',
-      badge: isHindi ? 'वार्षिक' : 'P&L / BS',
-      badgeColor: 'bg-indigo-500/25 text-indigo-300 border-indigo-500/40'
+      shortcut: 'Alt+F'
     },
     {
       id: 'mis-reports',
@@ -364,8 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: FileSpreadsheet,
       iconColor: 'text-cyan-400',
-      badge: 'PDF/XLS',
-      badgeColor: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40'
+      shortcut: 'Alt+M'
     },
     {
       id: 'ca-audit',
@@ -375,8 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: FolderArchive,
       iconColor: 'text-emerald-400',
-      badge: 'XML/ZIP',
-      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+      shortcut: 'Alt+A'
     },
     {
       id: 'payroll',
@@ -386,10 +380,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: Users,
       iconColor: 'text-purple-400',
-      badge: allowPayroll ? (isHindi ? 'वेतन' : 'Salary') : 'PRO',
-      badgeColor: allowPayroll
-        ? 'bg-purple-500/25 text-purple-300 border-purple-500/40'
-        : 'bg-amber-500/25 text-amber-300 border-amber-500/40'
+      shortcut: 'Alt+Y'
     },
     {
       id: 'budgeting',
@@ -399,7 +390,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tax, Payroll & Reports',
       icon: PiggyBank,
       iconColor: 'text-amber-400',
-      badge: null
+      shortcut: 'Alt+U'
     },
 
     // 4. TOOLS & SETTINGS
@@ -411,8 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tools & Settings',
       icon: ShieldCheck,
       iconColor: 'text-emerald-400',
-      badge: isHindi ? 'सुरक्षा' : 'Security',
-      badgeColor: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+      shortcut: 'Alt+H'
     },
     {
       id: 'utilities',
@@ -422,7 +412,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tools & Settings',
       icon: Database,
       iconColor: 'text-blue-400',
-      badge: null
+      shortcut: 'Alt+X'
     },
     {
       id: 'settings',
@@ -432,7 +422,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       categoryLabelEng: 'Tools & Settings',
       icon: Settings,
       iconColor: 'text-slate-200',
-      badge: null
+      shortcut: 'Alt+O'
     }
   ];
 
@@ -537,10 +527,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {item.badge && (
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'}`}>
-                        {item.badge}
+                    {item.countAlert !== undefined && (
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap tabular-nums ${item.countColor || 'bg-amber-500/30 text-amber-200 border-amber-400/50'}`}>
+                        {item.countAlert}
                       </span>
+                    )}
+                    {item.shortcut && (
+                      <kbd className={`text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap tracking-tight ${
+                        isActive
+                          ? 'bg-white/20 text-white border-white/30'
+                          : 'bg-white/10 text-slate-200 border-white/15'
+                      }`}>
+                        {item.shortcut}
+                      </kbd>
                     )}
                     {isActive && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
                   </div>
@@ -656,7 +655,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       ? 'mirror-btn-active font-bold'
                       : 'mirror-btn text-white hover:text-white'
                   }`}
-                  title={item.label}
+                  title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
                 >
                   <div className={`flex items-center min-w-0 ${desktopCollapsed ? 'justify-center' : 'gap-2'}`}>
                     <div className={`p-1.5 rounded-lg shrink-0 ${
@@ -669,12 +668,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {!desktopCollapsed && <span className="truncate leading-normal text-white">{item.label}</span>}
                   </div>
 
-                  {!desktopCollapsed && item.badge && (
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${
-                      item.badgeColor || 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40'
-                    }`}>
-                      {item.badge}
-                    </span>
+                  {!desktopCollapsed && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {item.countAlert !== undefined && (
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border whitespace-nowrap tabular-nums ${item.countColor || 'bg-amber-500/30 text-amber-200 border-amber-400/50'}`}>
+                          {item.countAlert}
+                        </span>
+                      )}
+                      {item.shortcut && (
+                        <kbd className={`text-[9.5px] font-mono font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap tracking-tight ${
+                          isActive
+                            ? 'bg-white/20 text-white border-white/30'
+                            : 'bg-white/10 text-slate-200 border-white/20'
+                        }`}>
+                          {item.shortcut}
+                        </kbd>
+                      )}
+                    </div>
                   )}
                 </button>
               );

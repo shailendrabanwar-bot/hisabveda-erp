@@ -46,11 +46,13 @@ import {
   Gem,
   Factory,
   Play,
-  FileText
+  FileText,
+  ChevronDown
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
-import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType, BomRecipe, BomMaterialLine, ProductionBatchRecord, ProductionBatchExecutionPayload } from '../../types';
+import { AppData, ItemMaster, Currency, StockAdjustmentRecord, UserRole, Godown, GodownType, ItemBatch, StockTransfer, StockTransferLine, SerialImeiEntry, SerialNumberRecord, FoodDietaryType, MenuPortionOption, JewelleryMetalType, MakingChargeType, BomRecipe, BomMaterialLine, ProductionBatchRecord, ProductionBatchExecutionPayload, SalesInvoice, PurchaseInvoice, DebitCreditNote } from '../../types';
+import { PurchasePrintModal } from '../Purchases/PurchasePrintModal';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile, getCurrencySymbol } from '../../utils/companyProfile';
@@ -219,6 +221,10 @@ interface InventoryModuleProps {
   onOpenBarcodePos?: () => void;
   onNavigateToPurchases?: () => void;
   onNavigateToSales?: () => void;
+  onOpenInvoice?: (invoice: SalesInvoice) => void;
+  onOpenPurchaseBill?: (bill: PurchaseInvoice) => void;
+  onOpenDebitCreditNote?: (note: DebitCreditNote) => void;
+  onOpenPartyLedger?: (partyNameOrId: string) => void;
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
@@ -245,6 +251,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   onOpenBarcodePos,
   onNavigateToPurchases,
   onNavigateToSales,
+  onOpenInvoice,
+  onOpenPurchaseBill,
+  onOpenDebitCreditNote,
+  onOpenPartyLedger,
   initialSearchQuery = '',
   activeUserRole,
   permissions,
@@ -396,6 +406,27 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   // Selected item for Ledger / Movements view
   const [selectedLedgerItemId, setSelectedLedgerItemId] = useState<string>(() => data.items[0]?.id || '');
   const [showItemLedgerModal, setShowItemLedgerModal] = useState<ItemMaster | null>(null);
+  const [openActionItemId, setOpenActionItemId] = useState<string | null>(null);
+  const [viewingPurchaseBill, setViewingPurchaseBill] = useState<PurchaseInvoice | null>(null);
+
+  useEffect(() => {
+    if (!openActionItemId) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-inv-actions-menu="true"]')) {
+        setOpenActionItemId(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenActionItemId(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [openActionItemId]);
 
   // Modals
   const [showAddEditModal, setShowAddEditModal] = useState(false);
@@ -2436,15 +2467,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             setValuationMethod('WAC');
             setValCategoryFilter('ALL');
           }}
-          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-indigo-500/50 transition"
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2.5 px-3 cursor-pointer hover:border-indigo-500/50 transition min-w-0 overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
               {isHindi ? 'कुल लागत मूल्य' : 'Inventory Cost'}
             </span>
-            <span className="text-[10px] font-mono text-indigo-500 font-bold">{valuationReport.totalStockUnits} Qty</span>
+            <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 font-bold shrink-0 whitespace-nowrap">{valuationReport.totalStockUnits} Qty</span>
           </div>
-          <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
+          <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-mono tabular-nums mt-1 truncate">
             {formatCurrency(valuationReport.totalCostValuation, currency)}
           </div>
         </div>
@@ -2455,50 +2486,68 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
             setValuationMethod('SALES');
             setValCategoryFilter('ALL');
           }}
-          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-emerald-500/50 transition"
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2.5 px-3 cursor-pointer hover:border-emerald-500/50 transition min-w-0 overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
               {isHindi ? 'बिक्री मूल्य' : 'Realizable Value'}
             </span>
-            <span className="text-[10px] font-mono text-emerald-500 font-bold">
+            <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold shrink-0 whitespace-nowrap">
               {valuationReport.overallProfitMarginPercent.toFixed(1)}%
             </span>
           </div>
-          <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+          <div className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums mt-1 truncate">
             {formatCurrency(valuationReport.totalSalesValuation, currency)}
           </div>
         </div>
 
         <div
           onClick={() => setActiveSubTab('reorder')}
-          className={`border rounded-xl py-2 px-3 cursor-pointer transition ${
-            valuationReport.lowStockCount > 0 ? 'hv-pill-amber' : 'hv-surface border-[var(--border-primary)]'
+          className={`border rounded-xl py-2.5 px-3 cursor-pointer transition min-w-0 overflow-hidden flex flex-col justify-between ${
+            valuationReport.lowStockCount > 0
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 hover:border-amber-500'
+              : 'hv-surface border-[var(--border-primary)] hover:border-amber-400/50'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className={`text-[11px] font-bold uppercase tracking-wider truncate ${
+              valuationReport.lowStockCount > 0
+                ? 'text-amber-900 dark:text-amber-200'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}>
               {isHindi ? 'रीऑर्डर अलर्ट' : 'Reorder Alerts'}
             </span>
-            <AlertTriangle className={`w-3.5 h-3.5 ${valuationReport.lowStockCount > 0 ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
+            <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${valuationReport.lowStockCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`} />
           </div>
-          <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
-            {valuationReport.lowStockCount} <span className="text-[11px] font-sans font-medium text-[var(--text-secondary)]">{isHindi ? 'आइटम' : 'Items'}</span>
+          <div className={`text-sm sm:text-base font-bold font-mono tabular-nums mt-1 truncate ${
+            valuationReport.lowStockCount > 0
+              ? 'text-slate-900 dark:text-amber-100'
+              : 'text-slate-900 dark:text-white'
+          }`}>
+            {valuationReport.lowStockCount}{' '}
+            <span className={`text-[11px] font-sans font-semibold ${
+              valuationReport.lowStockCount > 0
+                ? 'text-amber-800 dark:text-amber-200'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}>
+              {isHindi ? 'आइटम' : 'Items'}
+            </span>
           </div>
         </div>
 
         <div
           onClick={() => setActiveSubTab('items')}
-          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 cursor-pointer hover:border-indigo-500/50 transition"
+          className="hv-surface border border-[var(--border-primary)] rounded-xl py-2.5 px-3 cursor-pointer hover:border-indigo-500/50 transition min-w-0 overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
               {isHindi ? 'मास्टर आइटम' : 'Master SKUs'}
             </span>
-            <span className="text-[10px] font-mono text-indigo-500 font-bold">{distinctCategories.length} Cat</span>
+            <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 font-bold shrink-0 whitespace-nowrap">{distinctCategories.length} Cat</span>
           </div>
-          <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums mt-0.5">
-            {valuationReport.totalItems} <span className="text-[11px] font-sans font-medium text-[var(--text-muted)]">{isHindi ? 'आइटम' : 'SKUs'}</span>
+          <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-mono tabular-nums mt-1 truncate">
+            {valuationReport.totalItems}{' '}
+            <span className="text-[11px] font-sans font-medium text-slate-600 dark:text-slate-300">{isHindi ? 'आइटम' : 'SKUs'}</span>
           </div>
         </div>
       </div>
@@ -2538,24 +2587,28 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           {/* Items Table */}
           <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
             <div className="overflow-x-auto">
-              <table className="hidden md:table w-full text-left border-collapse text-sm text-[var(--text-secondary)]">
+              <table className="hidden md:table w-full text-left border-collapse text-xs text-[var(--text-secondary)]">
                 <thead className="hv-elevated">
-                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wider text-xs">
-                    <th className="py-3 px-4 w-12 text-center">#</th>
-                    <th className="py-3 px-4">{isHindi ? 'आइटम विवरण' : 'Item Details'}</th>
-                    <th className="py-3 px-3 text-center">{isHindi ? 'इकाई' : 'Unit'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'लागत दर (Cost)' : 'Cost Price'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'बिक्री दर (Sales)' : 'Selling Price'}</th>
-                    <th className="py-3 px-4 text-center">{isHindi ? 'वर्तमान स्टॉक स्तर' : 'Stock Quantity'}</th>
-                    <th className="py-3 px-3 text-right">{isHindi ? 'रीऑर्डर स्तर' : 'Reorder Point'}</th>
-                    <th className="py-3 px-4 text-right">{isHindi ? 'कुल मूल्यांकन (Cost)' : 'Total Valuation'}</th>
-                    <th className="py-3 px-4 text-center">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
+                  <tr className="border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold uppercase tracking-wider text-[11px]">
+                    <th className="py-2.5 px-2.5 w-10 text-center">#</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">{isHindi ? 'आइटम नाम' : 'Item Name'}</th>
+                    <th className="py-2.5 px-2.5 whitespace-nowrap">{isHindi ? 'SKU / बारकोड' : 'SKU / Barcode'}</th>
+                    <th className="py-2.5 px-2 text-center whitespace-nowrap">HSN</th>
+                    <th className="py-2.5 px-2.5 whitespace-nowrap">{isHindi ? 'श्रेणी' : 'Category'}</th>
+                    <th className="py-2.5 px-2.5 whitespace-nowrap">{isHindi ? 'गोदाम' : 'Godown'}</th>
+                    <th className="py-2.5 px-2 text-center whitespace-nowrap">{isHindi ? 'इकाई' : 'Unit'}</th>
+                    <th className="py-2.5 px-2.5 text-right whitespace-nowrap">{isHindi ? 'लागत दर' : 'Cost Price'}</th>
+                    <th className="py-2.5 px-2.5 text-right whitespace-nowrap">{isHindi ? 'बिक्री दर' : 'Selling Price'}</th>
+                    <th className="py-2.5 px-2.5 text-right whitespace-nowrap">{isHindi ? 'स्टॉक मात्रा' : 'Stock Qty'}</th>
+                    <th className="py-2.5 px-2 text-right whitespace-nowrap">{isHindi ? 'रीऑर्डर' : 'Reorder Pt.'}</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">{isHindi ? 'मूल्यांकन' : 'Valuation'}</th>
+                    <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
                   {filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-[var(--text-muted)]">
+                      <td colSpan={13} className="py-12 text-center text-[var(--text-muted)]">
                         <Package className="w-8 h-8 mx-auto mb-2 opacity-40" />
                         <p>{isHindi ? 'कोई आइटम नहीं मिला।' : 'No inventory items match your search or filter.'}</p>
                       </td>
@@ -2568,18 +2621,22 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       const isOut = stock <= 0;
                       const valRow = valuationById.get(item.id);
                       const costValuation = valRow ? valRow.valuationAmount : stock * (Number(item.purchasePrice) || 0);
-                      const salesValuation = valRow ? valRow.salesValuationAmount : stock * (Number(item.salesPrice || item.sellingPrice) || 0);
+                      const godownName = godowns.find(g => g.id === item.defaultGodownId)?.name || item.location || 'Main Godown';
+                      const barcodeVal = resolveUniqueItemBarcode(item);
+                      const isMenuOpen = openActionItemId === item.id;
 
                       return (
                         <tr key={item.id} className="hover:bg-[var(--hover-surface)] transition">
-                          <td className="py-3 px-4 text-center text-[var(--text-muted)] font-mono text-xs tabular-nums">
+                          <td className="py-2.5 px-2.5 text-center text-[var(--text-muted)] font-mono text-[11px] tabular-nums">
                             {idx + 1}
                           </td>
-                          <td className="py-3 px-4">
-                            <div className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+
+                          {/* Item Name (clickable to open Stock Ledger) */}
+                          <td className="py-2.5 px-3 max-w-[260px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
                               {item.foodType && (
                                 <span
-                                  className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                                  className={`inline-flex items-center justify-center w-3 h-3 rounded-sm border shrink-0 ${
                                     item.foodType === 'NON_VEG'
                                       ? 'border-rose-500'
                                       : item.foodType === 'EGG'
@@ -2599,255 +2656,264 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                   />
                                 </span>
                               )}
-                              <span>{item.name}</span>
-                              {item.defaultPortion && (
-                                <span className="hv-pill-emerald border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {item.defaultPortion}
-                                </span>
-                              )}
-                              {item.brand && (
-                                <span className="hv-pill-indigo border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {item.brand}
-                                </span>
-                              )}
-                              {item.variantSize && (
-                                <span className="hv-pill-amber border text-[10px] font-mono font-black px-1.5 py-0.5 rounded">
-                                  Size: {item.variantSize}
-                                </span>
-                              )}
-                              {item.variantColor && (
-                                <span className="hv-pill-cyan border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {item.variantColor}
-                                </span>
-                              )}
-                              {item.articleStyleNo && (
-                                <span className="hv-pill-slate border text-[10px] font-mono px-1.5 py-0.5 rounded">
-                                  Style: {item.articleStyleNo}
-                                </span>
-                              )}
-                              {item.fabricMaterial && (
-                                <span className="text-[10px] text-[var(--text-muted)] font-medium">
-                                  {item.fabricMaterial}
-                                </span>
-                              )}
-                              {item.modelVariant && (
-                                <span className="hv-pill-slate border text-[10px] font-semibold px-1.5 py-0.5 rounded">
-                                  {item.modelVariant}
-                                </span>
-                              )}
-                              {(item.metalType || item.purity) && (
-                                <span className="hv-pill-amber border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {[item.metalType, item.purity].filter(Boolean).join(' • ')}
-                                </span>
-                              )}
-                              {item.netWeightGrams !== undefined && item.netWeightGrams > 0 && (
-                                <span className="hv-pill-cyan border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded">
-                                  N.Wt: {Number(item.netWeightGrams).toFixed(3)}g
-                                </span>
-                              )}
-                              {item.huidNumber && (
-                                <span className="hv-pill-indigo border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded">
-                                  HUID: {item.huidNumber}
-                                </span>
-                              )}
-                              {item.warrantyMonths && item.warrantyMonths > 0 && (
-                                <span className="hv-pill-emerald border text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                  <ShieldCheck className="w-3 h-3" />
-                                  {item.warrantyMonths}M Warranty
-                                </span>
-                              )}
-                              {(item.trackSerialImei || (inStockSerialCountByItem.get(item.id) || 0) > 0) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSerialLookupQuery(item.name);
-                                    setSerialLookupStatusFilter('IN_STOCK');
-                                    setSelectedSerialRecord(null);
-                                    setShowSerialLookupModal(true);
-                                  }}
-                                  className="bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/40 text-violet-500 text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-1 cursor-pointer transition"
-                                  title={isHindi ? 'इस आइटम के IMEI/सीरियल देखें' : 'View IMEI / Serials for this item'}
-                                >
-                                  <Smartphone className="w-3 h-3" />
-                                  <span>{inStockSerialCountByItem.get(item.id) || 0} IMEI</span>
-                                </button>
-                              )}
-                              {item.packSize && (
-                                <span className="hv-pill-cyan border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {item.packSize}
-                                  {item.packUnitsCount && item.packUnitsCount > 1 ? ` (1=${item.packUnitsCount})` : ''}
-                                </span>
-                              )}
-                              {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
-                                <span className="bg-rose-600 text-white hv-keep-white text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
-                                  {item.drugScheduleTag === 'SCHEDULE_H1'
-                                    ? 'Schedule H1'
-                                    : item.drugScheduleTag === 'NARCOTIC'
-                                    ? 'Narcotic'
-                                    : 'Schedule H'}
-                                </span>
-                              )}
-                              {isOut ? (
-                                <span className="hv-pill-rose border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {isHindi ? 'आउट ऑफ स्टॉक' : 'OUT OF STOCK'}
-                                </span>
-                              ) : isLow ? (
-                                <span className="hv-pill-amber border text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {isHindi ? 'कम स्टॉक' : 'LOW STOCK'}
-                                </span>
-                              ) : null}
-                            </div>
-                            {item.saltComposition && (
-                              <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-semibold mt-0.5">
-                                {isHindi ? 'सॉल्ट:' : 'Salt:'} {item.saltComposition}
-                              </div>
-                            )}
-                            <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5">
-                              {item.code && <span className="font-mono text-indigo-500 font-semibold">{item.code}</span>}
-                              <span className="font-mono hv-pill-cyan border px-1.5 rounded flex items-center gap-1">
-                                <Barcode className="w-3 h-3" />
-                                {resolveUniqueItemBarcode(item)}
-                              </span>
-                              {item.hsnSacCode && <span>• HSN: {item.hsnSacCode}</span>}
-                              <span className="hv-pill-slate border px-1.5 py-0.5 rounded font-medium">
-                                {item.category || 'General Goods'}
-                              </span>
-                              {(item.location || godowns.length > 0) && (
-                                <span className="text-[var(--text-muted)] flex items-center gap-0.5">
-                                  <Warehouse className="w-3 h-3" />
-                                  <span>{godowns.find(g => g.id === item.defaultGodownId)?.name || item.location || 'Main Godown'}</span>
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-center font-bold text-[var(--text-secondary)]">
-                            {item.unit || 'PCS'}
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums font-medium text-[var(--text-secondary)]">
-                            {formatCurrency(item.purchasePrice || 0, currency)}
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums">
-                            <div className="font-bold text-emerald-500">
-                              {formatCurrency(item.salesPrice || item.sellingPrice || 0, currency)}
-                            </div>
-                            {(item.wholesalePrice || item.mrp) && (
-                              <div className="text-[10px] text-[var(--text-muted)] mt-0.5 space-x-1.5">
-                                {item.wholesalePrice && item.wholesalePrice > 0 && (
-                                  <span className="text-cyan-500 font-semibold">W: {formatCurrency(item.wholesalePrice, currency)}</span>
-                                )}
-                                {item.mrp && item.mrp > 0 && (
-                                  <span>MRP: {formatCurrency(item.mrp, currency)}</span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <div className="inline-flex flex-col items-center">
-                              <span className={`font-mono tabular-nums font-bold text-sm ${
-                                isOut ? 'text-rose-500' : (isLow ? 'text-amber-500' : 'text-[var(--text-primary)]')
-                              }`}>
-                                {stock} <span className="text-xs text-[var(--text-muted)] font-normal">{item.unit || 'PCS'}</span>
-                              </span>
-                              {/* Stock Health Bar */}
-                              <div className="w-20 hv-progress-track h-1.5 rounded-full overflow-hidden mt-1">
-                                <div 
-                                  className={`h-full rounded-full ${
-                                    isOut ? 'bg-rose-500' : (isLow ? 'bg-amber-500' : 'bg-emerald-500')
-                                  }`}
-                                  style={{ width: `${Math.min(100, Math.max(5, (stock / (reorderPoint * 3 || 15)) * 100))}%` }}
-                                />
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] font-medium">
-                            {reorderPoint} {item.unit || 'PCS'}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-[var(--text-primary)]">
-                            {formatCurrency(costValuation, currency)}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              {/* Stock Movement Ledger Shortcut */}
                               <button
+                                type="button"
                                 onClick={() => {
                                   setSelectedLedgerItemId(item.id);
                                   setShowItemLedgerModal(item);
                                 }}
-                                className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-indigo-500 transition"
-                                title={isHindi ? 'स्टॉक लेजर देखें' : 'View Stock Ledger'}
+                                className="font-bold text-slate-900 dark:text-white cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 text-left truncate"
+                                title={isHindi ? `${item.name} — स्टॉक लेजर खोलें` : `${item.name} — Click to view Stock Ledger`}
                               >
-                                <History className="w-3.5 h-3.5" />
+                                {item.name}
                               </button>
+                            </div>
+                            {(item.brand || item.variantSize || item.variantColor || isOut || isLow || (item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL')) && (
+                              <div className="flex flex-wrap items-center gap-1 mt-1">
+                                {item.brand && (
+                                  <span className="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[9.5px] font-semibold px-1.5 py-0.2 rounded">
+                                    {item.brand}
+                                  </span>
+                                )}
+                                {item.variantSize && (
+                                  <span className="bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9.5px] font-mono font-bold px-1.5 py-0.2 rounded">
+                                    {item.variantSize}
+                                  </span>
+                                )}
+                                {item.variantColor && (
+                                  <span className="bg-cyan-50 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 text-[9.5px] font-semibold px-1.5 py-0.2 rounded">
+                                    {item.variantColor}
+                                  </span>
+                                )}
+                                {item.drugScheduleTag && item.drugScheduleTag !== 'NORMAL' && (
+                                  <span className="bg-rose-600 text-white hv-keep-white text-[9.5px] font-bold px-1.5 py-0.2 rounded uppercase">
+                                    {item.drugScheduleTag === 'SCHEDULE_H1' ? 'H1' : item.drugScheduleTag === 'NARCOTIC' ? 'NRX' : 'Sch H'}
+                                  </span>
+                                )}
+                                {isOut ? (
+                                  <span className="bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[9.5px] font-bold px-1.5 py-0.2 rounded">
+                                    {isHindi ? 'शून्य' : 'OUT'}
+                                  </span>
+                                ) : isLow ? (
+                                  <span className="bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9.5px] font-bold px-1.5 py-0.2 rounded">
+                                    {isHindi ? 'कम' : 'LOW'}
+                                  </span>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
 
-                              {/* Print Barcode Label */}
+                          {/* SKU / Barcode */}
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] whitespace-nowrap">
+                            {item.code && (
+                              <div className="font-semibold text-indigo-700 dark:text-indigo-300 truncate max-w-[120px]">{item.code}</div>
+                            )}
+                            <div className="text-[10.5px] text-slate-600 dark:text-slate-400 flex items-center gap-1 truncate max-w-[130px]">
+                              <Barcode className="w-3 h-3 shrink-0 opacity-70" />
+                              <span className="truncate">{barcodeVal}</span>
+                            </div>
+                          </td>
+
+                          {/* HSN */}
+                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {item.hsnSacCode || '—'}
+                          </td>
+
+                          {/* Category */}
+                          <td className="py-2.5 px-2.5 max-w-[130px]">
+                            <span className="inline-block truncate max-w-[120px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md text-[10.5px] font-medium">
+                              {item.category || 'General'}
+                            </span>
+                          </td>
+
+                          {/* Godown */}
+                          <td className="py-2.5 px-2.5 max-w-[130px]">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300 truncate max-w-[120px]" title={godownName}>
+                              <Warehouse className="w-3 h-3 shrink-0 text-slate-500" />
+                              <span className="truncate">{godownName}</span>
+                            </span>
+                          </td>
+
+                          {/* Unit */}
+                          <td className="py-2.5 px-2 text-center font-bold text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {item.unit || 'PCS'}
+                          </td>
+
+                          {/* Cost Price */}
+                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {formatCurrency(item.purchasePrice || 0, currency)}
+                          </td>
+
+                          {/* Selling Price */}
+                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                              {formatCurrency(item.salesPrice || item.sellingPrice || 0, currency)}
+                            </div>
+                            {item.mrp && item.mrp > 0 && (
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                MRP: {formatCurrency(item.mrp, currency)}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Stock Qty */}
+                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedLedgerItemId(item.id);
+                                setShowItemLedgerModal(item);
+                              }}
+                              className={`font-mono tabular-nums font-bold cursor-pointer hover:underline ${
+                                isOut
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : isLow
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-slate-900 dark:text-white'
+                              }`}
+                              title={isHindi ? 'स्टॉक लेजर खोलें' : 'View Stock Movement Ledger'}
+                            >
+                              {stock}
+                            </button>
+                            <div className="w-16 ml-auto hv-progress-track h-1 rounded-full overflow-hidden mt-1">
+                              <div
+                                className={`h-full rounded-full ${
+                                  isOut ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(5, (stock / (reorderPoint * 3 || 15)) * 100))}%` }}
+                              />
+                            </div>
+                          </td>
+
+                          {/* Reorder Pt. */}
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                            {reorderPoint}
+                          </td>
+
+                          {/* Valuation */}
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                            {formatCurrency(costValuation, currency)}
+                          </td>
+
+                          {/* Actions Dropdown */}
+                          <td className="py-2.5 px-2.5 text-center relative" data-inv-actions-menu="true">
+                            <div className="inline-block relative text-left">
                               <button
-                                onClick={() => {
-                                  setBatchBarcodeTargets(null);
-                                  setBarcodePrintTarget({
-                                    itemId: item.id,
-                                    itemName: item.name,
-                                    itemCode: item.code,
-                                    barcode: resolveUniqueItemBarcode(item),
-                                    price: item.salesPrice || item.sellingPrice,
-                                    wholesalePrice: item.wholesalePrice,
-                                    mrp: item.mrp,
-                                    unit: item.unit,
-                                    godownName: godowns.find(g => g.id === item.defaultGodownId)?.name || item.location,
-                                    brand: item.brand,
-                                    articleStyleNo: item.articleStyleNo,
-                                    variantSize: item.variantSize,
-                                    variantColor: item.variantColor,
-                                    fabricMaterial: item.fabricMaterial,
-                                    metalType: item.metalType,
-                                    purity: item.purity,
-                                    grossWeightGrams: item.grossWeightGrams,
-                                    netWeightGrams: item.netWeightGrams,
-                                    huidNumber: item.huidNumber,
-                                  });
-                                }}
-                                className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-cyan-500/20 border border-[var(--border-subtle)] text-cyan-500 transition"
-                                title={isHindi ? 'बारकोड लेबल / हैंग-टैग प्रिंट' : 'Print Barcode / Hang-Tag Stickers'}
+                                type="button"
+                                onClick={() => setOpenActionItemId(isMenuOpen ? null : item.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                                aria-expanded={isMenuOpen}
+                                aria-haspopup="menu"
                               >
-                                <Barcode className="w-3.5 h-3.5" />
+                                <span>{isHindi ? 'एक्शन' : 'Actions'}</span>
+                                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
                               </button>
 
-                              {/* Quick Adjustment */}
-                              {perms.canCreateEditMasters && (
-                                <button
-                                  onClick={() => {
-                                    setQuickAdjustItem(item);
-                                    setAdjustNewQty(item.currentStock || 0);
-                                    setAdjustGodownId(item.defaultGodownId || resolveDefaultGodownId(godowns));
-                                    setAdjustReason('Physical Count Discrepancy');
-                                    setAdjustNotes('');
-                                  }}
-                                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-amber-500 transition"
-                                  title={isHindi ? 'त्वरित स्टॉक समायोजन' : 'Adjust Stock'}
+                              {isMenuOpen && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-40 text-left"
                                 >
-                                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenActionItemId(null);
+                                      setSelectedLedgerItemId(item.id);
+                                      setShowItemLedgerModal(item);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer"
+                                  >
+                                    <History className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                    <span>{isHindi ? 'स्टॉक लेजर देखें' : 'View Stock Ledger'}</span>
+                                  </button>
 
-                              {/* Edit Item */}
-                              {perms.canCreateEditMasters && (
-                                <button
-                                  onClick={() => openEditModal(item)}
-                                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
-                                  title={isHindi ? 'आइटम संपादित करें' : 'Edit Item'}
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                  {perms.canCreateEditMasters && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenActionItemId(null);
+                                        openEditModal(item);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                                      <span>{isHindi ? 'आइटम संपादित करें' : 'Edit Item'}</span>
+                                    </button>
+                                  )}
 
-                              {/* Delete Item */}
-                              {perms.canDeleteRecords && (
-                                <button
-                                  onClick={() => setDeleteConfirmItem(item)}
-                                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-rose-500/20 border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-rose-500 transition"
-                                  title={isHindi ? 'आइटम हटाएं' : 'Delete Item'}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                  {perms.canCreateEditMasters && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenActionItemId(null);
+                                        setQuickAdjustItem(item);
+                                        setAdjustNewQty(item.currentStock || 0);
+                                        setAdjustGodownId(item.defaultGodownId || resolveDefaultGodownId(godowns));
+                                        setAdjustReason('Physical Count Discrepancy');
+                                        setAdjustNotes('');
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer"
+                                    >
+                                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                      <span>{isHindi ? 'स्टॉक समायोजित करें' : 'Adjust Stock'}</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenActionItemId(null);
+                                      setBatchBarcodeTargets(null);
+                                      setBarcodePrintTarget({
+                                        itemId: item.id,
+                                        itemName: item.name,
+                                        itemCode: item.code,
+                                        barcode: barcodeVal,
+                                        price: item.salesPrice || item.sellingPrice,
+                                        wholesalePrice: item.wholesalePrice,
+                                        mrp: item.mrp,
+                                        unit: item.unit,
+                                        godownName,
+                                        brand: item.brand,
+                                        articleStyleNo: item.articleStyleNo,
+                                        variantSize: item.variantSize,
+                                        variantColor: item.variantColor,
+                                        fabricMaterial: item.fabricMaterial,
+                                        metalType: item.metalType,
+                                        purity: item.purity,
+                                        grossWeightGrams: item.grossWeightGrams,
+                                        netWeightGrams: item.netWeightGrams,
+                                        huidNumber: item.huidNumber,
+                                      });
+                                    }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 hover:text-cyan-800 dark:hover:text-cyan-300 cursor-pointer"
+                                  >
+                                    <Barcode className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                                    <span>{isHindi ? 'बारकोड प्रिंट करें' : 'Print Barcode'}</span>
+                                  </button>
+
+                                  {perms.canDeleteRecords && (
+                                    <>
+                                      <div className="my-1 border-t border-slate-200 dark:border-slate-700" />
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                          setOpenActionItemId(null);
+                                          setDeleteConfirmItem(item);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{isHindi ? 'आइटम हटाएं' : 'Delete'}</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </td>
@@ -2858,15 +2924,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </tbody>
                 {filteredItems.length > 0 && (
                   <tfoot>
-                    <tr className="hv-elevated border-t-2 border-[var(--border-subtle)] font-bold text-xs text-[var(--text-primary)]">
-                      <td colSpan={5} className="py-3 px-4 text-right uppercase tracking-wider">
+                    <tr className="hv-elevated border-t-2 border-slate-200 dark:border-slate-700 font-bold text-xs text-slate-900 dark:text-white">
+                      <td colSpan={9} className="py-2.5 px-3 text-right uppercase tracking-wider">
                         {isHindi ? `कुल योग (${filteredItems.length} आइटम):` : `Grand Total (${filteredItems.length} SKUs):`}
                       </td>
-                      <td className="py-3 px-4 text-center font-mono tabular-nums text-indigo-500">
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
                         {filteredItemsTotals.qty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
                       </td>
                       <td></td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-indigo-500 text-sm">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-300 text-sm whitespace-nowrap">
                         {formatCurrency(filteredItemsTotals.costVal, currency)}
                       </td>
                       <td></td>
@@ -7330,32 +7396,103 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-primary)] font-mono text-[11px]">
-                    {getItemStockMovements(showItemLedgerModal, data).map(m => (
-                      <tr key={m.id} className="hover:bg-[var(--hover-surface)] transition">
-                        <td className="py-2 px-3 text-[var(--text-muted)]">{m.date}</td>
-                        <td className="py-2 px-2">
-                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                            m.type === 'PURCHASE' ? 'hv-pill-emerald' :
-                            m.type === 'SALE' ? 'hv-pill-indigo' :
-                            'hv-pill-slate'
-                          }`}>
-                            {m.type}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 text-[var(--text-primary)] font-bold">{m.refNumber}</td>
-                        <td className="py-2 px-3 font-sans text-[var(--text-secondary)]">{m.partyName}</td>
-                        <td className="py-2 px-2 text-right text-emerald-500 font-bold">{m.inflow > 0 ? `+${m.inflow}` : '-'}</td>
-                        <td className="py-2 px-2 text-right text-rose-500 font-bold">{m.outflow > 0 ? `-${m.outflow}` : '-'}</td>
-                        <td className="py-2 px-3 text-right text-[var(--text-muted)]">{m.rate > 0 ? formatCurrency(m.rate, currency) : '-'}</td>
-                        <td className="py-2 px-3 text-right text-indigo-500 font-bold">{m.runningBalance}</td>
-                      </tr>
-                    ))}
+                    {getItemStockMovements(showItemLedgerModal, data).map(m => {
+                      const matchedInvoice = m.type === 'SALE'
+                        ? (data.invoices || []).find(inv => inv.invoiceNumber === m.refNumber)
+                        : undefined;
+                      const matchedBill = m.type === 'PURCHASE'
+                        ? (data.purchases || []).find(b => b.billNumber === m.refNumber || b.supplierInvoiceNo === m.refNumber)
+                        : undefined;
+                      const matchedNote = (m.type === 'SALES_RETURN' || m.type === 'PURCHASE_RETURN')
+                        ? (data.debitCreditNotes || []).find(n => n.noteNumber === m.refNumber)
+                        : undefined;
+                      const canOpenRef = Boolean(
+                        (matchedInvoice && onOpenInvoice) ||
+                        matchedBill ||
+                        (matchedNote && onOpenDebitCreditNote)
+                      );
+                      const cleanPartyName = (m.partyName || '')
+                        .replace(/^Return (from|to)\s+/i, '')
+                        .trim();
+                      const matchedParty = cleanPartyName && onOpenPartyLedger && m.type !== 'OPENING' && m.type !== 'ADJUSTMENT'
+                        ? (data.parties || []).find(p => p.name.toLowerCase() === cleanPartyName.toLowerCase())
+                        : undefined;
+
+                      return (
+                        <tr key={m.id} className="hover:bg-[var(--hover-surface)] transition">
+                          <td className="py-2 px-3 text-[var(--text-muted)]">{m.date}</td>
+                          <td className="py-2 px-2">
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                              m.type === 'PURCHASE' ? 'hv-pill-emerald' :
+                              m.type === 'SALE' ? 'hv-pill-indigo' :
+                              'hv-pill-slate'
+                            }`}>
+                              {m.type}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 font-bold">
+                            {canOpenRef ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (matchedInvoice && onOpenInvoice) {
+                                    onOpenInvoice(matchedInvoice);
+                                  } else if (matchedBill) {
+                                    if (onOpenPurchaseBill) onOpenPurchaseBill(matchedBill);
+                                    else setViewingPurchaseBill(matchedBill);
+                                  } else if (matchedNote && onOpenDebitCreditNote) {
+                                    onOpenDebitCreditNote(matchedNote);
+                                  }
+                                }}
+                                className="text-indigo-700 dark:text-indigo-300 cursor-pointer hover:underline hover:text-indigo-600 text-left"
+                                title={isHindi ? 'दस्तावेज़ विवरण खोलें' : 'Click to open document details'}
+                              >
+                                {m.refNumber}
+                              </button>
+                            ) : (
+                              <span className="text-[var(--text-primary)]">{m.refNumber}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 font-sans">
+                            {matchedParty && onOpenPartyLedger ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowItemLedgerModal(null);
+                                  onOpenPartyLedger(matchedParty.id);
+                                }}
+                                className="text-slate-800 dark:text-slate-200 cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 text-left font-medium"
+                                title={isHindi ? 'पार्टी लेजर खोलें' : 'Click to open Party Ledger'}
+                              >
+                                {m.partyName}
+                              </button>
+                            ) : (
+                              <span className="text-[var(--text-secondary)]">{m.partyName}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-right text-emerald-700 dark:text-emerald-400 font-bold">{m.inflow > 0 ? `+${m.inflow}` : '-'}</td>
+                          <td className="py-2 px-2 text-right text-rose-700 dark:text-rose-400 font-bold">{m.outflow > 0 ? `-${m.outflow}` : '-'}</td>
+                          <td className="py-2 px-3 text-right text-[var(--text-muted)]">{m.rate > 0 ? formatCurrency(m.rate, currency) : '-'}</td>
+                          <td className="py-2 px-3 text-right text-indigo-700 dark:text-indigo-300 font-bold">{m.runningBalance}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Deep Drilldown: Purchase Bill Modal opened directly from Stock Ledger */}
+      {viewingPurchaseBill && (
+        <PurchasePrintModal
+          purchase={viewingPurchaseBill}
+          data={data}
+          isHindi={isHindi}
+          onClose={() => setViewingPurchaseBill(null)}
+        />
       )}
 
       {/* MODAL 5: Barcode Label Printer Modal */}

@@ -1715,21 +1715,21 @@ export default function App() {
   useEffect(() => {
     const altNavKeyMap: Record<string, string> = {
       d: 'nav_dashboard',
-      b: 'nav_pos',
+      r: 'nav_pos',
       s: 'nav_invoices',
       p: 'nav_purchases',
       v: 'nav_vouchers',
       i: 'nav_items',
+      c: 'nav_parties',
       l: 'nav_ledger',
+      b: 'nav_banking',
+      g: 'nav_tax',
       f: 'nav_statements',
       m: 'nav_mis',
-      c: 'nav_ca_audit',
-      t: 'nav_tax',
-      u: 'nav_parties',
-      r: 'nav_banking',
+      a: 'nav_ca_audit',
       y: 'nav_payroll',
-      g: 'nav_budget',
-      a: 'nav_audit',
+      u: 'nav_budget',
+      h: 'nav_audit',
       x: 'nav_utilities',
       o: 'nav_settings',
       n: 'vch_note',
@@ -1779,6 +1779,27 @@ export default function App() {
         if (keyLower === 'f' && (activeTabForReloadRecovery === 'statements' || activeTabForReloadRecovery === 'mis-reports')) {
           e.preventDefault();
           window.dispatchEvent(new CustomEvent('hisabveda:toggle-fullscreen'));
+          return;
+        }
+        const extraAltTabMap: Record<string, 'restaurant-pos' | 'manufacturing' | 'society'> = {
+          j: 'restaurant-pos',
+          e: 'manufacturing',
+          w: 'society'
+        };
+        if (extraAltTabMap[keyLower]) {
+          e.preventDefault();
+          const targetTab = extraAltTabMap[keyLower];
+          executeAppShortcutRef.current({
+            id: `nav_extra_${keyLower}`,
+            keys: `Alt+${keyLower.toUpperCase()}`,
+            category: 'NAVIGATION',
+            labelEn: targetTab,
+            labelHi: targetTab,
+            descEn: '',
+            descHi: '',
+            actionType: 'NAV',
+            tabTarget: targetTab
+          });
           return;
         }
         const shortcutId = altNavKeyMap[keyLower];
@@ -8074,7 +8095,7 @@ export default function App() {
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           {activeTab !== 'dashboard' && (
-            <div className="bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-primary)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sticky top-0 z-20 shadow-sm shrink-0">
+            <div className="bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 h-11 flex items-center justify-between gap-2 sticky top-0 z-30 shadow-sm shrink-0">
               <button
                 onClick={() => {
                   if (selectedLedgerAccountId) {
@@ -8180,6 +8201,13 @@ export default function App() {
               }}
               onPrintDebitCreditNote={(note) => setPrintingDebitCreditNote(note)}
               onDeleteDebitCreditNote={handleDeleteDebitCreditNote}
+              onOpenPartyLedger={(partyIdOrName) => {
+                const matched = (data.parties || []).find(
+                  p => p.id === partyIdOrName || p.name.toLowerCase() === partyIdOrName.toLowerCase()
+                );
+                if (matched) navigateToTab('ledger', matched.id);
+                else navigateToTab('parties');
+              }}
               initialSearchQuery={searchQuery}
             />
           )}
@@ -8266,6 +8294,13 @@ export default function App() {
               onDeleteVoucher={handleDeleteVoucher}
               onDeleteBatchVouchers={handleDeleteBatchVouchers}
               onBulkReclassifyVouchers={handleBulkReclassifyVouchers}
+              onOpenPartyLedger={(partyIdOrName) => {
+                const matched = (data.parties || []).find(
+                  p => p.id === partyIdOrName || p.name.toLowerCase() === partyIdOrName.toLowerCase()
+                );
+                if (matched) navigateToTab('ledger', matched.id);
+                else navigateToTab('parties');
+              }}
             />
           )}
 
@@ -8591,6 +8626,15 @@ export default function App() {
               onOpenBarcodePos={isNavTabEnabled('pos', appConfig) ? () => navigateToTab('pos') : undefined}
               onNavigateToPurchases={isNavTabEnabled('purchases', appConfig) ? () => navigateToTab('purchases') : undefined}
               onNavigateToSales={() => navigateToTab('invoices')}
+              onOpenInvoice={(inv) => setPrintInvoice(inv)}
+              onOpenDebitCreditNote={(note) => setPrintingDebitCreditNote(note)}
+              onOpenPartyLedger={(partyIdOrName) => {
+                const matched = (data.parties || []).find(
+                  p => p.id === partyIdOrName || p.name.toLowerCase() === partyIdOrName.toLowerCase()
+                );
+                if (matched) navigateToTab('ledger', matched.id);
+                else navigateToTab('parties');
+              }}
               initialSearchQuery={searchQuery}
               onUpdateAppData={(next) => {
                 setData(next);

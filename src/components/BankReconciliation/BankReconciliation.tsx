@@ -1820,7 +1820,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     title: `BRS Report - ${getSafeCompanyDisplayName(data.company)}`
                   })
                 }
-                className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs flex items-center gap-2 mx-auto transition cursor-pointer"
+                className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-6 py-2.5 rounded-xl text-xs flex items-center gap-2 mx-auto transition cursor-pointer shadow-sm"
               >
                 <Printer className="w-4 h-4" />
                 <span>{isHindi ? 'यह BRS रिपोर्ट प्रिंट करें (Print Report)' : 'Print BRS Statement'}</span>

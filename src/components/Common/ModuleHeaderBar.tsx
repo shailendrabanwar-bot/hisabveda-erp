@@ -76,7 +76,7 @@ export const ModuleHeaderBar: React.FC<ModuleHeaderBarProps> = ({
   return (
     <div
       ref={containerRef}
-      className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 sm:px-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 shadow-sm relative z-20"
+      className="sticky top-11 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 sm:px-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 shadow-sm"
     >
       {/* Left: Title + Active FY/Date Badge */}
       <div className="flex items-center gap-2 min-w-0 shrink-0 max-w-full">

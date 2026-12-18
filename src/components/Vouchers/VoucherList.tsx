@@ -34,6 +34,7 @@ interface VoucherListProps {
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   onViewAuditHistory?: (entityType: 'VOUCHER', entityId: string, entityNumber: string) => void;
+  onOpenPartyLedger?: (partyIdOrName: string) => void;
 }
 
 export const VoucherList: React.FC<VoucherListProps> = ({
@@ -45,7 +46,8 @@ export const VoucherList: React.FC<VoucherListProps> = ({
   onBulkReclassifyVouchers,
   activeUserRole,
   permissions,
-  onViewAuditHistory
+  onViewAuditHistory,
+  onOpenPartyLedger
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -521,7 +523,17 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                       </td>
                       <td className="p-3 font-bold text-indigo-500">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span>{vch.voucherNumber}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPrintingVoucher(vch);
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 text-left font-bold"
+                            title={isHindi ? 'वाउचर विवरण खोलें' : 'Click to view Voucher details'}
+                          >
+                            {vch.voucherNumber}
+                          </button>
                           {voucherVersionCountMap.get(vch.id) && voucherVersionCountMap.get(vch.id)! > 1 && (
                             <button
                               type="button"
@@ -561,7 +573,26 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                       </td>
                       <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{vch.date}</td>
                       <td className="p-3 font-mono text-[var(--text-secondary)] text-xs">{vch.referenceNo || '-'}</td>
-                      <td className="p-3 font-semibold text-[var(--text-primary)]">{vch.partyName || '-'}</td>
+                      <td className="p-3 font-semibold text-[var(--text-primary)]">
+                        {vch.partyName && onOpenPartyLedger ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const matchedParty = (data.parties || []).find(
+                                p => p.name.toLowerCase() === (vch.partyName || '').toLowerCase()
+                              );
+                              onOpenPartyLedger(matchedParty?.id || vch.partyName!);
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 text-left font-semibold"
+                            title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                          >
+                            {vch.partyName}
+                          </button>
+                        ) : (
+                          vch.partyName || '-'
+                        )}
+                      </td>
                       <td className="p-3 text-right font-bold text-[var(--text-primary)] font-mono tabular-nums">
                         {formatCurrency(vch.totalAmount, currency)}
                       </td>

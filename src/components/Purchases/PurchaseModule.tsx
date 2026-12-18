@@ -534,7 +534,17 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                     <tr key={b.id} className="hover:bg-[var(--hover-surface)] transition">
                       <td className="p-3 font-mono font-bold text-amber-500">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span>{b.billNumber}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPrintingBill(b);
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 text-left font-mono font-bold"
+                            title={isHindi ? 'परचेज बिल विवरण खोलें' : 'Click to view Purchase Bill details'}
+                          >
+                            {b.billNumber}
+                          </button>
                           {purchaseVersionCountMap.get(b.id) && purchaseVersionCountMap.get(b.id)! > 1 && (
                             <button
                               type="button"
@@ -554,7 +564,25 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                       <td className="p-3 font-mono text-[var(--text-primary)]">{b.supplierInvoiceNo}</td>
                       <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{b.date}</td>
                       <td className="p-3">
-                        <div className="font-bold text-[var(--text-primary)]">{b.partyName}</div>
+                        {onNavigateTab ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const matchedParty = (data.parties || []).find(
+                                p => p.id === b.partyId || p.name.toLowerCase() === b.partyName.toLowerCase()
+                              );
+                              if (matchedParty?.id) onNavigateTab('ledger', matchedParty.id);
+                              else onNavigateTab('parties');
+                            }}
+                            className="font-bold text-[var(--text-primary)] cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 text-left"
+                            title={isHindi ? 'विक्रेता लेजर खोलें' : 'Click to open Vendor Ledger'}
+                          >
+                            {b.partyName}
+                          </button>
+                        ) : (
+                          <div className="font-bold text-[var(--text-primary)]">{b.partyName}</div>
+                        )}
                         <div className="text-xs font-mono text-[var(--text-muted)]">{b.partyGstin || 'Unregistered'}</div>
                       </td>
                       <td className="p-3 text-[var(--text-secondary)]">

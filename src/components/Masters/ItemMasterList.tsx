@@ -2,10 +2,13 @@ import React from 'react';
 import { InventoryModule } from '../Inventory/InventoryModule';
 import {
   AppData,
+  DebitCreditNote,
   Godown,
   ItemBatch,
   ItemMaster,
   ProductionBatchExecutionPayload,
+  PurchaseInvoice,
+  SalesInvoice,
   StockTransfer,
   UserRole,
 } from '../../types';
@@ -32,6 +35,10 @@ export interface ItemMasterListProps {
   onOpenBarcodePos?: () => void;
   onNavigateToPurchases?: () => void;
   onNavigateToSales?: () => void;
+  onOpenInvoice?: (invoice: SalesInvoice) => void;
+  onOpenPurchaseBill?: (bill: PurchaseInvoice) => void;
+  onOpenDebitCreditNote?: (note: DebitCreditNote) => void;
+  onOpenPartyLedger?: (partyNameOrId: string) => void;
   initialSearchQuery?: string;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;

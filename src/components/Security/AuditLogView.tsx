@@ -323,15 +323,15 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
 
         {/* Quick Stats Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-[var(--border-primary)]">
-          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-3 rounded-xl">
-            <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
+          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-3 rounded-xl min-w-0 overflow-hidden">
+            <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider truncate">
               {isHindi ? 'कुल रिकॉर्डेड घटनाएं' : 'Total Trail Entries'}
             </p>
-            <p className="text-lg font-black text-[var(--text-primary)] mt-0.5 tabular-nums">{auditList.length}</p>
+            <p className="text-lg font-black text-[var(--text-primary)] mt-0.5 tabular-nums truncate">{auditList.length}</p>
           </div>
 
-          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-3 rounded-xl">
-            <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
+          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] p-3 rounded-xl min-w-0 overflow-hidden">
+            <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider truncate">
               {isHindi ? 'इनवॉइस एक्टिविटी' : 'Invoice Events'}
             </p>
             <p className="text-lg font-black text-emerald-500 mt-0.5 tabular-nums">

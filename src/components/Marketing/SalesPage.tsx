@@ -61,7 +61,9 @@ import {
   Factory,
   History,
   RotateCcw,
-  BadgeCheck
+  BadgeCheck,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
@@ -163,6 +165,26 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocType>(() => resolveLegalDocFromLocation());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [siteTheme, setSiteTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('hv_website_theme_v1') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const toggleSiteTheme = () => {
+    setSiteTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('hv_website_theme_v1', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+  const isSiteDark = siteTheme === 'dark';
 
   useEffect(() => {
     const handleScroll = () => {
@@ -779,9 +801,21 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   };
 
   return (
-    <div className="hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border bg-white text-slate-800 selection:bg-indigo-600 selection:text-white pt-16 sm:pt-18">
+    <div
+      data-theme={isSiteDark ? 'slate' : 'light'}
+      data-sales-theme={siteTheme}
+      className={`hv-marketing-font scroll-smooth min-h-[100dvh] w-full max-w-full overflow-x-hidden box-border selection:bg-indigo-600 selection:text-white pt-16 sm:pt-18 transition-colors duration-200 ${
+        isSiteDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-800'
+      }`}
+    >
       {/* PERMANENT FIXED GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
-      <header className="fixed top-0 left-0 right-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 w-full backdrop-blur-md border-b shadow-sm transition-colors duration-200 ${
+          isSiteDark
+            ? 'bg-slate-950/95 border-slate-800 text-slate-100'
+            : 'bg-white/95 border-slate-200 text-slate-800'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <a
@@ -790,13 +824,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             className="flex items-center gap-2.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer mr-2 lg:mr-6"
           >
             <SnaLogo size="sm" showText={false} />
-            <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
+            <span className={`text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap ${
+              isSiteDark ? 'text-white hv-keep-white' : 'text-slate-900'
+            }`}>
               HisabVeda ERP
             </span>
           </a>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-semibold text-slate-600">
+          <nav className={`hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-semibold ${
+            isSiteDark ? 'text-slate-300' : 'text-slate-600'
+          }`}>
             <button
               type="button"
               onClick={() => scrollToSection('top')}
@@ -842,12 +880,25 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </button>
           </nav>
 
-          {/* Zone 3: Customer Login & Primary App CTA */}
+          {/* Zone 3: Theme Toggle, Customer Login & Primary App CTA */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={toggleSiteTheme}
+              aria-label={isSiteDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={isSiteDark ? (isHindi ? 'लाइट मोड चालू करें' : 'Switch to Crisp Light Mode') : (isHindi ? 'डार्क मोड चालू करें' : 'Switch to Dark Mode')}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                isSiteDark
+                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-amber-300'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+              }`}
+            >
+              {isSiteDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
               onClick={handleTriggerDownloadClick}
-              className="hidden sm:flex px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="hidden sm:flex px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'फ्री ट्रायल' : 'Free Trial'}</span>
@@ -1003,7 +1054,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {/* HERO SECTION (Clean Light Fintech Canvas) */}
       <section
         id="top"
-        className="scroll-mt-24 bg-gradient-to-b from-slate-50 via-white to-white pt-8 sm:pt-12 pb-16 border-b border-slate-200/70"
+        className="scroll-mt-24 bg-gradient-to-b from-slate-50 via-white to-white dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 pt-8 sm:pt-12 pb-16 border-b border-slate-200/70 dark:border-slate-800"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
@@ -1018,7 +1069,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 : 'HisabVeda-ERP Accounting Solution · GST Compliant · AI Bill & Bank Automation · Local & Cloud Sync'}
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.15] [text-wrap:balance]">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.15] [text-wrap:balance]">
               {isHindi ? (
                 <>
                   भारतीय व्यापार हेतु संपूर्ण{' '}
@@ -2881,44 +2932,46 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       </section>
 
       {/* ENTERPRISE FOOTER & CONTACT (KYC COMPLIANT) */}
-      <footer id="contact" className="scroll-mt-24 bg-slate-900 text-slate-200 border-t border-slate-800 py-12">
+      <footer id="contact" className="scroll-mt-24 bg-slate-900 text-slate-300 border-t border-slate-800 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8 items-start text-center md:text-left">
           <div className="space-y-2.5">
             <div className="flex items-center justify-center md:justify-start gap-2.5">
               <SnaLogo size="sm" showText={false} />
-              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white">
+              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white hv-keep-white">
                 HisabVeda Infotech
               </span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               {isHindi ? 'विश्वसनीय भारतीय GST बिलिंग, AI एवं एकाउंटिंग सॉफ़्टवेयर' : 'Trusted Indian GST Billing, AI & Accounting ERP Software'}
             </p>
             <div className="text-xs text-slate-300 leading-relaxed pt-1 space-y-1">
               <div>
-                <span className="text-white font-semibold">Legal Entity:</span> HisabVeda Infotech
+                <span className="text-white hv-keep-white font-semibold">Legal Entity:</span>{' '}
+                <span className="text-slate-300">HisabVeda Infotech</span>
               </div>
               <div>
-                <span className="text-white font-semibold">Address:</span> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh
+                <span className="text-white hv-keep-white font-semibold">Address:</span>{' '}
+                <span className="text-slate-300">A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</span>
               </div>
             </div>
           </div>
 
           <div className="space-y-2 text-xs text-slate-300">
-            <div className="font-bold text-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
+            <div className="font-bold text-white hv-keep-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
             <div className="flex items-center justify-center md:justify-start gap-2 text-indigo-300 font-mono font-bold text-sm">
               <PhoneCall className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Phone/WhatsApp: +91 8109955303</span>
+              <span className="text-white hv-keep-white">Phone/WhatsApp: +91 8109955303</span>
             </div>
-            <div>
+            <div className="text-slate-300">
               Email:{' '}
               <a href="mailto:support@hisabveda.com" className="text-emerald-300 hover:underline font-semibold">
                 support@hisabveda.com
               </a>
             </div>
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-slate-300">
               Support Hours: Mon–Sat, 10:00 AM – 6:30 PM IST
             </div>
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-slate-300">
               Web:{' '}
               <a href="https://hisabveda.com" className="text-indigo-300 hover:underline">
                 https://hisabveda.com
@@ -2934,7 +2987,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <button
               type="button"
               onClick={handleTriggerDownloadClick}
-              className="px-5 py-3 bg-white/10 hover:bg-white/20 text-white border border-slate-700 font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              className="px-5 py-3 bg-white/10 hover:bg-white/20 text-white hv-keep-white border border-slate-700 font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <Download className="w-4 h-4 text-emerald-400" />
               <span>{isHindi ? 'फ्री ट्रायल डाउनलोड करें' : 'Download Free Trial'}</span>
@@ -2943,22 +2996,22 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               href={`https://wa.me/918109955303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
+              className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
             >
               <MessageSquare className="w-4 h-4" />
               <span>{isHindi ? 'WhatsApp पर पूछें' : 'WhatsApp Inquiry'}</span>
             </a>
             <button
               onClick={() => setShowCheckoutModal(true)}
-              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition cursor-pointer whitespace-nowrap"
+              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition cursor-pointer whitespace-nowrap"
             >
               {isHindi ? 'अभी खरीदें' : 'Buy License'}
             </button>
           </div>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
-          <div>
+        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-300">
+          <div className="text-slate-300">
             © {new Date().getFullYear()} HisabVeda Infotech. All Rights Reserved.
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
@@ -2968,7 +3021,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('PRIVACY');
               }}
-              className="hover:text-indigo-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'गोपनीयता नीति' : 'Privacy Policy'}
             </a>
@@ -2978,7 +3031,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('TERMS');
               }}
-              className="hover:text-indigo-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'नियम व शर्तें' : 'Terms & Conditions'}
             </a>
@@ -2988,7 +3041,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('REFUND');
               }}
-              className="hover:text-indigo-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'रिफंड एवं रद्दीकरण नीति' : 'Refund & Cancellation Policy'}
             </a>
@@ -2998,7 +3051,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('CONTACT');
               }}
-              className="hover:text-indigo-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'संपर्क करें' : 'Contact Us'}
             </a>
@@ -3008,7 +3061,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('ABOUT');
               }}
-              className="hover:text-indigo-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'हमारे बारे में' : 'About Us'}
             </a>
@@ -3018,7 +3071,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('DISCLAIMER');
               }}
-              className="hover:text-amber-300 transition underline cursor-pointer"
+              className="text-slate-300 hover:text-amber-300 transition underline cursor-pointer"
             >
               {isHindi ? 'डिस्क्लेमर' : 'Disclaimer'}
             </a>

@@ -858,7 +858,31 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
                         </td>
                       )}
                       <td className="p-3 text-[var(--text-secondary)] font-mono whitespace-nowrap">{r.date}</td>
-                      <td className="p-3 font-bold text-indigo-500 font-mono whitespace-nowrap">{r.voucherNo}</td>
+                      <td className="p-3 font-bold text-indigo-500 font-mono whitespace-nowrap">
+                        {(r.sourceType === 'SALES_INVOICE' && (onPrintInvoice || onEditInvoice)) ||
+                        (r.sourceType === 'PURCHASE_BILL' && onEditPurchaseBill) ||
+                        (r.sourceType === 'VOUCHER' && onEditVoucher) ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (r.sourceType === 'SALES_INVOICE') {
+                                if (onPrintInvoice) onPrintInvoice(r.rawObj);
+                                else if (onEditInvoice) onEditInvoice(r.rawObj);
+                              } else if (r.sourceType === 'PURCHASE_BILL' && onEditPurchaseBill) {
+                                onEditPurchaseBill(r.rawObj);
+                              } else if (r.sourceType === 'VOUCHER' && onEditVoucher) {
+                                onEditVoucher(r.rawObj);
+                              }
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 font-bold text-left"
+                            title={isHindi ? 'संबंधित वाउचर / बिल खोलें' : 'Click to open entry directly'}
+                          >
+                            {r.voucherNo}
+                          </button>
+                        ) : (
+                          r.voucherNo
+                        )}
+                      </td>
                       {showVoucherType && (
                         <td className="p-3 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded text-xs font-bold hv-pill-slate border">

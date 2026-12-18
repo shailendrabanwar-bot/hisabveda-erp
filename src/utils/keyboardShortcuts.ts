@@ -32,7 +32,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_pos',
-    keys: 'Alt + B',
+    keys: 'Alt + R',
     category: 'NAVIGATION',
     labelEn: 'Barcode POS Counter',
     labelHi: 'बारकोड POS काउंटर',
@@ -120,7 +120,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_ca_audit',
-    keys: 'Alt + C',
+    keys: 'Alt + A',
     category: 'NAVIGATION',
     labelEn: 'CA & Audit Export Center',
     labelHi: 'CA व ऑडिट एक्सपोर्ट केंद्र',
@@ -131,7 +131,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_tax',
-    keys: 'Alt + T',
+    keys: 'Alt + G',
     category: 'NAVIGATION',
     labelEn: 'GST & TDS Compliance (3B / 1 / 2B / 9)',
     labelHi: 'जीएसटी व टीडीएस केंद्र (GSTR-3B/1/2B/9)',
@@ -142,7 +142,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_parties',
-    keys: 'Alt + U',
+    keys: 'Alt + C',
     category: 'NAVIGATION',
     labelEn: 'Parties (Debtors & Creditors)',
     labelHi: 'पार्टी मास्टर (ग्राहक व सप्लायर)',
@@ -153,7 +153,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_banking',
-    keys: 'Alt + R',
+    keys: 'Alt + B',
     category: 'NAVIGATION',
     labelEn: 'Bank Reconciliation',
     labelHi: 'बैंक रिकॉन्सिलिएशन',
@@ -175,7 +175,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_budget',
-    keys: 'Alt + G',
+    keys: 'Alt + U',
     category: 'NAVIGATION',
     labelEn: 'Budgeting & Limits',
     labelHi: 'बजट व खर्च सीमा',
@@ -186,7 +186,7 @@ export const APP_SHORTCUT_DEFINITIONS: AppShortcutDef[] = [
   },
   {
     id: 'nav_audit',
-    keys: 'Alt + A',
+    keys: 'Alt + H',
     category: 'NAVIGATION',
     labelEn: 'Audit Log & History',
     labelHi: 'ऑडिट लॉग एवं इतिहास',

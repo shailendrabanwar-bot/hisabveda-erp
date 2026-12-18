@@ -63,6 +63,7 @@ interface InvoiceListProps {
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
   onViewAuditHistory?: (entityType: 'SALES_INVOICE', entityId: string, entityNumber: string) => void;
+  onOpenPartyLedger?: (partyIdOrName: string) => void;
 }
 
 export const InvoiceList: React.FC<InvoiceListProps> = ({
@@ -85,7 +86,8 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   initialSearchQuery = '',
   activeUserRole,
   permissions,
-  onViewAuditHistory
+  onViewAuditHistory,
+  onOpenPartyLedger
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -877,7 +879,17 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                       <td className="p-3 font-bold text-indigo-500">
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>{inv.invoiceNumber}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPrintInvoice(inv);
+                              }}
+                              className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 text-left font-bold"
+                              title={isHindi ? 'इनवॉइस विवरण खोलें' : 'Click to view Invoice details'}
+                            >
+                              {inv.invoiceNumber}
+                            </button>
                             {versionCountMap.get(inv.id) && versionCountMap.get(inv.id)! > 1 && (
                               <button
                                 type="button"
@@ -937,7 +949,26 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           ) : null)}
                         </div>
                       </td>
-                      <td className="p-3 font-semibold text-[var(--text-primary)]">{inv.partyName}</td>
+                      <td className="p-3 font-semibold text-[var(--text-primary)]">
+                        {onOpenPartyLedger ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const matchedParty = (data.parties || []).find(
+                                p => p.id === inv.partyId || p.name.toLowerCase() === inv.partyName.toLowerCase()
+                              );
+                              onOpenPartyLedger(matchedParty?.id || inv.partyId || inv.partyName);
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 text-left font-semibold"
+                            title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                          >
+                            {inv.partyName}
+                          </button>
+                        ) : (
+                          inv.partyName
+                        )}
+                      </td>
                       <td className="p-3 font-mono text-[var(--text-secondary)] text-xs">{inv.partyGstin || (taxProfile.gstEnabled ? 'URP' : '-')}</td>
                       <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{inv.date}</td>
                       <td className="p-3 text-right font-mono tabular-nums text-emerald-500">
