@@ -102,6 +102,11 @@ import {
   VerifiedMobileLocalState,
 } from './utils/mobileVerification';
 import { syncPartyDetailsAcrossAppData } from './utils/partySync';
+import {
+  EXIT_BACK_DOUBLE_PRESS_WINDOW_MS,
+  pushTabHistory,
+  resolveMobileBackAction,
+} from './utils/mobileBackNav';
 import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3 } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
@@ -521,7 +526,8 @@ export default function App() {
 
   useEffect(() => {
     const syncAppConfig = () => {
-      setAppConfig(loadAppConfig());
+      const loaded = loadAppConfig();
+      setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(loaded) ? prev : loaded));
     };
     window.addEventListener('sna_config_updated', syncAppConfig);
     return () => window.removeEventListener('sna_config_updated', syncAppConfig);
@@ -529,16 +535,34 @@ export default function App() {
 
   useEffect(() => {
     const isSociety = data.company?.industryType === 'HOUSING_SOCIETY' || data.company?.industryPreset === 'HOUSING_SOCIETY';
-    if (isSociety && !appConfig.enableHousingSociety && !appConfig.societyModuleManualOverride) {
-      const nextConfig = { ...appConfig, enableHousingSociety: true };
-      setAppConfig(nextConfig);
+    if (isSociety && (!appConfig.enableHousingSociety || appConfig.industryPreset !== 'HOUSING_SOCIETY') && !appConfig.societyModuleManualOverride) {
+      const nextConfig: AppConfiguration = {
+        ...appConfig,
+        industryPreset: 'HOUSING_SOCIETY',
+        enableHousingSociety: true,
+      };
       saveAppConfig(nextConfig);
+      const synced = loadAppConfig();
+      setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
       return;
     }
     if (!isSociety && appConfig.enableHousingSociety && !appConfig.societyModuleManualOverride) {
-      const nextConfig = { ...appConfig, enableHousingSociety: false };
-      setAppConfig(nextConfig);
+      const fallbackPreset =
+        data.company?.industryPreset && data.company.industryPreset !== 'HOUSING_SOCIETY'
+          ? data.company.industryPreset
+          : data.company?.industryType && data.company.industryType !== 'HOUSING_SOCIETY'
+            ? data.company.industryType
+            : appConfig.industryPreset === 'HOUSING_SOCIETY'
+              ? 'CUSTOM'
+              : appConfig.industryPreset;
+      const nextConfig: AppConfiguration = {
+        ...appConfig,
+        ...(fallbackPreset ? { industryPreset: fallbackPreset as AppConfiguration['industryPreset'] } : {}),
+        enableHousingSociety: false,
+      };
       saveAppConfig(nextConfig);
+      const synced = loadAppConfig();
+      setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
       return;
     }
     if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
@@ -728,9 +752,20 @@ export default function App() {
     return false;
   });
 
+  const [exitBackToastVisible, setExitBackToastVisible] = useState(false);
+  const isInErpWorkspaceRef = useRef(false);
+  const allowBrowserExitRef = useRef(false);
+
   useEffect(() => {
     if (isDesktopRuntime || typeof window === 'undefined') return;
-    const syncRouteFromLocation = () => {
+    const syncRouteFromLocation = (evt?: Event) => {
+      if (isInErpWorkspaceRef.current && !allowBrowserExitRef.current) {
+        // Inside the authenticated ERP workspace, browser Back/popstate is handled
+        // step-by-step by the mobile back navigation stack (modal -> drawer -> tab -> exit).
+        if (!(evt instanceof PopStateEvent) || evt.state?.hvErpNav !== undefined || window.location.pathname.toLowerCase() !== '/portal') {
+          return;
+        }
+      }
       const portalWanted = isPortalRouteRequested();
       if (portalWanted) {
         setShowCustomerPortal(true);
@@ -1638,12 +1673,16 @@ export default function App() {
 
   const closeTopModalRef = useRef<() => boolean>(() => false);
   closeTopModalRef.current = () => {
+    if (showResetModal) { setShowResetModal(false); return true; }
+    if (showAdminLicenseGenModal) { setShowAdminLicenseGenModal(false); return true; }
     if (showCaAuditorFileModal) { setShowCaAuditorFileModal(false); return true; }
-    if (showUserManualModal) { setShowUserManualModal(false); return true; }
     if (showShortcutsModal) { setShowShortcutsModal(false); return true; }
+    if (showUserManualModal) { setShowUserManualModal(false); return true; }
+    if (showSwitchDemoModal) { setShowSwitchDemoModal(false); return true; }
     if (showConfigureModal) { setShowConfigureModal(false); return true; }
     if (printInvoice) { setPrintInvoice(null); return true; }
     if (printingDebitCreditNote) { setPrintingDebitCreditNote(null); return true; }
+    if (editingPurchaseBill) { setEditingPurchaseBill(null); return true; }
     if (showInvoiceModal) { setShowInvoiceModal(false); setEditingInvoice(null); return true; }
     if (showJournalModal) { setShowJournalModal(false); setEditingVoucher(null); return true; }
     if (showPaymentModal) { setShowPaymentModal(false); setEditingVoucher(null); return true; }
@@ -1657,17 +1696,15 @@ export default function App() {
       return true;
     }
     if (showEWayBillModal) { setShowEWayBillModal(false); setEWayBillInvoiceIds([]); return true; }
-    if (showCompanyModal) { setShowCompanyModal(false); return true; }
-    if (showUserModal) { setShowUserModal(false); return true; }
-    if (showSecurityModal) { setShowSecurityModal(false); return true; }
     if (showMasterPinModal) { setShowMasterPinModal(false); return true; }
-    if (showLicenseModal && !isLicenseHardLocked) { setShowLicenseModal(false); return true; }
+    if (showUserModal) { setShowUserModal(false); return true; }
+    if (showCompanyModal) { setShowCompanyModal(false); return true; }
+    if (showSecurityModal) { setShowSecurityModal(false); return true; }
+    if (showLicenseModal && !isLicenseHardLocked && !needsFirstTimeTrialOnboarding) { setShowLicenseModal(false); return true; }
     if (showCloudSyncModal) { setShowCloudSyncModal(false); return true; }
     if (showMobileModal) { setShowMobileModal(false); return true; }
     if (showFeedbackModal) { setShowFeedbackModal(false); return true; }
     if (showSoftwareUpdateModal) { setShowSoftwareUpdateModal(false); return true; }
-    if (showResetModal) { setShowResetModal(false); return true; }
-    if (showAdminLicenseGenModal) { setShowAdminLicenseGenModal(false); return true; }
     return false;
   };
 
@@ -3198,18 +3235,16 @@ export default function App() {
     };
 
     const nextMode = cmp.negativeStockMode;
-    setAppConfig((prevCfg) => {
-      let nextCfg: AppConfiguration = buildAppConfigForCompany(prevCfg, cmp);
-      if (nextMode) {
-        nextCfg = {
-          ...nextCfg,
-          negativeStockMode: nextMode,
-          negativeStockWarning: nextMode !== 'ALLOW',
-        };
-      }
-      saveAppConfig(nextCfg);
-      return nextCfg;
-    });
+    let nextCfg: AppConfiguration = buildAppConfigForCompany(loadAppConfig(), cmp);
+    if (nextMode) {
+      nextCfg = {
+        ...nextCfg,
+        negativeStockMode: nextMode,
+        negativeStockWarning: nextMode !== 'ALLOW',
+      };
+    }
+    saveAppConfig(nextCfg);
+    setAppConfig(nextCfg);
 
     const updated = logAuditAction(
       nextData,
@@ -6043,6 +6078,347 @@ export default function App() {
     [zoomLevel]
   );
 
+  // Mobile & Android Hardware/Gesture Back Button Navigation State & History Stack Sync
+  const openModalCount = [
+    showResetModal,
+    showAdminLicenseGenModal,
+    showCaAuditorFileModal,
+    showShortcutsModal,
+    showUserManualModal,
+    showSwitchDemoModal,
+    showConfigureModal,
+    Boolean(printInvoice),
+    Boolean(printingDebitCreditNote),
+    Boolean(editingPurchaseBill),
+    showInvoiceModal,
+    showJournalModal,
+    showPaymentModal,
+    showReceiptModal,
+    showContraModal,
+    showDebitCreditNoteModal,
+    showEWayBillModal,
+    showMasterPinModal,
+    showUserModal,
+    showCompanyModal,
+    showSecurityModal,
+    showLicenseModal && !isLicenseHardLocked && !needsFirstTimeTrialOnboarding,
+    showCloudSyncModal,
+    showMobileModal,
+    showFeedbackModal,
+    showSoftwareUpdateModal,
+  ].filter(Boolean).length;
+
+  const isErpWorkspaceActive = Boolean(
+    ((sessionUser && firebaseUser && authChecked) || isCaAuditorMode) &&
+    !isLanClientView &&
+    !isCloudClientView &&
+    !forceWebsiteView &&
+    !showCustomerPortal &&
+    (isSuperAdmin || isCaAuditorMode || (!deviceLockMismatch && !isCheckingDeviceLock)) &&
+    !needsMobileOtpVerification &&
+    (isDesktopRuntime
+      ? (isDesktopOperatorUnlocked || isCaAuditorMode || isDemoShareMode)
+      : (isUnlocked || isCaAuditorMode || !data.pinRequired || !data.securityPin))
+  );
+  isInErpWorkspaceRef.current = isErpWorkspaceActive;
+
+  const activeTabRef = useRef<NavTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const isMobileDrawerOpenRef = useRef<boolean>(isMobileDrawerOpen);
+  isMobileDrawerOpenRef.current = isMobileDrawerOpen;
+  const selectedLedgerAccountIdRef = useRef<string | null>(selectedLedgerAccountId);
+  selectedLedgerAccountIdRef.current = selectedLedgerAccountId;
+  const openModalCountRef = useRef<number>(openModalCount);
+  openModalCountRef.current = openModalCount;
+
+  const tabHistoryRef = useRef<NavTab[]>([]);
+  const prevTabForHistoryRef = useRef<NavTab>(activeTab);
+  const prevDrawerOpenForHistoryRef = useRef<boolean>(isMobileDrawerOpen);
+  const prevModalCountForHistoryRef = useRef<number>(openModalCount);
+  const pushedHistoryDepthRef = useRef<number>(0);
+  const historySeqRef = useRef<number>(0);
+  const navChangeFromBackRef = useRef<boolean>(false);
+  const lastDashboardBackPressRef = useRef<number | null>(null);
+  const exitBackToastTimerRef = useRef<number | null>(null);
+  const lastNativeBackHandledAtRef = useRef<number>(0);
+
+  const pushErpHistoryState = (kind: 'base' | 'drawer' | 'modal' | 'tab' | 'exit-guard', tab?: NavTab) => {
+    if (typeof window === 'undefined' || !window.history?.pushState) return;
+    if (window.location.protocol === 'file:' || window.location.protocol === 'app:') return;
+    try {
+      historySeqRef.current += 1;
+      window.history.pushState(
+        {
+          hvErpNav: true,
+          kind,
+          tab: tab || activeTabRef.current,
+          seq: historySeqRef.current,
+        },
+        '',
+        window.location.href
+      );
+      pushedHistoryDepthRef.current += 1;
+    } catch {
+      // ignore pushState errors in restricted frames
+    }
+  };
+
+  // Push baseline history guard upon entering the ERP workspace
+  useEffect(() => {
+    if (!isErpWorkspaceActive || isDesktopRuntime) return;
+    if (typeof window !== 'undefined' && !window.history.state?.hvErpNav) {
+      pushErpHistoryState('base', activeTabRef.current);
+    }
+  }, [isErpWorkspaceActive, isDesktopRuntime]);
+
+  // Push history entry whenever the mobile sidebar drawer opens
+  useEffect(() => {
+    const wasOpen = prevDrawerOpenForHistoryRef.current;
+    prevDrawerOpenForHistoryRef.current = isMobileDrawerOpen;
+    if (!isErpWorkspaceActive) return;
+    if (!wasOpen && isMobileDrawerOpen) {
+      lastDashboardBackPressRef.current = null;
+      setExitBackToastVisible((prev) => (prev ? false : prev));
+      if (!isDesktopRuntime) {
+        pushErpHistoryState('drawer');
+      }
+    }
+  }, [isMobileDrawerOpen, isErpWorkspaceActive, isDesktopRuntime]);
+
+  // Push history entry whenever any modal/dialog opens
+  useEffect(() => {
+    const prevCount = prevModalCountForHistoryRef.current;
+    prevModalCountForHistoryRef.current = openModalCount;
+    if (!isErpWorkspaceActive) return;
+    if (openModalCount > prevCount) {
+      lastDashboardBackPressRef.current = null;
+      setExitBackToastVisible((prev) => (prev ? false : prev));
+      if (!isDesktopRuntime) {
+        pushErpHistoryState('modal');
+      }
+    }
+  }, [openModalCount, isErpWorkspaceActive, isDesktopRuntime]);
+
+  // Track visited tabs and push history entry when navigating away from Dashboard (or between modules)
+  useEffect(() => {
+    const prevTab = prevTabForHistoryRef.current;
+    prevTabForHistoryRef.current = activeTab;
+    if (!isErpWorkspaceActive) return;
+    if (prevTab !== activeTab) {
+      lastDashboardBackPressRef.current = null;
+      setExitBackToastVisible((prev) => (prev ? false : prev));
+      if (navChangeFromBackRef.current) {
+        navChangeFromBackRef.current = false;
+      } else {
+        tabHistoryRef.current = pushTabHistory(tabHistoryRef.current, prevTab, activeTab, 'dashboard');
+        if (!isDesktopRuntime && activeTab !== 'dashboard') {
+          pushErpHistoryState('tab', activeTab);
+        }
+      }
+    }
+  }, [activeTab, isErpWorkspaceActive, isDesktopRuntime]);
+
+  // Intercept browser popstate, Capacitor App backButton, and Cordova backbutton events
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const hasVisibleModuleModal = (): boolean => {
+      if (typeof document === 'undefined') return false;
+      const candidates = document.querySelectorAll(
+        '[role="dialog"]:not([data-hv-sidebar-drawer]), .fixed.inset-0:not([data-hv-sidebar-backdrop]):not([data-hv-no-back-close])'
+      );
+      for (let i = 0; i < candidates.length; i += 1) {
+        const el = candidates[i] as HTMLElement;
+        if (el.getAttribute('aria-hidden') === 'true') continue;
+        const style = window.getComputedStyle(el);
+        if (style.display !== 'none' && style.visibility !== 'hidden' && style.pointerEvents !== 'none') {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const executeMobileBackStep = (source: 'popstate' | 'capacitor') => {
+      if (!isInErpWorkspaceRef.current) return;
+
+      const hasChildModal = openModalCountRef.current === 0 && hasVisibleModuleModal();
+      const action = resolveMobileBackAction<NavTab>({
+        hasOpenModal: openModalCountRef.current > 0 || hasChildModal,
+        isMobileDrawerOpen: isMobileDrawerOpenRef.current,
+        hasLedgerDrilldown:
+          activeTabRef.current === 'ledger' && Boolean(selectedLedgerAccountIdRef.current),
+        activeTab: activeTabRef.current,
+        tabHistory: tabHistoryRef.current,
+        nowMs: Date.now(),
+        lastDashboardBackPressMs: lastDashboardBackPressRef.current,
+        doubleBackWindowMs: EXIT_BACK_DOUBLE_PRESS_WINDOW_MS,
+        dashboardTab: 'dashboard',
+      });
+
+      if (action.step === 'CLOSE_MODAL') {
+        const closedAppModal = closeTopModalRef.current();
+        if (!closedAppModal && hasChildModal) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          window.dispatchEvent(new CustomEvent('hisabveda:escape'));
+        }
+        if (source === 'popstate' && pushedHistoryDepthRef.current === 0) {
+          pushErpHistoryState('base');
+        }
+        return;
+      }
+
+      if (action.step === 'CLOSE_DRAWER') {
+        setIsMobileDrawerOpen(false);
+        if (source === 'popstate' && pushedHistoryDepthRef.current === 0) {
+          pushErpHistoryState('base');
+        }
+        return;
+      }
+
+      if (action.step === 'CLEAR_LEDGER_DRILLDOWN') {
+        setSelectedLedgerAccountId(null);
+        if (source === 'popstate' && pushedHistoryDepthRef.current === 0) {
+          pushErpHistoryState('base');
+        }
+        return;
+      }
+
+      if (action.step === 'NAVIGATE_BACK_TAB') {
+        tabHistoryRef.current = action.nextHistory;
+        navChangeFromBackRef.current = true;
+        setActiveTab(action.targetTab);
+        setSelectedLedgerAccountId(null);
+        if (source === 'popstate' && pushedHistoryDepthRef.current === 0) {
+          pushErpHistoryState('base', action.targetTab);
+        }
+        return;
+      }
+
+      if (action.step === 'SHOW_EXIT_TOAST') {
+        lastDashboardBackPressRef.current = action.nextLastBackPressMs;
+        setExitBackToastVisible(true);
+        if (exitBackToastTimerRef.current !== null) {
+          window.clearTimeout(exitBackToastTimerRef.current);
+        }
+        exitBackToastTimerRef.current = window.setTimeout(() => {
+          setExitBackToastVisible(false);
+          lastDashboardBackPressRef.current = null;
+          exitBackToastTimerRef.current = null;
+        }, EXIT_BACK_DOUBLE_PRESS_WINDOW_MS);
+
+        if (source === 'popstate') {
+          pushErpHistoryState('exit-guard', 'dashboard');
+        }
+        return;
+      }
+
+      if (action.step === 'EXIT_APP') {
+        lastDashboardBackPressRef.current = null;
+        setExitBackToastVisible(false);
+        if (exitBackToastTimerRef.current !== null) {
+          window.clearTimeout(exitBackToastTimerRef.current);
+          exitBackToastTimerRef.current = null;
+        }
+        const capApp = (window as unknown as {
+          Capacitor?: { Plugins?: { App?: { exitApp?: () => Promise<void> | void; minimizeApp?: () => Promise<void> | void } } };
+        })?.Capacitor?.Plugins?.App;
+
+        if (capApp?.minimizeApp) {
+          void capApp.minimizeApp();
+          return;
+        }
+        if (capApp?.exitApp) {
+          void capApp.exitApp();
+          return;
+        }
+
+        if (source === 'popstate') {
+          allowBrowserExitRef.current = true;
+          const remaining = pushedHistoryDepthRef.current;
+          pushedHistoryDepthRef.current = 0;
+          if (remaining > 0) {
+            window.history.go(-remaining);
+          } else {
+            window.history.back();
+          }
+        }
+      }
+    };
+
+    const handlePopState = () => {
+      if (isDesktopRuntime || !isInErpWorkspaceRef.current) return;
+      if (allowBrowserExitRef.current) {
+        allowBrowserExitRef.current = false;
+        return;
+      }
+      pushedHistoryDepthRef.current = Math.max(0, pushedHistoryDepthRef.current - 1);
+      executeMobileBackStep('popstate');
+    };
+
+    const handleDocumentBackButton = (e: Event) => {
+      if (!isInErpWorkspaceRef.current) return;
+      const now = Date.now();
+      if (now - lastNativeBackHandledAtRef.current < 80) return;
+      lastNativeBackHandledAtRef.current = now;
+      e.preventDefault?.();
+      executeMobileBackStep('capacitor');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    document.addEventListener('backbutton', handleDocumentBackButton);
+
+    let capListenerRemoved = false;
+    let capBackHandle: { remove?: () => Promise<void> | void } | null = null;
+    const capApp = (window as unknown as {
+      Capacitor?: {
+        Plugins?: {
+          App?: {
+            addListener?: (
+              eventName: 'backButton',
+              cb: (info: { canGoBack?: boolean }) => void
+            ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
+          };
+        };
+      };
+    })?.Capacitor?.Plugins?.App;
+
+    if (capApp?.addListener) {
+      try {
+        const res = capApp.addListener('backButton', () => {
+          if (!isInErpWorkspaceRef.current) return;
+          lastNativeBackHandledAtRef.current = Date.now();
+          executeMobileBackStep('capacitor');
+        });
+        if (res && typeof (res as Promise<{ remove: () => Promise<void> }>).then === 'function') {
+          void (res as Promise<{ remove: () => Promise<void> }>).then((handle) => {
+            if (capListenerRemoved) {
+              void handle?.remove?.();
+            } else {
+              capBackHandle = handle;
+            }
+          });
+        } else {
+          capBackHandle = res as { remove?: () => void };
+        }
+      } catch {
+        // ignore Capacitor listener setup error on non-native runtimes
+      }
+    }
+
+    return () => {
+      capListenerRemoved = true;
+      window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('backbutton', handleDocumentBackButton);
+      if (capBackHandle?.remove) {
+        void capBackHandle.remove();
+      }
+      if (exitBackToastTimerRef.current !== null) {
+        window.clearTimeout(exitBackToastTimerRef.current);
+        exitBackToastTimerRef.current = null;
+      }
+    };
+  }, [isDesktopRuntime]);
+
   const routeSuspenseFallback = (
     <div className="hv-app-shell min-h-screen bg-[var(--bg-canvas)] flex flex-col items-center justify-center p-4 text-[var(--text-secondary)] gap-3 font-sans">
       <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
@@ -8255,6 +8631,16 @@ export default function App() {
           )}
         </button>
       </nav>
+      {exitBackToastVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-hv-no-back-close="true"
+          className="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 z-[120] bg-slate-900/95 text-white hv-keep-white border border-slate-700/80 px-4 py-2 rounded-full shadow-2xl text-xs font-semibold whitespace-nowrap pointer-events-none animate-fadeIn"
+        >
+          {isHindi ? 'HisabVeda से बाहर निकलने के लिए फिर से Back दबाएं' : 'Press Back again to exit HisabVeda'}
+        </div>
+      )}
       {renderPwaUpdateBanner()}
     </div>
     </React.Suspense>

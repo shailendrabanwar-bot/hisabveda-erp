@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   LayoutDashboard, 
   Receipt, 
@@ -169,6 +169,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setInternalOpen(open);
     }
   };
+
+  // Fallback mobile back-button history sync when Sidebar is rendered standalone (uncontrolled).
+  // When controlled by App.tsx, App.tsx coordinates the unified modal -> drawer -> tab -> exit priority stack.
+  const prevStandaloneOpenRef = useRef(false);
+  useEffect(() => {
+    if (controlledOpen !== undefined || typeof window === 'undefined') return;
+    if (internalOpen && !prevStandaloneOpenRef.current) {
+      try {
+        if (window.history?.pushState && window.location.protocol !== 'file:') {
+          window.history.pushState({ hvSidebarOpen: true }, '', window.location.href);
+        }
+      } catch {
+        // ignore history push errors
+      }
+    }
+    prevStandaloneOpenRef.current = internalOpen;
+  }, [controlledOpen, internalOpen]);
+
+  useEffect(() => {
+    if (controlledOpen !== undefined || typeof window === 'undefined') return;
+    const handleStandalonePopState = () => {
+      if (prevStandaloneOpenRef.current) {
+        setInternalOpen(false);
+        prevStandaloneOpenRef.current = false;
+      }
+    };
+    window.addEventListener('popstate', handleStandalonePopState);
+    return () => window.removeEventListener('popstate', handleStandalonePopState);
+  }, [controlledOpen]);
 
   const rawMenuItems: MenuItem[] = [
     // 1. CORE TRANSACTIONS
@@ -432,10 +461,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* 1. MOBILE SLIDE-OVER NAVIGATION DRAWER (Triggered from Top Header Hamburger) */}
       {isMenuOpen && (
         <div
+          data-hv-sidebar-backdrop="true"
           className="md:hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex animate-fadeIn"
           onClick={() => setMenuOpen(false)}
         >
           <div
+            data-hv-sidebar-drawer="true"
             className="hv-sidebar w-[82vw] max-w-[300px] h-full flex flex-col shadow-2xl border-r border-[var(--border-sidebar)] overflow-hidden overflow-x-hidden box-border"
             onClick={(e) => e.stopPropagation()}
           >
