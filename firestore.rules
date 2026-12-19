@@ -570,7 +570,97 @@ service cloud.firestore {
           'societyWings', 'societyUnits', 'societyMaintenanceHeads', 'societyHeads',
           'societyBills', 'societyReceipts', 'societyNotices', 'societyComplaints',
           'bomRecipes', 'productionBatches',
-          'auditLogs', 'companiesList', 'companiesStores'
+          'auditLogs', 'auditVersions', 'deletedVault', 'companiesList', 'companiesStores'
+        ]
+        && data.shardIndex is number
+        && data.shardIndex >= 0
+        && data.shardIndex <= 5000
+        && data.items is list
+        && data.items.size() <= 200
+        && data.itemCount is number
+        && data.itemCount >= 0
+        && data.itemCount <= 200
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40;
+    }
+
+    // Validation Blueprint: Isolated Secondary Company Store Header
+    function isValidCompanyStoreDoc(data, companyId, subCompanyId) {
+      return data.keys().hasAll([
+          'companyId', 'subCompanyId', 'ownerUid', 'company',
+          'updatedAtMs', 'updatedAtIso', 'updatedByDevice'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'subCompanyId', 'ownerUid', 'syncSchemaVersion', 'shardManifest',
+          'company', 'accountGroups', 'gstPortalData', 'societySettings',
+          'pinRequired', 'securityPin', 'softwareVersion', 'standardLedgersSeeded',
+          'updatedAtMs', 'updatedAtIso', 'updatedByDevice', 'serverTime'
+        ])
+        && data.companyId is string
+        && isValidCompanyId(data.companyId)
+        && data.companyId == companyId
+        && data.subCompanyId is string
+        && isValidId(data.subCompanyId)
+        && data.subCompanyId == subCompanyId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.companyId == ('cmp_' + data.ownerUid)
+        && data.company is map
+        && data.updatedAtMs is number
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() <= 40
+        && data.updatedByDevice is string
+        && data.updatedByDevice.size() <= 64
+        && (!('syncSchemaVersion' in data) || (data.syncSchemaVersion is number && data.syncSchemaVersion >= 1 && data.syncSchemaVersion <= 10))
+        && (!('shardManifest' in data) || data.shardManifest is map)
+        && (!('accountGroups' in data) || (data.accountGroups is list && data.accountGroups.size() <= 1000))
+        && (!('gstPortalData' in data) || data.gstPortalData is map)
+        && (!('societySettings' in data) || data.societySettings == null || data.societySettings is map)
+        && (!('pinRequired' in data) || data.pinRequired is bool)
+        && (!('securityPin' in data) || (data.securityPin is string && data.securityPin.size() <= 20))
+        && (!('softwareVersion' in data) || (data.softwareVersion is string && data.softwareVersion.size() <= 30))
+        && (!('standardLedgersSeeded' in data) || data.standardLedgersSeeded is bool);
+    }
+
+    // Validation Blueprint: Isolated Secondary Company Sharded Datasets
+    function isValidSubCompanyDataShard(data, tenantCompanyId, subCompanyId, shardId) {
+      return data.keys().hasAll([
+          'id', 'tenantCompanyId', 'companyId', 'ownerUid',
+          'collectionKey', 'shardIndex', 'items', 'itemCount',
+          'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tenantCompanyId', 'companyId', 'ownerUid',
+          'collectionKey', 'shardIndex', 'items', 'itemCount',
+          'updatedAtMs', 'updatedAtIso'
+        ])
+        && data.id is string
+        && data.id.size() <= 128
+        && isValidId(data.id)
+        && data.id == shardId
+        && data.tenantCompanyId is string
+        && isValidCompanyId(data.tenantCompanyId)
+        && data.tenantCompanyId == tenantCompanyId
+        && data.companyId is string
+        && isValidId(data.companyId)
+        && data.companyId == subCompanyId
+        && data.ownerUid is string
+        && data.ownerUid.size() <= 128
+        && isValidId(data.ownerUid)
+        && data.tenantCompanyId == ('cmp_' + data.ownerUid)
+        && data.collectionKey is string
+        && data.collectionKey.size() <= 40
+        && data.collectionKey in [
+          'invoices', 'vouchers', 'parties', 'items', 'accounts',
+          'purchaseInvoices', 'purchaseOrders', 'debitCreditNotes', 'bankStatements',
+          'employees', 'payrolls', 'budgets', 'stockAdjustments', 'godowns', 'itemBatches',
+          'serialNumbers', 'stockTransfers',
+          'societyWings', 'societyUnits', 'societyMaintenanceHeads', 'societyHeads',
+          'societyBills', 'societyReceipts', 'societyNotices', 'societyComplaints',
+          'bomRecipes', 'productionBatches',
+          'auditLogs', 'auditVersions', 'deletedVault'
         ]
         && data.shardIndex is number
         && data.shardIndex >= 0
@@ -1123,6 +1213,74 @@ service cloud.firestore {
           && isVerifiedSignedIn()
           && isCompanyReader(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+      }
+
+      // Sub-collection: Strictly Isolated Secondary Company Profiles & Their Sharded Books
+      match /companyStores/{subCompanyId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isCompanyReader(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyReader(companyId);
+        allow create: if isValidCompanyId(companyId) && isValidId(subCompanyId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidCompanyStoreDoc(incoming(), companyId, subCompanyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        allow update: if isValidCompanyId(companyId) && isValidId(subCompanyId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && isValidCompanyStoreDoc(incoming(), companyId, subCompanyId)
+          && incoming().companyId == existing().companyId
+          && incoming().subCompanyId == existing().subCompanyId
+          && incoming().ownerUid == existing().ownerUid
+          && (
+            (hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT'])
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'syncSchemaVersion', 'shardManifest', 'company', 'accountGroups',
+                'gstPortalData', 'societySettings', 'pinRequired', 'securityPin',
+                'softwareVersion', 'standardLedgersSeeded',
+                'updatedAtMs', 'updatedAtIso', 'updatedByDevice', 'serverTime'
+              ]))
+            ||
+            (hasCompanyRoleIn(companyId, ['BILLING'])
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'shardManifest', 'updatedAtMs', 'updatedAtIso', 'updatedByDevice', 'serverTime'
+              ]))
+          );
+        allow delete: if isValidCompanyId(companyId) && isValidId(subCompanyId)
+          && isVerifiedSignedIn()
+          && isCompanyReader(companyId)
+          && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER']);
+
+        match /dataShards/{shardId} {
+          allow get: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId) && isCompanyReader(companyId);
+          allow list: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isCompanyReader(companyId);
+          allow create: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId)
+            && isVerifiedSignedIn()
+            && isCompanyReader(companyId)
+            && isValidSubCompanyDataShard(incoming(), companyId, subCompanyId, shardId)
+            && (
+              hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) ||
+              (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs', 'societyBills', 'societyReceipts'])
+            );
+          allow update: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId)
+            && isVerifiedSignedIn()
+            && isCompanyReader(companyId)
+            && isValidSubCompanyDataShard(incoming(), companyId, subCompanyId, shardId)
+            && incoming().id == existing().id
+            && incoming().tenantCompanyId == existing().tenantCompanyId
+            && incoming().companyId == existing().companyId
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().collectionKey == existing().collectionKey
+            && incoming().shardIndex == existing().shardIndex
+            && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'itemCount', 'updatedAtMs', 'updatedAtIso'])
+            && (
+              hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) ||
+              (hasCompanyRoleIn(companyId, ['BILLING']) && incoming().collectionKey in ['invoices', 'parties', 'items', 'itemBatches', 'auditLogs', 'societyBills', 'societyReceipts'])
+            );
+          allow delete: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId)
+            && isVerifiedSignedIn()
+            && isCompanyReader(companyId)
+            && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
+        }
       }
 
       // Sub-collection: Lightweight 5-Time Daily Mobile Summary (Spark Plan Free Tier)

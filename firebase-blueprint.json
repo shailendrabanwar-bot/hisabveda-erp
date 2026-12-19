@@ -271,6 +271,8 @@
             "bomRecipes",
             "productionBatches",
             "auditLogs",
+            "auditVersions",
+            "deletedVault",
             "companiesList",
             "companiesStores"
           ],
@@ -299,6 +301,136 @@
         }
       },
       "required": ["id", "companyId", "ownerUid", "collectionKey", "shardIndex", "items", "itemCount", "updatedAtMs", "updatedAtIso"]
+    },
+    "CompanyStoreDoc": {
+      "title": "Isolated Secondary Company Header Document",
+      "description": "Strictly isolated per-company header & settings stored under /companies/{companyId}/companyStores/{subCompanyId} so secondary companies never overwrite the primary tenant root header.",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent tenant company ID (cmp_<uid>)"
+        },
+        "subCompanyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Isolated secondary company profile ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the tenant owner"
+        },
+        "syncSchemaVersion": {
+          "type": "number",
+          "description": "Sync storage schema version (2 = sharded sub-collections)"
+        },
+        "shardManifest": {
+          "type": "object",
+          "description": "Map of sharded collectionKey names to shard counts for this company"
+        },
+        "company": {
+          "type": "object",
+          "description": "Company details and GST configuration"
+        },
+        "accountGroups": {
+          "type": "array",
+          "description": "Chart of Accounts custom sub-groups for this company"
+        },
+        "gstPortalData": {
+          "type": "object",
+          "description": "Company-scoped GST portal reconciliation data"
+        },
+        "societySettings": {
+          "type": "object",
+          "description": "Company-scoped Housing Society configuration settings"
+        },
+        "pinRequired": {
+          "type": "boolean",
+          "description": "Company-scoped PIN lock flag"
+        },
+        "securityPin": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Company-scoped security lock PIN"
+        },
+        "softwareVersion": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Client application version marker"
+        },
+        "standardLedgersSeeded": {
+          "type": "boolean",
+          "description": "Whether standard chart of accounts ledgers were seeded"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp of last update"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO-8601 timestamp of last update"
+        },
+        "updatedByDevice": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Session device ID that pushed the update"
+        }
+      },
+      "required": ["companyId", "subCompanyId", "ownerUid", "company", "updatedAtMs", "updatedAtIso", "updatedByDevice"]
+    },
+    "CompanyStoreDataShard": {
+      "title": "Isolated Secondary Company Data Shard",
+      "description": "Bounded slice of a single accounting collection scoped strictly to a secondary company under /companies/{companyId}/companyStores/{subCompanyId}/dataShards/{shardId}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tenantCompanyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^cmp_[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collectionKey": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "shardIndex": {
+          "type": "number"
+        },
+        "items": {
+          "type": "array"
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "updatedAtMs": {
+          "type": "number"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["id", "tenantCompanyId", "companyId", "ownerUid", "collectionKey", "shardIndex", "items", "itemCount", "updatedAtMs", "updatedAtIso"]
     },
     "CompanyMember": {
       "title": "Company RBAC Member",
@@ -1509,6 +1641,14 @@
     "/companies/{companyId}/dataShards/{shardId}": {
       "schema": "CompanyDataShard",
       "description": "Bounded sub-collection shards storing large accounting arrays outside the 1 MB root company document."
+    },
+    "/companies/{companyId}/companyStores/{subCompanyId}": {
+      "schema": "CompanyStoreDoc",
+      "description": "Strictly isolated per-company header & settings documents for secondary companies belonging to tenant companyId."
+    },
+    "/companies/{companyId}/companyStores/{subCompanyId}/dataShards/{shardId}": {
+      "schema": "CompanyStoreDataShard",
+      "description": "Bounded sub-collection shards storing isolated module datasets for each secondary company."
     },
     "/companies/{companyId}/mobileSync/{docId}": {
       "schema": "MobileDailySummary",

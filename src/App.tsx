@@ -316,7 +316,7 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, pullCompanyStoreFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
+import { pushAppDataToCloud, pullLatestFromCloud, pullCompanyStoreFromCloud, deleteCompanyStoreFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers, hydrateAndSyncDeterministicHardwareId } from './utils/license';
 import {
   buildDailySummaryPayload,
@@ -1496,7 +1496,12 @@ export default function App() {
     const tenantCompanyId = `cmp_${firebaseUser.uid}`;
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    let debounceTimer: any = null;
+    const companyDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+    const clearAllDebounceTimers = () => {
+      companyDebounceTimers.forEach((t) => clearTimeout(t));
+      companyDebounceTimers.clear();
+    };
 
     if (isFirestoreQuotaPaused()) {
       setCloudSyncStatus('error');
@@ -1505,7 +1510,7 @@ export default function App() {
     }
 
     const handleQuotaExceeded = () => {
-      clearTimeout(debounceTimer);
+      clearAllDebounceTimers();
       setCloudSyncStatus('error');
       showErrorToast(
         isHindi
@@ -1516,11 +1521,16 @@ export default function App() {
 
     const handleLocalDataSaved = (e: any) => {
       if (getStorageMode(firebaseUser.uid) === 'local' || isFirestoreQuotaPaused()) return;
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (e.detail && !isFirestoreQuotaPaused()) {
-          // Preserve the active switched company ID (never overwrite with tenantCompanyId)
-          const ok = await pushAppDataToCloud(e.detail);
+      const savedDetail: AppData | undefined = e?.detail;
+      if (!savedDetail) return;
+      // Scope debounce timer by company.id so switching companies never drops the outgoing company's push
+      const targetKey = String(savedDetail.company?.id || tenantCompanyId).trim() || tenantCompanyId;
+      const existingTimer = companyDebounceTimers.get(targetKey);
+      if (existingTimer) clearTimeout(existingTimer);
+      const timer = setTimeout(async () => {
+        companyDebounceTimers.delete(targetKey);
+        if (!isFirestoreQuotaPaused()) {
+          const ok = await pushAppDataToCloud(savedDetail);
           if (ok) {
             setLastSyncTime(new Date().toLocaleTimeString());
             setCloudSyncStatus('connected');
@@ -1528,7 +1538,8 @@ export default function App() {
             setCloudSyncStatus('error');
           }
         }
-      }, 1500);
+      }, 1200);
+      companyDebounceTimers.set(targetKey, timer);
     };
 
     window.addEventListener('sna_cloud_quota_exceeded', handleQuotaExceeded);
@@ -1612,7 +1623,7 @@ export default function App() {
     return () => {
       cancelled = true;
       if (unsub) unsub();
-      clearTimeout(debounceTimer);
+      clearAllDebounceTimers();
       window.removeEventListener('sna_data_saved', handleLocalDataSaved);
       window.removeEventListener('sna_cloud_quota_exceeded', handleQuotaExceeded);
     };
@@ -3244,14 +3255,39 @@ export default function App() {
     setData(updatedData);
   };
 
+  // Clear all transient open modals & selected record pointers when changing the active company
+  const clearTransientCompanyViewState = () => {
+    setSelectedLedgerAccountId(null);
+    setEditingInvoice(null);
+    setEditingPurchaseBill(null);
+    setPrintInvoice(null);
+    setEditingVoucher(null);
+    setEditingDebitCreditNote(null);
+    setPrefillNoteInvoice(null);
+    setPrefillNotePurchaseBill(null);
+    setPrintingDebitCreditNote(null);
+    setShowInvoiceModal(false);
+    setShowJournalModal(false);
+    setShowPaymentModal(false);
+    setShowReceiptModal(false);
+    setShowContraModal(false);
+    setShowDebitCreditNoteModal(false);
+  };
+
   // Handlers for Multi-Company (With strictly isolated per-company localStorage + Firestore stores)
   const handleSwitchCompany = (cmp: CompanyDetails) => {
     if (!requirePermission(rbac.canManageCompanies, 'कंपनी स्विच करना', 'switch active companies')) return;
     const uid = sessionUser?.id || firebaseUser?.uid || null;
+    const canCloudSync = Boolean(
+      storageMode !== 'local' &&
+        firebaseUser &&
+        isEmailVerified &&
+        !isFirestoreQuotaPaused()
+    );
 
     // 1. Flush any pending debounced save & persist the outgoing active company strictly to its own key
     flushPendingAppDataSave();
-    const outgoingCompanyId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const outgoingCompanyId = String(data.company.id || (uid ? `cmp_${uid}` : 'cmp_1')).trim();
     const targetCompanyId =
       cmp.id && String(cmp.id).trim() ? String(cmp.id).trim() : outgoingCompanyId;
 
@@ -3267,18 +3303,26 @@ export default function App() {
       [outgoingCompanyId]: outgoingSnapshot,
     };
 
-    // Persist outgoing company's flushed snapshot to the workspace envelope immediately
-    saveAppData(
-      {
-        ...data,
-        company: { ...data.company, id: outgoingCompanyId },
-        companiesStores: updatedStores,
-      },
-      uid,
-      { immediate: true, suppressCloudEvent: true, skipCompanyStoreSync: true }
-    );
+    const outgoingFlushedData: AppData = {
+      ...data,
+      company: { ...data.company, id: outgoingCompanyId },
+      companiesStores: updatedStores,
+    };
 
-    // 2. Switch activeCompanyId strictly to targetCompanyId
+    // Persist outgoing company's flushed snapshot immediately to local storage
+    saveAppData(outgoingFlushedData, uid, {
+      immediate: true,
+      suppressCloudEvent: true,
+      skipCompanyStoreSync: true,
+    });
+
+    // Ensure outgoing company's latest edits are flushed to its own Firestore path before switching
+    if (canCloudSync) {
+      pushAppDataToCloud(outgoingFlushedData).catch(() => {});
+    }
+
+    // 2. Clear transient module selections & switch activeCompanyId strictly to targetCompanyId
+    clearTransientCompanyViewState();
     const targetCompanyNormalized: CompanyDetails = {
       ...cmp,
       id: targetCompanyId,
@@ -3333,6 +3377,8 @@ export default function App() {
       }
     );
 
+    const nextProfile = resolveCompanyTaxProfile(targetCompanyNormalized);
+    setActiveNumberFormat(nextProfile.numberFormat);
     const nextMode = targetCompanyNormalized.negativeStockMode;
     let nextCfg: AppConfiguration = buildAppConfigForCompany(
       loadAppConfig(),
@@ -3347,6 +3393,9 @@ export default function App() {
     }
     saveAppConfig(nextCfg);
     setAppConfig(nextCfg);
+    if (targetCompanyNormalized.financialYearStart) {
+      setSelectedFYStart(normalizeFYStartDate(targetCompanyNormalized.financialYearStart));
+    }
 
     const updated = logAuditAction(
       nextData,
@@ -3354,21 +3403,21 @@ export default function App() {
       `Switched working dataset company to ${targetCompanyNormalized.name} (FY Start: ${targetCompanyNormalized.financialYearStart || '01-04-2026'}, Books Start: ${targetCompanyNormalized.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
-    saveAppData(updated, uid, { immediate: true });
+    saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true });
 
-    // Trigger an immediate Firestore Cloud Pull strictly for targetCompanyId when Cloud Sync is enabled
-    if (
-      storageMode !== 'local' &&
-      firebaseUser &&
-      isEmailVerified &&
-      !isFirestoreQuotaPaused()
-    ) {
+    // 4. Immediately trigger Firestore Cloud Pull strictly for targetCompanyId when Cloud Sync is enabled
+    if (canCloudSync && firebaseUser) {
       setCloudSyncStatus('syncing');
       pullCompanyStoreFromCloud(targetCompanyId, firebaseUser.uid)
         .then((res) => {
           // Guard against rapid switches: only apply if targetCompanyId is still active
           if (activeCompanyIdRef.current !== targetCompanyId) return;
           if (res.hasCloudData && res.store) {
+            const hydratedMeta: CompanyDetails = {
+              ...targetCompanyNormalized,
+              ...(res.companyHeader || {}),
+              id: targetCompanyId,
+            };
             const mergedStores = {
               ...updatedStores,
               ...(res.companiesStores || {}),
@@ -3377,11 +3426,13 @@ export default function App() {
             const mergedList =
               res.companiesList && res.companiesList.length > 0
                 ? res.companiesList.map((c) =>
-                    c.id === targetCompanyId ? { ...c, ...targetCompanyNormalized } : c
+                    c.id === targetCompanyId ? { ...c, ...hydratedMeta } : c
                   )
-                : updatedCompanies;
+                : updatedCompanies.map((c) =>
+                    c.id === targetCompanyId ? hydratedMeta : c
+                  );
             const cloudHydrated = mergeStandardChartOfAccounts(
-              buildIsolatedCompanyAppData(updated, targetCompanyNormalized, res.store, {
+              buildIsolatedCompanyAppData(updated, hydratedMeta, res.store, {
                 companiesList: mergedList,
                 companiesStores: mergedStores,
                 freshAccounts: freshBlankAccounts,
@@ -3394,7 +3445,7 @@ export default function App() {
               suppressCloudEvent: true,
             });
           } else {
-            // No cloud store yet for this company — push flushed workspace (preserving outgoing company store)
+            // No cloud store yet for this company — push its isolated store strictly to its own cloud path
             pushAppDataToCloud(updated).catch(() => {});
           }
           setLastSyncTime(new Date().toLocaleTimeString());
@@ -3422,8 +3473,14 @@ export default function App() {
       return;
     }
     const uid = sessionUser?.id || firebaseUser?.uid || null;
+    const canCloudSync = Boolean(
+      storageMode !== 'local' &&
+        firebaseUser &&
+        isEmailVerified &&
+        !isFirestoreQuotaPaused()
+    );
     flushPendingAppDataSave();
-    const currentCmpId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const currentCmpId = String(data.company.id || (uid ? `cmp_${uid}` : 'cmp_1')).trim();
     const outgoingSnapshot = extractCompanyStoreSnapshot(data);
     saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
 
@@ -3432,7 +3489,22 @@ export default function App() {
       [currentCmpId]: outgoingSnapshot,
     };
 
-    const newCmpId = newCompany.id || 'cmp_' + Date.now();
+    const outgoingFlushedData: AppData = {
+      ...data,
+      company: { ...data.company, id: currentCmpId },
+      companiesStores: updatedStores,
+    };
+    saveAppData(outgoingFlushedData, uid, {
+      immediate: true,
+      suppressCloudEvent: true,
+      skipCompanyStoreSync: true,
+    });
+    if (canCloudSync) {
+      pushAppDataToCloud(outgoingFlushedData).catch(() => {});
+    }
+
+    clearTransientCompanyViewState();
+    const newCmpId = newCompany.id && String(newCompany.id).trim() ? String(newCompany.id).trim() : 'cmp_' + Date.now();
     const companyWithId: CompanyDetails = {
       ...newCompany,
       id: newCmpId,
@@ -3462,7 +3534,7 @@ export default function App() {
     const list = data.companiesList || [{ ...data.company, id: currentCmpId }];
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
 
-    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company (no dummy demo records)
+    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company
     const isSocietyIndustry = (companyWithId.industryPreset || companyWithId.industryType) === 'HOUSING_SOCIETY';
     const baseAccounts = createDefaultChartOfAccounts();
     const freshAccounts = isSocietyIndustry ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
@@ -3504,6 +3576,9 @@ export default function App() {
     const syncedCompanyCfg = buildAppConfigForCompany(loadAppConfig(), companyWithId);
     saveAppConfig(syncedCompanyCfg);
     setAppConfig(syncedCompanyCfg);
+    if (companyWithId.financialYearStart) {
+      setSelectedFYStart(normalizeFYStartDate(companyWithId.financialYearStart));
+    }
 
     const indOpt = getIndustryProfileOption(companyWithId.industryPreset);
     const updated = logAuditAction(
@@ -3512,7 +3587,10 @@ export default function App() {
       `Created fresh blank dataset for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
-    saveAppData(updated, uid, { immediate: true });
+    saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true });
+    if (canCloudSync) {
+      pushAppDataToCloud(updated).catch(() => {});
+    }
     setToastMessage(
       isHindi
         ? `✅ "${companyWithId.name}" तैयार हो गई है${indOpt ? ` — ${indOpt.labelHi} मॉड्यूल ऑटो-सेट हो गए हैं!` : '!'}`
@@ -3524,6 +3602,12 @@ export default function App() {
   const handleDeleteCompany = (companyId: string) => {
     if (!requirePermission(rbac.canManageCompanies, 'कंपनी डिलीट करना', 'delete companies')) return;
     const uid = sessionUser?.id || firebaseUser?.uid || null;
+    const canCloudSync = Boolean(
+      storageMode !== 'local' &&
+        firebaseUser &&
+        isEmailVerified &&
+        !isFirestoreQuotaPaused()
+    );
     flushPendingAppDataSave();
     const list = data.companiesList && data.companiesList.length > 0 ? data.companiesList : [data.company];
     if (list.length <= 1) {
@@ -3539,11 +3623,15 @@ export default function App() {
     const stores = { ...(data.companiesStores || {}) };
     delete stores[companyId];
     removeCompanyStoreFromLocalStorage(companyId, uid);
+    if (canCloudSync) {
+      deleteCompanyStoreFromCloud(companyId).catch(() => {});
+    }
 
     const deletingActive = data.company.id === companyId || data.company.name === companyId;
     let updatedData: AppData;
 
     if (deletingActive && updatedList.length > 0) {
+      clearTransientCompanyViewState();
       const nextCmp = updatedList[0];
       const nextKey = nextCmp.id || 'cmp_1';
       const nextStore = loadCompanyStoreFromLocalStorage(nextKey, uid) || stores[nextKey] || null;
@@ -3596,20 +3684,40 @@ export default function App() {
   const handleShiftFinancialYear = (newFYStart: string) => {
     if (!requirePermission(rbac.canManageCompanies, 'वित्तीय वर्ष बदलना (Year Shift)', 'shift company financial year')) return;
     const uid = sessionUser?.id || firebaseUser?.uid || null;
+    const canCloudSync = Boolean(
+      storageMode !== 'local' &&
+        firebaseUser &&
+        isEmailVerified &&
+        !isFirestoreQuotaPaused()
+    );
     flushPendingAppDataSave();
     const { newCompany, newAccounts, newParties } = performFinancialYearShift(data, newFYStart);
 
     const stores = data.companiesStores || {};
-    const currentCmpId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const currentCmpId = String(data.company.id || (uid ? `cmp_${uid}` : 'cmp_1')).trim();
     const outgoingSnapshot = extractCompanyStoreSnapshot(data);
     saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
 
-    // Store current active company data before shifting
     const updatedStores: { [companyId: string]: Partial<AppData> } = {
       ...stores,
       [currentCmpId]: outgoingSnapshot,
     };
 
+    const outgoingFlushedData: AppData = {
+      ...data,
+      company: { ...data.company, id: currentCmpId },
+      companiesStores: updatedStores,
+    };
+    saveAppData(outgoingFlushedData, uid, {
+      immediate: true,
+      suppressCloudEvent: true,
+      skipCompanyStoreSync: true,
+    });
+    if (canCloudSync) {
+      pushAppDataToCloud(outgoingFlushedData).catch(() => {});
+    }
+
+    clearTransientCompanyViewState();
     const newCmpId = newCompany.id;
     const list = data.companiesList || [{ ...data.company, id: currentCmpId }];
     const updatedList = [...list, newCompany];
@@ -3621,13 +3729,13 @@ export default function App() {
       {
         accounts: newAccounts,
         accountGroups: data.accountGroups,
-        items: data.items, // Keep stock items
+        items: data.items,
         parties: newParties,
         godowns: data.godowns || [],
         itemBatches: data.itemBatches || [],
         serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
-        employees: data.employees || [], // Keep employees
+        employees: data.employees || [],
         societySettings: data.societySettings,
         societyWings: data.societyWings || [],
         societyUnits: data.societyUnits || [],
@@ -3656,7 +3764,10 @@ export default function App() {
       `Shifted to new Financial Year starting ${newFYStart} for ${newCompany.name}. Carried forward ${newParties.length} parties and ${newAccounts.length} ledgers.`
     );
     setData(updated);
-    saveAppData(updated, uid, { immediate: true });
+    saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true });
+    if (canCloudSync) {
+      pushAppDataToCloud(updated).catch(() => {});
+    }
     setSelectedFYStart(normalizeFYStartDate(newFYStart));
   };
 
@@ -8087,6 +8198,7 @@ export default function App() {
             </div>
           )}
 
+          <React.Fragment key={data.company?.id || 'cmp_1'}>
           {activeTab === 'dashboard' && (
             <div className="hv-workspace-content w-full" style={workspaceScaleStyle}>
               <Dashboard
@@ -8772,6 +8884,7 @@ export default function App() {
               )}
             </div>
           )}
+          </React.Fragment>
         </main>
       </div>
 

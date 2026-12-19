@@ -501,11 +501,12 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
 
             <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
               {currentCompanies.map((cmp) => {
-                const cmpKey = cmp.id || cmp.name;
+                const normalizedCmpId = cmp.id && String(cmp.id).trim() ? String(cmp.id).trim() : '';
+                const cmpKey = normalizedCmpId || cmp.name;
                 const cmpProfile = resolveCompanyTaxProfile(cmp);
                 const isActive =
-                  cmp.id && data.company.id
-                    ? cmp.id === data.company.id
+                  normalizedCmpId && data.company.id
+                    ? normalizedCmpId === String(data.company.id).trim()
                     : cmp.name === data.company.name;
                 const isConfirming = confirmDeleteId === cmpKey;
                 return (
@@ -570,7 +571,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onSwitchCompany({ ...cmp, id: cmp.id || cmpKey });
+                              onSwitchCompany({ ...cmp, id: normalizedCmpId || cmpKey });
                               onClose();
                             }}
                             className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer whitespace-nowrap"
@@ -622,7 +623,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                             onClick={() => {
                               setConfirmDeleteId(null);
                               if (currentCompanies.length > 1 && onDeleteCompany) {
-                                onDeleteCompany(cmpKey);
+                                onDeleteCompany(normalizedCmpId || cmpKey);
                               } else if (onResetSoleCompany) {
                                 onResetSoleCompany();
                                 onClose();

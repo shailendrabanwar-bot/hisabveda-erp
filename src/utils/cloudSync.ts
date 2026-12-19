@@ -1,6 +1,7 @@
 import { APP_VERSION_TAG } from './version';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -129,6 +130,11 @@ export const SHARDED_COLLECTION_KEYS = [
 ] as const;
 
 export type ShardedCollectionKey = (typeof SHARDED_COLLECTION_KEYS)[number];
+
+const SECONDARY_SHARDED_COLLECTION_KEYS: readonly ShardedCollectionKey[] =
+  SHARDED_COLLECTION_KEYS.filter(
+    (k) => k !== 'companiesList' && k !== 'companiesStores'
+  );
 
 const SOCIETY_SYNC_ARRAY_KEYS = [
   'societyWings',
@@ -1352,9 +1358,204 @@ function primeSyncCachesFromAppData(companyId: string, assembled: AppData, remot
   recordSyncedSocietyBaseline(companyId, assembled);
 }
 
+function buildSubCompanyHeaderSignature(
+  data: AppData,
+  tenantCompanyId: string,
+  subCompanyId: string,
+  manifest: Record<string, number>
+): string {
+  const sanitizedCompany = sanitizeCompanyHeader(data.company, subCompanyId, data.societySettings);
+  return hashString(
+    JSON.stringify({
+      tenantCompanyId,
+      subCompanyId,
+      shardManifest: manifest,
+      company: sanitizedCompany,
+      accountGroups: sanitizeForFirestore(data.accountGroups || []).slice(0, 1000),
+      gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
+      societySettings: data.societySettings ? sanitizeForFirestore(data.societySettings) : null,
+      pinRequired: Boolean(data.pinRequired),
+      securityPin: String(data.securityPin || '').slice(0, 20),
+      softwareVersion: String(data.softwareVersion || APP_VERSION_TAG).slice(0, 30),
+      standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
+    })
+  );
+}
+
+function buildSyncedSocietySettings(data: AppData) {
+  return data.societySettings
+    ? sanitizeForFirestore({
+        ...DEFAULT_SOCIETY_SETTINGS,
+        ...data.societySettings,
+        ...(typeof data.company?.societyGstApplicable === 'boolean' &&
+        typeof data.societySettings.gstApplicable !== 'boolean'
+          ? { gstApplicable: data.company.societyGstApplicable }
+          : {}),
+      })
+    : typeof data.company?.societyGstApplicable === 'boolean'
+      ? sanitizeForFirestore({
+          ...DEFAULT_SOCIETY_SETTINGS,
+          societyName: data.company?.name || '',
+          gstApplicable: data.company.societyGstApplicable,
+        })
+      : undefined;
+}
+
 /**
- * Pushes the authenticated user's company dataset to Firestore using bounded Sub-Collection Shards
- * (`/companies/{companyId}/dataShards/{shardId}`), eliminating the 1 MB single-document limit.
+ * Pushes a secondary company's complete header & datasets strictly to its own isolated
+ * Firestore path: `/companies/{tenantCompanyId}/companyStores/{subCompanyId}` + `.../dataShards/*`.
+ * Never touches the primary company's root document or shards.
+ */
+async function pushSubCompanyStoreToCloud(
+  tenantCompanyId: string,
+  subCompanyId: string,
+  data: AppData,
+  now: number,
+  nowIso: string,
+  currentUserUid: string
+): Promise<boolean> {
+  const cacheKey = `${tenantCompanyId}::${subCompanyId}`;
+  const prevHashMap = lastPushedShardHashes.get(cacheKey) || new Map<string, string>();
+  const prevManifest = lastPushedShardManifest.get(cacheKey) || {};
+  const nextHashMap = new Map<string, string>();
+  const nextManifest: Record<string, number> = {};
+
+  type PendingWriteOp =
+    | { type: 'set'; shardId: string; payload: Record<string, any> }
+    | { type: 'delete'; shardId: string };
+  const pendingOps: PendingWriteOp[] = [];
+
+  for (const collectionKey of SECONDARY_SHARDED_COLLECTION_KEYS) {
+    const sourceArr = getCollectionSourceArray(data, collectionKey);
+    const shards = buildShardsForCollection(collectionKey, sourceArr);
+    nextManifest[collectionKey] = shards.length;
+
+    for (const shard of shards) {
+      const shardHash = hashString(shard.jsonString);
+      nextHashMap.set(shard.shardId, shardHash);
+      if (prevHashMap.get(shard.shardId) !== shardHash) {
+        pendingOps.push({
+          type: 'set',
+          shardId: shard.shardId,
+          payload: {
+            id: shard.shardId,
+            tenantCompanyId,
+            companyId: subCompanyId,
+            ownerUid: currentUserUid,
+            collectionKey,
+            shardIndex: shard.shardIndex,
+            items: shard.items,
+            itemCount: shard.items.length,
+            updatedAtMs: now,
+            updatedAtIso: nowIso,
+          },
+        });
+      }
+    }
+
+    const prevCount = prevManifest[collectionKey] || 0;
+    if (prevCount > shards.length) {
+      for (let idx = shards.length; idx < prevCount; idx++) {
+        pendingOps.push({
+          type: 'delete',
+          shardId: `${collectionKey}_${String(idx).padStart(4, '0')}`,
+        });
+      }
+    }
+  }
+
+  const headerHash = buildSubCompanyHeaderSignature(data, tenantCompanyId, subCompanyId, nextManifest);
+  const headerChanged = lastPushedHeaderHashes.get(cacheKey) !== headerHash;
+
+  if (pendingOps.length === 0 && !headerChanged) {
+    return false;
+  }
+
+  for (let i = 0; i < pendingOps.length; i += MAX_BATCH_OPS) {
+    const slice = pendingOps.slice(i, i + MAX_BATCH_OPS);
+    const batch = writeBatch(db);
+    for (const op of slice) {
+      const shardRef = doc(db, 'companies', tenantCompanyId, 'companyStores', subCompanyId, 'dataShards', op.shardId);
+      if (op.type === 'set') {
+        batch.set(shardRef, op.payload);
+      } else {
+        batch.delete(shardRef);
+      }
+    }
+    await batch.commit();
+  }
+
+  lastPushedShardHashes.set(cacheKey, nextHashMap);
+  lastPushedShardManifest.set(cacheKey, nextManifest);
+
+  const syncedSocietySettings = buildSyncedSocietySettings(data);
+  const subDocRef = doc(db, 'companies', tenantCompanyId, 'companyStores', subCompanyId);
+  const subHeaderPayload = {
+    companyId: tenantCompanyId,
+    subCompanyId,
+    ownerUid: currentUserUid,
+    syncSchemaVersion: 2,
+    shardManifest: nextManifest,
+    company: sanitizeCompanyHeader(data.company, subCompanyId, syncedSocietySettings),
+    accountGroups: sanitizeForFirestore(data.accountGroups || []).slice(0, 1000),
+    gstPortalData: sanitizeForFirestore(data.gstPortalData || {}),
+    ...(syncedSocietySettings ? { societySettings: syncedSocietySettings } : {}),
+    pinRequired: Boolean(data.pinRequired),
+    securityPin: String(data.securityPin || '').slice(0, 20),
+    softwareVersion: String(data.softwareVersion || APP_VERSION_TAG).slice(0, 30),
+    standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
+    updatedAtMs: now,
+    updatedAtIso: nowIso,
+    updatedByDevice: DEVICE_SESSION_ID.slice(0, 64),
+    serverTime: serverTimestamp(),
+  };
+  await setDoc(subDocRef, subHeaderPayload, { merge: true });
+  lastPushedHeaderHashes.set(cacheKey, headerHash);
+  return true;
+}
+
+/**
+ * Deletes an isolated secondary company store and all of its sharded datasets from Firestore.
+ */
+export async function deleteCompanyStoreFromCloud(targetCompanyId: string): Promise<boolean> {
+  if (!targetCompanyId || isFirestoreQuotaPaused()) return false;
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified) return false;
+  const tenantCompanyId = `cmp_${currentUser.uid}`;
+  const cleanTargetId = String(targetCompanyId).trim();
+  if (!cleanTargetId || cleanTargetId === tenantCompanyId) return false;
+
+  const storePath = `companies/${tenantCompanyId}/companyStores/${cleanTargetId}`;
+  try {
+    const shardsSnap = await getDocs(
+      query(
+        collection(db, 'companies', tenantCompanyId, 'companyStores', cleanTargetId, 'dataShards'),
+        where('ownerUid', '==', currentUser.uid)
+      )
+    );
+    const docs = shardsSnap.docs;
+    for (let i = 0; i < docs.length; i += MAX_BATCH_OPS) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + MAX_BATCH_OPS).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'companies', tenantCompanyId, 'companyStores', cleanTargetId));
+    const cacheKey = `${tenantCompanyId}::${cleanTargetId}`;
+    lastPushedShardHashes.delete(cacheKey);
+    lastPushedShardManifest.delete(cacheKey);
+    lastPushedHeaderHashes.delete(cacheKey);
+    return true;
+  } catch (error) {
+    logFirestoreError(error, OperationType.DELETE, storePath);
+    return false;
+  }
+}
+
+/**
+ * Pushes the authenticated user's company dataset to Firestore using strictly isolated paths:
+ * - Primary company (`cmp_<uid>`) -> `/companies/cmp_<uid>` + `.../dataShards/*`
+ * - Secondary company (`cmp_...`) -> `/companies/cmp_<uid>/companyStores/{companyId}` + `.../dataShards/*`
+ *   (NEVER overwrites primary company's root header, settings, or top-level shards!)
  */
 export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
   if (isApplyingRemoteChange) return false;
@@ -1387,7 +1588,6 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
     lastPushedTimestamp = now;
 
     // 1. Ensure company membership/role doc exists for owner/member verification in Firestore rules
-    // Tenant owner (cmp_<uid>) must retain ADMIN privileges on their own Firestore workspace
     const activeOperator = data.activeUser;
     const ownerMemberRole = 'ADMIN';
     const memberEmail = String(currentUser.email || activeOperator?.email || '').slice(0, 200);
@@ -1408,9 +1608,7 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       lastSyncedMemberSignature = memberSig;
     }
 
-    // Build strictly isolated per-company stores map:
-    // - Snapshot the active company into companiesStores[activeCompanyId]
-    // - Preserve every sibling company's isolated store (falling back to its per-company localStorage key)
+    // Build strictly isolated per-company stores map
     const allowedCompanyIds = new Set<string>(
       (Array.isArray(data.companiesList) ? data.companiesList : [])
         .map((c) => (c?.id ? String(c.id).trim() : ''))
@@ -1448,7 +1646,23 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       companiesStores: isolatedStoresToPush,
     };
 
-    // 2. Build all shards cleanly and diff against cached hashes
+    // 2A. If a secondary company is active, write ALL of its datasets & header strictly under its own isolated sub-collection!
+    let subCompanyChanged = false;
+    if (!isPrimaryCompanyActive) {
+      currentWritePath = `companies/${tenantCompanyId}/companyStores/${activeCompanyId}`;
+      subCompanyChanged = await pushSubCompanyStoreToCloud(
+        tenantCompanyId,
+        activeCompanyId,
+        pushPayloadData,
+        now,
+        nowIso,
+        currentUser.uid
+      );
+    }
+
+    // 2B. Build shards for root tenant doc:
+    //     - Primary active: push ALL shards + primary header
+    //     - Secondary active: push ONLY `companiesList` & legacy `companiesStores` mirror shards (NEVER touch primary company header/data!)
     const prevHashMap = lastPushedShardHashes.get(tenantCompanyId) || new Map<string, string>();
     const prevManifest = lastPushedShardManifest.get(tenantCompanyId) || {};
     const nextHashMap = new Map<string, string>();
@@ -1459,9 +1673,6 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       | { type: 'delete'; shardId: string };
 
     const pendingOps: PendingWriteOp[] = [];
-
-    // When a secondary company (e.g. cmp_176...) is active, DO NOT overwrite the primary company's
-    // top-level shards (invoices, vouchers, parties, etc.) — only update companiesStores & companiesList!
     const keysToPush: readonly ShardedCollectionKey[] = isPrimaryCompanyActive
       ? SHARDED_COLLECTION_KEYS
       : (['companiesList', 'companiesStores'] as const);
@@ -1493,7 +1704,6 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
         }
       }
 
-      // Clean up orphaned trailing shards when collection shrinks
       const prevCount = prevManifest[collectionKey] || 0;
       if (prevCount > shards.length) {
         for (let idx = shards.length; idx < prevCount; idx++) {
@@ -1503,7 +1713,6 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       }
     }
 
-    // Preserve previous hashes for untouched primary-company shards when pushing secondary company
     if (!isPrimaryCompanyActive) {
       for (const [shardId, hash] of prevHashMap.entries()) {
         if (!shardId.startsWith('companiesList_') && !shardId.startsWith('companiesStores_')) {
@@ -1512,53 +1721,42 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       }
     }
 
-    const headerHash = buildStableHeaderSignature(pushPayloadData, tenantCompanyId, nextManifest);
-    const headerChanged = lastPushedHeaderHashes.get(tenantCompanyId) !== headerHash;
+    const headerHash = isPrimaryCompanyActive
+      ? buildStableHeaderSignature(pushPayloadData, tenantCompanyId, nextManifest)
+      : lastPushedHeaderHashes.get(tenantCompanyId) || '';
+    const headerChanged = isPrimaryCompanyActive
+      ? lastPushedHeaderHashes.get(tenantCompanyId) !== headerHash
+      : false;
 
-    // Skip redundant cloud roundtrip completely when neither shards nor header changed
-    if (pendingOps.length === 0 && !headerChanged) {
+    if (pendingOps.length === 0 && !headerChanged && !subCompanyChanged) {
       return true;
     }
 
-    // 3. Commit dirty/deleted shards first in bounded writeBatch chunks (max 380 ops/batch)
-    currentWritePath = `companies/${tenantCompanyId}/dataShards`;
-    for (let i = 0; i < pendingOps.length; i += MAX_BATCH_OPS) {
-      const slice = pendingOps.slice(i, i + MAX_BATCH_OPS);
-      const batch = writeBatch(db);
-      for (const op of slice) {
-        const shardRef = doc(db, 'companies', tenantCompanyId, 'dataShards', op.shardId);
-        if (op.type === 'set') {
-          batch.set(shardRef, op.payload);
-        } else {
-          batch.delete(shardRef);
+    // 3. Commit dirty/deleted shards on root tenant path
+    if (pendingOps.length > 0) {
+      currentWritePath = `companies/${tenantCompanyId}/dataShards`;
+      for (let i = 0; i < pendingOps.length; i += MAX_BATCH_OPS) {
+        const slice = pendingOps.slice(i, i + MAX_BATCH_OPS);
+        const batch = writeBatch(db);
+        for (const op of slice) {
+          const shardRef = doc(db, 'companies', tenantCompanyId, 'dataShards', op.shardId);
+          if (op.type === 'set') {
+            batch.set(shardRef, op.payload);
+          } else {
+            batch.delete(shardRef);
+          }
         }
+        await batch.commit();
       }
-      await batch.commit();
+      lastPushedShardHashes.set(tenantCompanyId, nextHashMap);
+      lastPushedShardManifest.set(tenantCompanyId, nextManifest);
     }
 
-    // Update incremental diff cache only after shards succeed
-    lastPushedShardHashes.set(tenantCompanyId, nextHashMap);
-    lastPushedShardManifest.set(tenantCompanyId, nextManifest);
-
-    // 4. Write lightweight root company header (license field is excluded per hardened firestore.rules)
-    if (headerChanged || pendingOps.length > 0) {
+    // 4. Write root company header ONLY when the PRIMARY company is active.
+    //    When a secondary company is active, ONLY bump sync metadata & shardManifest on root (never overwrite primary company's header/settings!).
+    if (isPrimaryCompanyActive && (headerChanged || pendingOps.length > 0)) {
       currentWritePath = `companies/${tenantCompanyId}`;
-      const syncedSocietySettings = data.societySettings
-        ? sanitizeForFirestore({
-            ...DEFAULT_SOCIETY_SETTINGS,
-            ...data.societySettings,
-            ...(typeof data.company?.societyGstApplicable === 'boolean' &&
-            typeof data.societySettings.gstApplicable !== 'boolean'
-              ? { gstApplicable: data.company.societyGstApplicable }
-              : {}),
-          })
-        : typeof data.company?.societyGstApplicable === 'boolean'
-          ? sanitizeForFirestore({
-              ...DEFAULT_SOCIETY_SETTINGS,
-              societyName: data.company?.name || '',
-              gstApplicable: data.company.societyGstApplicable,
-            })
-          : undefined;
+      const syncedSocietySettings = buildSyncedSocietySettings(data);
       const headerPayload = {
         companyId: tenantCompanyId,
         ownerUid: currentUser.uid,
@@ -1581,10 +1779,26 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
 
       await setDoc(docRef, headerPayload, { merge: true });
       lastPushedHeaderHashes.set(tenantCompanyId, headerHash);
-    }
-    if (isPrimaryCompanyActive) {
       recordSyncedSocietyBaseline(tenantCompanyId, pushPayloadData);
+    } else if (!isPrimaryCompanyActive && (pendingOps.length > 0 || subCompanyChanged)) {
+      // Only update metadata & manifest if the primary root doc already exists (avoid creating a headerless shell)
+      currentWritePath = `companies/${tenantCompanyId}`;
+      const rootSnap = await getDoc(docRef);
+      if (rootSnap.exists()) {
+        await setDoc(
+          docRef,
+          {
+            shardManifest: nextManifest,
+            updatedAtMs: now,
+            updatedAtIso: nowIso,
+            updatedByDevice: DEVICE_SESSION_ID.slice(0, 64),
+            serverTime: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
     }
+
     return true;
   } catch (error) {
     logFirestoreError(error, OperationType.WRITE, currentWritePath);
@@ -1607,6 +1821,103 @@ async function fetchShardsForCompany(companyId: string): Promise<Array<Record<st
     logFirestoreError(error, OperationType.LIST, shardsPath);
     return [];
   }
+}
+
+async function fetchSubCompanyShards(
+  tenantCompanyId: string,
+  subCompanyId: string
+): Promise<Array<Record<string, any>>> {
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid || !subCompanyId || subCompanyId === tenantCompanyId) return [];
+  const shardsPath = `companies/${tenantCompanyId}/companyStores/${subCompanyId}/dataShards`;
+  try {
+    const q = query(
+      collection(db, 'companies', tenantCompanyId, 'companyStores', subCompanyId, 'dataShards'),
+      where('ownerUid', '==', currentUid)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data());
+  } catch (error) {
+    logFirestoreError(error, OperationType.LIST, shardsPath);
+    return [];
+  }
+}
+
+function assembleSubCompanyStoreFromDoc(
+  subCompanyId: string,
+  subHeader: Record<string, any>,
+  shardDocs: Array<Record<string, any>>
+): { store: Partial<AppData>; company?: CompanyDetails } {
+  const buckets = new Map<string, Array<{ shardIndex: number; items: any[] }>>();
+  for (const sDoc of shardDocs) {
+    const key = String(sDoc.collectionKey || '');
+    if (!key) continue;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push({
+      shardIndex: Number(sDoc.shardIndex || 0),
+      items: Array.isArray(sDoc.items) ? sDoc.items : [],
+    });
+  }
+  const readArr = (key: string): any[] => {
+    const bucket = buckets.get(key);
+    if (!bucket || bucket.length === 0) return [];
+    bucket.sort((a, b) => a.shardIndex - b.shardIndex);
+    const out: any[] = [];
+    for (const part of bucket) out.push(...part.items);
+    return out;
+  };
+  const unifiedHeads = normalizeSocietyHeadsList(
+    readArr('societyMaintenanceHeads'),
+    readArr('societyHeads')
+  );
+  const logs = readArr('auditLogs');
+  const hydrated = hydrateCompanyAndSocietySettings(subCompanyId, subHeader);
+  const store: Partial<AppData> = {
+    accounts: readArr('accounts'),
+    accountGroups: Array.isArray(subHeader.accountGroups) ? subHeader.accountGroups : [],
+    items: readArr('items'),
+    parties: readArr('parties'),
+    invoices: readArr('invoices'),
+    purchaseOrders: readArr('purchaseOrders'),
+    purchaseInvoices: readArr('purchaseInvoices'),
+    vouchers: readArr('vouchers'),
+    debitCreditNotes: readArr('debitCreditNotes'),
+    stockAdjustments: readArr('stockAdjustments'),
+    godowns: readArr('godowns'),
+    itemBatches: readArr('itemBatches'),
+    serialNumbers: readArr('serialNumbers'),
+    stockTransfers: readArr('stockTransfers'),
+    bankStatements: readArr('bankStatements'),
+    budgets: readArr('budgets'),
+    employees: readArr('employees'),
+    payrolls: readArr('payrolls'),
+    bomRecipes: readArr('bomRecipes'),
+    productionBatches: readArr('productionBatches'),
+    societySettings: hydrated.societySettings,
+    societyWings: readArr('societyWings'),
+    societyUnits: readArr('societyUnits'),
+    societyMaintenanceHeads: unifiedHeads,
+    societyHeads: unifiedHeads,
+    societyBills: readArr('societyBills'),
+    societyReceipts: readArr('societyReceipts'),
+    societyNotices: readArr('societyNotices'),
+    societyComplaints: readArr('societyComplaints'),
+    gstPortalData: subHeader.gstPortalData || {
+      gstr2aEntries: [],
+      gstr2bEntries: [],
+      filedReturns: [],
+      gstr9Adjustments: {},
+    },
+    auditLogs: logs,
+    auditTrail: logs,
+    auditVersions: readArr('auditVersions'),
+    deletedVault: readArr('deletedVault'),
+    standardLedgersSeeded: Boolean(subHeader.standardLedgersSeeded),
+    pinRequired: Boolean(subHeader.pinRequired),
+    securityPin: subHeader.securityPin ?? null,
+    softwareVersion: subHeader.softwareVersion || APP_VERSION_TAG,
+  };
+  return { store, company: hydrated.company };
 }
 
 /**
@@ -1692,13 +2003,24 @@ export function subscribeToCloudSync(
             }
           }
 
+          // Always mirror the root primary company's assembled snapshot strictly under its own key
+          const rootAssembledId = assembledRemote.company?.id || targetCompanyId;
+          const rootSnap = extractCompanyStoreSnapshot(assembledRemote);
+          if (rootAssembledId && hasCompanyStoreData(rootSnap)) {
+            saveCompanyStoreToLocalStorage(rootAssembledId, rootSnap, currentUser.uid);
+          }
+
           const localBaseline = readRawLocalAppDataForUser(currentUser.uid);
           const mergedData = mergeCloudAndLocalAppData(localBaseline, assembledRemote, {
             baselineIds: lastSyncedSocietyBaseline.get(targetCompanyId),
           });
 
-          // Prime shard & header diff caches so next local edit only writes the modified shard
-          primeSyncCachesFromAppData(targetCompanyId, mergedData, remoteData);
+          // Only prime primary company's shard & header diff caches when mergedData IS the primary company
+          if (mergedData.company?.id === targetCompanyId) {
+            primeSyncCachesFromAppData(targetCompanyId, mergedData, remoteData);
+          } else {
+            primeSyncCachesFromAppData(targetCompanyId, assembledRemote, remoteData);
+          }
 
           saveAppData(mergedData, currentUser.uid, { suppressCloudEvent: true });
           onRemoteUpdate(mergedData);
@@ -1779,23 +2101,109 @@ export async function pullLatestFromCloud(
         baselineIds: lastSyncedSocietyBaseline.get(tenantCompanyId),
       });
 
-      // Ensure active company matches desiredActiveId strictly when present locally or in cloud
-      if (desiredActiveId && merged.company?.id !== desiredActiveId) {
+      // Ensure active company matches desiredActiveId strictly — NEVER leak Company A's books into Company B
+      if (desiredActiveId && desiredActiveId !== tenantCompanyId) {
+        const subDocRef = doc(db, 'companies', tenantCompanyId, 'companyStores', desiredActiveId);
+        const [subSnap, subShards] = await Promise.all([
+          getDoc(subDocRef).catch(() => null),
+          fetchSubCompanyShards(tenantCompanyId, desiredActiveId),
+        ]);
         const matchedMeta = (merged.companiesList || []).find((c) => c.id === desiredActiveId);
-        if (matchedMeta) {
-          const desiredStore =
-            merged.companiesStores?.[desiredActiveId] ||
-            loadCompanyStoreFromLocalStorage(desiredActiveId, currentUser.uid);
-          if (desiredStore) {
-            primeSyncCachesFromAppData(tenantCompanyId, merged, remoteData);
-            return {
-              ...merged,
-              ...desiredStore,
-              company: matchedMeta,
-              companiesList: merged.companiesList,
-              companiesStores: merged.companiesStores,
-            };
+        let desiredStore: Partial<AppData> | null = null;
+        let subCompanyHeader: CompanyDetails | undefined;
+        if (subSnap && subSnap.exists()) {
+          const assembledSub = assembleSubCompanyStoreFromDoc(
+            desiredActiveId,
+            subSnap.data() || {},
+            subShards
+          );
+          desiredStore = assembledSub.store;
+          subCompanyHeader = assembledSub.company;
+          if (hasCompanyStoreData(desiredStore)) {
+            saveCompanyStoreToLocalStorage(desiredActiveId, desiredStore, currentUser.uid);
           }
+        }
+        if (!desiredStore || !hasCompanyStoreData(desiredStore)) {
+          desiredStore =
+            merged.companiesStores?.[desiredActiveId] ||
+            loadCompanyStoreFromLocalStorage(desiredActiveId, currentUser.uid) ||
+            null;
+        }
+        if (matchedMeta || subCompanyHeader || desiredStore) {
+          primeSyncCachesFromAppData(tenantCompanyId, merged, remoteData);
+          const resolvedMeta: CompanyDetails = {
+            ...(matchedMeta || merged.company),
+            ...(subCompanyHeader || {}),
+            id: desiredActiveId,
+          };
+          const cleanLogs = Array.isArray(desiredStore?.auditLogs)
+            ? desiredStore!.auditLogs!
+            : Array.isArray(desiredStore?.auditTrail)
+              ? desiredStore!.auditTrail!
+              : [];
+          const cleanHeads =
+            Array.isArray(desiredStore?.societyMaintenanceHeads) && desiredStore!.societyMaintenanceHeads!.length > 0
+              ? desiredStore!.societyMaintenanceHeads!
+              : Array.isArray(desiredStore?.societyHeads)
+                ? desiredStore!.societyHeads!
+                : [];
+          return {
+            license: merged.license,
+            usersList: merged.usersList,
+            userProfiles: merged.userProfiles,
+            activeUser: merged.activeUser,
+            companiesList: merged.companiesList,
+            companiesStores: {
+              ...(merged.companiesStores || {}),
+              ...(desiredStore ? { [desiredActiveId]: desiredStore } : {}),
+            },
+            company: resolvedMeta,
+            accounts: Array.isArray(desiredStore?.accounts) ? desiredStore!.accounts! : [],
+            accountGroups: Array.isArray(desiredStore?.accountGroups) ? desiredStore!.accountGroups! : [],
+            items: Array.isArray(desiredStore?.items) ? desiredStore!.items! : [],
+            parties: Array.isArray(desiredStore?.parties) ? desiredStore!.parties! : [],
+            invoices: Array.isArray(desiredStore?.invoices) ? desiredStore!.invoices! : [],
+            purchaseOrders: Array.isArray(desiredStore?.purchaseOrders) ? desiredStore!.purchaseOrders! : [],
+            purchaseInvoices: Array.isArray(desiredStore?.purchaseInvoices) ? desiredStore!.purchaseInvoices! : [],
+            vouchers: Array.isArray(desiredStore?.vouchers) ? desiredStore!.vouchers! : [],
+            debitCreditNotes: Array.isArray(desiredStore?.debitCreditNotes) ? desiredStore!.debitCreditNotes! : [],
+            stockAdjustments: Array.isArray(desiredStore?.stockAdjustments) ? desiredStore!.stockAdjustments! : [],
+            godowns: Array.isArray(desiredStore?.godowns) ? desiredStore!.godowns! : [],
+            itemBatches: Array.isArray(desiredStore?.itemBatches) ? desiredStore!.itemBatches! : [],
+            serialNumbers: Array.isArray(desiredStore?.serialNumbers) ? desiredStore!.serialNumbers! : [],
+            stockTransfers: Array.isArray(desiredStore?.stockTransfers) ? desiredStore!.stockTransfers! : [],
+            bankStatements: Array.isArray(desiredStore?.bankStatements) ? desiredStore!.bankStatements! : [],
+            budgets: Array.isArray(desiredStore?.budgets) ? desiredStore!.budgets! : [],
+            employees: Array.isArray(desiredStore?.employees) ? desiredStore!.employees! : [],
+            payrolls: Array.isArray(desiredStore?.payrolls) ? desiredStore!.payrolls! : [],
+            bomRecipes: Array.isArray(desiredStore?.bomRecipes) ? desiredStore!.bomRecipes! : [],
+            productionBatches: Array.isArray(desiredStore?.productionBatches) ? desiredStore!.productionBatches! : [],
+            societySettings: desiredStore?.societySettings,
+            societyWings: Array.isArray(desiredStore?.societyWings) ? desiredStore!.societyWings! : [],
+            societyUnits: Array.isArray(desiredStore?.societyUnits) ? desiredStore!.societyUnits! : [],
+            societyMaintenanceHeads: cleanHeads,
+            societyHeads: cleanHeads,
+            societyBills: Array.isArray(desiredStore?.societyBills) ? desiredStore!.societyBills! : [],
+            societyReceipts: Array.isArray(desiredStore?.societyReceipts) ? desiredStore!.societyReceipts! : [],
+            societyNotices: Array.isArray(desiredStore?.societyNotices) ? desiredStore!.societyNotices! : [],
+            societyComplaints: Array.isArray(desiredStore?.societyComplaints) ? desiredStore!.societyComplaints! : [],
+            gstPortalData: desiredStore?.gstPortalData || {
+              gstr2aEntries: [],
+              gstr2bEntries: [],
+              filedReturns: [],
+              gstr9Adjustments: {},
+            },
+            auditLogs: cleanLogs,
+            auditTrail: cleanLogs,
+            auditVersions: Array.isArray(desiredStore?.auditVersions) ? desiredStore!.auditVersions! : [],
+            deletedVault: Array.isArray(desiredStore?.deletedVault) ? desiredStore!.deletedVault! : [],
+            mediaAttachments: Array.isArray(desiredStore?.mediaAttachments) ? desiredStore!.mediaAttachments! : [],
+            standardLedgersSeeded: Boolean(desiredStore?.standardLedgersSeeded),
+            pinRequired: Boolean(desiredStore?.pinRequired ?? merged.pinRequired),
+            securityPin: desiredStore?.securityPin !== undefined ? desiredStore.securityPin : (merged.securityPin ?? null),
+            softwareVersion: desiredStore?.softwareVersion || merged.softwareVersion,
+            syncSchemaVersion: 2,
+          };
         }
       }
 
@@ -1811,6 +2219,7 @@ export async function pullLatestFromCloud(
 
 export interface PullCompanyStoreResult {
   store: Partial<AppData> | null;
+  companyHeader?: CompanyDetails;
   companiesList?: CompanyDetails[];
   companiesStores?: { [companyId: string]: Partial<AppData> };
   hasCloudData: boolean;
@@ -1818,13 +2227,15 @@ export interface PullCompanyStoreResult {
 
 /**
  * Triggers an immediate Firestore Cloud Pull strictly isolated for targetCompanyId.
- * Never leaks another company's invoices, items, parties, or vouchers into targetCompanyId.
+ * Reads dedicated `/companies/{tenantId}/companyStores/{targetCompanyId}` + shards first for secondary companies
+ * (falling back to legacy `companiesStores[targetCompanyId]` shards), and never leaks another company's data.
  */
 export async function pullCompanyStoreFromCloud(
   targetCompanyId: string,
   userId?: string | null
 ): Promise<PullCompanyStoreResult> {
-  if (!targetCompanyId || isFirestoreQuotaPaused()) {
+  const cleanTargetId = String(targetCompanyId || '').trim();
+  if (!cleanTargetId || isFirestoreQuotaPaused()) {
     return { store: null, hasCloudData: false };
   }
   const currentUser = auth.currentUser;
@@ -1833,12 +2244,78 @@ export async function pullCompanyStoreFromCloud(
   }
 
   const tenantCompanyId = `cmp_${currentUser.uid}`;
-  const docPath = `companies/${tenantCompanyId}`;
+  const isTargetPrimary = cleanTargetId === tenantCompanyId;
+  const effectiveUid = userId || currentUser.uid;
+  const docPath = isTargetPrimary
+    ? `companies/${tenantCompanyId}`
+    : `companies/${tenantCompanyId}/companyStores/${cleanTargetId}`;
 
   try {
-    const docRef = doc(db, 'companies', tenantCompanyId);
+    const rootRef = doc(db, 'companies', tenantCompanyId);
+
+    // For secondary companies, read dedicated isolated sub-collection doc + shards first
+    if (!isTargetPrimary) {
+      const subRef = doc(db, 'companies', tenantCompanyId, 'companyStores', cleanTargetId);
+      const [subSnap, subShards, rootSnap] = await Promise.all([
+        getDoc(subRef).catch(() => null),
+        fetchSubCompanyShards(tenantCompanyId, cleanTargetId),
+        getDoc(rootRef).catch(() => null),
+      ]);
+
+      let subStore: Partial<AppData> | null = null;
+      let subHeaderCompany: CompanyDetails | undefined;
+      if (subSnap && subSnap.exists()) {
+        const assembledSub = assembleSubCompanyStoreFromDoc(
+          cleanTargetId,
+          subSnap.data() || {},
+          subShards
+        );
+        subStore = assembledSub.store;
+        subHeaderCompany = assembledSub.company;
+      }
+
+      if (subStore && hasCompanyStoreData(subStore)) {
+        saveCompanyStoreToLocalStorage(cleanTargetId, subStore, effectiveUid);
+        return {
+          store: subStore,
+          companyHeader: subHeaderCompany,
+          companiesStores: { [cleanTargetId]: subStore },
+          hasCloudData: true,
+        };
+      }
+
+      // Backward-compatibility fallback: inspect legacy `companiesStores` shards on root tenant doc
+      if (rootSnap && rootSnap.exists()) {
+        const shardDocs = await fetchShardsForCompany(tenantCompanyId);
+        const assembled = assembleAppDataFromShardsAndHeader(tenantCompanyId, rootSnap.data(), shardDocs);
+        const remoteStores: { [companyId: string]: Partial<AppData> } = {
+          ...(assembled.companiesStores || {}),
+        };
+        const legacyStore = remoteStores[cleanTargetId] || null;
+        for (const [cid, cStore] of Object.entries(remoteStores)) {
+          if (cid && cStore && hasCompanyStoreData(cStore)) {
+            saveCompanyStoreToLocalStorage(cid, cStore, effectiveUid);
+          }
+        }
+        return {
+          store: legacyStore && hasCompanyStoreData(legacyStore) ? legacyStore : null,
+          companyHeader: subHeaderCompany,
+          companiesList: assembled.companiesList,
+          companiesStores: remoteStores,
+          hasCloudData: Boolean(legacyStore && hasCompanyStoreData(legacyStore)),
+        };
+      }
+
+      return {
+        store: subStore,
+        companyHeader: subHeaderCompany,
+        hasCloudData: Boolean(subStore && hasCompanyStoreData(subStore)),
+      };
+    }
+
+    // Primary company pull (`cmp_<uid>`)
     const [snap, shardDocs] = await Promise.all([
-      getDoc(docRef),
+      getDoc(rootRef),
       fetchShardsForCompany(tenantCompanyId),
     ]);
 
@@ -1852,26 +2329,19 @@ export async function pullCompanyStoreFromCloud(
       ...(assembled.companiesStores || {}),
     };
 
-    // If the cloud root doc's primary shards belong to targetCompanyId, capture them cleanly
     const rootAssembledCompanyId = assembled.company?.id || tenantCompanyId;
-    let targetStore: Partial<AppData> | null = remoteStores[targetCompanyId] || null;
-    if (targetCompanyId === rootAssembledCompanyId && (!targetStore || !hasCompanyStoreData(targetStore))) {
+    let targetStore: Partial<AppData> | null = remoteStores[tenantCompanyId] || null;
+    if (!targetStore || !hasCompanyStoreData(targetStore)) {
       const rootSnapshot = extractCompanyStoreSnapshot(assembled);
-      if (hasCompanyStoreData(rootSnapshot)) {
-        targetStore = rootSnapshot;
-        remoteStores[targetCompanyId] = rootSnapshot;
-      }
-    } else if (targetCompanyId === tenantCompanyId && (!targetStore || !hasCompanyStoreData(targetStore))) {
-      // Fallback: if top-level shards contain data written for tenantCompanyId (before secondary switch)
-      const rootSnapshot = extractCompanyStoreSnapshot(assembled);
-      if (rootAssembledCompanyId === tenantCompanyId && hasCompanyStoreData(rootSnapshot)) {
+      if (
+        (rootAssembledCompanyId === tenantCompanyId || !remoteStores[rootAssembledCompanyId]) &&
+        hasCompanyStoreData(rootSnapshot)
+      ) {
         targetStore = rootSnapshot;
         remoteStores[tenantCompanyId] = rootSnapshot;
       }
     }
 
-    // Cache every isolated company store returned by cloud under its own localStorage key
-    const effectiveUid = userId || currentUser.uid;
     for (const [cid, cStore] of Object.entries(remoteStores)) {
       if (cid && cStore && hasCompanyStoreData(cStore)) {
         saveCompanyStoreToLocalStorage(cid, cStore, effectiveUid);
