@@ -20,6 +20,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Lock,
+  Database,
+  Loader2,
+  Building2,
 } from 'lucide-react';
 import { AppData, UserRole } from '../../types';
 import { normalizeUserRole } from '../../utils/rbac';
@@ -41,6 +44,10 @@ import {
 } from '../../utils/multiSoftwareImporter';
 import { PreImportSnapshot } from '../../utils/storage';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
+import {
+  parseVyaparBackupFile,
+  VyaparParsedBackup,
+} from '../../utils/vyaparBackupImporter';
 
 interface UniversalSoftwareImporterProps {
   data: AppData;
@@ -98,6 +105,9 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
   const [confirmUndoLast, setConfirmUndoLast] = useState<boolean>(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = useState<boolean>(false);
   const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<boolean>(false);
+  const [vyaparBackup, setVyaparBackup] = useState<VyaparParsedBackup | null>(null);
+  const [vyaparLoading, setVyaparLoading] = useState<boolean>(false);
+  const [vyaparPreviewTab, setVyaparPreviewTab] = useState<'PARTIES' | 'ITEMS' | 'SALES' | 'PURCHASES' | 'PAYMENTS'>('PARTIES');
 
   const existingExtCounts = useMemo(() => countExternalImportedRecords(data), [data]);
 
@@ -106,8 +116,22 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     return workbook.sheets[selectedSheet] || null;
   }, [workbook, selectedSheet]);
 
-  const fileCompanyInfo = activeSheetData?.companyInfo || workbook?.companyInfo;
+  const fileCompanyInfo = vyaparBackup?.success
+    ? {
+        name: vyaparBackup.companyProfile.name,
+        gstin: vyaparBackup.companyProfile.gstin,
+      }
+    : activeSheetData?.companyInfo || workbook?.companyInfo;
   const companyVerification = useMemo(() => {
+    if (vyaparBackup?.success) {
+      if (!vyaparBackup.companyProfile.name && !vyaparBackup.companyProfile.gstin) return null;
+      return verifyExternalCompanyMatch({
+        sourceCompanyName: vyaparBackup.companyProfile.name,
+        sourceCompanyGstin: vyaparBackup.companyProfile.gstin,
+        activeCompany: data.company,
+        sourceLabel: 'Vyapar .vyp Backup',
+      });
+    }
     if (!workbook || !fileCompanyInfo) return null;
     return verifyExternalCompanyMatch({
       sourceCompanyName: fileCompanyInfo.name,
@@ -115,7 +139,7 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
       activeCompany: data.company,
       sourceLabel: SOFTWARE_PRESETS.find((s) => s.id === software)?.name || 'External File',
     });
-  }, [workbook, fileCompanyInfo, data.company, software]);
+  }, [vyaparBackup, workbook, fileCompanyInfo, data.company, software]);
 
   const isCompanyMismatchBlocked = Boolean(
     companyVerification?.status === 'MISMATCH' && !(isAdminUser && overrideConfirmed)
@@ -145,6 +169,59 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     setSuccessMsg(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
+    setVyaparBackup(null);
+
+    const lowerName = file.name.toLowerCase();
+    const isVyaparArchive =
+      lowerName.endsWith('.vyp') ||
+      lowerName.endsWith('.zip') ||
+      lowerName.endsWith('.sqlite') ||
+      lowerName.endsWith('.db');
+
+    if (isVyaparArchive) {
+      setWorkbook(null);
+      setSelectedSheet('');
+      setSoftware('VYAPAR');
+      setVyaparLoading(true);
+      const reader = new FileReader();
+      reader.onload = async (evt) => {
+        try {
+          const result = evt.target?.result;
+          if (!(result instanceof ArrayBuffer)) {
+            setParseError(isHindi ? 'फ़ाइल पढ़ने में त्रुटि।' : 'Unable to read uploaded backup buffer.');
+            return;
+          }
+          const parsed = await parseVyaparBackupFile(result, file.name, data);
+          if (!parsed.success) {
+            setVyaparBackup(null);
+            setParseError(parsed.error || (isHindi ? 'अमान्य Vyapar .vyp बैकअप फ़ाइल।' : 'Invalid Vyapar .vyp backup file.'));
+            return;
+          }
+          setVyaparBackup(parsed);
+          if (parsed.counts.partiesNew > 0 || parsed.counts.partiesTotal > 0) setVyaparPreviewTab('PARTIES');
+          else if (parsed.counts.itemsTotal > 0) setVyaparPreviewTab('ITEMS');
+          else if (parsed.counts.salesTotal > 0) setVyaparPreviewTab('SALES');
+          else if (parsed.counts.purchasesTotal > 0) setVyaparPreviewTab('PURCHASES');
+          else setVyaparPreviewTab('PAYMENTS');
+        } catch (err: any) {
+          setVyaparBackup(null);
+          setParseError(
+            sanitizeUserErrorMessage(
+              err,
+              isHindi ? 'Vyapar .vyp SQLite बैकअप पढ़ने में त्रुटि।' : 'Failed to parse Vyapar .vyp SQLite backup.'
+            )
+          );
+        } finally {
+          setVyaparLoading(false);
+        }
+      };
+      reader.onerror = () => {
+        setVyaparLoading(false);
+        setParseError(isHindi ? 'फ़ाइल पढ़ने में त्रुटि।' : 'Unable to read uploaded backup file.');
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -174,8 +251,61 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     setWorkbook(null);
     setSelectedSheet('');
     setMapping({});
+    setVyaparBackup(null);
+    setVyaparLoading(false);
     setParseError(null);
     setSuccessMsg(null);
+    setOverrideConfirmed(false);
+    setOverrideReason('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const vyaparTotalNew = vyaparBackup
+    ? vyaparBackup.parties.length +
+      vyaparBackup.items.length +
+      vyaparBackup.invoices.length +
+      vyaparBackup.purchaseInvoices.length +
+      vyaparBackup.vouchers.length
+    : 0;
+
+  const handleConfirmVyaparMigrate = () => {
+    if (!vyaparBackup || !vyaparBackup.success || isCompanyMismatchBlocked || vyaparTotalNew === 0) {
+      return;
+    }
+
+    if (companyVerification?.status === 'MISMATCH' && isAdminUser && overrideConfirmed) {
+      onRecordAuditLog?.(
+        'Vyapar Backup Company Mismatch Override',
+        `Admin overrode Vyapar .vyp backup company mismatch for "${vyaparBackup.sourceFileName}". Active ERP Company: "${companyVerification.activeCompanyName}" (${
+          companyVerification.activeCompanyIsUnregistered ? 'Unregistered' : companyVerification.activeCompanyGstin
+        }) vs Vyapar Firm: "${companyVerification.sourceCompanyName || 'Unknown'}" (${
+          companyVerification.sourceCompanyGstin || 'None'
+        }). Reason: ${overrideReason.trim() || 'Not specified'}`
+      );
+    }
+
+    onImportExternalData({
+      software: 'VYAPAR',
+      entityType: 'SALES',
+      fileName: vyaparBackup.extractedVypName
+        ? `${vyaparBackup.sourceFileName} (${vyaparBackup.extractedVypName})`
+        : vyaparBackup.sourceFileName,
+      parties: vyaparBackup.parties,
+      items: vyaparBackup.items,
+      accounts: [],
+      invoices: vyaparBackup.invoices,
+      purchaseInvoices: vyaparBackup.purchaseInvoices,
+      vouchers: vyaparBackup.vouchers,
+      minDate: vyaparBackup.minDate,
+      maxDate: vyaparBackup.maxDate,
+    });
+
+    setSuccessMsg(
+      isHindi
+        ? `🎉 Vyapar बैकअप (.vyp) सफलतापूर्वक HisabVeda में माइग्रेट हो गया! (${vyaparBackup.parties.length} नई पार्टी, ${vyaparBackup.items.length} नए आइटम, ${vyaparBackup.invoices.length} सेल्स बिल, ${vyaparBackup.purchaseInvoices.length} परचेज बिल, ${vyaparBackup.vouchers.length} पेमेंट वाउचर)`
+        : `🎉 Vyapar (.vyp) backup migrated to HisabVeda safely! (${vyaparBackup.parties.length} Parties, ${vyaparBackup.items.length} Stock Items, ${vyaparBackup.invoices.length} Sales Invoices, ${vyaparBackup.purchaseInvoices.length} Purchase Bills, ${vyaparBackup.vouchers.length} Payment Vouchers)`
+    );
+    setVyaparBackup(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -560,7 +690,7 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".xlsx,.xls,.csv,.json"
+          accept=".xlsx,.xls,.csv,.json,.vyp,.zip"
           onChange={handleFileUpload}
           id="universal-software-upload-input"
           className="hidden"
@@ -570,30 +700,60 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
           className="cursor-pointer flex flex-col items-center justify-center space-y-2"
         >
           <div className="w-12 h-12 rounded-2xl hv-pill-indigo border flex items-center justify-center">
-            <UploadCloud className="w-6 h-6" />
+            {vyaparLoading ? (
+              <Loader2 className="w-6 h-6 animate-spin" />
+            ) : software === 'VYAPAR' || vyaparBackup ? (
+              <Database className="w-6 h-6" />
+            ) : (
+              <UploadCloud className="w-6 h-6" />
+            )}
           </div>
           <p className="text-xs font-bold text-[var(--text-primary)]">
-            {workbook ? (
+            {vyaparLoading ? (
+              <span className="text-indigo-500">
+                {isHindi
+                  ? 'Vyapar .vyp SQLite बैकअप पढ़ा जा रहा है...'
+                  : 'Extracting & scanning Vyapar .vyp SQLite backup in browser...'}
+              </span>
+            ) : vyaparBackup ? (
+              <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1.5">
+                <Database className="w-4 h-4" />
+                {vyaparBackup.sourceFileName}
+                {vyaparBackup.extractedVypName && vyaparBackup.extractedVypName !== vyaparBackup.sourceFileName
+                  ? ` → ${vyaparBackup.extractedVypName}`
+                  : ''}
+              </span>
+            ) : workbook ? (
               <span className="text-indigo-400 inline-flex items-center gap-1.5">
                 <FileSpreadsheet className="w-4 h-4" />
                 {workbook.fileName}
               </span>
+            ) : software === 'VYAPAR' ? (
+              isHindi ? (
+                'Vyapar बैकअप (.vyp या .zip) या Excel/CSV अपलोड करने के लिए क्लिक करें'
+              ) : (
+                'Click to upload Vyapar backup (.vyp or .zip containing .vyp) or Excel/CSV'
+              )
             ) : isHindi ? (
-              'Excel (.xlsx, .xls), CSV (.csv) या JSON (.json) फ़ाइल अपलोड करने के लिए क्लिक करें'
+              'Excel (.xlsx, .xls), CSV (.csv), JSON या Vyapar (.vyp, .zip) फ़ाइल अपलोड करें'
             ) : (
-              'Click to upload Excel (.xlsx, .xls), CSV (.csv), or JSON (.json) export file'
+              'Click to upload Vyapar (.vyp / .zip), Excel (.xlsx, .xls), CSV, or JSON file'
             )}
           </p>
           <p className="text-[11px] text-[var(--text-muted)]">
-            {isHindi
-              ? 'Vyapar / Busy / Marg / Zoho Books से एक्सपोर्ट की गई रिपोर्ट सीधे अपलोड करें — शीर्षक पंक्ति स्वतः पहचानी जाएगी'
-              : 'Supports multi-sheet Excel workbooks & exports with banner headers automatically'}
+            {software === 'VYAPAR'
+              ? isHindi
+                ? 'सीधा इन-ब्राउज़र SQLite माइग्रेशन: कंपनी प्रोफ़ाइल, पार्टी, स्टॉक आइटम, सेल्स बिल, परचेज बिल व पेमेंट वाउचर'
+                : 'Direct in-browser SQLite migration (zero server upload): Company Profile, Parties, Items, Sales, Purchases & Payments'
+              : isHindi
+                ? 'Vyapar (.vyp/.zip) या Busy / Marg / Zoho Books से एक्सपोर्ट की गई रिपोर्ट सीधे अपलोड करें'
+                : 'Supports direct Vyapar .vyp/.zip SQLite backups plus multi-sheet Excel & CSV exports'}
           </p>
         </label>
 
-        {workbook && (
+        {(workbook || vyaparBackup) && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-            {workbook.sheetNames.length > 1 && (
+            {workbook && workbook.sheetNames.length > 1 && (
               <div className="flex items-center gap-1.5 hv-surface border border-[var(--border-subtle)] rounded-lg px-2.5 py-1 text-[11px]">
                 <span className="text-[var(--text-muted)]">{isHindi ? 'शीट चुनें:' : 'Sheet:'}</span>
                 <select
@@ -646,6 +806,287 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
           >
             {isHindi ? 'हटाएँ' : 'Remove File'}
           </button>
+        </div>
+      )}
+
+      {/* Direct Vyapar Backup (.vyp / .zip) Pre-Import Summary Preview */}
+      {vyaparBackup && vyaparBackup.success && (
+        <div className="space-y-4 pt-3 border-t border-[var(--border-primary)]">
+          {/* Extracted Company Profile Strip */}
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl hv-pill-indigo border flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5 text-xs">
+                <div className="font-extrabold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+                  <span>{vyaparBackup.companyProfile.name || (isHindi ? 'Vyapar कंपनी बैकअप' : 'Vyapar Company Backup')}</span>
+                  <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded">
+                    SQLite .vyp Verified
+                  </span>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] font-mono flex flex-wrap gap-x-3 gap-y-0.5">
+                  {vyaparBackup.companyProfile.gstin && <span>GSTIN: {vyaparBackup.companyProfile.gstin}</span>}
+                  {vyaparBackup.companyProfile.phone && <span>Phone: {vyaparBackup.companyProfile.phone}</span>}
+                  {vyaparBackup.companyProfile.state && <span>State: {vyaparBackup.companyProfile.state}</span>}
+                </div>
+                {vyaparBackup.companyProfile.address && (
+                  <p className="text-[11px] text-[var(--text-muted)]">{vyaparBackup.companyProfile.address}</p>
+                )}
+              </div>
+            </div>
+            {vyaparBackup.minDate && (
+              <div className="hv-pill-amber border rounded-xl px-3 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 shrink-0">
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>{vyaparBackup.minDate} → {vyaparBackup.maxDate}</span>
+              </div>
+            )}
+          </div>
+
+          {/* 4-Card Exact Pre-Import Summary Counts (+ Payments chip) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              {
+                label: isHindi ? 'पार्टी (ग्राहक / विक्रेता)' : 'Parties Found',
+                total: vyaparBackup.counts.partiesTotal,
+                added: vyaparBackup.counts.partiesNew,
+                skipped: vyaparBackup.counts.partiesSkipped,
+                pill: 'hv-pill-emerald',
+              },
+              {
+                label: isHindi ? 'स्टॉक आइटम्स' : 'Stock Items Found',
+                total: vyaparBackup.counts.itemsTotal,
+                added: vyaparBackup.counts.itemsNew,
+                skipped: vyaparBackup.counts.itemsSkipped,
+                pill: 'hv-pill-indigo',
+              },
+              {
+                label: isHindi ? 'सेल्स इनवॉइस' : 'Sales Invoices Found',
+                total: vyaparBackup.counts.salesTotal,
+                added: vyaparBackup.counts.salesNew,
+                skipped: vyaparBackup.counts.salesSkipped,
+                pill: 'hv-pill-sky',
+              },
+              {
+                label: isHindi ? 'परचेज बिल' : 'Purchase Bills Found',
+                total: vyaparBackup.counts.purchasesTotal,
+                added: vyaparBackup.counts.purchasesNew,
+                skipped: vyaparBackup.counts.purchasesSkipped,
+                pill: 'hv-pill-amber',
+              },
+            ].map((card) => (
+              <div
+                key={card.label}
+                className="hv-elevated border border-[var(--border-primary)] rounded-2xl p-3.5 space-y-1"
+              >
+                <div className="text-[11px] font-bold text-[var(--text-muted)]">{card.label}</div>
+                <div className="text-2xl font-extrabold font-mono tabular-nums text-[var(--text-primary)]">
+                  {card.total.toLocaleString('en-IN')}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                  <span className={`${card.pill} border px-1.5 py-0.5 rounded tabular-nums`}>
+                    +{card.added} {isHindi ? 'नए' : 'new'}
+                  </span>
+                  {card.skipped > 0 && (
+                    <span className="text-[var(--text-muted)] tabular-nums">
+                      {card.skipped} {isHindi ? 'डुप्लीकेट स्किप' : 'skipped'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {vyaparBackup.counts.paymentsTotal > 0 && (
+            <div className="hv-surface border border-[var(--border-primary)] rounded-xl px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                {isHindi ? 'पेमेंट-इन / पेमेंट-आउट वाउचर:' : 'Payment-In / Payment-Out Vouchers detected:'}{' '}
+                <strong className="font-mono tabular-nums text-[var(--text-primary)]">{vyaparBackup.counts.paymentsTotal}</strong>
+              </span>
+              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                +{vyaparBackup.counts.paymentsNew} {isHindi ? 'नए वाउचर' : 'new vouchers'}
+                {vyaparBackup.counts.paymentsSkipped > 0 ? ` (${vyaparBackup.counts.paymentsSkipped} skipped)` : ''}
+              </span>
+            </div>
+          )}
+
+          {/* Warnings */}
+          {vyaparBackup.warnings.length > 0 && (
+            <div className="hv-pill-amber border rounded-xl p-3 text-[11px] space-y-1">
+              {vyaparBackup.warnings.map((w, i) => (
+                <div key={i}>• {w}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Company Mismatch Guard for Vyapar */}
+          {companyVerification && companyVerification.status === 'MISMATCH' && (
+            <div className="hv-elevated border-2 border-rose-500/60 rounded-2xl p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-xl hv-pill-rose border shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div className="text-xs">
+                  <div className="font-extrabold text-rose-500">
+                    {isHindi
+                      ? 'कंपनी नाम / GSTIN असंगति — Vyapar बैकअप इम्पोर्ट रोका गया'
+                      : 'Company Name / GSTIN Mismatch — Vyapar Backup Import Blocked'}
+                  </div>
+                  <div className="text-[var(--text-secondary)] mt-0.5">
+                    Active: <strong>{companyVerification.activeCompanyName}</strong> vs Vyapar Firm: <strong>{companyVerification.sourceCompanyName || 'Unknown'}</strong>
+                  </div>
+                </div>
+              </div>
+              {isAdminUser ? (
+                <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={overrideConfirmed}
+                    onChange={(e) => setOverrideConfirmed(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                  />
+                  <span>
+                    {isHindi
+                      ? 'मैं पुष्टि करता हूँ कि मैंने कंपनी असंगति जाँच ली है और इस Vyapar बैकअप को सक्रिय कंपनी में माइग्रेट करना चाहता हूँ।'
+                      : 'I confirm importing this Vyapar backup into the active company despite the Company Name / GSTIN mismatch.'}
+                  </span>
+                </label>
+              ) : (
+                <div className="text-xs font-semibold text-rose-500 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'केवल ADMIN ही ओवरराइड कर सकता है।' : 'Only an Administrator (ADMIN) can override this mismatch.'}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5">
+            <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {vyaparTotalNew > 0
+                ? isHindi
+                  ? `कुल ${vyaparTotalNew.toLocaleString('en-IN')} नए रिकॉर्ड माइग्रेट होने के लिए तैयार (डुप्लीकेट स्वतः छोड़े गए)`
+                  : `${vyaparTotalNew.toLocaleString('en-IN')} new record(s) ready to migrate safely (duplicates auto-skipped)`
+                : isHindi
+                  ? 'इस बैकअप के सभी रिकॉर्ड पहले से ही HisabVeda में मौजूद हैं।'
+                  : 'All records from this Vyapar backup already exist in this company.'}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleClearFile}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl hv-pill-rose border text-xs font-bold cursor-pointer hover:opacity-90"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'रद्द करें' : 'Cancel / Remove'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isCompanyMismatchBlocked || vyaparTotalNew === 0}
+                onClick={handleConfirmVyaparMigrate}
+                className={`flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-extrabold transition shadow-lg ${
+                  !isCompanyMismatchBlocked && vyaparTotalNew > 0
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white cursor-pointer active:scale-95'
+                    : 'hv-elevated text-[var(--text-muted)] border border-[var(--border-primary)] cursor-not-allowed opacity-60'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isHindi
+                    ? `Confirm & Migrate to HisabVeda (${vyaparTotalNew})`
+                    : `Confirm & Migrate to HisabVeda (${vyaparTotalNew})`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Preview Tabs */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'PARTIES', label: `Parties (${vyaparBackup.parties.length})` },
+                  { id: 'ITEMS', label: `Items (${vyaparBackup.items.length})` },
+                  { id: 'SALES', label: `Sales (${vyaparBackup.invoices.length})` },
+                  { id: 'PURCHASES', label: `Purchases (${vyaparBackup.purchaseInvoices.length})` },
+                  { id: 'PAYMENTS', label: `Payments (${vyaparBackup.vouchers.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setVyaparPreviewTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                    vyaparPreviewTab === tab.id
+                      ? 'hv-pill-indigo border'
+                      : 'hv-surface border-[var(--border-primary)] text-[var(--text-secondary)] hover:bg-[var(--hover-surface)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="hv-elevated border border-[var(--border-primary)] rounded-xl overflow-auto max-h-60">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-sm">
+                  <tr className="hv-surface border-b border-[var(--border-primary)] text-[var(--text-muted)] font-bold text-[11px] uppercase">
+                    <th className="p-2.5">#</th>
+                    <th className="p-2.5">Name / Number</th>
+                    <th className="p-2.5">Details</th>
+                    <th className="p-2.5 text-right">Amount / Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-primary)] text-[11px]">
+                  {vyaparPreviewTab === 'PARTIES' &&
+                    vyaparBackup.parties.slice(0, 50).map((p, i) => (
+                      <tr key={p.id}>
+                        <td className="p-2.5 text-[var(--text-muted)] tabular-nums">{i + 1}</td>
+                        <td className="p-2.5 font-semibold text-[var(--text-primary)]">{p.name}</td>
+                        <td className="p-2.5 font-mono text-[var(--text-secondary)]">{p.type} • {p.gstin || p.phone || '-'}</td>
+                        <td className="p-2.5 text-right font-mono tabular-nums">₹{p.openingBalance.toLocaleString('en-IN')} {p.balanceType}</td>
+                      </tr>
+                    ))}
+                  {vyaparPreviewTab === 'ITEMS' &&
+                    vyaparBackup.items.slice(0, 50).map((it, i) => (
+                      <tr key={it.id}>
+                        <td className="p-2.5 text-[var(--text-muted)] tabular-nums">{i + 1}</td>
+                        <td className="p-2.5 font-semibold text-[var(--text-primary)]">{it.name}</td>
+                        <td className="p-2.5 font-mono text-[var(--text-secondary)]">HSN {it.hsnSacCode || '-'} • {it.taxRate}% • Stock: {it.currentStock} {it.unit}</td>
+                        <td className="p-2.5 text-right font-mono tabular-nums">₹{it.salesPrice.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  {vyaparPreviewTab === 'SALES' &&
+                    vyaparBackup.invoices.slice(0, 50).map((inv, i) => (
+                      <tr key={inv.id}>
+                        <td className="p-2.5 text-[var(--text-muted)] tabular-nums">{i + 1}</td>
+                        <td className="p-2.5 font-semibold text-[var(--text-primary)]">{inv.invoiceNumber} — {inv.partyName}</td>
+                        <td className="p-2.5 font-mono text-[var(--text-secondary)]">{inv.date} • {inv.items.length} line(s) • {inv.status}</td>
+                        <td className="p-2.5 text-right font-mono tabular-nums font-bold">₹{inv.grandTotal.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  {vyaparPreviewTab === 'PURCHASES' &&
+                    vyaparBackup.purchaseInvoices.slice(0, 50).map((pb, i) => (
+                      <tr key={pb.id}>
+                        <td className="p-2.5 text-[var(--text-muted)] tabular-nums">{i + 1}</td>
+                        <td className="p-2.5 font-semibold text-[var(--text-primary)]">{pb.supplierInvoiceNo} — {pb.partyName}</td>
+                        <td className="p-2.5 font-mono text-[var(--text-secondary)]">{pb.date} • {pb.items.length} line(s) • {pb.status}</td>
+                        <td className="p-2.5 text-right font-mono tabular-nums font-bold">₹{pb.grandTotal.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  {vyaparPreviewTab === 'PAYMENTS' &&
+                    vyaparBackup.vouchers.slice(0, 50).map((v, i) => (
+                      <tr key={v.id}>
+                        <td className="p-2.5 text-[var(--text-muted)] tabular-nums">{i + 1}</td>
+                        <td className="p-2.5 font-semibold text-[var(--text-primary)]">{v.voucherNumber} — {v.partyName}</td>
+                        <td className="p-2.5 font-mono text-[var(--text-secondary)]">{v.date} • {v.type} • {v.paymentMode}</td>
+                        <td className="p-2.5 text-right font-mono tabular-nums font-bold">₹{v.totalAmount.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 

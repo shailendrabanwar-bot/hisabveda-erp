@@ -24,7 +24,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Lock,
+  FolderArchive,
 } from 'lucide-react';
+import JSZip from 'jszip';
 import { AppData, UserRole } from '../../types';
 import { normalizeUserRole } from '../../utils/rbac';
 import { verifyExternalCompanyMatch } from '../../utils/purchaseBuyerVerification';
@@ -92,6 +94,10 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const [confirmUndoLast, setConfirmUndoLast] = useState<boolean>(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = useState<boolean>(false);
   const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<boolean>(false);
+  const [binaryTallyNotice, setBinaryTallyNotice] = useState<{
+    fileName: string;
+    detectedExt: string;
+  } | null>(null);
 
   const [showMergeReviewModal, setShowMergeReviewModal] = useState<boolean>(false);
   const [dismissedMergeIds, setDismissedMergeIds] = useState<string[]>(() => {
@@ -201,16 +207,71 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const lowerName = file.name.toLowerCase();
     setFileName(file.name);
     setImportSuccessMsg(null);
+    setBinaryTallyNotice(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
     setConfirmCompanyNameOverwrite(false);
     setPreviewTab('SUMMARY');
 
+    const tallyBinaryExtMatch = lowerName.match(/\.(1800|900|tbk|tsf|rar|7z)$/);
+    const isTallyBinaryFileName =
+      Boolean(tallyBinaryExtMatch) ||
+      /^(company|tranmgr|manager|linkmgr|stat|tstate|texcl|taccess|tbk)\./i.test(lowerName) ||
+      /\.\d{3,4}$/.test(lowerName);
+
+    if (isTallyBinaryFileName) {
+      setRawXmlText('');
+      setBinaryTallyNotice({
+        fileName: file.name,
+        detectedExt: tallyBinaryExtMatch ? `.${tallyBinaryExtMatch[1].toUpperCase()}` : 'Binary Tally File',
+      });
+      return;
+    }
+
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       const result = evt.target?.result;
+      if (lowerName.endsWith('.zip') && result instanceof ArrayBuffer) {
+        try {
+          const zip = await JSZip.loadAsync(result);
+          const entries = Object.values(zip.files).filter(
+            (f) => !f.dir && !f.name.startsWith('__MACOSX/')
+          );
+          const binEntry = entries.find((f) => /\.(1800|900|tbk|tsf)$/i.test(f.name));
+          if (binEntry) {
+            const extMatch = binEntry.name.match(/\.(1800|900|tbk|tsf)$/i);
+            setRawXmlText('');
+            setBinaryTallyNotice({
+              fileName: `${file.name} (${binEntry.name})`,
+              detectedExt: extMatch ? `.${extMatch[1].toUpperCase()}` : '.900 / .1800',
+            });
+            return;
+          }
+          const xmlEntry = entries.find((f) => /\.xml$/i.test(f.name));
+          if (xmlEntry) {
+            const xmlBuf = await xmlEntry.async('arraybuffer');
+            setFileName(`${file.name} → ${xmlEntry.name}`);
+            setRawXmlText(decodeTallyXmlBuffer(xmlBuf));
+            return;
+          }
+          setRawXmlText('');
+          setBinaryTallyNotice({
+            fileName: file.name,
+            detectedExt: '.ZIP (no .xml found)',
+          });
+        } catch {
+          setRawXmlText('');
+          setBinaryTallyNotice({
+            fileName: file.name,
+            detectedExt: '.ZIP Archive',
+          });
+        }
+        return;
+      }
+
       if (result instanceof ArrayBuffer) {
         setRawXmlText(decodeTallyXmlBuffer(result));
       } else if (typeof result === 'string') {
@@ -236,6 +297,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const handleLoadSampleInPreview = () => {
     setFileName('ERP_Sample_Masters_DayBook.xml (Sample Preview)');
     setImportSuccessMsg(null);
+    setBinaryTallyNotice(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
     setConfirmCompanyNameOverwrite(false);
@@ -246,6 +308,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
   const handleClear = () => {
     setRawXmlText('');
     setFileName('');
+    setBinaryTallyNotice(null);
     setImportSuccessMsg(null);
     setOverrideConfirmed(false);
     setOverrideReason('');
@@ -825,7 +888,7 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xml,text/xml,application/xml"
+              accept=".xml,text/xml,application/xml,.zip,.rar,.7z,.1800,.900,.tbk"
               onChange={handleFileChange}
               id="tally-xml-upload-input"
               className="hidden"
@@ -879,6 +942,61 @@ export const TallyXmlImporter: React.FC<TallyXmlImporterProps> = ({
             )}
           </div>
         </div>
+
+        {/* Smart Detection Card for Tally Binary Data Folders (.1800 / .900 / .TBK / .rar) */}
+        {binaryTallyNotice && (
+          <div className="lg:col-span-12 hv-pill-amber border-2 border-amber-500/50 rounded-2xl p-5 space-y-3 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                  <FolderArchive className="w-5 h-5 text-amber-600 dark:text-amber-300" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-extrabold text-[var(--text-primary)]">
+                    {isHindi
+                      ? `Tally बाइनरी फ़ोल्डर पहचाना गया (${binaryTallyNotice.detectedExt})`
+                      : `Tally Raw Binary Folder Detected (${binaryTallyNotice.detectedExt})`}
+                  </h4>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {isHindi
+                      ? 'Tally का रॉ .1800 / .900 फ़ोल्डर एक एन्क्रिप्टेड बाइनरी स्टोर है। कृपया Tally Prime खोलें -> Alt+E (Export) दबाएँ -> XML Format में Masters और Day Book चुनें, और 100% सटीक माइग्रेशन के लिए वह .xml फ़ाइल यहाँ अपलोड करें।'
+                      : "Tally's raw .1800 / .900 folder is an encrypted binary store. Please open Tally Prime -> press Alt+E (Export) -> select Masters & Day Book in XML Format, and upload the .xml file here for 100% lossless migration."}
+                  </p>
+                  <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                    {isHindi ? 'अपलोड की गई फ़ाइल:' : 'Detected file:'} {binaryTallyNotice.fileName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleClear}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 self-start"
+              >
+                {isHindi ? 'XML फ़ाइल चुनें' : 'Clear & Upload .xml'}
+              </button>
+            </div>
+            <ol className="list-decimal pl-5 space-y-1 text-xs text-[var(--text-secondary)] border-t border-amber-500/25 pt-3">
+              <li>
+                <strong>{isHindi ? 'चरण 1 (Masters):' : 'Step 1 (Masters):'}</strong>{' '}
+                {isHindi
+                  ? 'Tally Prime में Gateway Menu → Alt+E → Masters → File Format: XML (Data Interchange) चुनकर सेव करें।'
+                  : 'Open Tally Prime → Gateway Menu → Alt+E (Export) → Masters → Set File Format to XML (Data Interchange) and save.'}
+              </li>
+              <li>
+                <strong>{isHindi ? 'चरण 2 (Day Book):' : 'Step 2 (Day Book):'}</strong>{' '}
+                {isHindi
+                  ? 'Display More Reports → Day Book → Alt+F2 से पूरी वित्तीय वर्ष की तारीख चुनें → Alt+E → XML फॉर्मेट में सेव करें।'
+                  : 'Go to Day Book → Press Alt+F2 for full financial year range → Press Alt+E (Export) → Choose XML format.'}
+              </li>
+              <li>
+                <strong>{isHindi ? 'चरण 3 (यहाँ अपलोड करें):' : 'Step 3 (Upload Here):'}</strong>{' '}
+                {isHindi
+                  ? 'पहले Masters .xml और फिर Day Book .xml फ़ाइल यहाँ अपलोड करें।'
+                  : 'Upload the exported Masters .xml and Day Book .xml files right here for automatic, duplicate-free migration.'}
+              </li>
+            </ol>
+          </div>
+        )}
 
         {/* Import Options & Toggles */}
         <div className="lg:col-span-5 hv-elevated border border-[var(--border-primary)] rounded-2xl p-4 space-y-3 text-xs">
