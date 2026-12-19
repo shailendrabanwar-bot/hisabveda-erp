@@ -70,6 +70,7 @@ import {
   FileText,
   HardHat,
   Package,
+  Truck,
   Wallet
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -111,7 +112,8 @@ interface SalesPageProps {
   onOpenCaAuditorMode?: () => void;
 }
 
-type PlanKey = 'STARTER' | 'BUSINESS' | 'ENTERPRISE';
+type PlanKey = 'SOLO' | 'BUSINESS' | 'ENTERPRISE' | 'CUSTOM';
+type BusinessFinderId = 'RETAIL' | 'MANUFACTURING' | 'DISTRIBUTOR' | 'MEDICAL_SERVICES' | 'SOCIETY_CA';
 type VideoTab = 'BILLING' | 'AI_SCAN' | 'INVENTORY' | 'BANK' | 'GSTR' | 'PAYROLL';
 type LegalDocType = 'TERMS' | 'PRIVACY' | 'REFUND' | 'DISCLAIMER' | 'CONTACT' | 'ABOUT' | null;
 
@@ -453,6 +455,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [embedInputUrl, setEmbedInputUrl] = useState('');
   const [showEmbedVideoModal, setShowEmbedVideoModal] = useState(false);
   const [walkthroughActionRow, setWalkthroughActionRow] = useState<string | null>(null);
+  const [selectedBusinessFinder, setSelectedBusinessFinder] = useState<BusinessFinderId>('RETAIL');
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
@@ -469,6 +472,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     | 'CA_TAX'
     | 'CONSTRUCTION'
     | 'SERVICES'
+    | 'TRANSPORT'
   >('MEDICAL');
 
   const industryShowcaseTabs = [
@@ -616,6 +620,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         isHindi ? 'स्टाफ पेरोल, प्रोजेक्ट एक्सपेंस रिम्बर्समेंट और P&L प्रॉफिटेबिलिटी रिपोर्ट' : 'Staff Payroll Slips, Expense Reimbursements & Profit & Loss Reports',
       ],
     },
+    {
+      id: 'TRANSPORT' as const,
+      title: isHindi ? 'ट्रांसपोर्ट & लॉजिस्टिक्स' : 'Transport & Logistics',
+      subtitle: isHindi ? 'बिल्टी/LR, ई-वे बिल & फ्लीट किराया लेजर' : 'Transporter LR, E-Way Bill & Fleet Expense Ledger',
+      icon: Truck,
+      items: [
+        isHindi ? 'इनवॉइस में ट्रांसपोर्टर नाम, वाहन नंबर, LR/GR और दूरी (km) विवरण' : 'Transporter Name, Vehicle No., LR/GR & Distance Fields on Invoices',
+        isHindi ? '₹50,000+ बिलों हेतु 1-क्लिक सरकारी E-Way Bill JSON जनरेशन' : 'One-Click Government Portal E-Way Bill JSON Export for Shipments',
+        isHindi ? 'भाड़ा (Freight), हमाली/लोडिंग चार्ज एवं TDS (Sec 194C) ऑटो कटौती' : 'Freight, Loading/Unloading Charges & Auto TDS (Sec 194C) Tracking',
+        isHindi ? 'पार्टी/ट्रिप अनुसार बकाया भाड़ा लेजर, डीजल/मेंटेनेंस खर्च व P&L' : 'Trip & Vehicle Expense Ledgers, Freight Receivables & Fleet P&L',
+      ],
+    },
   ];
 
   const getEmbedUrl = (rawUrl: string) => {
@@ -647,52 +663,185 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     return () => clearInterval(interval);
   }, [isPlayingVideo, customVideoEmbedUrl, videoSpeed]);
 
+  const businessFinderOptions: Array<{
+    id: BusinessFinderId;
+    labelEn: string;
+    labelHi: string;
+    icon: React.ComponentType<{ className?: string }>;
+    recommendedPlan: PlanKey;
+    editionEn: string;
+    editionHi: string;
+    discountBadgeEn: string;
+    discountBadgeHi: string;
+    priceNoteEn: string;
+    priceNoteHi: string;
+    summaryEn: string;
+    summaryHi: string;
+    highlightsEn: string[];
+    highlightsHi: string[];
+    industryTarget: typeof activeIndustryTab;
+  }> = [
+    {
+      id: 'RETAIL',
+      labelEn: 'Retail / Wholesale',
+      labelHi: 'रिटेल / होलसेल',
+      icon: ShoppingCart,
+      recommendedPlan: 'SOLO',
+      editionEn: 'Starter Solo Billing',
+      editionHi: 'स्टार्टर सोलो बिलिंग',
+      discountBadgeEn: 'Launch Offer · Save ₹1,500/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹1,500/वर्ष बचत',
+      priceNoteEn: '₹999 / Year + GST',
+      priceNoteHi: '₹999 / वर्ष + GST',
+      summaryEn: 'Fast counter billing with A4/Thermal print, barcode POS, UPI QR receipts, and free 1-click Vyapar (.vyp) data migration.',
+      summaryHi: 'तेज़ काउंटर बिलिंग, A4/थर्मल प्रिंट, बारकोड POS, UPI QR रसीद और फ्री 1-क्लिक Vyapar (.vyp) डेटा इम्पोर्ट।',
+      highlightsEn: ['Thermal 80mm & A4 GST Billing', 'Barcode Stock & Low-Stock Alerts', 'Free Vyapar .vyp / Excel Import'],
+      highlightsHi: ['थर्मल 80mm व A4 GST बिलिंग', 'बारकोड स्टॉक व लो-स्टॉक अलर्ट', 'फ्री Vyapar .vyp / Excel इम्पोर्ट'],
+      industryTarget: 'GENERAL',
+    },
+    {
+      id: 'MANUFACTURING',
+      labelEn: 'Manufacturing',
+      labelHi: 'मैन्युफैक्चरिंग',
+      icon: Factory,
+      recommendedPlan: 'ENTERPRISE',
+      editionEn: 'Enterprise Multi-User',
+      editionHi: 'एंटरप्राइज मल्टी-यूज़र',
+      discountBadgeEn: 'Launch Offer · Save ₹2,500/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹2,500/वर्ष बचत',
+      priceNoteEn: '₹5,999 / Year + GST',
+      priceNoteHi: '₹5,999 / वर्ष + GST',
+      summaryEn: 'Complete BOM recipes, raw-to-finished stock production, multi-godown tracking, job work challans, and E-Way Bill JSON exports.',
+      summaryHi: 'BOM रेसिपी, रॉ-टू-फिनिश्ड प्रोडक्शन, मल्टी-गोदाम, जॉब वर्क चालान और E-Way Bill JSON एक्सपोर्ट।',
+      highlightsEn: ['BOM & Wastage Costing Engine', 'Multi-Godown & Batch Tracking', '1 PC + 4 Staff/Mobile Sync Views'],
+      highlightsHi: ['BOM व वेस्टेज कॉस्टिंग', 'मल्टी-गोदाम व बैच ट्रैकिंग', '1 PC + 4 स्टाफ/मोबाइल सिंक'],
+      industryTarget: 'MANUFACTURING',
+    },
+    {
+      id: 'DISTRIBUTOR',
+      labelEn: 'Distributor / Agency',
+      labelHi: 'डिस्ट्रीब्यूटर / एजेंसी',
+      icon: Truck,
+      recommendedPlan: 'BUSINESS',
+      editionEn: 'Business Pro',
+      editionHi: 'बिजनेस प्रो',
+      discountBadgeEn: 'Most Popular · Save ₹2,000/Yr',
+      discountBadgeHi: 'सबसे लोकप्रिय · ₹2,000/वर्ष बचत',
+      priceNoteEn: '₹3,499 / Year + GST',
+      priceNoteHi: '₹3,499 / वर्ष + GST',
+      summaryEn: 'Built for B2B distributors & agencies with AI multi-page Tally PDF OCR, party aging dues, E-Way bills, and bank BRS reconciliation.',
+      summaryHi: 'B2B डिस्ट्रीब्यूटर्स व एजेंसियों के लिए AI Tally PDF स्कैनर, उधारी एजिंग, E-Way बिल और ऑटो बैंक BRS।',
+      highlightsEn: ['AI Multi-Page Tally PDF Scanner', 'E-Way Bill JSON & Transporter LR', 'Auto Bank Statement BRS Match'],
+      highlightsHi: ['AI मल्टी-पेज Tally PDF स्कैनर', 'E-Way बिल JSON व ट्रांसपोर्ट LR', 'ऑटो बैंक स्टेटमेंट BRS मिलान'],
+      industryTarget: 'TRANSPORT',
+    },
+    {
+      id: 'MEDICAL_SERVICES',
+      labelEn: 'Medical / Services',
+      labelHi: 'मेडिकल / सर्विसेज',
+      icon: Layers,
+      recommendedPlan: 'BUSINESS',
+      editionEn: 'Business Pro',
+      editionHi: 'बिजनेस प्रो',
+      discountBadgeEn: 'Launch Offer · Save ₹2,000/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹2,000/वर्ष बचत',
+      priceNoteEn: '₹3,499 / Year + GST',
+      priceNoteHi: '₹3,499 / वर्ष + GST',
+      summaryEn: 'Toggle Pharmacy mode (Batch/Expiry/Salt/DL 20B) or clean Accounts-Only SAC service billing with recurring retainer invoices & TDS.',
+      summaryHi: 'फार्मेसी मोड (बैच/एक्सपायरी/साल्ट/DL 20B) या बिना स्टॉक SAC सेवा बिलिंग, आवर्ती इनवॉइस व TDS के साथ।',
+      highlightsEn: ['FEFO Batch, Expiry & Salt Search', 'Recurring SAC Billing & TDS', 'WhatsApp PDF Bills & UPI QR'],
+      highlightsHi: ['FEFO बैच, एक्सपायरी व साल्ट सर्च', 'आवर्ती SAC बिलिंग व TDS', 'WhatsApp PDF बिल व UPI QR'],
+      industryTarget: 'MEDICAL',
+    },
+    {
+      id: 'SOCIETY_CA',
+      labelEn: 'Housing Society & CA',
+      labelHi: 'हाउसिंग सोसायटी & CA',
+      icon: Building2,
+      recommendedPlan: 'CUSTOM',
+      editionEn: 'CA / Society / Custom Edition',
+      editionHi: 'CA / सोसायटी / कस्टम एडिशन',
+      discountBadgeEn: 'Launch Offer · Save ₹4,000/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹4,000/वर्ष बचत',
+      priceNoteEn: '₹9,999 / Year + GST',
+      priceNoteHi: '₹9,999 / वर्ष + GST',
+      summaryEn: 'Unlimited isolated client workspaces, MCA Rule 11(g) Before/After Audit Trail, Tally XML import, and bulk RWA flat maintenance billing.',
+      summaryHi: 'असीमित अलग-अलग क्लाइंट डेटा, MCA Rule 11(g) Before/After ऑडिट ट्रेल, Tally XML और बल्क RWA मेंटेनेंस बिलिंग।',
+      highlightsEn: ['Unlimited Isolated Companies', 'MCA 11(g) Before/After Audit Diff', 'Bulk RWA Flat Bills & UPI QR'],
+      highlightsHi: ['असीमित आइसोलेटेड कंपनियाँ', 'MCA 11(g) Before/After ऑडिट', 'बल्क RWA फ्लैट बिल व UPI QR'],
+      industryTarget: 'SOCIETY',
+    },
+  ];
+
   const plans = {
-    STARTER: {
-      name: isHindi ? 'स्टार्टर एडिशन (Starter Edition)' : 'Starter Edition',
-      lifetimePrice: 3499,
+    SOLO: {
+      name: isHindi ? 'स्टार्टर सोलो बिलिंग' : 'Starter Solo Billing',
+      lifetimePrice: 999,
+      regularPrice: 2499,
       amcPrice: 999,
-      tag: isHindi ? 'सोलो रिटेल व शॉप ऑनर्स हेतु (1 कंपनी)' : 'For Retail Shops & Solo Owners (1 Company)',
+      tag: isHindi ? 'सोलो दुकान व छोटे व्यापार हेतु' : 'For Solo Shops & Billing Counters',
       popular: false,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹999/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹999/yr from Yr 2)',
+      badge: isHindi ? 'लॉन्च ऑफर' : 'Launch Offer',
+      freeBonus: isHindi ? 'फ्री Vyapar .vyp / Excel इम्पोर्ट शामिल' : 'Free Vyapar .vyp / Excel Import',
       features: [
-        isHindi ? '1 डेस्कटॉप PC + 1 ओनर मोबाइल व्यू (2 डिवाइस)' : '1 Desktop PC + 1 Owner Mobile View (2 devices)',
-        isHindi ? '1 कंपनी प्रोफाइल (1 Company Profile)' : '1 Company Profile (1 Company)',
-        isHindi ? 'GST बिलिंग, स्टॉक इन्वेंटरी & UPI QR' : 'GST Billing, Stock Inventory & UPI QR',
-        isHindi ? 'GSTR-1 & GSTR-3B समरी + JSON एक्सपोर्ट' : 'GSTR-1 & GSTR-3B Summary + JSON Export',
-        isHindi ? 'व ाउचर्स, लेजर ड्रिलडाउन और थर्मल/A4 प्रिंट' : 'Vouchers, Ledger Drilldown & Thermal/A4 Print'
-      ]
+        isHindi ? '1 डेस्कटॉप PC + 1 मोबाइल व्यू (1 कंपनी)' : '1 Desktop PC + 1 Mobile View (1 Company)',
+        isHindi ? 'A4, हाफ-पेज व थर्मल 80mm GST बिलिंग' : 'A4, Half-Page & Thermal 80mm Billing',
+        isHindi ? 'स्टॉक इन्वेंटरी, बारकोड व UPI QR कोड' : 'Stock Inventory, Barcode & UPI QR',
+        isHindi ? 'GSTR-1 & GSTR-3B समरी + JSON एक्सपोर्ट' : 'GSTR-1 & 3B Summary + JSON Export',
+        isHindi ? 'WhatsApp बिल शेयरिंग व लोकल बैकअप' : 'WhatsApp PDF Share & Local Backup',
+      ],
     },
     BUSINESS: {
-      name: isHindi ? 'बिजनेस प्रो (Business Pro)' : 'Business Pro',
-      lifetimePrice: 5999,
+      name: isHindi ? 'बिजनेस प्रो' : 'Business Pro',
+      lifetimePrice: 3499,
+      regularPrice: 5499,
       amcPrice: 1499,
-      tag: isHindi ? 'बढ़ते व्यापार व सभी रिटेल ट्रेड हेतु (1+3 डिवाइस)' : 'For Retail Trades & Wholesalers (1+3, maxDevices: 4)',
+      tag: isHindi ? 'बढ़ते व्यापार, मेडिकल & डिस्ट्रीब्यूटर' : 'For Growing Trades & Distributors',
       popular: true,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹1,499/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹1,499/yr from Yr 2)',
+      badge: isHindi ? 'सबसे लोकप्रिय' : 'Most Popular',
+      freeBonus: isHindi ? 'AI बिल स्कैनर + क्लाउड सिंक शामिल' : 'Includes AI Bill OCR & Cloud Sync',
       features: [
-        isHindi ? '1 डेस्कटॉप PC + 3 स्टाफ/मोबाइल व्यू (1+3, 4 डिवाइस)' : '1 Desktop PC + 3 Staff/Mobile Views (1+3, 4 devices)',
-        isHindi ? 'अधिकतम 5 कंपनियाँ (Up to 5 Companies)' : 'Up to 5 Companies Profile',
-        isHindi ? 'AI परचेज बिल PDF स्कैनर & AI बैंक BRS पार्सर' : 'AI Purchase Bill Scanner & AI Bank BRS',
-        isHindi ? 'सभी 7 इंडस्ट्री प्रसेट (मेडिकल, मोबाइल, गारमेंट आदि)' : 'All 7 Industry Presets (Medical, Mobile, Garments)',
-        isHindi ? 'ऑटोमैटिक WhatsApp बकाया रिमाइंडर & पेरोल' : 'Automated WhatsApp Reminders & Payroll'
-      ]
+        isHindi ? '1 डेस्कटॉप PC + 2 मोबाइल व्यू (2 कंपनियाँ)' : '1 Desktop PC + 2 Mobile Views (2 Companies)',
+        isHindi ? 'AI मल्टी-पेज Tally PDF बिल OCR स्कैनर' : 'AI Multi-Page Tally PDF Bill Scanner',
+        isHindi ? 'AI बैंक स्टेटमेंट पार्सर & ऑटो BRS' : 'AI Bank Statement Parser & Auto BRS',
+        isHindi ? 'मेडिकल, मोबाइल, गारमेंट, होटल & ज्वेलरी' : 'All Retail Presets (Med, Mob, Garment, Jew)',
+        isHindi ? 'E-Way Bill JSON, TDS & WhatsApp रिमाइंडर' : 'E-Way Bill JSON, TDS & Due Reminders',
+      ],
     },
     ENTERPRISE: {
-      name: isHindi ? 'एंटरप्राइज एवं CA (Enterprise & CA)' : 'Enterprise & CA',
-      lifetimePrice: 9999,
-      amcPrice: 2499,
-      tag: isHindi ? 'मल्टी-ब्रांच फर्म व चार्टर्ड अकाउंटेंट्स हेतु (1+5 डिवाइस)' : 'For Multi-Branch Firms & CAs (1+5, maxDevices: 6)',
+      name: isHindi ? 'एंटरप्राइज मल्टी-यूज़र' : 'Enterprise Multi-User',
+      lifetimePrice: 5999,
+      regularPrice: 8499,
+      amcPrice: 1999,
+      tag: isHindi ? 'मल्टी-ब्रांच, मैन्युफैक्चरिंग & स्टाफ टीम' : 'For Multi-Branch & Manufacturing Teams',
       popular: false,
-      freeBonus: isHindi ? '1st Year Cloud Sync & Mobile View FREE (AMC ₹2,499/yr from Yr 2)' : '1st Year Cloud Sync & Mobile View FREE (AMC ₹2,499/yr from Yr 2)',
+      badge: isHindi ? 'मल्टी-यूज़र' : 'Multi-User',
+      freeBonus: isHindi ? 'BOM मैन्युफैक्चरिंग + पेरोल शामिल' : 'Includes BOM, Multi-Godown & Payroll',
       features: [
-        isHindi ? '1 डेस्कटॉप PC + 5 स्टाफ/मोबाइल व्यू (1+5, 6 डिवाइस)' : '1 Desktop PC + 5 Staff/Mobile Views (1+5, 6 devices)',
-        isHindi ? 'असीमित कंपनियाँ & मल्टी-यूज़र रोल' : 'Unlimited Companies & Multi-User Roles',
-        isHindi ? 'Tally XML इम्पोर्ट/एक्सपोर्ट & CA ऑडिट सेंटर' : 'Tally XML Import/Export & CA Audit Center',
-        isHindi ? 'TDS ऑटोमेशन, बजटिंग व GSTR-2B मिलान' : 'TDS Automation, Budgeting & GSTR-2B Matching',
-        isHindi ? 'प्राथमिकता फ़ोन, WhatsApp & AnyDesk सपोर्ट' : 'Priority Phone & WhatsApp Support'
-      ]
-    }
+        isHindi ? '1 डेस्कटॉप PC + 4 स्टाफ/मोबाइल व्यू (5 कंपनियाँ)' : '1 Desktop PC + 4 Staff/Mobile Views (5 Co.)',
+        isHindi ? 'मैन्युफैक्चरिंग BOM, वेस्टेज व मल्टी-गोदाम' : 'Manufacturing BOM, Wastage & Godowns',
+        isHindi ? 'कर्मचारी उपस्थिति, पेरोल & सैलरी स्लिप PDF' : 'Staff Attendance, Payroll & Pay Slips',
+        isHindi ? 'बजटिंग, कॉस्ट सेंटर & भूमिका आधारित एक्सेस' : 'Budgeting, Cost Centers & RBAC Roles',
+        isHindi ? 'फ्री Vyapar .vyp & Tally XML डेटा माइग्रेशन' : 'Free Vyapar .vyp & Tally XML Migration',
+      ],
+    },
+    CUSTOM: {
+      name: isHindi ? 'CA / सोसायटी / कस्टम एडिशन' : 'CA / Society / Custom Edition',
+      lifetimePrice: 9999,
+      regularPrice: 13999,
+      amcPrice: 2499,
+      tag: isHindi ? 'CA फर्म, हाउसिंग सोसायटी & एंटरप्राइज' : 'For CAs, Housing Societies & Custom Needs',
+      popular: false,
+      badge: isHindi ? 'अनलिमिटेड' : 'Unlimited',
+      freeBonus: isHindi ? 'प्राथमिकता सेटअप व माइग्रेशन सहायता' : 'Priority Onboarding & Migration Help',
+      features: [
+        isHindi ? '1 PC + 6 स्टाफ/ऑनलाइन व्यू (असीमित कंपनियाँ)' : '1 PC + 6 User Views (Unlimited Companies)',
+        isHindi ? 'हाउसिंग सोसायटी (RWA) बल्क फ्लैट बिलिंग' : 'Housing Society (RWA) Bulk Flat Billing',
+        isHindi ? 'CA ऑडिट सेंटर & MCA Rule 11(g) ट्रेल' : 'CA Audit Center & MCA Rule 11(g) Diffs',
+        isHindi ? 'Tally XML इम्पोर्ट/एक्सपोर्ट & GSTR-2B मिलान' : 'Tally XML Sync & GSTR-2B ITC Match',
+        isHindi ? 'प्राथमिकता फ़ोन, WhatsApp & AnyDesk सपोर्ट' : 'Priority Phone, WhatsApp & AnyDesk',
+      ],
+    },
   };
 
   const featureCards = [
@@ -1260,6 +1409,129 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{isHindi ? 'सीधे WhatsApp & AnyDesk सपोर्ट' : 'Direct WhatsApp & AnyDesk Support'}</span>
               </div>
+            </div>
+            {/* 1-CLICK INTERACTIVE "WHAT TYPE OF BUSINESS DO YOU RUN?" LEAD & DEMO FINDER */}
+            <div
+              className={`mt-8 text-left rounded-2xl border p-4 sm:p-6 shadow-md transition-colors ${
+                isSiteDark
+                  ? 'bg-slate-900/95 border-slate-800 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                <div>
+                  <h2 className={`text-sm sm:text-base font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                    {isHindi
+                      ? 'आप किस प्रकार का व्यवसाय चलाते हैं?'
+                      : 'What Type of Business Do You Run?'}
+                  </h2>
+                  <p className={`text-xs ${isSiteDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {isHindi
+                      ? 'अपना व्यवसाय चुनें — हम आपके लिए सही एडिशन और लॉन्च ऑफर सुझाएँगे।'
+                      : 'Select your business type to unlock a tailored ERP edition, launch discount, and instant demo.'}
+                  </p>
+                </div>
+                <span className={`text-[11px] font-bold ${isSiteDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  {isHindi ? '1-क्लिक Vyapar (.vyp) व Tally XML इम्पोर्ट फ्री' : 'Free 1-Click Vyapar .vyp & Tally XML Import'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-4" role="tablist" aria-label="Business type selector">
+                {businessFinderOptions.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = selectedBusinessFinder === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedBusinessFinder(opt.id)}
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-indigo-600 border-indigo-600 text-white hv-keep-white shadow-sm'
+                          : isSiteDark
+                            ? 'bg-slate-950 border-slate-700 text-slate-200 hover:border-indigo-500'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40'
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white hv-keep-white' : 'text-indigo-500'}`} />
+                      <span className="truncate">{isHindi ? opt.labelHi : opt.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const picked = businessFinderOptions.find((b) => b.id === selectedBusinessFinder) || businessFinderOptions[0];
+                const highlights = isHindi ? picked.highlightsHi : picked.highlightsEn;
+                return (
+                  <div
+                    className={`rounded-xl border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                      isSiteDark
+                        ? 'bg-slate-950/80 border-slate-800'
+                        : 'bg-indigo-50/40 border-indigo-100'
+                    }`}
+                  >
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className={`font-extrabold text-sm sm:text-base ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                          {isHindi ? picked.editionHi : picked.editionEn}
+                        </span>
+                        <span className={`text-xs font-mono font-bold tabular-nums ${isSiteDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                          · {isHindi ? picked.priceNoteHi : picked.priceNoteEn}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                          isSiteDark
+                            ? 'bg-emerald-950/70 border-emerald-800 text-emerald-300'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        }`}>
+                          {isHindi ? picked.discountBadgeHi : picked.discountBadgeEn}
+                        </span>
+                      </div>
+                      <p className={`text-xs sm:text-sm leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        {isHindi ? picked.summaryHi : picked.summaryEn}
+                      </p>
+                      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        {highlights.map((hl) => (
+                          <span key={hl} className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                            <span>{hl}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row lg:flex-col gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPlan(picked.recommendedPlan);
+                          setShowCheckoutModal(true);
+                        }}
+                        className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer whitespace-nowrap"
+                      >
+                        <span>{isHindi ? 'ऑफर क्लेम करें →' : 'Claim Launch Offer →'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveIndustryTab(picked.industryTarget);
+                          onLaunchDemo();
+                        }}
+                        className={`px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                          isSiteDark
+                            ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-100'
+                            : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                        }`}
+                      >
+                        <Laptop className="w-3.5 h-3.5 text-indigo-500" />
+                        <span>{isHindi ? 'टेलर्ड डेमो खोलें' : 'Launch Tailored Demo'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -3034,99 +3306,158 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         onBuyLicense={() => setShowCheckoutModal(true)}
       />
 
-      {/* PRICING SECTION (Alternating bg-slate-50) */}
+      {/* PRICING SECTION (4-Tier High-Converting Annual Plans) */}
       <section id="pricing" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
-            <div className="text-xs font-bold tracking-wider text-indigo-600 dark:text-indigo-400 uppercase">
-              {isHindi ? 'आजीवन लाइसेंस एवं पारदर्शी मूल्य' : 'One-Time Lifetime Licenses'}
+          <div className="text-center max-w-3xl mx-auto space-y-3 mb-8">
+            <div className={`text-xs font-bold tracking-wider uppercase ${isSiteDark ? 'text-indigo-400' : 'text-indigo-600'}`}>
+              {isHindi ? 'पारदर्शी वार्षिक लॉन्च प्लान्स' : 'Transparent Annual Launch Plans'}
             </div>
             <h2 className={`text-2xl sm:text-4xl font-extrabold [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
-              {isHindi ? 'एक बार भुगतान करें, जीवन भर मालिक बनें' : 'Own Your ERP Software for Life — Zero Mandatory Lock-In'}
+              {isHindi ? 'हर भारतीय व्यापार के लिए सही प्लान चुनें' : 'Simple, Affordable Pricing for Every Indian Business'}
             </h2>
-            <p className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-400 font-semibold">
+            <p className={`text-xs sm:text-sm font-semibold ${isSiteDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
               {isHindi
-                ? 'सभी मूल्य (+ 18% GST) में 1st Year Cloud Sync & Mobile View FREE शामिल है। वर्ष 2 से AMC पूरी तरह वैकल्पिक है।'
-                : 'All Lifetime Licenses (+ 18% GST) include 1st Year Cloud Sync & Mobile View FREE. Optional AMC from Year 2.'}
+                ? 'सभी प्लान्स (+ 18% GST) में 15-दिन का फ्री ट्रायल, डेटा एक्सपोर्ट स्वतंत्रता और हिंदी/अंग्रेजी सपोर्ट शामिल है।'
+                : 'Every plan (+ 18% GST) includes a 15-day Free Trial, full data export ownership, and direct WhatsApp/AnyDesk support.'}
             </p>
           </div>
 
-          {/* Pricing Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-7 items-stretch">
+          {/* FREE VYAPAR / TALLY MIGRATION HIGHLIGHT BANNER */}
+          <div
+            className={`mb-8 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs ${
+              isSiteDark
+                ? 'bg-emerald-950/40 border-emerald-800 text-emerald-100'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+            }`}
+          >
+            <div className="flex items-center gap-3 text-center sm:text-left">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                isSiteDark ? 'bg-emerald-900/70 text-emerald-300' : 'bg-white border border-emerald-200 text-emerald-700'
+              }`}>
+                <UploadCloud className="w-5 h-5" />
+              </div>
+              <div>
+                <div className={`text-sm sm:text-base font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  {isHindi
+                    ? 'Vyapar या Tally से शिफ्ट हो रहे हैं? 1-क्लिक .vyp व XML डेटा इम्पोर्ट बिल्कुल फ्री।'
+                    : 'Migrating from Vyapar or Tally? 1-Click .vyp & XML Data Import Included Free.'}
+                </div>
+                <div className={`text-xs ${isSiteDark ? 'text-emerald-200' : 'text-emerald-800'}`}>
+                  {isHindi
+                    ? 'आपकी पार्टियाँ, आइटम, बिल और स्टॉक सीधे ब्राउज़र में बिना डुप्लीकेट के ट्रांसफर होते हैं।'
+                    : 'Import parties, stock items, sales invoices, purchase bills & vouchers safely in minutes with zero duplicates.'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onLaunchDemo}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white hv-keep-white rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs shrink-0"
+            >
+              {isHindi ? 'इम्पोर्टर डेमो खोलें →' : 'Try Free Importer →'}
+            </button>
+          </div>
+
+          {/* 4-Tier Pricing Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
             {(Object.keys(plans) as Array<PlanKey>).map((planKey) => {
               const plan = plans[planKey];
 
               return (
                 <div
                   key={planKey}
-                  className={`relative rounded-2xl p-4 sm:p-7 border flex flex-col justify-between space-y-6 transition-all duration-200 hover:-translate-y-0.5 ${
+                  className={`relative rounded-2xl p-5 border flex flex-col justify-between space-y-5 transition-all duration-200 hover:-translate-y-0.5 ${
                     plan.popular
-                      ? 'bg-white dark:bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/15 shadow-md hover:shadow-lg'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md'
+                      ? isSiteDark
+                        ? 'bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/25 shadow-lg'
+                        : 'bg-white border-indigo-500 ring-2 ring-indigo-500/15 shadow-md hover:shadow-lg'
+                      : isSiteDark
+                        ? 'bg-slate-900 border-slate-800 shadow-sm'
+                        : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
                   }`}
                 >
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between text-xs font-bold gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">{plan.tag}</span>
-                      {plan.popular && (
-                        <span className="px-2.5 py-0.5 rounded-md bg-indigo-600 text-white hv-keep-white text-[11px] font-extrabold uppercase tracking-wide whitespace-nowrap">
-                          {isHindi ? 'सबसे लोकप्रिय (Most Popular)' : 'Most Popular'}
-                        </span>
-                      )}
+                    <div className="flex items-start justify-between text-xs font-bold gap-2">
+                      <span className={`leading-snug ${isSiteDark ? 'text-slate-400' : 'text-slate-500'}`}>{plan.tag}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide whitespace-nowrap shrink-0 ${
+                          plan.popular
+                            ? 'bg-indigo-600 text-white hv-keep-white'
+                            : planKey === 'SOLO'
+                              ? 'bg-emerald-600 text-white hv-keep-white'
+                              : isSiteDark
+                                ? 'bg-slate-800 text-slate-200 border border-slate-700'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {plan.badge}
+                      </span>
                     </div>
 
-                    <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">{plan.name}</h3>
+                    <h3 className={`text-lg font-extrabold leading-snug ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                      {plan.name}
+                    </h3>
 
                     <div className="space-y-1.5">
                       <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                        <span className={`text-3xl font-extrabold font-mono tabular-nums ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
                           ₹{plan.lifetimePrice.toLocaleString('en-IN')}
                         </span>
-                        <span className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-semibold">
-                          {isHindi ? '(One-time) + 18% GST' : '(One-time) + 18% GST'}
+                        <span className={`text-xs font-bold ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                          {isHindi ? '/वर्ष + GST' : '/Year + GST'}
                         </span>
                       </div>
-                      <div className="text-xs text-indigo-700 dark:text-indigo-400 font-bold tabular-nums">
-                        {isHindi
-                          ? `वर्ष 2 से वैकल्पिक AMC: ₹${plan.amcPrice.toLocaleString('en-IN')}/वर्ष`
-                          : `Optional AMC from Year 2: ₹${plan.amcPrice.toLocaleString('en-IN')}/yr`}
+                      <div className={`text-xs font-mono tabular-nums line-through ${isSiteDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {isHindi ? `नियमित मूल्य ₹${plan.regularPrice.toLocaleString('en-IN')}/वर्ष` : `Regular ₹${plan.regularPrice.toLocaleString('en-IN')}/Year`}
                       </div>
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                        isSiteDark
+                          ? 'bg-emerald-950/60 border-emerald-800 text-emerald-300'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      }`}>
+                        <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
                         <span>{plan.freeBonus}</span>
                       </div>
                     </div>
 
-                    <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
+                    <div className={`border-t pt-4 space-y-2.5 ${isSiteDark ? 'border-slate-800' : 'border-slate-100'}`}>
                       {plan.features.map((ft) => (
-                        <div key={ft} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <div key={ft} className={`flex items-start gap-2 text-xs leading-relaxed ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                          <Check className={`w-4 h-4 shrink-0 mt-0.5 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
                           <span>{ft}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     <button
+                      type="button"
                       onClick={() => {
                         setSelectedPlan(planKey);
                         setShowCheckoutModal(true);
                       }}
-                      className={`w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      className={`w-full py-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
                         plan.popular
                           ? 'bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white shadow-sm hover:shadow'
-                          : 'bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white hv-keep-white shadow-sm'
+                          : isSiteDark
+                            ? 'bg-slate-800 hover:bg-slate-700 text-white hv-keep-white border border-slate-700'
+                            : 'bg-slate-900 hover:bg-slate-800 text-white hv-keep-white shadow-sm'
                       }`}
                     >
                       <ShoppingCart className="w-4 h-4" />
-                      <span>{isHindi ? 'आजीवन लाइसेंस खरीदें' : 'Buy Lifetime License'}</span>
+                      <span>{isHindi ? 'यह प्लान चुनें' : 'Select This Plan'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleTriggerDownloadClick}
-                      className="w-full py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                      className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 border cursor-pointer ${
+                        isSiteDark
+                          ? 'bg-emerald-950/50 hover:bg-emerald-950/80 text-emerald-300 border-emerald-800'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                      }`}
                     >
                       <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>{isHindi ? '15-दिन फ्री ट्रायल डाउनलोड करें' : 'Download 15-Day Free Trial'}</span>
@@ -3514,7 +3845,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <div>
                     <div className="font-bold text-slate-900 text-sm">{plans[selectedPlan].name}</div>
                     <div className="text-xs text-slate-500">
-                      Lifetime License · 1st Year Cloud Sync &amp; Mobile View FREE
+                      {isHindi
+                        ? 'वार्षिक लॉन्च प्लान · फ्री Vyapar .vyp व Tally XML डेटा इम्पोर्ट'
+                        : 'Annual Launch Plan · Free Vyapar .vyp & Tally XML Import'}
                     </div>
                   </div>
                   <div className="text-right">
@@ -3522,7 +3855,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       {formatCurrency(finalPrice, 'INR')}
                     </div>
                     <div className="text-[11px] text-emerald-700 font-semibold">
-                      {isHindi ? '+ 18% GST (वैकल्पिक AMC वर्ष 2 से)' : '+ 18% GST · Optional AMC Year 2+'}
+                      {isHindi ? '/वर्ष + 18% GST' : '/Year + 18% GST'}
                     </div>
                   </div>
                 </div>
@@ -3744,7 +4077,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                               amount: finalPrice * 100,
                               currency: 'INR',
                               name: 'HisabVeda Infotech',
-                              description: `${plans[selectedPlan].name} (Lifetime)`,
+                              description: `${plans[selectedPlan].name} (Annual Launch Plan)`,
                               handler: (response: any) => {
                                 setUpiRef(response.razorpay_payment_id || 'RZP-PAID');
                                 setInquirySuccess(true);
