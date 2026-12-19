@@ -1,16 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ArrowRight,
   BadgeCheck,
+  Briefcase,
+  Building2,
   MessageSquare,
   PhoneCall,
-  Quote,
+  Pill,
   ShieldCheck,
+  Truck,
 } from 'lucide-react';
-import distributorPortrait from '../../assets/images/portrait_mp_distributor_1797668983398.jpg';
-import pharmacyPortrait from '../../assets/images/portrait_pharmacy_owner_1797668983330.jpg';
-import caPortrait from '../../assets/images/portrait_chartered_accountant_1797668984574.jpg';
-import rwaPortrait from '../../assets/images/portrait_rwa_secretary_1797668984786.jpg';
 
 interface IndianUserStoriesProps {
   isHindi: boolean;
@@ -19,129 +18,99 @@ interface IndianUserStoriesProps {
   onOpenCaAuditorMode?: () => void;
 }
 
-interface UserStory {
+interface IndustryWorkflow {
   id: string;
-  name: string;
-  initials: string;
-  roleEn: string;
-  roleHi: string;
-  location: string;
-  image: string;
+  titleEn: string;
+  titleHi: string;
+  subtitleEn: string;
+  subtitleHi: string;
   tagEn: string;
   tagHi: string;
-  quoteEn: string;
-  quoteHi: string;
+  descriptionEn: string;
+  descriptionHi: string;
   outcomeEn: string;
   outcomeHi: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconBoxLight: string;
+  iconBoxDark: string;
   isCa?: boolean;
 }
 
-const STORIES: UserStory[] = [
+const WORKFLOWS: IndustryWorkflow[] = [
   {
     id: 'distributor',
-    name: 'Rajesh Agrawal',
-    initials: 'RA',
-    roleEn: 'Wholesale Distributor · FMCG & Hardware',
-    roleHi: 'थोक वितरक · FMCG व हार्डवेयर',
-    location: 'Bhopal, Madhya Pradesh',
-    image: distributorPortrait,
+    titleEn: 'FMCG & Hardware Wholesale Distribution',
+    titleHi: 'FMCG व हार्डवेयर थोक वितरण',
+    subtitleEn: 'Bulk Billing, Dispatch & Party Ledgers',
+    subtitleHi: 'थोक बिलिंग, डिस्पैच व पार्टी लेज़र',
     tagEn: 'Wholesale Distribution',
     tagHi: 'थोक वितरण',
-    quoteEn:
-      'Earlier our billing staff spent two hours every evening typing multi-page supplier bills. With AI PDF import and bill-by-bill party ledgers, dispatch and evening closing finish on time without missing GST rates.',
-    quoteHi:
-      'पहले हमारे स्टाफ को हर शाम सप्लायर बिल टाइप करने में दो घंटे लगते थे। अब AI PDF इम्पोर्ट और पार्टी लेज़र से डिस्पैच व हिसाब समय पर पूरा हो जाता है।',
+    descriptionEn:
+      'Process multi-page supplier bills with AI PDF import, maintain bill-by-bill party ledgers, track aging dues, and finish evening dispatch closing accurately without missing GST rates.',
+    descriptionHi:
+      'AI PDF इम्पोर्ट के साथ मल्टी-पेज सप्लायर बिल दर्ज करें, बिल-बाय-बिल पार्टी लेज़र व बकाया ट्रैक करें और बिना GST दर छूटे समय पर डिस्पैच व शाम का हिसाब पूरा करें।',
     outcomeEn: 'Multi-page purchase bills entered in under 2 minutes',
     outcomeHi: 'मल्टी-पेज परचेज़ बिल 2 मिनट से कम में दर्ज',
+    icon: Truck,
+    iconBoxLight: 'bg-indigo-50 border-indigo-200 text-indigo-700',
+    iconBoxDark: 'bg-indigo-950/70 border-indigo-800 text-indigo-300',
   },
   {
     id: 'pharmacy',
-    name: 'Sangeetha Sharma',
-    initials: 'SS',
-    roleEn: 'Owner, Swathi Pharmacy & Chemist',
-    roleHi: 'संचालिका, स्वाति फ़ार्मेसी व केमिस्ट',
-    location: 'Indore, Madhya Pradesh',
-    image: pharmacyPortrait,
+    titleEn: 'Retail Pharmacy & Chemist Store',
+    titleHi: 'रिटेल फ़ार्मेसी व केमिस्ट स्टोर',
+    subtitleEn: 'Batch Tracking, Expiry & Counter Billing',
+    subtitleHi: 'बैच ट्रैकिंग, एक्सपायरी व काउंटर बिलिंग',
     tagEn: 'Retail Pharmacy',
     tagHi: 'रिटेल फ़ार्मेसी',
-    quoteEn:
-      'At the medicine counter, barcode billing and quick reorder alerts keep fast-moving strips stocked. Customers love getting clean GST bills with UPI QR directly on WhatsApp.',
-    quoteHi:
-      'मेडिकल काउंटर पर बारकोड बिलिंग और रीऑर्डर अलर्ट से ज़रूरी दवाइयों का स्टॉक कभी खत्म नहीं होता। ग्राहक WhatsApp पर UPI QR वाला GST बिल तुरंत पा लेते हैं।',
+    descriptionEn:
+      'Run fast medicine counter checkout with barcode billing, batch & expiry tracking, and low-stock reorder alerts. Share clean GST invoices with scannable UPI QR codes directly on WhatsApp.',
+    descriptionHi:
+      'बारकोड बिलिंग, बैच व एक्सपायरी ट्रैकिंग और रीऑर्डर अलर्ट के साथ तेज़ मेडिकल काउंटर बिलिंग करें। ग्राहकों को WhatsApp पर UPI QR वाला GST बिल तुरंत भेजें।',
     outcomeEn: 'Faster counter billing with batch & reorder alerts',
     outcomeHi: 'बैच व रीऑर्डर अलर्ट के साथ तेज़ काउंटर बिलिंग',
+    icon: Pill,
+    iconBoxLight: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+    iconBoxDark: 'bg-emerald-950/70 border-emerald-800 text-emerald-300',
   },
   {
     id: 'ca',
-    name: 'CA Vikramaditya Kulkarni, FCA',
-    initials: 'VK',
-    roleEn: 'Practicing Chartered Accountant',
-    roleHi: 'प्रैक्टिसिंग चार्टर्ड अकाउंटेंट (FCA)',
-    location: 'Pune, Maharashtra',
-    image: caPortrait,
+    titleEn: 'Chartered Accountant & Tax Audit Workflow',
+    titleHi: 'चार्टर्ड अकाउंटेंट व टैक्स ऑडिट कार्यप्रणाली',
+    subtitleEn: 'Read-Only Audit Review & Statutory Checks',
+    subtitleHi: 'रीड-ऑनली ऑडिट समीक्षा व वैधानिक जाँच',
     tagEn: 'Audit & Compliance',
     tagHi: 'ऑडिट व अनुपालन',
-    quoteEn:
-      'The read-only CA Auditor Portal saves endless spreadsheet back-and-forth during tax season. Every edited voucher keeps a clear Before vs. After diff for MCA Rule 11(g) verification alongside clean GSTR-2B matching.',
-    quoteHi:
-      'रीड-ऑनली CA ऑडिटर पोर्टल से टैक्स सीज़न में एक्सेल फाइलों का झंझट खत्म हो गया। हर बदले गए वाउचर का स्पष्ट Before vs. After अंतर और GSTR-2B मिलान एक जगह मिलता है।',
-    outcomeEn: 'Verified read-only audit review & Rule 11(g) diff trail',
+    descriptionEn:
+      'Inspect client books in a dedicated read-only CA Auditor Portal without endless spreadsheet back-and-forth. Every edited voucher preserves a clear Before vs. After diff for MCA Rule 11(g) review alongside GSTR-2B matching.',
+    descriptionHi:
+      'एक्सेल फाइलों के झंझट के बिना समर्पित रीड-ऑनली CA ऑडिटर पोर्टल में क्लाइंट खातों की जाँच करें। हर बदले गए वाउचर का स्पष्ट Before vs. After अंतर MCA Rule 11(g) और GSTR-2B मिलान के साथ उपलब्ध रहता है।',
+    outcomeEn: 'Read-only audit review & Rule 11(g) diff trail',
     outcomeHi: 'रीड-ऑनली ऑडिट समीक्षा व Rule 11(g) अंतर लॉग',
+    icon: Briefcase,
+    iconBoxLight: 'bg-amber-50 border-amber-200 text-amber-700',
+    iconBoxDark: 'bg-amber-950/70 border-amber-800 text-amber-300',
     isCa: true,
   },
   {
     id: 'rwa',
-    name: 'Vikram Sharma',
-    initials: 'VS',
-    roleEn: 'Housing Society RWA Secretary (B-Block)',
-    roleHi: 'हाउसिंग सोसायटी RWA सचिव (B-ब्लॉक)',
-    location: 'Arera Colony, Bhopal',
-    image: rwaPortrait,
+    titleEn: 'Housing Society & RWA Committee',
+    titleHi: 'हाउसिंग सोसायटी व RWA कमिटी',
+    subtitleEn: 'Flat Maintenance, Funds & Transparent Accounts',
+    subtitleHi: 'फ्लैट मेंटेनेंस, फंड व पारदर्शी हिसाब',
     tagEn: 'Housing Society & RWA',
     tagHi: 'हाउसिंग सोसायटी (RWA)',
-    quoteEn:
-      'Generating monthly maintenance bills for every flat, tracking sinking funds, and sending UPI payment receipts used to take a whole Sunday. Now residents see exact dues and committee accounts stay transparent.',
-    quoteHi:
-      'हर फ्लैट का मासिक मेंटेनेंस बिल बनाना, सिंकिंग फंड जोड़ना और रसीद भेजना अब एक क्लिक का काम है। सभी सदस्यों को साफ़ हिसाब मिलता है।',
+    descriptionEn:
+      'Generate monthly maintenance bills for every flat, track sinking and repair funds with optional RWA GST threshold controls, and share UPI payment receipts so resident dues and committee accounts stay transparent.',
+    descriptionHi:
+      'हर फ्लैट का मासिक मेंटेनेंस बिल बनाएं, सिंकिंग व रिपेयर फंड और वैकल्पिक RWA GST नियम ट्रैक करें, और UPI पेमेंट रसीदें साझा कर कमिटी खातों में पूर्ण पारदर्शिता रखें।',
     outcomeEn: 'Monthly flat billing & receipt distribution in minutes',
     outcomeHi: 'मिनटों में फ्लैट बिलिंग व रसीद वितरण',
+    icon: Building2,
+    iconBoxLight: 'bg-sky-50 border-sky-200 text-sky-700',
+    iconBoxDark: 'bg-sky-950/70 border-sky-800 text-sky-300',
   },
 ];
-
-const PortraitAvatar: React.FC<{ src: string; alt: string; initials: string; isSiteDark: boolean }> = ({
-  src,
-  alt,
-  initials,
-  isSiteDark,
-}) => {
-  const [failed, setFailed] = useState(false);
-
-  if (failed) {
-    return (
-      <div
-        className={`w-14 h-14 rounded-2xl border flex items-center justify-center text-base font-extrabold shrink-0 ${
-          isSiteDark
-            ? 'bg-indigo-950 border-indigo-800 text-indigo-200'
-            : 'bg-indigo-50 border-indigo-200 text-indigo-700'
-        }`}
-        aria-label={alt}
-      >
-        {initials}
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="w-14 h-14 rounded-2xl object-cover object-top border border-slate-200 dark:border-slate-700 shrink-0 shadow-xs"
-    />
-  );
-};
 
 export const IndianUserStories: React.FC<IndianUserStoriesProps> = ({
   isHindi,
@@ -161,7 +130,7 @@ export const IndianUserStories: React.FC<IndianUserStoriesProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="text-center max-w-3xl mx-auto space-y-3">
           <div className={`text-xs font-bold tracking-wider uppercase ${isSiteDark ? 'text-indigo-400' : 'text-indigo-600'}`}>
-            {isHindi ? 'वास्तविक कार्यप्रणाली कहानियाँ' : 'Practical Indian Workflows'}
+            {isHindi ? 'उद्योग-आधारित कार्यप्रणालियाँ' : 'Practical Indian Workflows'}
           </div>
           <h2 className={`text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
             {isHindi
@@ -176,73 +145,77 @@ export const IndianUserStories: React.FC<IndianUserStoriesProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
-          {STORIES.map((story) => (
-            <article
-              key={story.id}
-              className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all hover:shadow-md ${
-                isSiteDark
-                  ? 'bg-slate-900 border-slate-800 hover:border-slate-700'
-                  : 'bg-slate-50/60 border-slate-200/80 hover:border-indigo-200'
-              }`}
-            >
-              <div className="space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <PortraitAvatar
-                      src={story.image}
-                      alt={`${story.name}, ${story.roleEn}`}
-                      initials={story.initials}
-                      isSiteDark={isSiteDark}
-                    />
-                    <div className="min-w-0">
-                      <h3 className={`text-sm sm:text-base font-extrabold truncate ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
-                        {story.name}
-                      </h3>
-                      <p className={`text-xs font-medium ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                        {isHindi ? story.roleHi : story.roleEn}
-                      </p>
-                      <p className={`text-[11px] font-medium mt-0.5 ${isSiteDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                        {story.location}
-                      </p>
-                    </div>
-                  </div>
-                  <Quote className={`w-5 h-5 shrink-0 ${isSiteDark ? 'text-indigo-400/60' : 'text-indigo-300'}`} />
-                </div>
-
-                <p className={`text-sm leading-relaxed ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                  “{isHindi ? story.quoteHi : story.quoteEn}”
-                </p>
-              </div>
-
-              <div
-                className={`pt-3.5 border-t flex flex-wrap items-center justify-between gap-2.5 ${
-                  isSiteDark ? 'border-slate-800' : 'border-slate-200/80'
+          {WORKFLOWS.map((workflow) => {
+            const Icon = workflow.icon;
+            return (
+              <article
+                key={workflow.id}
+                className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all hover:shadow-md ${
+                  isSiteDark
+                    ? 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                    : 'bg-slate-50/60 border-slate-200/80 hover:border-indigo-200'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <BadgeCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span className={isSiteDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                    {isHindi ? story.outcomeHi : story.outcomeEn}
-                  </span>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div
+                        className={`w-14 h-14 rounded-2xl border flex items-center justify-center shrink-0 shadow-xs ${
+                          isSiteDark ? workflow.iconBoxDark : workflow.iconBoxLight
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <Icon className="w-6 h-6" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className={`text-sm sm:text-base font-extrabold leading-snug ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                          {isHindi ? workflow.titleHi : workflow.titleEn}
+                        </h3>
+                        <p className={`text-xs font-medium mt-0.5 ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                          {isHindi ? workflow.subtitleHi : workflow.subtitleEn}
+                        </p>
+                        <p className={`text-[11px] font-semibold mt-0.5 ${isSiteDark ? 'text-indigo-300' : 'text-indigo-600'}`}>
+                          {isHindi ? workflow.tagHi : workflow.tagEn}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className={`text-sm leading-relaxed ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                    {isHindi ? workflow.descriptionHi : workflow.descriptionEn}
+                  </p>
                 </div>
 
-                {story.isCa && (
-                  <button
-                    type="button"
-                    onClick={onOpenCaAuditorMode || onTryLiveDemo}
-                    className={`px-3 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      isSiteDark
-                        ? 'bg-indigo-950/60 hover:bg-indigo-900 border-indigo-800 text-indigo-300'
-                        : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isHindi ? 'CA ऑडिटर पोर्टल देखें' : 'Preview CA Portal'}</span>
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
+                <div
+                  className={`pt-3.5 border-t flex flex-wrap items-center justify-between gap-2.5 ${
+                    isSiteDark ? 'border-slate-800' : 'border-slate-200/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <BadgeCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className={isSiteDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                      {isHindi ? workflow.outcomeHi : workflow.outcomeEn}
+                    </span>
+                  </div>
+
+                  {workflow.isCa && (
+                    <button
+                      type="button"
+                      onClick={onOpenCaAuditorMode || onTryLiveDemo}
+                      className={`px-3 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isSiteDark
+                          ? 'bg-indigo-950/60 hover:bg-indigo-900 border-indigo-800 text-indigo-300'
+                          : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'CA ऑडिटर पोर्टल देखें' : 'Preview CA Portal'}</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
 
         {/* Live Walkthrough Invitation */}

@@ -2622,7 +2622,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       </section>
 
-      {/* REAL INDIAN BUSINESS OWNERS & CHARTERED ACCOUNTANTS SHOWCASE */}
+      {/* PRACTICAL INDIAN INDUSTRY WORKFLOW CARDS */}
       <IndianUserStories
         isHindi={isHindi}
         isSiteDark={isSiteDark}
