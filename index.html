@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <title>HisabVeda ERP - Smart Indian GST Accounting &amp; Business Solution</title>
     <meta
       name="description"
@@ -96,6 +99,67 @@
           return origConsoleWarn.apply(console, args);
         };
 
+        function hvIsDesktopRuntime() {
+          return Boolean(window.hisabvedaDesktop || window.snaNativeAPI || /\belectron\b/i.test(navigator.userAgent || ''));
+        }
+
+        function hvClearCachesAndReload(guardKey) {
+          if (hvIsDesktopRuntime() || navigator.onLine === false) {
+            return false;
+          }
+          try {
+            var now = Date.now();
+            var lastTs = Number(sessionStorage.getItem(guardKey) || '0');
+            if (lastTs && now - lastTs < 60000) {
+              return false;
+            }
+            sessionStorage.setItem(guardKey, String(now));
+          } catch (e) {}
+
+          var tasks = [];
+          try {
+            if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations()
+                  .then(function(regs) {
+                    return Promise.all(regs.map(function(r) {
+                      try { if (r.waiting) r.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+                      return r.unregister().catch(function() { return false; });
+                    }));
+                  })
+                  .catch(function() {})
+              );
+            }
+          } catch (e) {}
+
+          try {
+            if (window.caches && typeof window.caches.keys === 'function') {
+              tasks.push(
+                window.caches.keys()
+                  .then(function(keys) {
+                    return Promise.all(keys.map(function(k) { return window.caches.delete(k).catch(function() { return false; }); }));
+                  })
+                  .catch(function() {})
+              );
+            }
+          } catch (e) {}
+
+          Promise.race([
+            Promise.all(tasks),
+            new Promise(function(resolve) { setTimeout(resolve, 900); })
+          ]).finally(function() {
+            var url = new URL(window.location.href);
+            url.searchParams.set('_hv', String(Date.now()));
+            window.location.replace(url.toString());
+          });
+          return true;
+        }
+
+        function hvIsChunkLoadError(message) {
+          var text = String(message || '');
+          return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk [\d]+ failed|Unable to preload CSS/i.test(text);
+        }
+
         let fatalBootError = '';
         function showBootRecovery(reason) {
           const root = document.getElementById('root');
@@ -115,18 +179,19 @@
           var btn = document.getElementById('hv-boot-reload-btn');
           if (btn) {
             btn.addEventListener('click', function() {
-              var isDesktop = Boolean(window.hisabvedaDesktop || window.snaNativeAPI || /\belectron\b/i.test(navigator.userAgent || ''));
-              if (!isDesktop && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
-                navigator.serviceWorker.getRegistrations()
-                  .then(function(regs) { return Promise.all(regs.map(function(r) { return r.unregister(); })); })
-                  .catch(function() {})
-                  .finally(function() { location.reload(); });
-              } else {
+              if (!hvClearCachesAndReload('hv_manual_recovery_reload')) {
                 location.reload();
               }
             });
           }
         }
+
+        window.addEventListener('vite:preloadError', function(e) {
+          if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          hvClearCachesAndReload('hv_chunk_preload_reload');
+        });
 
         window.addEventListener('error', function(e) {
           const msg = (e && e.message) || (e && e.error && e.error.message) || '';
@@ -136,6 +201,10 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             return true;
+          }
+          if (hvIsChunkLoadError(msg)) {
+            hvClearCachesAndReload('hv_chunk_error_reload');
+            return;
           }
           if (!fatalBootError && (msg || targetSrc)) {
             fatalBootError = msg ? String(msg).replace(/https?:\/\/[^\s)"']+/gi, '').trim() : 'Unable to load required application module.';
@@ -149,12 +218,25 @@
             e.stopImmediatePropagation();
             return true;
           }
+          if (hvIsChunkLoadError(reasonStr)) {
+            hvClearCachesAndReload('hv_chunk_reject_reload');
+            return;
+          }
           if (!fatalBootError && reasonStr) {
             fatalBootError = String(reasonStr).replace(/https?:\/\/[^\s)"']+/gi, '').trim();
           }
         }, true);
 
         window.addEventListener('DOMContentLoaded', function() {
+          // Clean up one-time cache-bust param from URL bar after fresh deployment reload
+          try {
+            var currentUrl = new URL(window.location.href);
+            if (currentUrl.searchParams.has('_hv')) {
+              currentUrl.searchParams.delete('_hv');
+              window.history.replaceState({}, document.title, currentUrl.pathname + currentUrl.search + currentUrl.hash);
+            }
+          } catch (e) {}
+
           setTimeout(function() {
             const root = document.getElementById('root');
             if (root && root.childElementCount === 0) {

@@ -23,6 +23,7 @@ import { isCashOrBankLedger } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { VoucherPrintModal } from './VoucherPrintModal';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 interface VoucherListProps {
   data: AppData;
@@ -608,57 +609,59 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                           <span className="text-[var(--text-muted)] text-xs">Pending</span>
                         )}
                       </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {perms.canExportData && (
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {perms.canDeleteRecords && deletingId === vch.id ? (
+                          <div className="inline-flex items-center justify-end gap-1">
                             <button
-                              onClick={() => setPrintingVoucher(vch)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] hover:text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                              title={isHindi ? 'वाउचर प्रिंट करें' : 'Print Voucher'}
+                              type="button"
+                              onClick={() => {
+                                onDeleteVoucher(vch.id);
+                                setDeletingId(null);
+                              }}
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
+                              title={isHindi ? 'पुष्टि करें - वाउचर हटाएँ' : 'Confirm Delete'}
                             >
-                              <Printer className="w-3.5 h-3.5" />
+                              {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
-                          )}
-
-                          {perms.canCreateEditVouchers && (
                             <button
-                              onClick={() => onOpenQuickModal(vch.type.toLowerCase() as any, vch)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] hover:text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
-                              title={isHindi ? 'वाउचर संपादित करें' : 'Edit Voucher'}
+                              type="button"
+                              onClick={() => setDeletingId(null)}
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              ✕
                             </button>
-                          )}
-
-                          {perms.canDeleteRecords && (deletingId === vch.id ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => {
-                                  onDeleteVoucher(vch.id);
-                                  setDeletingId(null);
-                                }}
-                                className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
-                                title={isHindi ? 'पुष्टि करें - वाउचर हटाएँ' : 'Confirm Delete'}
-                              >
-                                {isHindi ? 'हटाएँ?' : 'Confirm?'}
-                              </button>
-                              <button
-                                onClick={() => setDeletingId(null)}
-                                className="px-1.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setDeletingId(vch.id)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                              title={isHindi ? 'हटाएँ' : 'Delete Voucher'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ))}
-                        </div>
+                          </div>
+                        ) : (
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'print',
+                                label: isHindi ? 'देखें / प्रिंट वाउचर' : 'View / Print Voucher',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !perms.canExportData,
+                                onClick: () => setPrintingVoucher(vch),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'वाउचर संपादित करें' : 'Edit Voucher',
+                                icon: <Edit2 className="w-3.5 h-3.5" />,
+                                hidden: !perms.canCreateEditVouchers,
+                                onClick: () => onOpenQuickModal(vch.type.toLowerCase() as any, vch),
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete Voucher',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !perms.canDeleteRecords,
+                                onClick: () => setDeletingId(vch.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                   );

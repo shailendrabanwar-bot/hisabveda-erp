@@ -41,6 +41,7 @@ import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 interface InvoiceListProps {
   data: AppData;
@@ -1017,95 +1018,101 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           {inv.status}
                         </span>
                       </td>
-                      <td className="p-3 text-right space-x-1.5">
-                        {due > 0 && perms.canCreateEditTransactions && (
-                          <button
-                            onClick={() => {
-                              setRecordPayModal(inv);
-                              setPayAmount(due);
-                              setPayMode('CASH');
-                              setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
-                            }}
-                            className="px-2 py-1 hv-pill-emerald border rounded-lg text-[11px] font-semibold transition"
-                            title={isHindi ? 'भुगतान दर्ज करें' : 'Record Receipt'}
-                          >
-                            + Pay
-                          </button>
-                        )}
-                        {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
-                          <button
-                            onClick={() => onOpenEWayBillModal([inv.id])}
-                            className={`p-1.5 rounded-lg transition border ${
-                              inv.ewayBillNumber
-                                ? 'hv-pill-emerald'
-                                : isMandatoryEwb
-                                ? 'hv-pill-amber'
-                                : 'bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border-[var(--border-primary)]'
-                            }`}
-                            title={
-                              inv.ewayBillNumber
-                                ? (isHindi ? `ई-वे बिल जेनरेट हो चुका है: ${inv.ewayBillNumber}` : `e-Way Bill already generated: ${inv.ewayBillNumber}`)
-                                : (isHindi ? 'इस इनवॉइस का NIC ई-वे बिल JSON बनाएं' : 'Generate NIC e-Way Bill JSON for this invoice')
-                            }
-                          >
-                            <Truck className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
-                          <button
-                            onClick={() => onOpenCreditNoteModal(inv)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-emerald-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'इस इनवॉइस पर क्रेडिट नोट (सेल्स रिटर्न) जारी करें' : 'Issue Credit Note (Sales Return)'}
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canExportData && (
-                          <button
-                            onClick={() => onPrintInvoice(inv)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'प्रिंट इनवॉइस' : 'Print Tax Invoice'}
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onEditInvoice && perms.canCreateEditTransactions && (
-                          <button
-                            onClick={() => onEditInvoice(inv)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'इनवॉइस में संशोधन करें' : 'Edit Invoice Data'}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canDeleteRecords && (deletingId === inv.id ? (
-                          <div className="flex items-center gap-1">
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {perms.canDeleteRecords && deletingId === inv.id ? (
+                          <div className="inline-flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => {
                                 onDeleteInvoice(inv.id);
                                 setDeletingId(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                               title={isHindi ? 'पुष्टि करें - इनवॉइस हटाएँ' : 'Confirm Delete'}
                             >
                               {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
                             <button
+                              type="button"
                               onClick={() => setDeletingId(null)}
-                              className="px-1.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
                               ✕
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setDeletingId(inv.id)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'हटाएँ' : 'Delete Invoice'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ))}
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'pay',
+                                label: isHindi ? 'भुगतान दर्ज करें (+ Pay)' : 'Record Payment (+ Pay)',
+                                icon: <DollarSign className="w-3.5 h-3.5" />,
+                                variant: 'success',
+                                hidden: !(due > 0 && perms.canCreateEditTransactions),
+                                onClick: () => {
+                                  setRecordPayModal(inv);
+                                  setPayAmount(due);
+                                  setPayMode('CASH');
+                                  setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                                },
+                              },
+                              {
+                                id: 'print',
+                                label: isHindi ? 'देखें / प्रिंट PDF' : 'View / Print PDF',
+                                icon: <FileText className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !perms.canExportData,
+                                onClick: () => onPrintInvoice(inv),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'संपादित करें (Edit)' : 'Edit Invoice',
+                                icon: <Edit3 className="w-3.5 h-3.5" />,
+                                hidden: !(onEditInvoice && perms.canCreateEditTransactions),
+                                onClick: () => onEditInvoice?.(inv),
+                              },
+                              {
+                                id: 'eway',
+                                label: inv.ewayBillNumber
+                                  ? (isHindi ? `ई-वे बिल: ${inv.ewayBillNumber}` : `e-Way Bill (${inv.ewayBillNumber})`)
+                                  : (isHindi ? 'ई-वे बिल JSON बनाएं' : 'Generate e-Way Bill'),
+                                icon: <Truck className="w-3.5 h-3.5" />,
+                                variant: inv.ewayBillNumber ? 'success' : isMandatoryEwb ? 'warning' : 'default',
+                                hidden: !(onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive),
+                                onClick: () => onOpenEWayBillModal?.([inv.id]),
+                              },
+                              {
+                                id: 'credit-note',
+                                label: isHindi ? 'क्रेडिट नोट जारी करें' : 'Issue Credit Note',
+                                icon: <RotateCcw className="w-3.5 h-3.5" />,
+                                hidden: !(onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers)),
+                                onClick: () => onOpenCreditNoteModal?.(inv),
+                              },
+                              {
+                                id: 'ledger',
+                                label: isHindi ? 'पार्टी लेजर देखें' : 'View Party Ledger',
+                                icon: <History className="w-3.5 h-3.5" />,
+                                hidden: !onOpenPartyLedger,
+                                onClick: () => {
+                                  const matchedParty = (data.parties || []).find(
+                                    (p) => p.id === inv.partyId || p.name.toLowerCase() === (inv.partyName || '').toLowerCase()
+                                  );
+                                  onOpenPartyLedger?.(matchedParty?.id || inv.partyId || inv.partyName);
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete Invoice',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !perms.canDeleteRecords,
+                                onClick: () => setDeletingId(inv.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                   );
@@ -1473,79 +1480,86 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="p-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
-                          {perms.canCreateEditTransactions && !isConverted && (
-                            <button
-                              type="button"
-                              onClick={() => handleConvertChallanToInvoice(challan)}
-                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-[11px] font-bold flex items-center gap-1 shadow-sm shadow-emerald-600/20 transition active:scale-95 cursor-pointer"
-                              title={isHindi ? '1-क्लिक में GST टैक्स इनवॉइस बनाएँ (डुप्लिकेट स्टॉक नहीं कटेगा)' : '1-Click Convert to Tax Invoice (prevents duplicate stock deduction)'}
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5" />
-                              <span>{isHindi ? 'Convert to Invoice' : 'Convert to Invoice'}</span>
-                            </button>
-                          )}
-                          {isConverted && challan.convertedToInvoiceId && (
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {perms.canDeleteRecords && deletingId === challan.id ? (
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => {
-                                const targetInv = data.invoices.find((i) => i.id === challan.convertedToInvoiceId);
-                                if (targetInv) onPrintInvoice(targetInv);
+                                onDeleteInvoice(challan.id);
+                                setDeletingId(null);
                               }}
-                              className="px-2 py-1 bg-purple-500/15 hover:bg-purple-500/25 text-purple-400 border border-purple-500/30 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                              title="Print Linked Tax Invoice"
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                             >
-                              <Check className="w-3 h-3" />
-                              <span>{challan.convertedToInvoiceNumber || 'Billed'}</span>
+                              {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
-                          )}
-                          {perms.canExportData && (
                             <button
-                              onClick={() => onPrintInvoice(challan)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
-                              title={isHindi ? 'प्रिंट चालान' : 'Print Delivery Challan'}
+                              type="button"
+                              onClick={() => setDeletingId(null)}
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
-                              <Printer className="w-3.5 h-3.5" />
+                              ✕
                             </button>
-                          )}
-                          {onEditInvoice && perms.canCreateEditTransactions && !isConverted && (
-                            <button
-                              onClick={() => onEditInvoice(challan)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
-                              title={isHindi ? 'चालान संपादित करें' : 'Edit Challan'}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {perms.canDeleteRecords && (deletingId === challan.id ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => {
-                                  onDeleteInvoice(challan.id);
-                                  setDeletingId(null);
-                                }}
-                                className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
-                              >
-                                {isHindi ? 'हटाएँ?' : 'Confirm?'}
-                              </button>
-                              <button
-                                onClick={() => setDeletingId(null)}
-                                className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setDeletingId(challan.id)}
-                              className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition cursor-pointer"
-                              title={isHindi ? 'हटाएँ' : 'Delete Challan'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ))}
-                        </div>
+                          </div>
+                        ) : (
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'convert',
+                                label: isHindi ? 'टैक्स इनवॉइस में बदलें' : 'Convert to Tax Invoice',
+                                icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                                variant: 'success',
+                                hidden: !(perms.canCreateEditTransactions && !isConverted),
+                                onClick: () => handleConvertChallanToInvoice(challan),
+                              },
+                              {
+                                id: 'linked-invoice',
+                                label: isHindi
+                                  ? `लिंक्ड इनवॉइस: ${challan.convertedToInvoiceNumber || 'Billed'}`
+                                  : `Open Linked Invoice (${challan.convertedToInvoiceNumber || 'Billed'})`,
+                                icon: <Check className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !(isConverted && challan.convertedToInvoiceId),
+                                onClick: () => {
+                                  const targetInv = data.invoices.find((i) => i.id === challan.convertedToInvoiceId);
+                                  if (targetInv) onPrintInvoice(targetInv);
+                                },
+                              },
+                              {
+                                id: 'print',
+                                label: isHindi ? 'देखें / प्रिंट चालान' : 'Print Delivery Challan',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !perms.canExportData,
+                                onClick: () => onPrintInvoice(challan),
+                              },
+                              {
+                                id: 'transport',
+                                label: isHindi ? 'वाहन / ट्रांसपोर्टर बदलें' : 'Edit Vehicle / Transport',
+                                icon: <Truck className="w-3.5 h-3.5" />,
+                                hidden: !(perms.canCreateEditTransactions && !isConverted),
+                                onClick: () => openQuickEditTransport(challan),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'चालान संपादित करें' : 'Edit Challan',
+                                icon: <Edit3 className="w-3.5 h-3.5" />,
+                                hidden: !(onEditInvoice && perms.canCreateEditTransactions && !isConverted),
+                                onClick: () => onEditInvoice?.(challan),
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete Challan',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !perms.canDeleteRecords,
+                                onClick: () => setDeletingId(challan.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                   );
@@ -1797,52 +1811,70 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                     <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-500">
                       {formatCurrency(note.grandTotal, currency)}
                     </td>
-                    <td className="p-3 text-right space-x-1 whitespace-nowrap">
-                      {onPrintDebitCreditNote && perms.canExportData && (
-                        <button
-                          onClick={() => onPrintDebitCreditNote(note)}
-                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                          title={isHindi ? 'प्रिंट / PDF डाउनलोड' : 'Print / Download PDF'}
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {onEditCreditNote && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
-                        <button
-                          onClick={() => onEditCreditNote(note)}
-                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
-                          title={isHindi ? 'क्रेडिट नोट संपादित करें' : 'Edit Credit Note'}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {onDeleteDebitCreditNote && perms.canDeleteRecords && (deletingNoteId === note.id ? (
+                    <td className="p-3 text-right whitespace-nowrap">
+                      {onDeleteDebitCreditNote && perms.canDeleteRecords && deletingNoteId === note.id ? (
                         <div className="inline-flex items-center gap-1">
                           <button
+                            type="button"
                             onClick={() => {
                               onDeleteDebitCreditNote(note.id);
                               setDeletingNoteId(null);
                             }}
-                            className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                            className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                           >
                             {isHindi ? 'हटाएँ?' : 'Confirm?'}
                           </button>
                           <button
+                            type="button"
                             onClick={() => setDeletingNoteId(null)}
-                            className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded"
+                            className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                           >
                             ✕
                           </button>
                         </div>
                       ) : (
-                        <button
-                          onClick={() => setDeletingNoteId(note.id)}
-                          className="p-1.5 bg-[var(--bg-elevated)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                          title={isHindi ? 'हटाएँ' : 'Delete Credit Note'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
+                        <RowActionsMenu
+                          label={isHindi ? 'एक्शन' : 'Actions'}
+                          items={[
+                            {
+                              id: 'print',
+                              label: isHindi ? 'देखें / प्रिंट PDF' : 'Print / Download PDF',
+                              icon: <Printer className="w-3.5 h-3.5" />,
+                              variant: 'primary',
+                              hidden: !(onPrintDebitCreditNote && perms.canExportData),
+                              onClick: () => onPrintDebitCreditNote?.(note),
+                            },
+                            {
+                              id: 'edit',
+                              label: isHindi ? 'क्रेडिट नोट संपादित करें' : 'Edit Credit Note',
+                              icon: <Edit3 className="w-3.5 h-3.5" />,
+                              hidden: !(onEditCreditNote && (perms.canCreateEditTransactions || perms.canCreateEditVouchers)),
+                              onClick: () => onEditCreditNote?.(note),
+                            },
+                            {
+                              id: 'ledger',
+                              label: isHindi ? 'पार्टी लेजर देखें' : 'View Party Ledger',
+                              icon: <History className="w-3.5 h-3.5" />,
+                              hidden: !onOpenPartyLedger,
+                              onClick: () => {
+                                const matchedParty = (data.parties || []).find(
+                                  (p) => p.id === note.partyId || p.name.toLowerCase() === (note.partyName || '').toLowerCase()
+                                );
+                                onOpenPartyLedger?.(matchedParty?.id || note.partyId || note.partyName);
+                              },
+                            },
+                            {
+                              id: 'delete',
+                              label: isHindi ? 'हटाएँ (Delete)' : 'Delete Credit Note',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              variant: 'danger',
+                              dividerBefore: true,
+                              hidden: !(onDeleteDebitCreditNote && perms.canDeleteRecords),
+                              onClick: () => setDeletingNoteId(note.id),
+                            },
+                          ] as RowActionItem[]}
+                        />
+                      )}
                     </td>
                   </tr>
                 ))

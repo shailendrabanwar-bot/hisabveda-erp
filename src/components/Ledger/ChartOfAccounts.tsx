@@ -34,6 +34,7 @@ import {
 import { printHtmlDocument } from '../../utils/printReport';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 interface ChartOfAccountsProps {
   data: AppData;
@@ -910,29 +911,28 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                           <span className="text-xs">({netSigned >= 0 ? 'DR' : 'CR'})</span>
                         </button>
                       </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSummaryGroup({ name: groupName, accounts })}
-                            className="px-2.5 py-1 hv-pill-indigo hover:brightness-95 border rounded-lg text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer"
-                          >
-                            <FolderTree className="w-3 h-3" />
-                            <span>{isHindi ? 'समरी देखें' : 'Inspect'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSearch(groupName);
-                              setCoaViewMode('detailed');
-                            }}
-                            className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-lg text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer"
-                            title={isHindi ? 'इस ग्रुप के सभी सब-लेजर खोलें' : 'Expand detailed ledgers for this group'}
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>{isHindi ? 'खोलें' : 'Expand'}</span>
-                          </button>
-                        </div>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        <RowActionsMenu
+                          label={isHindi ? 'एक्शन' : 'Actions'}
+                          items={[
+                            {
+                              id: 'inspect',
+                              label: isHindi ? 'समरी देखें (Inspect)' : 'Inspect Group Summary',
+                              icon: <FolderTree className="w-3.5 h-3.5" />,
+                              variant: 'primary',
+                              onClick: () => setSummaryGroup({ name: groupName, accounts }),
+                            },
+                            {
+                              id: 'expand',
+                              label: isHindi ? 'सभी सब-लेजर खोलें' : 'Expand Detailed Ledgers',
+                              icon: <Eye className="w-3.5 h-3.5" />,
+                              onClick: () => {
+                                setSearch(groupName);
+                                setCoaViewMode('detailed');
+                              },
+                            },
+                          ] as RowActionItem[]}
+                        />
                       </td>
                     </tr>
                   );
@@ -1117,7 +1117,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       <th className="p-3">Type / Category</th>
                       <th className="p-3 text-right">Opening Bal</th>
                       <th className="p-3 text-right">Net Current Balance</th>
-                      <th className="p-3 text-right">Actions (View / Edit / Delete)</th>
+                      <th className="p-3 text-right">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-primary)]">
@@ -1174,44 +1174,40 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                               {formatCurrency(balInfo?.netBalance || 0, currency)} ({balInfo?.balanceType || 'DR'})
                             </button>
                           </td>
-                          <td className="p-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => onSelectAccountLedger(acc.id)}
-                                title="View Ledger Transactions"
-                                className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-indigo-500 rounded-lg text-xs font-semibold transition flex items-center gap-1"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>View</span>
-                              </button>
-
-                              {onUpdateAccount && perms.canCreateEditVouchers && (
-                                <button
-                                  onClick={() => handleOpenEditAccount(acc)}
-                                  title="Edit Ledger Account"
-                                  className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-amber-500 rounded-lg text-xs font-semibold transition flex items-center gap-1"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                  <span>Edit</span>
-                                </button>
-                              )}
-
-                              {onDeleteAccount && !acc.isSystem && perms.canDeleteRecords && (
-                                <button
-                                  onClick={() =>
+                          <td className="p-3 text-right whitespace-nowrap">
+                            <RowActionsMenu
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                              items={[
+                                {
+                                  id: 'view',
+                                  label: isHindi ? 'लेजर देखें' : 'View Ledger',
+                                  icon: <Eye className="w-3.5 h-3.5" />,
+                                  variant: 'primary',
+                                  onClick: () => onSelectAccountLedger(acc.id),
+                                },
+                                {
+                                  id: 'edit',
+                                  label: isHindi ? 'लेजर संपादित करें' : 'Edit Ledger Account',
+                                  icon: <Edit3 className="w-3.5 h-3.5" />,
+                                  hidden: !(onUpdateAccount && perms.canCreateEditVouchers),
+                                  onClick: () => handleOpenEditAccount(acc),
+                                },
+                                {
+                                  id: 'delete',
+                                  label: isHindi ? 'लेजर हटाएँ' : 'Delete Ledger Account',
+                                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                                  variant: 'danger',
+                                  dividerBefore: true,
+                                  hidden: !(onDeleteAccount && !acc.isSystem && perms.canDeleteRecords),
+                                  onClick: () =>
                                     setConfirmDeleteTarget({
                                       kind: 'ACCOUNT',
                                       id: acc.id,
-                                      name: acc.name
-                                    })
-                                  }
-                                  title="Delete Ledger Account"
-                                  className="px-2 py-1 hv-pill-rose hover:brightness-95 border rounded-lg text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
+                                      name: acc.name,
+                                    }),
+                                },
+                              ] as RowActionItem[]}
+                            />
                           </td>
                         </tr>
                       );
@@ -1294,17 +1290,19 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                                 {formatCurrency(out.netBalance, currency)} ({out.balanceType})
                               </button>
                             </td>
-                            <td className="p-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  onClick={() => onSelectAccountLedger(p.id)}
-                                  title="View Party Ledger Statement"
-                                  className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white rounded-lg text-xs font-bold transition flex items-center gap-1 shadow-md shadow-indigo-600/30"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>{isHindi ? 'लेजर देखें' : 'View Ledger'}</span>
-                                </button>
-                              </div>
+                            <td className="p-3 text-right whitespace-nowrap">
+                              <RowActionsMenu
+                                label={isHindi ? 'एक्शन' : 'Actions'}
+                                items={[
+                                  {
+                                    id: 'view-party',
+                                    label: isHindi ? 'पार्टी लेजर देखें' : 'View Party Ledger',
+                                    icon: <Eye className="w-3.5 h-3.5" />,
+                                    variant: 'primary',
+                                    onClick: () => onSelectAccountLedger(p.id),
+                                  },
+                                ] as RowActionItem[]}
+                              />
                             </td>
                           </tr>
                         );

@@ -66,6 +66,7 @@ import {
   upsertPartyForSocietyUnit,
 } from '../../utils/societyManagement';
 import { SocietyBillReceiptPrintModal } from './SocietyBillReceiptPrintModal';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 
 type SocietySubTab = 'wings_members' | 'billing' | 'receipts' | 'reports' | 'settings';
@@ -1613,29 +1614,35 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                               <p className="text-[10px] text-indigo-700 dark:text-indigo-300">Incl. {est.gstRate}% GST</p>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5">
-                              {permissions.canCreateEditMasters && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditUnit(u)}
-                                  className="p-1.5 rounded-lg hv-elevated border text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                                  title="Edit Member Unit"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {permissions.canDeleteRecords && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteUnit(u)}
-                                  className="p-1.5 rounded-lg hv-elevated border text-rose-400 hover:text-rose-300 cursor-pointer"
-                                  title="Delete Member Unit"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
+                          <td className="py-3 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <RowActionsMenu
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                              items={[
+                                {
+                                  id: 'view-unit',
+                                  label: isHindi ? 'सदस्य लेजर देखें' : 'View Member Details',
+                                  icon: <Users className="w-3.5 h-3.5" />,
+                                  variant: 'primary',
+                                  onClick: () => setDetailUnit(u),
+                                },
+                                {
+                                  id: 'edit-unit',
+                                  label: isHindi ? 'यूनिट संपादित करें' : 'Edit Member Unit',
+                                  icon: <Edit3 className="w-3.5 h-3.5" />,
+                                  hidden: !permissions.canCreateEditMasters,
+                                  onClick: () => openEditUnit(u),
+                                },
+                                {
+                                  id: 'delete-unit',
+                                  label: isHindi ? 'यूनिट हटाएँ' : 'Delete Member Unit',
+                                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                                  variant: 'danger',
+                                  dividerBefore: true,
+                                  hidden: !permissions.canDeleteRecords,
+                                  onClick: () => handleDeleteUnit(u),
+                                },
+                              ] as RowActionItem[]}
+                            />
                           </td>
                         </tr>
                       );
@@ -1989,47 +1996,52 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                               </p>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5">
-                              {due > 0.01 && permissions.canCreateEditTransactions && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCollectModalForBill(bill)}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                                >
-                                  Collect
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setPrintPreviewState({ mode: 'BILL', bill })}
-                                className="p-1.5 rounded-lg hv-elevated border text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                                title="View / Download PDF Bill"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-                              {due > 0.01 && (
-                                <a
-                                  href={whatsappUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="p-1.5 rounded-lg hv-elevated border text-emerald-400 hover:text-emerald-300"
-                                  title="Send WhatsApp Reminder"
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5" />
-                                </a>
-                              )}
-                              {permissions.canDeleteRecords && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteBill(bill)}
-                                  className="p-1.5 rounded-lg hv-elevated border text-rose-400 hover:text-rose-300 cursor-pointer"
-                                  title="Delete Bill"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
+                          <td className="py-3 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <RowActionsMenu
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                              items={[
+                                {
+                                  id: 'collect',
+                                  label: isHindi ? 'भुगतान लें (Collect)' : 'Collect Payment',
+                                  icon: <IndianRupee className="w-3.5 h-3.5" />,
+                                  variant: 'success',
+                                  hidden: !(due > 0.01 && permissions.canCreateEditTransactions),
+                                  onClick: () => openCollectModalForBill(bill),
+                                },
+                                {
+                                  id: 'print-bill',
+                                  label: isHindi ? 'देखें / प्रिंट PDF बिल' : 'View / Print PDF Bill',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                  variant: 'primary',
+                                  onClick: () => setPrintPreviewState({ mode: 'BILL', bill }),
+                                },
+                                {
+                                  id: 'whatsapp',
+                                  label: isHindi ? 'व्हाट्सऐप रिमाइंडर भेजें' : 'Send WhatsApp Reminder',
+                                  icon: <MessageCircle className="w-3.5 h-3.5" />,
+                                  variant: 'success',
+                                  hidden: !(due > 0.01),
+                                  onClick: () => {
+                                    const link = document.createElement('a');
+                                    link.href = whatsappUrl;
+                                    link.target = '_blank';
+                                    link.rel = 'noopener noreferrer';
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                  },
+                                },
+                                {
+                                  id: 'delete-bill',
+                                  label: isHindi ? 'बिल हटाएँ' : 'Delete Bill',
+                                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                                  variant: 'danger',
+                                  dividerBefore: true,
+                                  hidden: !permissions.canDeleteRecords,
+                                  onClick: () => handleDeleteBill(bill),
+                                },
+                              ] as RowActionItem[]}
+                            />
                           </td>
                         </tr>
                       );
@@ -2146,29 +2158,33 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                         <td className="py-3 px-3 text-right font-bold text-emerald-700 dark:text-emerald-300">
                           {formatCurrency(rc.totalReceived, currency)}
                         </td>
-                        <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            {matchedBill && (
-                              <button
-                                type="button"
-                                onClick={() => setPrintPreviewState({ mode: 'RECEIPT', bill: matchedBill, receipt: rc })}
-                                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                                title="View / Download PDF Receipt"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {permissions.canDeleteRecords && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteReceipt(rc)}
-                                className="p-1.5 rounded-lg hv-elevated border text-rose-400 hover:text-rose-300 cursor-pointer"
-                                title="Reverse Receipt"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                        <td className="py-3 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'print-receipt',
+                                label: isHindi ? 'रसीद देखें / प्रिंट PDF' : 'View / Download PDF Receipt',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !matchedBill,
+                                onClick: () => {
+                                  if (matchedBill) {
+                                    setPrintPreviewState({ mode: 'RECEIPT', bill: matchedBill, receipt: rc });
+                                  }
+                                },
+                              },
+                              {
+                                id: 'reverse-receipt',
+                                label: isHindi ? 'रसीद रद्द करें (Reverse)' : 'Reverse Receipt',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !permissions.canDeleteRecords,
+                                onClick: () => handleDeleteReceipt(rc),
+                              },
+                            ] as RowActionItem[]}
+                          />
                         </td>
                       </tr>
                     );
@@ -2812,27 +2828,28 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                           {h.isActive ? 'Active' : 'Disabled'}
                         </button>
                       </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canEditSocietySettings && (
-                            <button
-                              type="button"
-                              onClick={() => openEditHead(h)}
-                              className="p-1.5 rounded-lg hv-elevated border text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {permissions.canDeleteRecords && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteHead(h)}
-                              className="p-1.5 rounded-lg hv-elevated border text-rose-400 hover:text-rose-300 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <RowActionsMenu
+                          label={isHindi ? 'एक्शन' : 'Actions'}
+                          items={[
+                            {
+                              id: 'edit-head',
+                              label: isHindi ? 'हेड संपादित करें' : 'Edit Maintenance Head',
+                              icon: <Edit3 className="w-3.5 h-3.5" />,
+                              hidden: !canEditSocietySettings,
+                              onClick: () => openEditHead(h),
+                            },
+                            {
+                              id: 'delete-head',
+                              label: isHindi ? 'हेड हटाएँ' : 'Delete Head',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              variant: 'danger',
+                              dividerBefore: true,
+                              hidden: !permissions.canDeleteRecords,
+                              onClick: () => handleDeleteHead(h),
+                            },
+                          ] as RowActionItem[]}
+                        />
                       </td>
                     </tr>
                   ))}

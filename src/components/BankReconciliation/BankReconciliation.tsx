@@ -48,6 +48,7 @@ import { formatCompanyContactLine, formatCompanyFullAddress } from '../../utils/
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PrintConfigPanel, getPaperPaddingClass, getPaperWidthClass } from '../Common/PrintConfigPanel';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 import {
   BankPeriodGranularity,
   buildBankPeriodicSummary,
@@ -1429,7 +1430,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     <th className="p-3 w-28 text-center whitespace-nowrap">{isHindi ? 'प्रकार' : 'Type'}</th>
                     <th className="p-3 w-32 text-right whitespace-nowrap">{isHindi ? 'राशि (₹)' : 'Amount (₹)'}</th>
                     <th className="p-3 w-40 whitespace-nowrap">{isHindi ? 'मिलान स्थिति' : 'Match Status'}</th>
-                    <th className="p-3 w-44 text-center whitespace-nowrap">{isHindi ? 'कार्यवाही' : 'Actions'}</th>
+                    <th className="p-3 w-28 text-right whitespace-nowrap">{isHindi ? 'कार्यवाही' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 hv-surface">
@@ -1519,58 +1520,57 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                         </td>
 
                         {/* Actions */}
-                        <td className="p-3 text-center whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {perms.canReconcileBank ? (
-                              !isReconciled ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setMatchingStatementLine(line)}
-                                    className="hv-pill-indigo border px-2.5 py-1 rounded-lg text-xs font-bold transition"
-                                    title={isHindi ? 'वाउचर से मिलान करें' : 'Match with Voucher'}
-                                  >
-                                    {isHindi ? 'मिलान करें' : 'Match'}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setQuickVoucherLine(line);
-                                      setQuickVoucherType(line.type === 'DEBIT' ? 'PAYMENT' : 'RECEIPT');
-                                    }}
-                                    className="hv-pill-emerald border px-2.5 py-1 rounded-lg text-xs font-bold transition"
-                                    title={isHindi ? 'सीधे वाउचर बनाएं' : 'Create Missing Voucher'}
-                                  >
-                                    {isHindi ? '+ वाउचर' : '+ Voucher'}
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => onReconcileMatch(line.id, 'VOUCHER', '')}
-                                  className="text-[var(--text-muted)] hover:text-rose-500 px-2 py-1 rounded text-xs font-semibold transition"
-                                >
-                                  {isHindi ? 'अन-मैच' : 'Unmatch'}
-                                </button>
-                              )
+                        <td className="p-3 text-right whitespace-nowrap">
+                          {(() => {
+                            const items: RowActionItem[] = [
+                              {
+                                id: 'match',
+                                label: isHindi ? 'वाउचर से मिलान करें' : 'Match with Voucher',
+                                icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !(perms.canReconcileBank && !isReconciled),
+                                onClick: () => setMatchingStatementLine(line),
+                              },
+                              {
+                                id: 'create-voucher',
+                                label: isHindi ? '+ नया वाउचर बनाएं' : '+ Create Voucher',
+                                icon: <Plus className="w-3.5 h-3.5" />,
+                                variant: 'success',
+                                hidden: !(perms.canReconcileBank && !isReconciled),
+                                onClick: () => {
+                                  setQuickVoucherLine(line);
+                                  setQuickVoucherType(line.type === 'DEBIT' ? 'PAYMENT' : 'RECEIPT');
+                                },
+                              },
+                              {
+                                id: 'unmatch',
+                                label: isHindi ? 'अन-मैच करें' : 'Unmatch Entry',
+                                icon: <RefreshCw className="w-3.5 h-3.5" />,
+                                variant: 'warning',
+                                hidden: !(perms.canReconcileBank && isReconciled),
+                                onClick: () => onReconcileMatch(line.id, 'VOUCHER', ''),
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'प्रविष्टि हटाएँ' : 'Delete Statement Line',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !(onDeleteStatementLine && perms.canDeleteRecords),
+                                onClick: () => onDeleteStatementLine?.(line.id),
+                              },
+                            ];
+                            return items.some((i) => !i.hidden) ? (
+                              <RowActionsMenu
+                                label={isHindi ? 'एक्शन' : 'Actions'}
+                                items={items}
+                              />
                             ) : (
                               <span className="text-[10px] text-[var(--text-muted)] font-semibold">
                                 {isHindi ? 'रीड-ओनली' : 'View Only'}
                               </span>
-                            )}
-
-                            {onDeleteStatementLine && perms.canDeleteRecords && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteStatementLine(line.id)}
-                                className="text-[var(--text-muted)] hover:text-rose-500 p-1 transition"
-                                title="Delete statement line"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );

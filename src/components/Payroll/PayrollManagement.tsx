@@ -29,6 +29,7 @@ import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../ut
 import { isBankLedger, isCashLedger } from '../../utils/accounting';
 import { calculateIndianStatutoryPayroll } from '../../utils/enterpriseErpHelpers';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 export interface PayrollBatchSaveOptions {
   postVoucher: boolean;
@@ -604,7 +605,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                     <th className="p-3 text-right">PT + TDS</th>
                     <th className="p-3 text-right">Advance Ded.</th>
                     <th className="p-3 text-right font-extrabold text-emerald-700 dark:text-emerald-300">Net Salary</th>
-                    <th className="p-3 text-center">Salary Slip</th>
+                    <th className="p-3 text-right">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-slate-900 dark:text-slate-100">
@@ -763,15 +764,39 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                           ₹{pay.netSalary.toLocaleString('en-IN')}
                         </td>
 
-                        <td className="p-3 text-center font-sans">
+                        <td className="p-3 text-right font-sans whitespace-nowrap">
                           {perms.canExportData ? (
-                            <button
-                              onClick={() => setSelectedSlipPayroll(pay)}
-                              className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 hover:opacity-90 px-3 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 mx-auto cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>View Slip</span>
-                            </button>
+                            <RowActionsMenu
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                              items={[
+                                {
+                                  id: 'view-slip',
+                                  label: isHindi ? 'सैलरी स्लिप देखें / प्रिंट' : 'View / Print Salary Slip',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                  variant: 'primary',
+                                  onClick: () => setSelectedSlipPayroll(pay),
+                                },
+                                {
+                                  id: 'voucher',
+                                  label: isHindi ? `वाउचर देखें (${pay.postedVoucherNo})` : `View Voucher (${pay.postedVoucherNo})`,
+                                  icon: <BookCheck className="w-3.5 h-3.5" />,
+                                  hidden: !pay.postedVoucherNo,
+                                  onClick: () => {
+                                    if (pay.postedVoucherNo) setDrillVoucherNo(pay.postedVoucherNo);
+                                  },
+                                },
+                                {
+                                  id: 'pay-voucher',
+                                  label: isHindi ? `पेमेंट वाउचर (${pay.paymentVoucherNo})` : `Payment Voucher (${pay.paymentVoucherNo})`,
+                                  icon: <CreditCard className="w-3.5 h-3.5" />,
+                                  variant: 'success',
+                                  hidden: !pay.paymentVoucherNo,
+                                  onClick: () => {
+                                    if (pay.paymentVoucherNo) setDrillVoucherNo(pay.paymentVoucherNo);
+                                  },
+                                },
+                              ] as RowActionItem[]}
+                            />
                           ) : (
                             <span className="text-[10px] text-slate-500 dark:text-slate-400">-</span>
                           )}
@@ -822,7 +847,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                     <th className="p-3 text-right">Deductions</th>
                     <th className="p-3 text-right">Net Payable</th>
                     <th className="p-3 text-center">Status</th>
-                    <th className="p-3 text-center">Action</th>
+                    <th className="p-3 text-right">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-slate-900 dark:text-slate-100 font-mono">
@@ -889,15 +914,39 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                             {p.paymentStatus}
                           </span>
                         </td>
-                        <td className="p-3 text-center font-sans">
+                        <td className="p-3 text-right font-sans whitespace-nowrap">
                           {perms.canExportData ? (
-                            <button
-                              onClick={() => setSelectedSlipPayroll(p)}
-                              className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-xl shadow transition flex items-center gap-1.5 mx-auto cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>Print Salary Slip</span>
-                            </button>
+                            <RowActionsMenu
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                              items={[
+                                {
+                                  id: 'print-slip',
+                                  label: isHindi ? 'सैलरी स्लिप प्रिंट करें' : 'Print Salary Slip',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                  variant: 'primary',
+                                  onClick: () => setSelectedSlipPayroll(p),
+                                },
+                                {
+                                  id: 'posted-voucher',
+                                  label: isHindi ? `GL वाउचर (${p.postedVoucherNo})` : `View GL Voucher (${p.postedVoucherNo})`,
+                                  icon: <BookCheck className="w-3.5 h-3.5" />,
+                                  hidden: !p.postedVoucherNo,
+                                  onClick: () => {
+                                    if (p.postedVoucherNo) setDrillVoucherNo(p.postedVoucherNo);
+                                  },
+                                },
+                                {
+                                  id: 'payment-voucher',
+                                  label: isHindi ? `पेमेंट वाउचर (${p.paymentVoucherNo})` : `Payment Voucher (${p.paymentVoucherNo})`,
+                                  icon: <CreditCard className="w-3.5 h-3.5" />,
+                                  variant: 'success',
+                                  hidden: !p.paymentVoucherNo,
+                                  onClick: () => {
+                                    if (p.paymentVoucherNo) setDrillVoucherNo(p.paymentVoucherNo);
+                                  },
+                                },
+                              ] as RowActionItem[]}
+                            />
                           ) : (
                             <span className="text-[10px] text-slate-500 dark:text-slate-400">-</span>
                           )}

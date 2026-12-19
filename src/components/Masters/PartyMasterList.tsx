@@ -9,6 +9,7 @@ import { getCurrencySymbol } from '../../utils/companyProfile';
 import { printPartyLedger } from '../../utils/printReport';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 interface PartyMasterListProps {
   data: AppData;
@@ -670,45 +671,44 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                       <span>{formatCurrency(pty.openingBalance, currency)} ({pty.balanceType})</span>
                     )}
                   </td>
-                  <td className="p-3 text-right space-x-1 whitespace-nowrap">
-                    {onViewPartyLedger && (
-                      <button
-                        type="button"
-                        onClick={() => onViewPartyLedger(pty.id)}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold hv-pill-indigo border rounded-lg transition cursor-pointer"
-                        title={isHindi ? 'संपूर्ण अवधि (आज तक) का पूरा लेज़र देखें' : 'View Full Party Ledger (All Years to Current)'}
-                      >
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span>{isHindi ? 'लेज़र' : 'Ledger'}</span>
-                      </button>
-                    )}
-                    {perms.canExportData && (
-                      <button
-                        onClick={() => printPartyLedger(pty, data, isHindi)}
-                        className="p-1.5 text-emerald-500 hover:bg-[var(--hover-surface)] rounded-lg transition"
-                        title={isHindi ? 'बहीखाता प्रिंट करें (Print Ledger)' : 'Print Party Ledger Statement'}
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
-                    )}
-                    {perms.canCreateEditMasters && (
-                      <button
-                        onClick={() => openEditModal(pty)}
-                        className="p-1.5 text-indigo-500 hover:bg-[var(--hover-surface)] rounded-lg transition"
-                        title={isHindi ? 'पार्टी एडिट करें' : 'Edit Party Master'}
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                    )}
-                    {perms.canDeleteRecords && (
-                      <button
-                        onClick={() => setConfirmDeletePartyId(pty.id)}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-rose-500 hover:bg-[var(--hover-surface)] rounded-lg transition"
-                        title={isHindi ? 'पार्टी हटाएँ' : 'Delete Party'}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                  <td className="p-3 text-right whitespace-nowrap">
+                    <RowActionsMenu
+                      label={isHindi ? 'एक्शन' : 'Actions'}
+                      items={[
+                        {
+                          id: 'ledger',
+                          label: isHindi ? 'पूरा लेज़र देखें' : 'View Party Ledger',
+                          icon: <BookOpen className="w-3.5 h-3.5" />,
+                          variant: 'primary',
+                          hidden: !onViewPartyLedger,
+                          onClick: () => onViewPartyLedger?.(pty.id),
+                        },
+                        {
+                          id: 'print',
+                          label: isHindi ? 'बहीखाता प्रिंट करें' : 'Print Ledger Statement',
+                          icon: <Printer className="w-3.5 h-3.5" />,
+                          variant: 'success',
+                          hidden: !perms.canExportData,
+                          onClick: () => printPartyLedger(pty, data, isHindi),
+                        },
+                        {
+                          id: 'edit',
+                          label: isHindi ? 'पार्टी एडिट करें' : 'Edit Party',
+                          icon: <Edit3 className="w-3.5 h-3.5" />,
+                          hidden: !perms.canCreateEditMasters,
+                          onClick: () => openEditModal(pty),
+                        },
+                        {
+                          id: 'delete',
+                          label: isHindi ? 'पार्टी हटाएँ' : 'Delete Party',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          variant: 'danger',
+                          dividerBefore: true,
+                          hidden: !perms.canDeleteRecords,
+                          onClick: () => setConfirmDeletePartyId(pty.id),
+                        },
+                      ] as RowActionItem[]}
+                    />
                   </td>
                 </tr>
               ))}

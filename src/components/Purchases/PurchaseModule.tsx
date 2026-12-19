@@ -27,6 +27,7 @@ import { PurchaseOrderModal } from './PurchaseOrderModal';
 import { PurchasePrintModal } from './PurchasePrintModal';
 import { PurchaseBillPDFImporter } from './PurchaseBillPDFImporter';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
+import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
 interface PurchaseModuleProps {
   data: AppData;
@@ -628,80 +629,96 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                           {b.status}
                         </span>
                       </td>
-                      <td className="p-3 text-right space-x-1 whitespace-nowrap">
-                        {onRecordPayment && b.status !== 'CANCELLED' && due > 0.005 && (perms.canCreateEditVouchers || perms.canCreateEditTransactions) && (
-                          <button
-                            onClick={() => {
-                              setRecordPayModal(b);
-                              setPayAmount(due);
-                              setPayMode('CASH');
-                              setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
-                            }}
-                            className="px-2 py-1 hv-pill-emerald border rounded-lg text-[11px] font-semibold transition"
-                            title={isHindi ? 'सप्लायर भुगतान दर्ज करें' : 'Record Vendor Payment'}
-                          >
-                            + Pay
-                          </button>
-                        )}
-                        {onOpenDebitNoteModal && perms.canCreateEditVouchers && (
-                          <button
-                            onClick={() => onOpenDebitNoteModal(b)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'इस बिल पर डेबिट नोट (परचेज रिटर्न) जारी करें' : 'Issue Debit Note (Purchase Return)'}
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canExportData && (
-                          <button
-                            onClick={() => setPrintingBill(b)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'परचेज वाउचर प्रिंट करें' : 'Print Purchase Voucher'}
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canCreateEditVouchers && (
-                          <button
-                            onClick={() => {
-                              setEditingBill(b);
-                              setSelectedPOForConversion(null);
-                              setShowBillModal(true);
-                            }}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title="Edit Bill"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canDeleteRecords && (deletingBillId === b.id ? (
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {perms.canDeleteRecords && deletingBillId === b.id ? (
                           <div className="inline-flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => {
                                 onDeleteBill(b.id);
                                 setDeletingBillId(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                               title={isHindi ? 'पुष्टि करें - बिल हटाएँ' : 'Confirm Delete'}
                             >
                               {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
                             <button
+                              type="button"
                               onClick={() => setDeletingBillId(null)}
-                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded"
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
                               ✕
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setDeletingBillId(b.id)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title="Delete Bill"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ))}
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'pay',
+                                label: isHindi ? 'भुगतान दर्ज करें (+ Pay)' : 'Record Payment (+ Pay)',
+                                icon: <DollarSign className="w-3.5 h-3.5" />,
+                                variant: 'success',
+                                hidden: !(onRecordPayment && b.status !== 'CANCELLED' && due > 0.005 && (perms.canCreateEditVouchers || perms.canCreateEditTransactions)),
+                                onClick: () => {
+                                  setRecordPayModal(b);
+                                  setPayAmount(due);
+                                  setPayMode('CASH');
+                                  setPayAccountId(cashLedgers[0]?.id || 'acc_cash');
+                                },
+                              },
+                              {
+                                id: 'print',
+                                label: isHindi ? 'देखें / प्रिंट PDF' : 'View / Print PDF',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !perms.canExportData,
+                                onClick: () => setPrintingBill(b),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'बिल संपादित करें' : 'Edit Bill',
+                                icon: <Edit3 className="w-3.5 h-3.5" />,
+                                hidden: !perms.canCreateEditVouchers,
+                                onClick: () => {
+                                  setEditingBill(b);
+                                  setSelectedPOForConversion(null);
+                                  setShowBillModal(true);
+                                },
+                              },
+                              {
+                                id: 'debit-note',
+                                label: isHindi ? 'डेबिट नोट जारी करें' : 'Issue Debit Note',
+                                icon: <RotateCcw className="w-3.5 h-3.5" />,
+                                hidden: !(onOpenDebitNoteModal && perms.canCreateEditVouchers),
+                                onClick: () => onOpenDebitNoteModal?.(b),
+                              },
+                              {
+                                id: 'ledger',
+                                label: isHindi ? 'विक्रेता लेजर देखें' : 'View Vendor Ledger',
+                                icon: <History className="w-3.5 h-3.5" />,
+                                hidden: !onNavigateTab,
+                                onClick: () => {
+                                  const matchedParty = (data.parties || []).find(
+                                    (p) => p.id === b.partyId || p.name.toLowerCase() === (b.partyName || '').toLowerCase()
+                                  );
+                                  if (matchedParty?.id) onNavigateTab?.('ledger', matchedParty.id);
+                                  else onNavigateTab?.('parties');
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete Bill',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !perms.canDeleteRecords,
+                                onClick: () => setDeletingBillId(b.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                     );
@@ -953,57 +970,75 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                           {o.status}
                         </span>
                       </td>
-                      <td className="p-3 text-right space-x-1">
-                        {o.status !== 'FULFILLED' && perms.canCreateEditVouchers && (
-                          <button
-                            onClick={() => handleConvertPOToBill(o)}
-                            className="p-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white rounded-lg transition font-bold text-[10px] inline-flex items-center gap-1 shadow"
-                            title="Convert PO to Purchase Bill"
-                          >
-                            <PackageCheck className="w-3.5 h-3.5" />
-                            <span>{isHindi ? 'बिल में बदलें' : 'To Bill'}</span>
-                          </button>
-                        )}
-                        {perms.canCreateEditVouchers && (
-                          <button
-                            onClick={() => {
-                              setEditingPO(o);
-                              setShowPOModal(true);
-                            }}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title="Edit PO"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms.canDeleteRecords && (deletingPOId === o.id ? (
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {perms.canDeleteRecords && deletingPOId === o.id ? (
                           <div className="inline-flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => {
                                 onDeletePO(o.id);
                                 setDeletingPOId(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                               title={isHindi ? 'पुष्टि करें - परचेज ऑर्डर हटाएँ' : 'Confirm Delete'}
                             >
                               {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
                             <button
+                              type="button"
                               onClick={() => setDeletingPOId(null)}
-                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded"
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
                               ✕
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setDeletingPOId(o.id)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title="Delete PO"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ))}
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'to-bill',
+                                label: isHindi ? 'परचेज बिल में बदलें' : 'Convert to Purchase Bill',
+                                icon: <PackageCheck className="w-3.5 h-3.5" />,
+                                variant: 'success',
+                                hidden: !(o.status !== 'FULFILLED' && perms.canCreateEditVouchers),
+                                onClick: () => handleConvertPOToBill(o),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'PO संपादित करें' : 'Edit PO',
+                                icon: <Edit3 className="w-3.5 h-3.5" />,
+                                hidden: !perms.canCreateEditVouchers,
+                                onClick: () => {
+                                  setEditingPO(o);
+                                  setShowPOModal(true);
+                                },
+                              },
+                              {
+                                id: 'ledger',
+                                label: isHindi ? 'विक्रेता लेजर देखें' : 'View Vendor Ledger',
+                                icon: <History className="w-3.5 h-3.5" />,
+                                hidden: !onNavigateTab,
+                                onClick: () => {
+                                  const matchedParty = (data.parties || []).find(
+                                    (p) => p.id === o.partyId || p.name.toLowerCase() === (o.partyName || '').toLowerCase()
+                                  );
+                                  if (matchedParty?.id) onNavigateTab?.('ledger', matchedParty.id);
+                                  else onNavigateTab?.('parties');
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete PO',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !perms.canDeleteRecords,
+                                onClick: () => setDeletingPOId(o.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                   ))
@@ -1136,52 +1171,71 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                       <td className="p-3 text-right font-mono tabular-nums font-bold text-rose-500">
                         {formatCurrency(note.grandTotal, currency)}
                       </td>
-                      <td className="p-3 text-right space-x-1 whitespace-nowrap">
-                        {onPrintDebitCreditNote && perms.canExportData && (
-                          <button
-                            onClick={() => onPrintDebitCreditNote(note)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-indigo-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'प्रिंट / PDF डाउनलोड' : 'Print / Download PDF'}
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onEditDebitNote && perms.canCreateEditVouchers && (
-                          <button
-                            onClick={() => onEditDebitNote(note)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-amber-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'डेबिट नोट संपादित करें' : 'Edit Debit Note'}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onDeleteDebitCreditNote && perms.canDeleteRecords && (deletingNoteId === note.id ? (
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {onDeleteDebitCreditNote && perms.canDeleteRecords && deletingNoteId === note.id ? (
                           <div className="inline-flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => {
                                 onDeleteDebitCreditNote(note.id);
                                 setDeletingNoteId(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow"
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white hv-keep-white font-bold text-[10px] rounded transition shadow cursor-pointer"
                             >
                               {isHindi ? 'हटाएँ?' : 'Confirm?'}
                             </button>
                             <button
+                              type="button"
                               onClick={() => setDeletingNoteId(null)}
-                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded"
+                              className="px-1.5 py-1 bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-primary)] text-[10px] rounded cursor-pointer"
                             >
                               ✕
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setDeletingNoteId(note.id)}
-                            className="p-1.5 bg-[var(--bg-elevated)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-primary)] rounded-lg transition"
-                            title={isHindi ? 'हटाएँ' : 'Delete Debit Note'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ))}
+                          <RowActionsMenu
+                            label={isHindi ? 'एक्शन' : 'Actions'}
+                            items={[
+                              {
+                                id: 'print',
+                                label: isHindi ? 'देखें / प्रिंट PDF' : 'Print / Download PDF',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                variant: 'primary',
+                                hidden: !(onPrintDebitCreditNote && perms.canExportData),
+                                onClick: () => onPrintDebitCreditNote?.(note),
+                              },
+                              {
+                                id: 'edit',
+                                label: isHindi ? 'डेबिट नोट संपादित करें' : 'Edit Debit Note',
+                                icon: <Edit3 className="w-3.5 h-3.5" />,
+                                hidden: !(onEditDebitNote && perms.canCreateEditVouchers),
+                                onClick: () => onEditDebitNote?.(note),
+                              },
+                              {
+                                id: 'ledger',
+                                label: isHindi ? 'विक्रेता लेजर देखें' : 'View Vendor Ledger',
+                                icon: <History className="w-3.5 h-3.5" />,
+                                hidden: !onNavigateTab,
+                                onClick: () => {
+                                  const matchedParty = (data.parties || []).find(
+                                    (p) => p.id === note.partyId || p.name.toLowerCase() === (note.partyName || '').toLowerCase()
+                                  );
+                                  if (matchedParty?.id) onNavigateTab?.('ledger', matchedParty.id);
+                                  else onNavigateTab?.('parties');
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: isHindi ? 'हटाएँ (Delete)' : 'Delete Debit Note',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                hidden: !(onDeleteDebitCreditNote && perms.canDeleteRecords),
+                                onClick: () => setDeletingNoteId(note.id),
+                              },
+                            ] as RowActionItem[]}
+                          />
+                        )}
                       </td>
                     </tr>
                   ))
