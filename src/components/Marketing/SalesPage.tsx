@@ -99,6 +99,11 @@ import {
 import { LiveErpCarousel } from './LiveErpCarousel';
 import { IndianUserStories } from './IndianUserStories';
 import { SavingsCalculator } from './SavingsCalculator';
+import {
+  FreeToolId,
+  FreeToolsAndFormatsHub,
+  ReadyFormatId,
+} from './FreeToolsAndFormatsHub';
 
 interface SalesPageProps {
   isHindi: boolean;
@@ -456,6 +461,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [showEmbedVideoModal, setShowEmbedVideoModal] = useState(false);
   const [walkthroughActionRow, setWalkthroughActionRow] = useState<string | null>(null);
   const [selectedBusinessFinder, setSelectedBusinessFinder] = useState<BusinessFinderId>('RETAIL');
+  const [activeFreeTool, setActiveFreeTool] = useState<FreeToolId | null>(null);
+  const [activeReadyFormat, setActiveReadyFormat] = useState<ReadyFormatId | null>(null);
+
+  const scrollToMarketingSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
@@ -3622,20 +3634,159 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       </section>
 
-      {/* ENTERPRISE FOOTER & CONTACT (KYC COMPLIANT · High Contrast Guaranteed) */}
-      <footer id="contact" className="scroll-mt-24 hv-keep-white bg-slate-950 bg-[#0f172a] text-white text-[#f8fafc] border-t border-slate-800 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8 items-start text-center md:text-left">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-center md:justify-start gap-2.5">
+      {/* FREE BUSINESS TOOLS & READY FORMATS HUB */}
+      <FreeToolsAndFormatsHub
+        isHindi={isHindi}
+        isSiteDark={isSiteDark}
+        activeTool={activeFreeTool}
+        onChangeTool={setActiveFreeTool}
+        activeFormat={activeReadyFormat}
+        onChangeFormat={setActiveReadyFormat}
+        onLaunchDemo={onBackToErp || onLaunchDemo}
+        onStartFreeTrial={handleTriggerDownloadClick}
+      />
+
+      {/* ENTERPRISE 4-COLUMN FOOTER & TRUST BADGES (KYC COMPLIANT · High Contrast Guaranteed) */}
+      <footer id="contact" className="scroll-mt-24 hv-keep-white bg-slate-950 bg-[#0f172a] text-white text-[#f8fafc] border-t border-slate-800 pt-14 pb-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10 items-start text-left">
+          {/* Column 1: HisabVeda Products */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5">
               <SnaLogo size="sm" showText={false} />
-              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
-                HisabVeda Infotech
+              <span className="text-base font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
+                HisabVeda Products
               </span>
             </div>
             <p className="text-xs text-slate-200 text-[#e2e8f0] hv-keep-white leading-relaxed">
               {isHindi ? 'विश्वसनीय भारतीय GST बिलिंग, AI एवं एकाउंटिंग सॉफ़्टवेयर' : 'Trusted Indian GST Billing, AI & Accounting ERP Software'}
             </p>
-            <div className="text-xs text-slate-200 text-[#e2e8f0] hv-keep-white leading-relaxed pt-1 space-y-1">
+            <ul className="space-y-2 text-xs">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToMarketingSection('features')}
+                  className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer"
+                >
+                  {isHindi ? 'GST बिलिंग व इनवॉइसिंग' : 'GST Billing & Invoicing'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToMarketingSection('video-demo')}
+                  className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer"
+                >
+                  {isHindi ? 'AI बिल स्कैनर व GSTR-2B' : 'AI Bill Scanner & GSTR-2B'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToMarketingSection('mobile')}
+                  className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer"
+                >
+                  {isHindi ? 'एंड्रॉइड, iPhone व डेस्कटॉप ऐप' : 'Desktop, Android & iPhone ERP'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={onOpenCaAuditorMode || onLaunchDemo}
+                  className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer"
+                >
+                  {isHindi ? 'CA ऑडिटर पोर्टल (Read-Only)' : 'CA Auditor Portal (Read-Only)'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToMarketingSection('pricing')}
+                  className="text-[#a5b4fc] hover:text-white font-semibold transition cursor-pointer"
+                >
+                  {isHindi ? 'प्लान व लॉन्च ऑफर (₹999 से)' : 'Pricing & Launch Plans (From ₹999)'}
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 2: Industry Solutions */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
+              {isHindi ? 'इंडस्ट्री समाधान' : 'Industry Solutions'}
+            </h3>
+            <ul className="space-y-2 text-xs">
+              {(
+                [
+                  { id: 'GENERAL', label: isHindi ? 'रिटेल, थोक & डिस्ट्रीब्यूटर' : 'Retail & Wholesale Distribution' },
+                  { id: 'MEDICAL', label: isHindi ? 'मेडिकल, फार्मेसी व केमिस्ट' : 'Medical & Pharmacy Stores' },
+                  { id: 'MANUFACTURING', label: isHindi ? 'मैन्युफैक्चरिंग व BOM ERP' : 'Manufacturing & BOM ERP' },
+                  { id: 'SOCIETY', label: isHindi ? 'हाउसिंग सोसायटी व RWA' : 'Housing Society & RWA Billing' },
+                  { id: 'TRANSPORT', label: isHindi ? 'ट्रांसपोर्ट व लॉजिस्टिक्स' : 'Transport & Logistics' },
+                  { id: 'CA_TAX', label: isHindi ? 'चार्टर्ड अकाउंटेंट & टैक्स' : 'Chartered Accountants & Tax' },
+                ] as const
+              ).map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveIndustryTab(item.id);
+                      scrollToMarketingSection('industries');
+                    }}
+                    className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer text-left"
+                  >
+                    {item.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Column 3: Free Tools & Formats */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
+              {isHindi ? 'फ्री टूल्स & फ़ॉर्मेट्स' : 'Free Tools & Formats'}
+            </h3>
+            <ul className="space-y-2 text-xs">
+              {(
+                [
+                  { id: 'GST_CALC', label: isHindi ? 'GST कैलकुलेटर' : 'GST Calculator' },
+                  { id: 'GST_INVOICE', label: isHindi ? 'GST इनवॉइस जेनरेटर' : 'Instant GST Invoice Maker' },
+                  { id: 'UPI_QR', label: isHindi ? 'UPI पेमेंट QR जेनरेटर' : 'UPI Payment QR Generator' },
+                  { id: 'BARCODE', label: isHindi ? 'बारकोड लेबल जेनरेटर' : 'Barcode Label Generator' },
+                  { id: 'MIGRATION_CHECKER', label: isHindi ? 'Vyapar (.vyp) व Tally चेकर' : 'Vyapar (.vyp) & Tally Checker' },
+                ] as { id: FreeToolId; label: string }[]
+              ).map((tool) => (
+                <li key={tool.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFreeTool(tool.id);
+                      scrollToMarketingSection('free-tools');
+                    }}
+                    className="text-slate-200 text-[#e2e8f0] hover:text-white transition cursor-pointer text-left"
+                  >
+                    {tool.label}
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToMarketingSection('ready-formats')}
+                  className="text-[#6ee7b7] hover:text-white font-semibold transition cursor-pointer text-left"
+                >
+                  {isHindi ? 'सभी 8 रेडी फ़ॉर्मेट्स देखें →' : 'Browse All 8 Ready Formats →'}
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 4: Legal Entity, Address & Support */}
+          <div className="space-y-2.5 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
+            <h3 className="text-sm font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
+              {isHindi ? 'वैधानिक पता व सहायता' : 'Legal Entity, Address & Support'}
+            </h3>
+            <div className="leading-relaxed space-y-1">
               <div>
                 <span className="text-white text-[#ffffff] hv-keep-white font-semibold">Legal Entity:</span>{' '}
                 <span className="text-slate-200 text-[#e2e8f0] hv-keep-white">HisabVeda Infotech</span>
@@ -3645,13 +3796,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <span className="text-slate-200 text-[#e2e8f0] hv-keep-white">A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</span>
               </div>
             </div>
-          </div>
-
-          <div className="space-y-2 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
-            <div className="font-bold text-white text-[#ffffff] hv-keep-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
-            <div className="flex items-center justify-center md:justify-start gap-2 text-white text-[#ffffff] hv-keep-white font-mono font-bold text-sm">
-              <PhoneCall className="w-4 h-4 text-[#6ee7b7] shrink-0" />
-              <span className="text-white text-[#ffffff] hv-keep-white">Phone/WhatsApp: +91 8109955303</span>
+            <div className="flex items-center gap-2 text-white text-[#ffffff] hv-keep-white font-mono font-bold text-xs pt-0.5">
+              <PhoneCall className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
+              <span className="text-white text-[#ffffff] hv-keep-white">+91 8109955303</span>
             </div>
             <div className="text-slate-200 text-[#e2e8f0]">
               Email:{' '}
@@ -3659,49 +3806,69 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 support@hisabveda.com
               </a>
             </div>
-            <div className="text-xs text-slate-200 text-[#e2e8f0]">
-              Support Hours: Mon–Sat, 10:00 AM – 6:30 PM IST
+            <div className="text-slate-200 text-[#e2e8f0]">
+              Mon–Sat, 10:00 AM – 6:30 PM IST
             </div>
-            <div className="text-xs text-slate-200 text-[#e2e8f0]">
-              Web:{' '}
+            <div className="text-slate-200 text-[#e2e8f0]">
               <a href="https://hisabveda.com" className="text-[#a5b4fc] hover:underline">
-                https://hisabveda.com
+                hisabveda.com
               </a>
               {' · '}
               <a href="https://hisabveda.in" className="text-[#a5b4fc] hover:underline">
                 hisabveda.in
               </a>
             </div>
-          </div>
-
-          <div className="flex flex-wrap justify-center md:justify-end gap-3 md:self-center">
-            <button
-              type="button"
-              onClick={handleTriggerDownloadClick}
-              className="px-5 py-3 bg-white/10 hover:bg-white/20 text-white text-[#ffffff] hv-keep-white border border-slate-600 font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#6ee7b7]" />
-              <span>{isHindi ? 'फ्री ट्रायल डाउनलोड करें' : 'Download Free Trial'}</span>
-            </button>
-            <a
-              href={`https://wa.me/918109955303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-[#ffffff] hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>{isHindi ? 'WhatsApp पर पूछें' : 'WhatsApp Inquiry'}</span>
-            </a>
-            <button
-              onClick={() => setShowCheckoutModal(true)}
-              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white text-[#ffffff] hv-keep-white font-bold text-xs rounded-xl transition cursor-pointer whitespace-nowrap"
-            >
-              {isHindi ? 'अभी खरीदें' : 'Buy License'}
-            </button>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleTriggerDownloadClick}
+                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-[#ffffff] hv-keep-white border border-slate-600 font-bold text-[11px] rounded-lg transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                <span>{isHindi ? 'फ्री ट्रायल' : 'Free Trial'}</span>
+              </button>
+              <a
+                href={`https://wa.me/918109955303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-[#ffffff] hv-keep-white font-bold text-[11px] rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowCheckoutModal(true)}
+                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-[#ffffff] hv-keep-white font-bold text-[11px] rounded-lg transition cursor-pointer whitespace-nowrap"
+              >
+                {isHindi ? 'खरीदें' : 'Buy License'}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
+        {/* Trust Badges Strip */}
+        <div className="mt-8 pt-6 border-t border-slate-800 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-center sm:justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-white text-[#ffffff] hv-keep-white text-xs font-bold">
+              <span aria-hidden="true" className="text-sm leading-none">🇮🇳</span>
+              <span>Made in India</span>
+            </div>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-white text-[#ffffff] hv-keep-white text-xs font-bold">
+              <Lock className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
+              <span>256-Bit SSL Encryption</span>
+            </div>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-white text-[#ffffff] hv-keep-white text-xs font-bold">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#a5b4fc] shrink-0" />
+              <span>MCA Audit Trail Ready</span>
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-300 text-[#cbd5e1] hv-keep-white">
+            Rule 11(g) Edit Log · Tenant-Isolated Cloud & Local Storage
+          </div>
+        </div>
+
+        <div className="mt-6 pt-5 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
           <div className="text-slate-200 text-[#e2e8f0] hv-keep-white">
             © {new Date().getFullYear()} HisabVeda Infotech. All Rights Reserved.
           </div>
