@@ -362,45 +362,45 @@ export const VoucherList: React.FC<VoucherListProps> = ({
 
       {/* Ultra-Slim 1-Row KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल वाउचर' : 'Vouchers Shown'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">{filtered.length}</div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'कुल वाउचर' : 'Vouchers Shown'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white truncate">{filtered.length}</div>
           </div>
-          <span className="text-[10px] font-bold hv-pill-indigo border px-1.5 py-0.5 rounded">{filterType}</span>
+          <span className="text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 px-1.5 py-0.5 rounded shrink-0">{filterType}</span>
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल वाउचर राशि' : 'Total Volume'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-indigo-500">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'कुल वाउचर राशि' : 'Total Volume'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-indigo-700 dark:text-indigo-300 truncate">
               {formatCurrency(voucherTotals.totalAmount, currency)}
             </div>
           </div>
-          <ArrowRightLeft className="w-4 h-4 text-indigo-500 shrink-0" />
+          <ArrowRightLeft className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'मिलान पूर्ण' : 'Reconciled'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-500">{voucherTotals.reconciledCount}</div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'मिलान पूर्ण' : 'Reconciled'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 truncate">{voucherTotals.reconciledCount}</div>
           </div>
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
         </div>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'मिलान शेष' : 'Pending Recon'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-500">{voucherTotals.pendingCount}</div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'मिलान शेष' : 'Pending Recon'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 truncate">{voucherTotals.pendingCount}</div>
           </div>
-          <Filter className="w-4 h-4 text-amber-500 shrink-0" />
+          <Filter className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
         </div>
       </div>
 
       {/* Active Filter Summary Strip (only when searching or date-filtered) */}
       {(search.trim() || fromDate || toDate) && (
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-1.5 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-1.5 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
             {search.trim() && (
               <span className="hv-pill-indigo border px-2 py-0.5 rounded font-semibold">
                 {isHindi ? 'खोज:' : 'Search:'} "{search}"
@@ -474,7 +474,7 @@ export const VoucherList: React.FC<VoucherListProps> = ({
       <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
         <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -700,8 +700,15 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                           className="mt-0.5 rounded border-[var(--border-subtle)] text-indigo-500 w-4 h-4 shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="font-bold text-xs text-indigo-500 flex items-center gap-1.5 flex-wrap">
-                            <span>{vch.voucherNumber}</span>
+                          <div className="font-bold text-xs text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setPrintingVoucher(vch)}
+                              className="cursor-pointer hover:underline text-left font-bold"
+                              title={isHindi ? 'वाउचर विवरण खोलें' : 'Click to view Voucher details'}
+                            >
+                              {vch.voucherNumber}
+                            </button>
                             {voucherVersionCountMap.get(vch.id) && voucherVersionCountMap.get(vch.id)! > 1 && (
                               <button
                                 type="button"
@@ -716,7 +723,23 @@ export const VoucherList: React.FC<VoucherListProps> = ({
                               </button>
                             )}
                           </div>
-                          <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{vch.partyName || vch.narration || '-'}</div>
+                          {vch.partyName && onOpenPartyLedger ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const matchedParty = (data.parties || []).find(
+                                  p => p.name.toLowerCase() === (vch.partyName || '').toLowerCase()
+                                );
+                                onOpenPartyLedger(matchedParty?.id || vch.partyName!);
+                              }}
+                              className="text-xs font-semibold text-[var(--text-primary)] truncate block max-w-full hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                              title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                            >
+                              {vch.partyName}
+                            </button>
+                          ) : (
+                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{vch.partyName || vch.narration || '-'}</div>
+                          )}
                           <div className="text-[10px] text-[var(--text-muted)] font-mono">{vch.date} {vch.referenceNo ? `· ${vch.referenceNo}` : ''}</div>
                         </div>
                       </div>

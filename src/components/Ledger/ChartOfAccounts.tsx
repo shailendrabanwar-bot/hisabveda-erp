@@ -637,13 +637,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
   return (
     <div className="md:h-full md:min-h-0 flex flex-col p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-3.5 w-full md:overflow-hidden animate-fadeIn">
       {/* Top Header Banner */}
-      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 sm:gap-4 hv-surface p-3 sm:p-4 md:p-5 rounded-xl sm:rounded-2xl border border-[var(--border-primary)] shadow-lg">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <FolderTree className="w-5 h-5 text-indigo-500" />
-            <span>{isHindi ? 'लेजर ग्रुप एवं खाता बही मास्टर (Chart of Accounts & Ledger Master)' : 'Chart of Accounts & Master Ledger Directory'}</span>
+      <div className="shrink-0 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 sm:gap-4 bg-white dark:bg-slate-900 p-3 sm:p-4 md:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <FolderTree className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="truncate">{isHindi ? 'लेजर ग्रुप एवं खाता बही मास्टर (Chart of Accounts & Ledger Master)' : 'Chart of Accounts & Master Ledger Directory'}</span>
           </h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             {isHindi 
               ? 'मुख्य समूहों (Primary Groups), सब-ग्रुप्स (Sub-Groups) एवं लेजर खातों को देखें, जोड़ें, सम्पादित (Edit) या डिलीट (Delete) करें'
               : 'Multi-level account groups hierarchy, edit/delete ledgers, statutory payables, salary components, and print master statement'}
@@ -718,25 +718,25 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
       </div>
 
       {/* Group Hierarchy Bar */}
-      <div className="shrink-0 hv-surface p-3 rounded-xl border border-[var(--border-primary)] flex items-center justify-between flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-indigo-500" />
-          <span className="font-semibold text-[var(--text-primary)]">
+      <div className="shrink-0 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300 shadow-sm min-w-0">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+          <span className="font-semibold text-slate-900 dark:text-white">
             {isHindi ? 'कुल खाता समूह एवं लेजर दर्ज हैं:' : 'Active Account Groups & Registered Ledgers:'}
           </span>
-          <span className="hv-pill-indigo border font-bold font-mono px-2 py-0.5 rounded text-xs">
+          <span className="bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 font-bold font-mono px-2 py-0.5 rounded text-xs">
             {allGroups.length} {isHindi ? 'ग्रुप्स' : 'Groups'} / {data.accounts.length} {isHindi ? 'लेजर्स' : 'Ledgers'}
           </span>
         </div>
 
-        <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
-          <Info className="w-3.5 h-3.5 text-amber-500" />
+        <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1 min-w-0">
+          <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
           <span>{isHindi ? 'बैंक रिकॉन्सिलिएशन या वाउचर में नया बैंक लेजर जोड़ने पर वह स्वतः यहाँ दिखेगा।' : 'Bank ledgers added in Reconciliation or Vouchers sync instantly to Chart of Accounts.'}</span>
         </div>
       </div>
 
       {/* Filter Bar + Condensed / Detailed View Switcher */}
-      <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 hv-surface p-3 rounded-xl border border-[var(--border-primary)]">
+      <div className="shrink-0 sticky top-11 md:static z-20 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3 rounded-xl border border-slate-200 dark:border-slate-800 border-b shadow-sm min-w-0">
         <div className="relative w-full lg:w-72 shrink-0">
           <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
           <input
@@ -822,7 +822,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
           <div className="flex-1 min-h-0 overflow-auto">
             <table className="hidden md:table w-full text-left text-sm text-[var(--text-secondary)] min-w-[720px]">
-              <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="p-3 w-12">#</th>
                   <th className="p-3">{isHindi ? 'खाता समूह (Account Group)' : 'Account Group / Parent'}</th>
@@ -861,14 +861,19 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                     <tr key={groupName} className="hover:bg-[var(--hover-surface)] transition">
                       <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>
                       <td className="p-3">
-                        <div className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setSummaryGroup({ name: groupName, accounts })}
+                          className="font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                          title={isHindi ? 'ग्रुप समरी देखें' : 'Click to inspect Group Summary'}
+                        >
                           <span>{groupName}</span>
                           {matchedGroupObj?.parentGroupName && (
                             <span className="text-[10px] hv-pill-indigo px-1.5 py-0.5 rounded border font-mono">
                               ↳ {matchedGroupObj.parentGroupName}
                             </span>
                           )}
-                        </div>
+                        </button>
                       </td>
                       <td className="p-3">
                         <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
@@ -894,9 +899,16 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                         {formatCurrency(Math.abs(openSigned), currency)}{' '}
                         <span className="text-xs font-bold">({openSigned >= 0 ? 'DR' : 'CR'})</span>
                       </td>
-                      <td className={`p-3 text-right font-mono tabular-nums font-bold ${netSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}`}>
-                        {formatCurrency(Math.abs(netSigned), currency)}{' '}
-                        <span className="text-xs">({netSigned >= 0 ? 'DR' : 'CR'})</span>
+                      <td className={`p-3 text-right font-mono tabular-nums font-bold ${netSigned >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}`}>
+                        <button
+                          type="button"
+                          onClick={() => setSummaryGroup({ name: groupName, accounts })}
+                          className="cursor-pointer hover:underline font-mono tabular-nums font-bold text-right"
+                          title={isHindi ? 'ग्रुप समरी देखें' : 'Click to inspect Group Summary'}
+                        >
+                          {formatCurrency(Math.abs(netSigned), currency)}{' '}
+                          <span className="text-xs">({netSigned >= 0 ? 'DR' : 'CR'})</span>
+                        </button>
                       </td>
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -949,7 +961,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                   <div key={`mob-grp-${groupName}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-[var(--text-primary)] truncate">{groupName}</div>
+                        <button
+                          type="button"
+                          onClick={() => setSummaryGroup({ name: groupName, accounts })}
+                          className="font-bold text-xs text-[var(--text-primary)] truncate block max-w-full hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                        >
+                          {groupName}
+                        </button>
                         <div className="text-[10px] text-[var(--text-muted)] font-mono">
                           {accounts.length} {isHindi ? 'लेजर्स' : 'Ledgers'}
                           {matchingPartiesCount > 0 ? ` + ${matchingPartiesCount} ${isHindi ? 'पार्टियां' : 'Parties'}` : ''}
@@ -973,9 +991,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       </div>
                       <div className="text-right">
                         <span className="text-[10px] text-[var(--text-muted)] block">Closing Net</span>
-                        <span className={`font-bold ${netSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}`}>
+                        <button
+                          type="button"
+                          onClick={() => setSummaryGroup({ name: groupName, accounts })}
+                          className={`font-bold hover:underline cursor-pointer ${netSigned >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}`}
+                        >
                           {formatCurrency(Math.abs(netSigned), currency)} ({netSigned >= 0 ? 'DR' : 'CR'})
-                        </span>
+                        </button>
                       </div>
                     </div>
 
@@ -1088,7 +1110,7 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
               {/* Sub-Ledgers Table */}
               <div className="overflow-auto max-h-[420px]">
                 <table className="hidden md:table w-full text-left text-sm text-[var(--text-secondary)]">
-                  <thead className="sticky top-0 z-10 hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
+                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="p-3 w-20">Code</th>
                       <th className="p-3">Sub-Ledger Account Name</th>
@@ -1103,11 +1125,27 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       const balInfo = balancesMap.get(acc.id);
                       return (
                         <tr key={acc.id} className="hover:bg-[var(--hover-surface)] transition">
-                          <td className="p-3 font-mono font-bold text-indigo-500 pl-6">{acc.code}</td>
+                          <td className="p-3 font-mono font-bold text-indigo-600 dark:text-indigo-400 pl-6">
+                            <button
+                              type="button"
+                              onClick={() => onSelectAccountLedger(acc.id)}
+                              className="cursor-pointer hover:underline font-mono font-bold text-left"
+                              title={isHindi ? 'लेजर ट्रांज़ैक्शन खोलें' : 'Click to open Ledger transactions'}
+                            >
+                              {acc.code}
+                            </button>
+                          </td>
                           <td className="p-3">
-                            <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
                               <span className="text-[var(--text-muted)]">├─</span>
-                              <span>{acc.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => onSelectAccountLedger(acc.id)}
+                                className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 font-semibold text-left"
+                                title={isHindi ? 'लेजर ट्रांज़ैक्शन खोलें' : 'Click to open Ledger transactions'}
+                              >
+                                {acc.name}
+                              </button>
                               {acc.accountNumber && (
                                 <span className="text-xs hv-pill-indigo font-mono px-1.5 py-0.5 rounded border">
                                   A/c: {acc.accountNumber}
@@ -1127,7 +1165,14 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                             {formatCurrency(acc.openingBalance, currency)} ({acc.balanceType})
                           </td>
                           <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)]">
-                            {formatCurrency(balInfo?.netBalance || 0, currency)} ({balInfo?.balanceType || 'DR'})
+                            <button
+                              type="button"
+                              onClick={() => onSelectAccountLedger(acc.id)}
+                              className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 font-mono tabular-nums font-bold text-right"
+                              title={isHindi ? 'लेजर ट्रांज़ैक्शन खोलें' : 'Click to open Ledger transactions'}
+                            >
+                              {formatCurrency(balInfo?.netBalance || 0, currency)} ({balInfo?.balanceType || 'DR'})
+                            </button>
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
@@ -1200,11 +1245,27 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                         };
                         return (
                           <tr key={`party_${p.id}`} className="hover:bg-[var(--hover-surface)] transition bg-indigo-500/5">
-                            <td className="p-3 font-mono font-bold text-emerald-500 pl-6">{p.code}</td>
+                            <td className="p-3 font-mono font-bold text-emerald-600 dark:text-emerald-400 pl-6">
+                              <button
+                                type="button"
+                                onClick={() => onSelectAccountLedger(p.id)}
+                                className="cursor-pointer hover:underline font-mono font-bold text-left"
+                                title={isHindi ? 'पार्टी लेजर खोलें' : 'Click to open Party Ledger'}
+                              >
+                                {p.code}
+                              </button>
+                            </td>
                             <td className="p-3">
                               <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[var(--text-muted)]">├─</span>
-                                <span className="text-emerald-500 font-bold">{p.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectAccountLedger(p.id)}
+                                  className="text-emerald-700 dark:text-emerald-300 font-bold hover:underline cursor-pointer text-left"
+                                  title={isHindi ? 'पार्टी लेजर खोलें' : 'Click to open Party Ledger'}
+                                >
+                                  {p.name}
+                                </button>
                                 <span className="text-[9px] hv-pill-emerald font-semibold px-1.5 py-0.5 rounded border">
                                   {isDebtorsGroup ? 'Customer Party' : 'Vendor Party'}
                                 </span>
@@ -1223,8 +1284,15 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                             <td className="p-3 text-right font-mono text-[var(--text-muted)]">
                               {formatCurrency(p.openingBalance || 0, currency)} ({p.balanceType || 'DR'})
                             </td>
-                            <td className="p-3 text-right font-mono font-bold text-emerald-500">
-                              {formatCurrency(out.netBalance, currency)} ({out.balanceType})
+                            <td className="p-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                              <button
+                                type="button"
+                                onClick={() => onSelectAccountLedger(p.id)}
+                                className="cursor-pointer hover:underline font-mono font-bold text-right"
+                                title={isHindi ? 'पार्टी लेजर खोलें' : 'Click to open Party Ledger'}
+                              >
+                                {formatCurrency(out.netBalance, currency)} ({out.balanceType})
+                              </button>
                             </td>
                             <td className="p-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">
@@ -1253,8 +1321,14 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                       <div key={`mob-acc-${acc.id}`} className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-primary)] space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="font-bold text-xs text-[var(--text-primary)] truncate">{acc.name}</div>
-                            <div className="text-[10px] font-mono text-indigo-500 font-bold">
+                            <button
+                              type="button"
+                              onClick={() => onSelectAccountLedger(acc.id)}
+                              className="font-bold text-xs text-[var(--text-primary)] truncate block max-w-full hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                            >
+                              {acc.name}
+                            </button>
+                            <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
                               {acc.code} · {acc.subCategory || 'Sub-Ledger'}
                             </div>
                           </div>
@@ -1269,9 +1343,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                           </div>
                           <div className="text-right">
                             <span className="text-[10px] text-[var(--text-muted)] block">Closing Net</span>
-                            <span className="font-bold text-[var(--text-primary)]">
+                            <button
+                              type="button"
+                              onClick={() => onSelectAccountLedger(acc.id)}
+                              className="font-bold text-[var(--text-primary)] hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                            >
                               {formatCurrency(balInfo?.netBalance || 0, currency)} ({balInfo?.balanceType || 'DR'})
-                            </span>
+                            </button>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1324,7 +1402,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                         <div key={`mob-pty-${p.id}`} className="p-3 rounded-xl bg-indigo-500/5 border border-[var(--border-primary)] space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="font-bold text-xs text-emerald-500 truncate">{p.name}</div>
+                              <button
+                                type="button"
+                                onClick={() => onSelectAccountLedger(p.id)}
+                                className="font-bold text-xs text-emerald-700 dark:text-emerald-300 truncate block max-w-full hover:underline cursor-pointer text-left"
+                              >
+                                {p.name}
+                              </button>
                               <div className="text-[10px] font-mono text-[var(--text-muted)]">
                                 {p.code} {p.gstin ? `· ${p.gstin}` : ''}
                               </div>
@@ -1335,9 +1419,13 @@ export const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
                           </div>
                           <div className="flex items-center justify-between text-xs font-mono tabular-nums bg-[var(--bg-surface)] p-2 rounded-lg border border-[var(--border-subtle)]">
                             <span className="text-[var(--text-muted)]">Net Balance</span>
-                            <span className="font-bold text-emerald-500">
+                            <button
+                              type="button"
+                              onClick={() => onSelectAccountLedger(p.id)}
+                              className="font-bold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                            >
                               {formatCurrency(out.netBalance, currency)} ({out.balanceType})
-                            </span>
+                            </button>
                           </div>
                           <button
                             type="button"

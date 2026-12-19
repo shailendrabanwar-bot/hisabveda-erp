@@ -648,45 +648,70 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
       {/* Ultra-Slim 1-Row KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'कुल बिक्री' : 'Total Invoiced'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('INVOICES');
+            setFilterStatus('ALL');
+          }}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm transition cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'कुल बिक्री' : 'Total Invoiced'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white truncate">
               {formatCurrency(invoiceSummary.totalInvoiced, currency)}
             </div>
           </div>
-          <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
-        </div>
+          <Receipt className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+        </button>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'प्राप्त भुगतान' : 'Collected'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-500">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('INVOICES');
+            setFilterStatus('PAID');
+          }}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm transition cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'प्राप्त भुगतान' : 'Collected'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 truncate">
               {formatCurrency(invoiceSummary.totalCollected, currency)}
             </div>
           </div>
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-        </div>
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        </button>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'बकाया प्राप्य' : 'Receivable Due'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-500">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('INVOICES');
+            setFilterStatus('UNPAID');
+          }}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm transition cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'बकाया प्राप्य' : 'Receivable Due'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 truncate">
               {formatCurrency(invoiceSummary.totalDue, currency)}
             </div>
           </div>
-          <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-        </div>
+          <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+        </button>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between shadow-sm">
-          <div>
-            <div className="text-[11px] font-semibold text-[var(--text-muted)]">{isHindi ? 'खुले चालान / नोट्स' : 'Challans / Cr.Notes'}</div>
-            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">
-              {openChallansCount} <span className="text-xs font-normal text-[var(--text-muted)]">/ {creditNotes.length}</span>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab(openChallansCount > 0 ? 'DELIVERY_CHALLANS' : 'CREDIT_NOTES')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden shadow-sm transition cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'खुले चालान / नोट्स' : 'Challans / Cr.Notes'}</div>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white truncate">
+              {openChallansCount} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/ {creditNotes.length}</span>
             </div>
           </div>
-          <Truck className="w-4 h-4 text-amber-500 shrink-0" />
-        </div>
+          <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+        </button>
       </div>
 
       {/* Active Filter Summary Strip */}
@@ -816,7 +841,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
         <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -1138,7 +1163,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
                         />
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-sm text-indigo-500">{inv.invoiceNumber}</span>
+                          <button
+                            type="button"
+                            onClick={() => onPrintInvoice(inv)}
+                            className="font-bold text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer text-left"
+                            title={isHindi ? 'इनवॉइस विवरण खोलें' : 'Click to view Invoice details'}
+                          >
+                            {inv.invoiceNumber}
+                          </button>
                           {versionCountMap.get(inv.id) && versionCountMap.get(inv.id)! > 1 && (
                             <button
                               type="button"
@@ -1165,9 +1197,25 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <div className="font-extrabold text-sm text-[var(--text-primary)] leading-snug">
-                        {inv.partyName}
-                      </div>
+                      {onOpenPartyLedger ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matchedParty = (data.parties || []).find(
+                              p => p.id === inv.partyId || p.name.toLowerCase() === inv.partyName.toLowerCase()
+                            );
+                            onOpenPartyLedger(matchedParty?.id || inv.partyId || inv.partyName);
+                          }}
+                          className="font-extrabold text-sm text-[var(--text-primary)] leading-snug hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                          title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                        >
+                          {inv.partyName}
+                        </button>
+                      ) : (
+                        <div className="font-extrabold text-sm text-[var(--text-primary)] leading-snug">
+                          {inv.partyName}
+                        </div>
+                      )}
                       <div className="text-[11px] text-[var(--text-muted)] font-mono">
                         GSTIN: {inv.partyGstin || (taxProfile.gstEnabled ? 'URP' : '-')}
                       </div>
@@ -1256,7 +1304,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
 
         <div className="overflow-x-auto">
           <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3 w-10 text-center">
                   <input
@@ -1313,7 +1361,17 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                         />
                       </td>
                       <td className="p-3">
-                        <div className="font-bold text-amber-500 font-mono">{challan.invoiceNumber}</div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPrintInvoice(challan);
+                          }}
+                          className="font-bold text-amber-600 dark:text-amber-400 hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 font-mono cursor-pointer text-left"
+                          title={isHindi ? 'चालान विवरण खोलें' : 'Click to view Delivery Challan'}
+                        >
+                          {challan.invoiceNumber}
+                        </button>
                         <div className="text-xs text-[var(--text-muted)]">{challan.date}</div>
                         {isConverted && challan.convertedToInvoiceNumber && (
                           <button
@@ -1331,7 +1389,24 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                         )}
                       </td>
                       <td className="p-3">
-                        <div className="font-semibold text-[var(--text-primary)]">{challan.partyName}</div>
+                        {onOpenPartyLedger ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const matchedParty = (data.parties || []).find(
+                                p => p.id === challan.partyId || p.name.toLowerCase() === challan.partyName.toLowerCase()
+                              );
+                              onOpenPartyLedger(matchedParty?.id || challan.partyId || challan.partyName);
+                            }}
+                            className="font-semibold text-[var(--text-primary)] hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                            title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                          >
+                            {challan.partyName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[var(--text-primary)]">{challan.partyName}</div>
+                        )}
                         <div className="text-xs font-mono text-[var(--text-muted)]">
                           {challan.partyGstin || (taxProfile.gstEnabled ? 'URP' : '-')}
                         </div>
@@ -1511,7 +1586,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="font-bold text-sm font-mono text-amber-500">{challan.invoiceNumber}</span>
+                        <button
+                          type="button"
+                          onClick={() => onPrintInvoice(challan)}
+                          className="font-bold text-sm font-mono text-amber-600 dark:text-amber-400 hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer text-left"
+                          title={isHindi ? 'चालान विवरण खोलें' : 'Click to view Delivery Challan'}
+                        >
+                          {challan.invoiceNumber}
+                        </button>
                         <span className="text-[11px] text-[var(--text-muted)] ml-2">{challan.date}</span>
                       </div>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(currentStatus)}`}>
@@ -1520,7 +1602,23 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <div className="font-extrabold text-sm text-[var(--text-primary)]">{challan.partyName}</div>
+                      {onOpenPartyLedger ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matchedParty = (data.parties || []).find(
+                              p => p.id === challan.partyId || p.name.toLowerCase() === challan.partyName.toLowerCase()
+                            );
+                            onOpenPartyLedger(matchedParty?.id || challan.partyId || challan.partyName);
+                          }}
+                          className="font-extrabold text-sm text-[var(--text-primary)] hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                          title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                        >
+                          {challan.partyName}
+                        </button>
+                      ) : (
+                        <div className="font-extrabold text-sm text-[var(--text-primary)]">{challan.partyName}</div>
+                      )}
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
                         <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold">
                           {challan.challanReason || 'Supply on Approval'}
@@ -1602,7 +1700,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-[var(--text-primary)]">
-            <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs uppercase font-bold tracking-wider border-b border-[var(--border-primary)]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="p-3">Credit Note #</th>
                 <th className="p-3">Customer Party</th>
@@ -1630,13 +1728,65 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
               ) : (
                 filteredCreditNotes.map((note) => (
                   <tr key={note.id} className="hover:bg-[var(--hover-surface)] transition">
-                    <td className="p-3 font-mono font-bold text-emerald-500 whitespace-nowrap">{note.noteNumber}</td>
+                    <td className="p-3 font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                      {onPrintDebitCreditNote ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPrintDebitCreditNote(note);
+                          }}
+                          className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-300 font-mono font-bold text-left"
+                          title={isHindi ? 'क्रेडिट नोट विवरण खोलें' : 'Click to view Credit Note'}
+                        >
+                          {note.noteNumber}
+                        </button>
+                      ) : (
+                        note.noteNumber
+                      )}
+                    </td>
                     <td className="p-3">
-                      <div className="font-bold text-[var(--text-primary)]">{note.partyName}</div>
+                      {onOpenPartyLedger ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const matchedParty = (data.parties || []).find(
+                              p => p.id === note.partyId || p.name.toLowerCase() === note.partyName.toLowerCase()
+                            );
+                            onOpenPartyLedger(matchedParty?.id || note.partyId || note.partyName);
+                          }}
+                          className="font-bold text-[var(--text-primary)] hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer text-left"
+                          title={isHindi ? 'पार्टी का पूरा लेजर देखें' : 'Click to open Party Ledger'}
+                        >
+                          {note.partyName}
+                        </button>
+                      ) : (
+                        <div className="font-bold text-[var(--text-primary)]">{note.partyName}</div>
+                      )}
                       {note.partyGstin && <div className="text-xs font-mono text-[var(--text-muted)]">{note.partyGstin}</div>}
                     </td>
                     <td className="p-3 font-mono text-xs text-[var(--text-secondary)]">
-                      {note.originalInvoiceNo || '-'}
+                      {note.originalInvoiceNo ? (() => {
+                        const matchedInv = (data.invoices || []).find(
+                          (inv) => inv.invoiceNumber === note.originalInvoiceNo
+                        );
+                        return matchedInv ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPrintInvoice(matchedInv);
+                            }}
+                            className="cursor-pointer hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 font-mono font-semibold text-indigo-600 dark:text-indigo-400"
+                            title={isHindi ? 'मूल इनवॉइस खोलें' : 'Click to view original Invoice'}
+                          >
+                            {note.originalInvoiceNo}
+                          </button>
+                        ) : (
+                          note.originalInvoiceNo
+                        );
+                      })() : '-'}
                       {note.originalInvoiceDate && <span className="block text-[10px] text-[var(--text-muted)]">{note.originalInvoiceDate}</span>}
                     </td>
                     <td className="p-3 text-[var(--text-secondary)] whitespace-nowrap">{note.date}</td>
