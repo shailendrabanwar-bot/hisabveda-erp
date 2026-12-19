@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Building2,
   ClipboardList,
+  Download,
   Eye,
   FileBarChart2,
   FileCheck2,
@@ -139,6 +140,68 @@ export const READY_FORMATS: ReadyFormatCardMeta[] = [
     accentDark: 'bg-rose-950/70 text-rose-300 border-rose-800',
   },
 ];
+
+interface BrandedExcelTemplate {
+  id: string;
+  labelEn: string;
+  labelHi: string;
+  filename: string;
+  href: string;
+}
+
+export const BRANDED_EXCEL_TEMPLATES: BrandedExcelTemplate[] = [
+  {
+    id: 'gst-invoice',
+    labelEn: 'GST Tax Invoice Format',
+    labelHi: 'GST टैक्स इनवॉइस फ़ॉर्मेट',
+    filename: 'HisabVeda-GST-Tax-Invoice-Template.xlsx',
+    href: '/templates/HisabVeda-GST-Tax-Invoice-Template.xlsx',
+  },
+  {
+    id: 'po-quotation',
+    labelEn: 'Purchase Order (PO) & Quotation Format',
+    labelHi: 'परचेज़ ऑर्डर (PO) व कोटेशन फ़ॉर्मेट',
+    filename: 'HisabVeda-Purchase-Order-Template.xlsx',
+    href: '/templates/HisabVeda-Purchase-Order-Template.xlsx',
+  },
+  {
+    id: 'import-master',
+    labelEn: 'Stock Items & Parties Bulk Import Master',
+    labelHi: 'स्टॉक आइटम व पार्टी बल्क इम्पोर्ट मास्टर',
+    filename: 'HisabVeda-Stock-And-Parties-Import-Master.xlsx',
+    href: '/templates/HisabVeda-Stock-And-Parties-Import-Master.xlsx',
+  },
+  {
+    id: 'salary-payroll',
+    labelEn: 'Salary Pay Slip & Monthly Payroll Register',
+    labelHi: 'सैलरी पे-स्लिप व मासिक पेरोल रजिस्टर',
+    filename: 'HisabVeda-Salary-Slip-And-Payroll-Template.xlsx',
+    href: '/templates/HisabVeda-Salary-Slip-And-Payroll-Template.xlsx',
+  },
+  {
+    id: 'society-bill',
+    labelEn: 'Housing Society Maintenance Bill Format',
+    labelHi: 'हाउसिंग सोसायटी मेंटेनेंस बिल फ़ॉर्मेट',
+    filename: 'HisabVeda-Housing-Society-Maintenance-Template.xlsx',
+    href: '/templates/HisabVeda-Housing-Society-Maintenance-Template.xlsx',
+  },
+  {
+    id: 'balance-pnl',
+    labelEn: 'Balance Sheet & Profit & Loss Format',
+    labelHi: 'बैलेंस शीट व लाभ-हानि (P&L) फ़ॉर्मेट',
+    filename: 'HisabVeda-Balance-Sheet-And-PnL-Template.xlsx',
+    href: '/templates/HisabVeda-Balance-Sheet-And-PnL-Template.xlsx',
+  },
+];
+
+const FORMAT_EXCEL_MAP: Partial<Record<ReadyFormatId, BrandedExcelTemplate>> = {
+  TAX_INVOICE_FORMAT: BRANDED_EXCEL_TEMPLATES[0],
+  PURCHASE_ORDER_FORMAT: BRANDED_EXCEL_TEMPLATES[1],
+  QUOTATION_FORMAT: BRANDED_EXCEL_TEMPLATES[1],
+  SALARY_SLIP_FORMAT: BRANDED_EXCEL_TEMPLATES[3],
+  SOCIETY_MAINTENANCE_FORMAT: BRANDED_EXCEL_TEMPLATES[4],
+  FINANCIAL_STATEMENT_FORMAT: BRANDED_EXCEL_TEMPLATES[5],
+};
 
 interface FormatPreviewDocumentProps {
   formatId: ReadyFormatId;
@@ -632,6 +695,59 @@ export const ReadyFormatsSection: React.FC<ReadyFormatsSectionProps> = ({
         })}
       </div>
 
+      {/* Direct Branded Excel (.xlsx) Template Downloads */}
+      <div
+        className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 ${
+          isSiteDark
+            ? 'bg-slate-900 border-slate-800'
+            : 'bg-white border-slate-200/90'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="w-5 h-5 text-emerald-600 shrink-0" />
+            <div>
+              <h4 className={`text-sm sm:text-base font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                {isHindi ? 'ब्रांडेड Excel (.xlsx) टेम्पलेट्स सीधे डाउनलोड करें' : 'Download Ready Excel (.xlsx) Templates'}
+              </h4>
+              <p className={`text-xs ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                {isHindi
+                  ? 'फ़ॉर्मूला-युक्त 6 मुफ्त Excel फ़ॉर्मेट्स — Excel, Google Sheets व HisabVeda ERP के साथ तुरंत उपयोग करें।'
+                  : 'Six formula-ready branded spreadsheets compatible with Microsoft Excel, Google Sheets & HisabVeda ERP.'}
+              </p>
+            </div>
+          </div>
+          <span className={`text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-md border ${
+            isSiteDark
+              ? 'bg-emerald-950/70 border-emerald-800 text-emerald-300'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}>
+            {isHindi ? '6 निःशुल्क .xlsx फ़ाइलें' : '6 Free .xlsx Files'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {BRANDED_EXCEL_TEMPLATES.map((tpl) => (
+            <a
+              key={tpl.id}
+              href={tpl.href}
+              download={tpl.filename}
+              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition ${
+                isSiteDark
+                  ? 'bg-slate-950/70 hover:bg-slate-800 border-slate-700 text-slate-100 hover:border-emerald-500/60'
+                  : 'bg-slate-50/80 hover:bg-emerald-50 border-slate-200 text-slate-800 hover:border-emerald-300'
+              }`}
+            >
+              <span className="truncate">{isHindi ? tpl.labelHi : tpl.labelEn}</span>
+              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                <Download className="w-3.5 h-3.5" />
+                <span>.xlsx</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      </div>
+
       {/* Format Preview Modal */}
       {selectedMeta && (
         <div
@@ -658,7 +774,17 @@ export const ReadyFormatsSection: React.FC<ReadyFormatsSectionProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {FORMAT_EXCEL_MAP[selectedMeta.id] && (
+                  <a
+                    href={FORMAT_EXCEL_MAP[selectedMeta.id]!.href}
+                    download={FORMAT_EXCEL_MAP[selectedMeta.id]!.filename}
+                    className="px-3 py-1.5 rounded-lg border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white hv-keep-white text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'Excel (.xlsx) डाउनलोड' : 'Download Excel (.xlsx)'}</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => safePrintElement(printRef.current, selectedMeta.titleEn)}

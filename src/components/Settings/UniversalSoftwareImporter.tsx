@@ -31,7 +31,6 @@ import {
   autoSuggestColumnMapping,
   buildExternalImportPreview,
   countExternalImportedRecords,
-  downloadExternalSampleTemplateXlsx,
   ENTITY_FIELD_DEFS,
   ExternalImportCommitPayload,
   ExternalImportEntityType,
@@ -416,18 +415,18 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => downloadExternalSampleTemplateXlsx(entityType)}
+        <a
+          href="/templates/HisabVeda-Stock-And-Parties-Import-Master.xlsx"
+          download="HisabVeda-Stock-And-Parties-Import-Master.xlsx"
           className="flex items-center gap-1.5 hv-pill-emerald border hover:opacity-90 text-xs font-bold px-3.5 py-2.5 rounded-xl transition cursor-pointer shrink-0 self-start lg:self-center"
         >
           <Download className="w-4 h-4" />
           <span>
             {isHindi
-              ? `${entityType} सैंपल Excel टेम्पलेट`
-              : `Download ${entityType} Excel Template`}
+              ? 'सैंपल मास्टर Excel (.xlsx) डाउनलोड करें'
+              : 'Download Sample Master Excel (.xlsx)'}
           </span>
-        </button>
+        </a>
       </div>
 
       {/* Undo / Remove External Imported Records */}
