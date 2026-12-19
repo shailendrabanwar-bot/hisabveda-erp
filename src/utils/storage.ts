@@ -42,6 +42,7 @@ export function sanitizeLegacyBrandName(name?: string | null): string {
 }
 
 const BASE_STORAGE_KEY = 'apex_accounting_data_v2';
+const BASE_ACTIVE_COMPANY_KEY = 'apex_accounting_active_company_v1';
 const BASE_STORAGE_MODE_KEY = 'sna_storage_mode';
 const CONFIG_STORAGE_KEY = 'sna_app_configuration_v1';
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
@@ -57,7 +58,7 @@ let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveTask: {
   storageKey: string;
   data: AppData;
-  options?: { suppressCloudEvent?: boolean; immediate?: boolean };
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean; skipCompanyStoreSync?: boolean; userId?: string | null };
 } | null = null;
 let webUnloadFlushAttached = false;
 let storageReadOnlyMode = false;
@@ -99,7 +100,7 @@ export function isElectronDesktopRuntime(): boolean {
 function executeSaveToStorageNow(
   storageKey: string,
   data: AppData,
-  options?: { suppressCloudEvent?: boolean; immediate?: boolean }
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean; skipCompanyStoreSync?: boolean; userId?: string | null }
 ): void {
   if (storageReadOnlyMode) return;
   const nowIso = new Date().toISOString();
@@ -150,6 +151,22 @@ function executeSaveToStorageNow(
   }
   lastFlushedStorageKey = storageKey;
   lastFlushedData = stampedData;
+
+  // Keep the active company's isolated per-company localStorage store in sync
+  if (!options?.skipCompanyStoreSync && stampedData.company?.id) {
+    const inferredUid =
+      options?.userId !== undefined
+        ? options.userId
+        : storageKey.startsWith(`${BASE_STORAGE_KEY}_`)
+          ? storageKey.slice(BASE_STORAGE_KEY.length + 1)
+          : activeStorageUserId;
+    saveCompanyStoreToLocalStorage(
+      stampedData.company.id,
+      extractCompanyStoreSnapshot(stampedData),
+      inferredUid
+    );
+    setActiveCompanyId(stampedData.company.id, inferredUid);
+  }
 
   if (typeof window !== 'undefined') {
     if (window.hisabvedaDesktop?.saveWorkspace) {
@@ -600,6 +617,319 @@ export function getStorageKey(userId?: string | null): string {
   return uid ? `${BASE_STORAGE_KEY}_${uid}` : BASE_STORAGE_KEY;
 }
 
+function sanitizeCompanyKeySegment(companyId: string): string {
+  return String(companyId || 'cmp_1')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128) || 'cmp_1';
+}
+
+export function getActiveCompanyStorageKey(userId?: string | null): string {
+  const uid = (userId ?? activeStorageUserId)?.trim() || 'default';
+  return `${BASE_ACTIVE_COMPANY_KEY}_${uid}`;
+}
+
+export function getCompanyStorageKey(userId?: string | null, companyId?: string | null): string {
+  const baseKey = getStorageKey(userId);
+  return `${baseKey}__cmp__${sanitizeCompanyKeySegment(companyId || 'cmp_1')}`;
+}
+
+export function getActiveCompanyId(userId?: string | null): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const val = localStorage.getItem(getActiveCompanyStorageKey(userId));
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveCompanyId(companyId: string | null | undefined, userId?: string | null): void {
+  if (storageReadOnlyMode) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = getActiveCompanyStorageKey(userId);
+    if (companyId && companyId.trim()) {
+      localStorage.setItem(key, companyId.trim());
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage write failures
+  }
+}
+
+function safeDeepClone<T>(value: T): T {
+  if (value === undefined || value === null) return value;
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Extracts a strictly isolated, deep-cloned snapshot of every company-scoped
+ * ledger, transaction, inventory, society, GST, and audit trail dataset.
+ */
+export function extractCompanyStoreSnapshot(data: AppData): Partial<AppData> {
+  const logs = Array.isArray(data.auditLogs)
+    ? data.auditLogs
+    : Array.isArray(data.auditTrail)
+      ? data.auditTrail
+      : [];
+  const heads =
+    Array.isArray(data.societyMaintenanceHeads) && data.societyMaintenanceHeads.length > 0
+      ? data.societyMaintenanceHeads
+      : Array.isArray(data.societyHeads)
+        ? data.societyHeads
+        : [];
+
+  return safeDeepClone({
+    accounts: Array.isArray(data.accounts) ? data.accounts : [],
+    accountGroups: Array.isArray(data.accountGroups) ? data.accountGroups : createDefaultAccountGroups(),
+    items: Array.isArray(data.items) ? data.items : [],
+    parties: Array.isArray(data.parties) ? data.parties : [],
+    invoices: Array.isArray(data.invoices) ? data.invoices : [],
+    purchaseOrders: Array.isArray(data.purchaseOrders) ? data.purchaseOrders : [],
+    purchaseInvoices: Array.isArray(data.purchaseInvoices) ? data.purchaseInvoices : [],
+    vouchers: Array.isArray(data.vouchers) ? data.vouchers : [],
+    debitCreditNotes: Array.isArray(data.debitCreditNotes) ? data.debitCreditNotes : [],
+    stockAdjustments: Array.isArray(data.stockAdjustments) ? data.stockAdjustments : [],
+    godowns: Array.isArray(data.godowns) ? data.godowns : [],
+    itemBatches: Array.isArray(data.itemBatches) ? data.itemBatches : [],
+    serialNumbers: Array.isArray(data.serialNumbers) ? data.serialNumbers : [],
+    stockTransfers: Array.isArray(data.stockTransfers) ? data.stockTransfers : [],
+    bankStatements: Array.isArray(data.bankStatements) ? data.bankStatements : [],
+    budgets: Array.isArray(data.budgets) ? data.budgets : [],
+    employees: Array.isArray(data.employees) ? data.employees : [],
+    payrolls: Array.isArray(data.payrolls) ? data.payrolls : [],
+    bomRecipes: Array.isArray(data.bomRecipes) ? data.bomRecipes : [],
+    productionBatches: Array.isArray(data.productionBatches) ? data.productionBatches : [],
+    societySettings: data.societySettings,
+    societyWings: Array.isArray(data.societyWings) ? data.societyWings : [],
+    societyUnits: Array.isArray(data.societyUnits) ? data.societyUnits : [],
+    societyMaintenanceHeads: heads,
+    societyHeads: heads,
+    societyBills: Array.isArray(data.societyBills) ? data.societyBills : [],
+    societyReceipts: Array.isArray(data.societyReceipts) ? data.societyReceipts : [],
+    societyNotices: Array.isArray(data.societyNotices) ? data.societyNotices : [],
+    societyComplaints: Array.isArray(data.societyComplaints) ? data.societyComplaints : [],
+    gstPortalData: data.gstPortalData || {
+      gstr2aEntries: [],
+      gstr2bEntries: [],
+      filedReturns: [],
+      gstr9Adjustments: {},
+    },
+    auditLogs: logs,
+    auditTrail: logs,
+    auditVersions: Array.isArray(data.auditVersions) ? data.auditVersions : [],
+    deletedVault: Array.isArray(data.deletedVault) ? data.deletedVault : [],
+    mediaAttachments: Array.isArray(data.mediaAttachments) ? data.mediaAttachments : [],
+    standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
+    pinRequired: Boolean(data.pinRequired),
+    securityPin: data.securityPin ?? null,
+    softwareVersion: data.softwareVersion,
+  });
+}
+
+export function hasCompanyStoreData(store?: Partial<AppData> | null): boolean {
+  if (!store || typeof store !== 'object') return false;
+  return Boolean(
+    (Array.isArray(store.accounts) && store.accounts.length > 0) ||
+      (Array.isArray(store.invoices) && store.invoices.length > 0) ||
+      (Array.isArray(store.purchaseInvoices) && store.purchaseInvoices.length > 0) ||
+      (Array.isArray(store.vouchers) && store.vouchers.length > 0) ||
+      (Array.isArray(store.items) && store.items.length > 0) ||
+      (Array.isArray(store.parties) && store.parties.length > 0) ||
+      (Array.isArray(store.bankStatements) && store.bankStatements.length > 0) ||
+      (Array.isArray(store.societyUnits) && store.societyUnits.length > 0) ||
+      (Array.isArray(store.societyBills) && store.societyBills.length > 0) ||
+      (Array.isArray(store.societyReceipts) && store.societyReceipts.length > 0)
+  );
+}
+
+export function saveCompanyStoreToLocalStorage(
+  companyId: string,
+  snapshot: Partial<AppData>,
+  userId?: string | null
+): void {
+  if (storageReadOnlyMode || !companyId || !snapshot) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = getCompanyStorageKey(userId, companyId);
+    const payload = {
+      companyId,
+      savedAtMs: Date.now(),
+      store: snapshot,
+    };
+    localStorage.setItem(key, JSON.stringify(payload));
+    if (typeof window !== 'undefined' && window.hisabvedaDesktop?.saveSnapshot) {
+      window.hisabvedaDesktop.saveSnapshot(key, payload).catch(() => {});
+    }
+  } catch (err) {
+    console.warn(`Per-company localStorage save skipped for ${companyId}:`, err);
+  }
+}
+
+export function loadCompanyStoreFromLocalStorage(
+  companyId: string,
+  userId?: string | null
+): Partial<AppData> | null {
+  if (!companyId) return null;
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const key = getCompanyStorageKey(userId, companyId);
+    let raw = localStorage.getItem(key);
+    if (!raw && typeof window !== 'undefined') {
+      const boot = window.hisabvedaDesktop?.getBootstrapState?.();
+      if (boot?.db?.snapshots?.[key]) {
+        raw = JSON.stringify(boot.db.snapshots[key]);
+        localStorage.setItem(key, raw);
+      }
+    }
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.store && typeof parsed.store === 'object') {
+        return parsed.store as Partial<AppData>;
+      }
+      // Backward compatibility if raw snapshot stored directly
+      return parsed as Partial<AppData>;
+    }
+    return null;
+  } catch (err) {
+    console.warn(`Per-company localStorage read skipped for ${companyId}:`, err);
+    return null;
+  }
+}
+
+export function removeCompanyStoreFromLocalStorage(
+  companyId: string,
+  userId?: string | null
+): void {
+  if (storageReadOnlyMode || !companyId) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = getCompanyStorageKey(userId, companyId);
+    localStorage.removeItem(key);
+    if (typeof window !== 'undefined' && window.hisabvedaDesktop?.saveSnapshot) {
+      window.hisabvedaDesktop.saveSnapshot(key, null).catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllCompanyStoresForUser(userId?: string | null): void {
+  if (storageReadOnlyMode) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const prefix = `${getStorageKey(userId)}__cmp__`;
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keysToDelete.push(k);
+    }
+    keysToDelete.forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem(getActiveCompanyStorageKey(userId));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Builds a strictly isolated AppData for targetCompany using ONLY targetStore (or blank defaults).
+ * Never carries over invoices, parties, items, vouchers, bank statements, audit logs,
+ * deleted vault entries, GST portal data, or society data from the outgoing company.
+ */
+export function buildIsolatedCompanyAppData(
+  baseData: AppData,
+  targetCompany: CompanyDetails,
+  targetStore: Partial<AppData> | null | undefined,
+  options?: {
+    companiesList?: CompanyDetails[];
+    companiesStores?: { [companyId: string]: Partial<AppData> };
+    freshAccounts?: Account[];
+    defaultSocietySettings?: AppData['societySettings'];
+  }
+): AppData {
+  const hasData = hasCompanyStoreData(targetStore);
+  const store = hasData && targetStore ? safeDeepClone(targetStore) : null;
+  const freshAccounts = options?.freshAccounts || createDefaultChartOfAccounts();
+  const resolvedLogs = store
+    ? filterBusinessAuditLogs(Array.isArray(store.auditLogs) ? store.auditLogs : Array.isArray(store.auditTrail) ? store.auditTrail : [])
+    : [];
+  const resolvedHeads = store
+    ? (Array.isArray(store.societyMaintenanceHeads) && store.societyMaintenanceHeads.length > 0
+        ? store.societyMaintenanceHeads
+        : Array.isArray(store.societyHeads)
+          ? store.societyHeads
+          : [])
+    : [];
+
+  const resolvedCompaniesList =
+    options?.companiesList || baseData.companiesList || [targetCompany];
+  const resolvedStores =
+    options?.companiesStores || baseData.companiesStores || {};
+
+  return {
+    // Preserve account-level metadata only
+    license: baseData.license,
+    usersList: baseData.usersList,
+    userProfiles: baseData.userProfiles,
+    activeUser: baseData.activeUser,
+    companiesList: resolvedCompaniesList,
+    companiesStores: resolvedStores,
+    // Strictly isolated target company identity & records
+    company: targetCompany,
+    accounts: store && Array.isArray(store.accounts) && store.accounts.length > 0 ? store.accounts : freshAccounts,
+    accountGroups: store && Array.isArray(store.accountGroups) && store.accountGroups.length > 0 ? store.accountGroups : createDefaultAccountGroups(),
+    items: store && Array.isArray(store.items) ? store.items : [],
+    parties: store && Array.isArray(store.parties) ? store.parties : [],
+    invoices: store && Array.isArray(store.invoices) ? store.invoices : [],
+    purchaseOrders: store && Array.isArray(store.purchaseOrders) ? store.purchaseOrders : [],
+    purchaseInvoices: store && Array.isArray(store.purchaseInvoices) ? store.purchaseInvoices : [],
+    vouchers: store && Array.isArray(store.vouchers) ? store.vouchers : [],
+    debitCreditNotes: store && Array.isArray(store.debitCreditNotes) ? store.debitCreditNotes : [],
+    stockAdjustments: store && Array.isArray(store.stockAdjustments) ? store.stockAdjustments : [],
+    godowns: store && Array.isArray(store.godowns) && store.godowns.length > 0 ? ensureGodowns(store.godowns) : [createDefaultMainGodown()],
+    itemBatches: store && Array.isArray(store.itemBatches) ? store.itemBatches : [],
+    serialNumbers: store && Array.isArray(store.serialNumbers) ? store.serialNumbers : [],
+    stockTransfers: store && Array.isArray(store.stockTransfers) ? store.stockTransfers : [],
+    bankStatements: store && Array.isArray(store.bankStatements) ? store.bankStatements : [],
+    budgets: store && Array.isArray(store.budgets) ? store.budgets : [],
+    employees: store && Array.isArray(store.employees) ? store.employees : [],
+    payrolls: store && Array.isArray(store.payrolls) ? store.payrolls : [],
+    bomRecipes: store && Array.isArray(store.bomRecipes) ? store.bomRecipes : [],
+    productionBatches: store && Array.isArray(store.productionBatches) ? store.productionBatches : [],
+    societySettings: store ? store.societySettings : options?.defaultSocietySettings,
+    societyWings: store && Array.isArray(store.societyWings) ? store.societyWings : [],
+    societyUnits: store && Array.isArray(store.societyUnits) ? store.societyUnits : [],
+    societyMaintenanceHeads: resolvedHeads,
+    societyHeads: resolvedHeads,
+    societyBills: store && Array.isArray(store.societyBills) ? store.societyBills : [],
+    societyReceipts: store && Array.isArray(store.societyReceipts) ? store.societyReceipts : [],
+    societyNotices: store && Array.isArray(store.societyNotices) ? store.societyNotices : [],
+    societyComplaints: store && Array.isArray(store.societyComplaints) ? store.societyComplaints : [],
+    gstPortalData: store?.gstPortalData || {
+      gstr2aEntries: [],
+      gstr2bEntries: [],
+      filedReturns: [],
+      gstr9Adjustments: {},
+    },
+    auditLogs: resolvedLogs,
+    auditTrail: resolvedLogs,
+    auditVersions: store && Array.isArray(store.auditVersions) ? store.auditVersions : [],
+    deletedVault: store && Array.isArray(store.deletedVault) ? store.deletedVault : [],
+    mediaAttachments: store && Array.isArray(store.mediaAttachments) ? store.mediaAttachments : [],
+    standardLedgersSeeded: store ? Boolean(store.standardLedgersSeeded) : true,
+    pinRequired: store && typeof store.pinRequired === 'boolean' ? store.pinRequired : Boolean(baseData.pinRequired),
+    securityPin: store && store.securityPin !== undefined ? store.securityPin : (baseData.securityPin ?? null),
+    softwareVersion: store?.softwareVersion || baseData.softwareVersion,
+  };
+}
+
 export function getStorageMode(userId?: string | null): StorageMode {
   try {
     const uid = (userId ?? activeStorageUserId)?.trim() || 'default';
@@ -944,6 +1274,7 @@ export function clearUserLocalData(userId?: string | null): void {
       pendingSaveTask = null;
     }
     localStorage.removeItem(key);
+    clearAllCompanyStoresForUser(userId);
   } catch (err) {
     console.error('Failed to clear user local data:', err);
   }
@@ -1146,23 +1477,73 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
         ? parsed.societyHeads
         : (baseline.societyMaintenanceHeads || []);
 
+    const defaultPrimaryCompanyId = userId ? `cmp_${userId}` : 'cmp_1';
+    const rawCompaniesList: CompanyDetails[] =
+      Array.isArray(parsed.companiesList) && parsed.companiesList.length > 0
+        ? parsed.companiesList.map((c: CompanyDetails, idx: number) => ({
+            ...c,
+            id: c.id && String(c.id).trim() ? String(c.id).trim() : (idx === 0 ? defaultPrimaryCompanyId : `cmp_${idx + 1}`),
+            name: sanitizeLegacyBrandName(c.name) || c.name,
+          }))
+        : [];
+    const parsedCompanyId =
+      parsed.company?.id && String(parsed.company.id).trim()
+        ? String(parsed.company.id).trim()
+        : defaultPrimaryCompanyId;
+    const savedActiveCmpId = getActiveCompanyId(userId);
+    const matchingSavedActive =
+      savedActiveCmpId &&
+      (rawCompaniesList.some((c) => c.id === savedActiveCmpId) || savedActiveCmpId === parsedCompanyId)
+        ? savedActiveCmpId
+        : null;
+    const resolvedActiveCompanyId = matchingSavedActive || parsedCompanyId;
+
+    // One-way mirror any embedded companiesStores entries into per-company isolated localStorage keys
+    const embeddedStores: Record<string, Partial<AppData>> =
+      parsed.companiesStores && typeof parsed.companiesStores === 'object' ? { ...parsed.companiesStores } : {};
+    for (const [cid, cStore] of Object.entries(embeddedStores)) {
+      if (cid && cStore && !loadCompanyStoreFromLocalStorage(cid, userId)) {
+        saveCompanyStoreToLocalStorage(cid, cStore, userId);
+      }
+    }
+
+    const activeCompanyFromList = rawCompaniesList.find((c) => c.id === resolvedActiveCompanyId);
+    const resolvedCompanyMeta: CompanyDetails = {
+      ...baseline.company,
+      ...(parsed.company || {}),
+      ...(activeCompanyFromList || {}),
+      ...(hydratedCompanyIndustry ? { industryPreset: hydratedCompanyIndustry, industryType: hydratedCompanyIndustry } : {}),
+      ...(typeof hydratedSocietyGst === 'boolean' ? { societyGstApplicable: hydratedSocietyGst } : {}),
+      name:
+        sanitizeLegacyBrandName(activeCompanyFromList?.name || parsed.company?.name) ||
+        baseline.company.name,
+      ...(parsed.company?.address ===
+      'Plot 42, Commercial Complex, Sector 18, Cyber Hub, New Delhi - 110001'
+        ? { address: OFFICIAL_OWNER_ADDRESS, phone: OFFICIAL_OWNER_PHONE }
+        : {}),
+      id: resolvedActiveCompanyId,
+    };
+
+    const resolvedCompaniesList: CompanyDetails[] =
+      rawCompaniesList.length > 0
+        ? rawCompaniesList.map((c) => (c.id === resolvedActiveCompanyId ? resolvedCompanyMeta : c))
+        : [resolvedCompanyMeta];
+
+    // If the resolved active company differs from parsed.company.id OR has an isolated localStorage store,
+    // strictly hydrate its records from its own per-company store so data never mixes across companies!
+    const isolatedStore = loadCompanyStoreFromLocalStorage(resolvedActiveCompanyId, userId);
+    const fallbackStore =
+      resolvedActiveCompanyId !== parsedCompanyId
+        ? embeddedStores[resolvedActiveCompanyId] || null
+        : null;
+    const sourceIsDifferentCompany = resolvedActiveCompanyId !== parsedCompanyId;
+
     const merged = mergeStandardChartOfAccounts({
       ...baseline,
       ...parsed,
-      company: {
-        ...baseline.company,
-        ...(parsed.company || {}),
-        ...(hydratedCompanyIndustry ? { industryPreset: hydratedCompanyIndustry, industryType: hydratedCompanyIndustry } : {}),
-        ...(typeof hydratedSocietyGst === 'boolean' ? { societyGstApplicable: hydratedSocietyGst } : {}),
-        name:
-          sanitizeLegacyBrandName(parsed.company?.name) ||
-          baseline.company.name,
-        ...(parsed.company?.address ===
-        'Plot 42, Commercial Complex, Sector 18, Cyber Hub, New Delhi - 110001'
-          ? { address: OFFICIAL_OWNER_ADDRESS, phone: OFFICIAL_OWNER_PHONE }
-          : {}),
-        ...(userId ? { id: `cmp_${userId}` } : {}),
-      },
+      company: resolvedCompanyMeta,
+      companiesList: resolvedCompaniesList,
+      companiesStores: embeddedStores,
       accountGroups: Array.isArray(parsed.accountGroups) ? parsed.accountGroups : baseline.accountGroups,
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : baseline.accounts,
       items: ensureUniqueItemBarcodes(Array.isArray(parsed.items) ? parsed.items : baseline.items),
@@ -1200,6 +1581,27 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       societyNotices: Array.isArray(parsed.societyNotices) ? parsed.societyNotices : (baseline.societyNotices || []),
       societyComplaints: Array.isArray(parsed.societyComplaints) ? parsed.societyComplaints : (baseline.societyComplaints || []),
     });
+
+    if (sourceIsDifferentCompany) {
+      return mergeStandardChartOfAccounts(
+        buildIsolatedCompanyAppData(
+          merged,
+          resolvedCompanyMeta,
+          isolatedStore || fallbackStore,
+          {
+            companiesList: resolvedCompaniesList,
+            companiesStores: embeddedStores,
+          }
+        )
+      );
+    }
+
+    // Seed isolated store for the active primary company if missing
+    if (!isolatedStore) {
+      saveCompanyStoreToLocalStorage(resolvedActiveCompanyId, extractCompanyStoreSnapshot(merged), userId);
+    }
+    setActiveCompanyId(resolvedActiveCompanyId, userId);
+
     return merged;
   } catch (err) {
     console.error('Failed to load accounting data from localStorage:', err);
@@ -1210,7 +1612,7 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
 export function saveAppData(
   data: AppData,
   userId?: string | null,
-  options?: { suppressCloudEvent?: boolean; immediate?: boolean }
+  options?: { suppressCloudEvent?: boolean; immediate?: boolean; skipCompanyStoreSync?: boolean }
 ): void {
   if (storageReadOnlyMode) return;
   try {
@@ -1233,7 +1635,7 @@ export function saveAppData(
       flushPendingAppDataSave();
     }
 
-    pendingSaveTask = { storageKey, data, options };
+    pendingSaveTask = { storageKey, data, options: { ...options, userId: userId ?? activeStorageUserId } };
     if (pendingSaveTimer !== null) {
       clearTimeout(pendingSaveTimer);
     }
@@ -1305,7 +1707,7 @@ export function logAuditAction(
   const existingLogs = filterBusinessAuditLogs(data.auditTrail || data.auditLogs || []);
   const updatedLogs = [newLog, ...existingLogs].slice(0, 200);
   const updated = { ...data, auditLogs: updatedLogs, auditTrail: updatedLogs };
-  saveAppData(updated);
+  saveAppData(updated, activeStorageUserId);
   return updated;
 }
 

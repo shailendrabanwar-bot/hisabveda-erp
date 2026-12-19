@@ -28,8 +28,16 @@ import {
 import {
   loadAppData,
   saveAppData,
+  flushPendingAppDataSave,
   logAuditAction,
   setActiveStorageUserId,
+  setActiveCompanyId,
+  extractCompanyStoreSnapshot,
+  saveCompanyStoreToLocalStorage,
+  loadCompanyStoreFromLocalStorage,
+  removeCompanyStoreFromLocalStorage,
+  buildIsolatedCompanyAppData,
+  hasCompanyStoreData,
   createFreshAppData,
   createSampleDemoData,
   createDefaultChartOfAccounts,
@@ -308,7 +316,7 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
+import { pushAppDataToCloud, pullLatestFromCloud, pullCompanyStoreFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers, hydrateAndSyncDeterministicHardwareId } from './utils/license';
 import {
   buildDailySummaryPayload,
@@ -463,6 +471,12 @@ export default function App() {
     }
     return createFreshAppData(undefined, undefined, null);
   });
+  const activeCompanyIdRef = useRef<string>(data.company?.id || 'cmp_1');
+  useEffect(() => {
+    if (data.company?.id) {
+      activeCompanyIdRef.current = data.company.id;
+    }
+  }, [data.company?.id]);
   const [activeUser, setActiveUser] = useState<UserProfile>(() => {
     return (
       sessionUser ||
@@ -1479,7 +1493,7 @@ export default function App() {
       return;
     }
 
-    const activeCompanyId = `cmp_${firebaseUser.uid}`;
+    const tenantCompanyId = `cmp_${firebaseUser.uid}`;
     let cancelled = false;
     let unsub: (() => void) | null = null;
     let debounceTimer: any = null;
@@ -1488,13 +1502,6 @@ export default function App() {
       setCloudSyncStatus('error');
     } else {
       setCloudSyncStatus('syncing');
-    }
-
-    if (data.company.id !== activeCompanyId) {
-      setData(prev => ({
-        ...prev,
-        company: { ...prev.company, id: activeCompanyId }
-      }));
     }
 
     const handleQuotaExceeded = () => {
@@ -1512,10 +1519,8 @@ export default function App() {
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(async () => {
         if (e.detail && !isFirestoreQuotaPaused()) {
-          const ok = await pushAppDataToCloud({
-            ...e.detail,
-            company: { ...e.detail.company, id: activeCompanyId }
-          });
+          // Preserve the active switched company ID (never overwrite with tenantCompanyId)
+          const ok = await pushAppDataToCloud(e.detail);
           if (ok) {
             setLastSyncTime(new Date().toLocaleTimeString());
             setCloudSyncStatus('connected');
@@ -1529,8 +1534,10 @@ export default function App() {
     window.addEventListener('sna_cloud_quota_exceeded', handleQuotaExceeded);
 
     (async () => {
-      // Pull cloud snapshot first so fresh device logins never overwrite cloud data with defaults
-      const remoteData = await pullLatestFromCloud(activeCompanyId);
+      // Pull cloud snapshot first so fresh device logins never overwrite cloud data with defaults,
+      // while preserving the user's currently active isolated company ID.
+      const preferredActiveId = activeCompanyIdRef.current || tenantCompanyId;
+      const remoteData = await pullLatestFromCloud(preferredActiveId);
       if (cancelled) return;
 
       if (remoteData) {
@@ -1539,6 +1546,10 @@ export default function App() {
           ...mergedRemote,
           license: resolveAuthoritativeLicense(mergedRemote.license),
         };
+        if (enrichedRemote.company?.id) {
+          activeCompanyIdRef.current = enrichedRemote.company.id;
+          setActiveCompanyId(enrichedRemote.company.id, firebaseUser.uid);
+        }
         saveAppData(enrichedRemote, firebaseUser.uid, { suppressCloudEvent: true });
         setData(enrichedRemote);
       } else if (!isFirestoreQuotaPaused()) {
@@ -1546,9 +1557,16 @@ export default function App() {
         const localWorkspace = loadAppData(firebaseUser.uid, firebaseUser.email);
         const initialPushData: AppData = {
           ...localWorkspace,
-          company: { ...localWorkspace.company, id: activeCompanyId },
+          company: {
+            ...localWorkspace.company,
+            id: localWorkspace.company?.id || tenantCompanyId,
+          },
           license: resolveAuthoritativeLicense(localWorkspace.license),
         };
+        if (initialPushData.company?.id) {
+          activeCompanyIdRef.current = initialPushData.company.id;
+          setActiveCompanyId(initialPushData.company.id, firebaseUser.uid);
+        }
         saveAppData(initialPushData, firebaseUser.uid, { suppressCloudEvent: true });
         setData(initialPushData);
         await pushAppDataToCloud(initialPushData);
@@ -1557,8 +1575,24 @@ export default function App() {
       if (cancelled) return;
 
       unsub = subscribeToCloudSync(
-        activeCompanyId,
+        tenantCompanyId,
         (incomingRemote) => {
+          const currentActiveId = activeCompanyIdRef.current;
+          const incomingId = incomingRemote.company?.id || '';
+          // Guard against remote updates from a different company replacing the active company's workspace
+          if (currentActiveId && incomingId && incomingId !== currentActiveId) {
+            setData((prev) => ({
+              ...prev,
+              companiesList: incomingRemote.companiesList || prev.companiesList,
+              companiesStores: {
+                ...(prev.companiesStores || {}),
+                ...(incomingRemote.companiesStores || {}),
+              },
+              license: resolveAuthoritativeLicense(incomingRemote.license || prev.license),
+            }));
+            setLastSyncTime(new Date().toLocaleTimeString());
+            return;
+          }
           const mergedIncoming = mergeStandardChartOfAccounts(incomingRemote);
           setData({
             ...mergedIncoming,
@@ -2494,6 +2528,7 @@ export default function App() {
       return;
     }
     setActiveStorageUserId(null);
+    activeCompanyIdRef.current = 'cmp_1';
     safeRemoveLocalStorage('sna_auth_session');
     setSessionUser(null);
     setFirebaseUser(null);
@@ -2619,12 +2654,19 @@ export default function App() {
   // Handler: Save License
   const handleRestoreData = (restored: AppData) => {
     if (!requirePermission(rbac.canResetWorkspace && rbac.canUseAdminBackup, 'बैकअप रीस्टोर करना', 'restore JSON backup')) return;
-    const scopedRestored = sessionUser?.id
-      ? { ...restored, company: { ...restored.company, id: `cmp_${sessionUser.id}` } }
-      : restored;
+    const preserveId =
+      restored.company?.id ||
+      data.company?.id ||
+      (sessionUser?.id ? `cmp_${sessionUser.id}` : 'cmp_1');
+    const scopedRestored: AppData = {
+      ...restored,
+      company: { ...restored.company, id: preserveId },
+    };
+    activeCompanyIdRef.current = preserveId;
+    setActiveCompanyId(preserveId, sessionUser?.id);
     const updated = logAuditAction(scopedRestored, 'Backup Restored', `Restored system data backup for ${scopedRestored.company.name}`);
     setData(updated);
-    saveAppData(updated, sessionUser?.id);
+    saveAppData(updated, sessionUser?.id, { immediate: true });
   };
 
   const handleSaveLicense = (license: LicenseInfo) => {
@@ -2663,10 +2705,7 @@ export default function App() {
           companyId: `cmp_${firebaseUser.uid}`,
         }).catch(() => {});
       }
-      pushAppDataToCloud({
-        ...updated,
-        company: { ...updated.company, id: `cmp_${firebaseUser.uid}` },
-      }).catch(() => {});
+      pushAppDataToCloud(updated).catch(() => {});
     }
   };
 
@@ -3205,131 +3244,100 @@ export default function App() {
     setData(updatedData);
   };
 
-  // Handlers for Multi-Company (With isolated company databases)
+  // Handlers for Multi-Company (With strictly isolated per-company localStorage + Firestore stores)
   const handleSwitchCompany = (cmp: CompanyDetails) => {
     if (!requirePermission(rbac.canManageCompanies, 'कंपनी स्विच करना', 'switch active companies')) return;
-    const stores = data.companiesStores || {};
-    const currentCmpId = data.company.id || 'cmp_1';
+    const uid = sessionUser?.id || firebaseUser?.uid || null;
 
-    // Store current active company's data in stores map
-    const updatedStores = {
-      ...stores,
-      [currentCmpId]: {
-        accounts: data.accounts,
-        items: data.items,
-        parties: data.parties,
-        invoices: data.invoices,
-        purchaseOrders: data.purchaseOrders,
-        purchaseInvoices: data.purchaseInvoices,
-        vouchers: data.vouchers,
-        debitCreditNotes: data.debitCreditNotes,
-        bankStatements: data.bankStatements,
-        budgets: data.budgets,
-        employees: data.employees || [],
-        payrolls: data.payrolls || [],
-        godowns: data.godowns || [],
-        itemBatches: data.itemBatches || [],
-        serialNumbers: data.serialNumbers || [],
-        stockTransfers: data.stockTransfers || [],
-        stockAdjustments: data.stockAdjustments || [],
-        bomRecipes: data.bomRecipes || [],
-        productionBatches: data.productionBatches || [],
-        societySettings: data.societySettings,
-        societyWings: data.societyWings || [],
-        societyUnits: data.societyUnits || [],
-        societyMaintenanceHeads: data.societyMaintenanceHeads || [],
-        societyHeads: data.societyHeads || data.societyMaintenanceHeads || [],
-        societyBills: data.societyBills || [],
-        societyReceipts: data.societyReceipts || [],
-        societyNotices: data.societyNotices || [],
-        societyComplaints: data.societyComplaints || [],
+    // 1. Flush any pending debounced save & persist the outgoing active company strictly to its own key
+    flushPendingAppDataSave();
+    const outgoingCompanyId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const targetCompanyId =
+      cmp.id && String(cmp.id).trim() ? String(cmp.id).trim() : outgoingCompanyId;
+
+    if (targetCompanyId === outgoingCompanyId && cmp.name === data.company.name) {
+      return;
+    }
+
+    const outgoingSnapshot = extractCompanyStoreSnapshot(data);
+    saveCompanyStoreToLocalStorage(outgoingCompanyId, outgoingSnapshot, uid);
+
+    const updatedStores: { [companyId: string]: Partial<AppData> } = {
+      ...(data.companiesStores || {}),
+      [outgoingCompanyId]: outgoingSnapshot,
+    };
+
+    // Persist outgoing company's flushed snapshot to the workspace envelope immediately
+    saveAppData(
+      {
+        ...data,
+        company: { ...data.company, id: outgoingCompanyId },
+        companiesStores: updatedStores,
+      },
+      uid,
+      { immediate: true, suppressCloudEvent: true, skipCompanyStoreSync: true }
+    );
+
+    // 2. Switch activeCompanyId strictly to targetCompanyId
+    const targetCompanyNormalized: CompanyDetails = {
+      ...cmp,
+      id: targetCompanyId,
+    };
+    const existingCompanies =
+      data.companiesList && data.companiesList.length > 0
+        ? data.companiesList
+        : [{ ...data.company, id: outgoingCompanyId }];
+    const updatedCompanies = existingCompanies.some((c) => c.id === targetCompanyId)
+      ? existingCompanies.map((c) =>
+          c.id === targetCompanyId ? targetCompanyNormalized : c
+        )
+      : [...existingCompanies, targetCompanyNormalized];
+
+    setActiveCompanyId(targetCompanyId, uid);
+    activeCompanyIdRef.current = targetCompanyId;
+
+    // 3. Immediately hydrate targetCompanyId from its strictly isolated per-company localStorage store
+    const localTargetStore = loadCompanyStoreFromLocalStorage(targetCompanyId, uid);
+    const fallbackTargetStore = updatedStores[targetCompanyId] || null;
+    const chosenTargetStore = hasCompanyStoreData(localTargetStore)
+      ? localTargetStore
+      : hasCompanyStoreData(fallbackTargetStore)
+        ? fallbackTargetStore
+        : null;
+
+    const isTargetSociety =
+      (targetCompanyNormalized.industryPreset || targetCompanyNormalized.industryType) ===
+      'HOUSING_SOCIETY';
+    const freshBlankAccounts = isTargetSociety
+      ? ensureSocietyAccounts(createDefaultChartOfAccounts())
+      : createDefaultChartOfAccounts();
+    const defaultSocietySettings = isTargetSociety
+      ? normalizeSocietySettings({
+          societyName: targetCompanyNormalized.name,
+          gstApplicable: Boolean(
+            targetCompanyNormalized.societyGstApplicable ??
+              targetCompanyNormalized.gstEnabled
+          ),
+        })
+      : undefined;
+
+    const nextData = buildIsolatedCompanyAppData(
+      data,
+      targetCompanyNormalized,
+      chosenTargetStore,
+      {
+        companiesList: updatedCompanies,
+        companiesStores: updatedStores,
+        freshAccounts: freshBlankAccounts,
+        defaultSocietySettings,
       }
-    };
+    );
 
-    const freshBlankAccounts =
-      cmp.industryPreset === 'HOUSING_SOCIETY'
-        ? ensureSocietyAccounts(createDefaultChartOfAccounts())
-        : createDefaultChartOfAccounts();
-    const targetStore = updatedStores[cmp.id || 'cmp_1'];
-    const existingCompanies = data.companiesList || [{ ...data.company }];
-    const updatedCompanies = existingCompanies.map(c => (c.id === cmp.id || c.name === cmp.name) ? cmp : c);
-
-    const nextData: AppData = (targetStore && targetStore.accounts && targetStore.accounts.length > 0) ? {
-      ...data,
-      company: cmp,
-      accounts: targetStore.accounts,
-      items: targetStore.items || [],
-      parties: targetStore.parties || [],
-      invoices: targetStore.invoices || [],
-      purchaseOrders: targetStore.purchaseOrders || [],
-      purchaseInvoices: targetStore.purchaseInvoices || [],
-      vouchers: targetStore.vouchers || [],
-      debitCreditNotes: targetStore.debitCreditNotes || [],
-      bankStatements: targetStore.bankStatements || [],
-      budgets: targetStore.budgets || [],
-      employees: targetStore.employees || [],
-      payrolls: targetStore.payrolls || [],
-      godowns: targetStore.godowns,
-      itemBatches: targetStore.itemBatches || [],
-      serialNumbers: targetStore.serialNumbers || [],
-      stockTransfers: targetStore.stockTransfers || [],
-      stockAdjustments: targetStore.stockAdjustments || [],
-      bomRecipes: targetStore.bomRecipes || [],
-      productionBatches: targetStore.productionBatches || [],
-      societySettings: targetStore.societySettings,
-      societyWings: targetStore.societyWings || [],
-      societyUnits: targetStore.societyUnits || [],
-      societyMaintenanceHeads: targetStore.societyMaintenanceHeads || targetStore.societyHeads || [],
-      societyHeads: targetStore.societyHeads || targetStore.societyMaintenanceHeads || [],
-      societyBills: targetStore.societyBills || [],
-      societyReceipts: targetStore.societyReceipts || [],
-      societyNotices: targetStore.societyNotices || [],
-      societyComplaints: targetStore.societyComplaints || [],
-      companiesList: updatedCompanies,
-      companiesStores: updatedStores
-    } : {
-      ...data,
-      company: cmp,
-      accounts: freshBlankAccounts,
-      items: [],
-      parties: [],
-      invoices: [],
-      purchaseOrders: [],
-      purchaseInvoices: [],
-      vouchers: [],
-      debitCreditNotes: [],
-      bankStatements: [],
-      budgets: [],
-      employees: [],
-      payrolls: [],
-      godowns: undefined,
-      itemBatches: [],
-      serialNumbers: [],
-      stockTransfers: [],
-      stockAdjustments: [],
-      bomRecipes: [],
-      productionBatches: [],
-      societySettings:
-        cmp.industryPreset === 'HOUSING_SOCIETY'
-          ? normalizeSocietySettings({
-              societyName: cmp.name,
-              gstApplicable: Boolean(cmp.societyGstApplicable ?? cmp.gstEnabled),
-            })
-          : undefined,
-      societyWings: [],
-      societyUnits: [],
-      societyMaintenanceHeads: [],
-      societyHeads: [],
-      societyBills: [],
-      societyReceipts: [],
-      societyNotices: [],
-      societyComplaints: [],
-      companiesList: updatedCompanies,
-      companiesStores: updatedStores
-    };
-
-    const nextMode = cmp.negativeStockMode;
-    let nextCfg: AppConfiguration = buildAppConfigForCompany(loadAppConfig(), cmp);
+    const nextMode = targetCompanyNormalized.negativeStockMode;
+    let nextCfg: AppConfiguration = buildAppConfigForCompany(
+      loadAppConfig(),
+      targetCompanyNormalized
+    );
     if (nextMode) {
       nextCfg = {
         ...nextCfg,
@@ -3343,10 +3351,61 @@ export default function App() {
     const updated = logAuditAction(
       nextData,
       'Active Company Switched',
-      `Switched working dataset company to ${cmp.name} (FY Start: ${cmp.financialYearStart || '01-04-2026'}, Books Start: ${cmp.booksBeginningFrom || '01-04-2026'})`
+      `Switched working dataset company to ${targetCompanyNormalized.name} (FY Start: ${targetCompanyNormalized.financialYearStart || '01-04-2026'}, Books Start: ${targetCompanyNormalized.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
-    saveAppData(updated);
+    saveAppData(updated, uid, { immediate: true });
+
+    // Trigger an immediate Firestore Cloud Pull strictly for targetCompanyId when Cloud Sync is enabled
+    if (
+      storageMode !== 'local' &&
+      firebaseUser &&
+      isEmailVerified &&
+      !isFirestoreQuotaPaused()
+    ) {
+      setCloudSyncStatus('syncing');
+      pullCompanyStoreFromCloud(targetCompanyId, firebaseUser.uid)
+        .then((res) => {
+          // Guard against rapid switches: only apply if targetCompanyId is still active
+          if (activeCompanyIdRef.current !== targetCompanyId) return;
+          if (res.hasCloudData && res.store) {
+            const mergedStores = {
+              ...updatedStores,
+              ...(res.companiesStores || {}),
+              [targetCompanyId]: res.store,
+            };
+            const mergedList =
+              res.companiesList && res.companiesList.length > 0
+                ? res.companiesList.map((c) =>
+                    c.id === targetCompanyId ? { ...c, ...targetCompanyNormalized } : c
+                  )
+                : updatedCompanies;
+            const cloudHydrated = mergeStandardChartOfAccounts(
+              buildIsolatedCompanyAppData(updated, targetCompanyNormalized, res.store, {
+                companiesList: mergedList,
+                companiesStores: mergedStores,
+                freshAccounts: freshBlankAccounts,
+                defaultSocietySettings,
+              })
+            );
+            setData(cloudHydrated);
+            saveAppData(cloudHydrated, firebaseUser.uid, {
+              immediate: true,
+              suppressCloudEvent: true,
+            });
+          } else {
+            // No cloud store yet for this company — push flushed workspace (preserving outgoing company store)
+            pushAppDataToCloud(updated).catch(() => {});
+          }
+          setLastSyncTime(new Date().toLocaleTimeString());
+          setCloudSyncStatus('connected');
+        })
+        .catch(() => {
+          if (activeCompanyIdRef.current === targetCompanyId) {
+            setCloudSyncStatus('error');
+          }
+        });
+    }
   };
 
   const handleCreateNewCompany = (newCompany: CompanyDetails) => {
@@ -3362,42 +3421,15 @@ export default function App() {
       setShowLicenseModal(true);
       return;
     }
-    const stores = data.companiesStores || {};
-    const currentCmpId = data.company.id || 'cmp_1';
+    const uid = sessionUser?.id || firebaseUser?.uid || null;
+    flushPendingAppDataSave();
+    const currentCmpId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const outgoingSnapshot = extractCompanyStoreSnapshot(data);
+    saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
 
-    // Store current active company data before switching
-    const updatedStores = {
-      ...stores,
-      [currentCmpId]: {
-        accounts: data.accounts,
-        items: data.items,
-        parties: data.parties,
-        invoices: data.invoices,
-        purchaseOrders: data.purchaseOrders,
-        purchaseInvoices: data.purchaseInvoices,
-        vouchers: data.vouchers,
-        debitCreditNotes: data.debitCreditNotes,
-        bankStatements: data.bankStatements,
-        budgets: data.budgets,
-        employees: data.employees || [],
-        payrolls: data.payrolls || [],
-        godowns: data.godowns || [],
-        itemBatches: data.itemBatches || [],
-        serialNumbers: data.serialNumbers || [],
-        stockTransfers: data.stockTransfers || [],
-        stockAdjustments: data.stockAdjustments || [],
-        bomRecipes: data.bomRecipes || [],
-        productionBatches: data.productionBatches || [],
-        societySettings: data.societySettings,
-        societyWings: data.societyWings || [],
-        societyUnits: data.societyUnits || [],
-        societyMaintenanceHeads: data.societyMaintenanceHeads || [],
-        societyHeads: data.societyHeads || data.societyMaintenanceHeads || [],
-        societyBills: data.societyBills || [],
-        societyReceipts: data.societyReceipts || [],
-        societyNotices: data.societyNotices || [],
-        societyComplaints: data.societyComplaints || [],
-      }
+    const updatedStores: { [companyId: string]: Partial<AppData> } = {
+      ...(data.companiesStores || {}),
+      [currentCmpId]: outgoingSnapshot,
     };
 
     const newCmpId = newCompany.id || 'cmp_' + Date.now();
@@ -3422,12 +3454,12 @@ export default function App() {
           : {}),
     };
     try {
-      localStorage.setItem(`hv_company_initialized_${sessionUser?.id || 'default'}`, '1');
+      localStorage.setItem(`hv_company_initialized_${uid || 'default'}`, '1');
     } catch {
       // ignore storage errors
     }
 
-    const list = data.companiesList || [data.company];
+    const list = data.companiesList || [{ ...data.company, id: currentCmpId }];
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
 
     // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company (no dummy demo records)
@@ -3446,72 +3478,26 @@ export default function App() {
       ...(cleanSocietySettings ? { societyGstApplicable: cleanSocietySettings.gstApplicable } : {}),
     };
 
-    const blankCompanyData: AppData = {
-      ...data,
-      company: normalizedCompanyWithId,
-      accounts: freshAccounts,
-      items: [], // BLANK ITEMS
-      parties: [], // BLANK PARTIES
-      invoices: [], // BLANK INVOICES
-      vouchers: [], // BLANK VOUCHERS
-      purchaseOrders: [], // BLANK PURCHASES
-      purchaseInvoices: [],
-      debitCreditNotes: [],
-      bankStatements: [],
-      budgets: [],
-      employees: [], // BLANK EMPLOYEES
-      payrolls: [], // BLANK PAYROLLS
-      godowns: undefined,
-      itemBatches: [],
-      serialNumbers: [],
-      stockTransfers: [],
-      stockAdjustments: [],
-      bomRecipes: [],
-      productionBatches: [],
-      societySettings: cleanSocietySettings,
-      societyWings: [],
-      societyUnits: [],
-      societyMaintenanceHeads: [],
-      societyHeads: [],
-      societyBills: [],
-      societyReceipts: [],
-      societyNotices: [],
-      societyComplaints: [],
-      companiesList: updatedList.map(c => c.id === normalizedCompanyWithId.id ? normalizedCompanyWithId : c),
-      companiesStores: {
-        ...updatedStores,
-        [newCmpId]: {
-          accounts: freshAccounts,
-          items: [],
-          parties: [],
-          invoices: [],
-          vouchers: [],
-          purchaseOrders: [],
-          purchaseInvoices: [],
-          debitCreditNotes: [],
-          bankStatements: [],
-          budgets: [],
-          employees: [],
-          payrolls: [],
-          godowns: [],
-          itemBatches: [],
-          serialNumbers: [],
-          stockTransfers: [],
-          stockAdjustments: [],
-          bomRecipes: [],
-          productionBatches: [],
-          societySettings: cleanSocietySettings,
-          societyWings: [],
-          societyUnits: [],
-          societyMaintenanceHeads: [],
-          societyHeads: [],
-          societyBills: [],
-          societyReceipts: [],
-          societyNotices: [],
-          societyComplaints: [],
-        }
+    const blankCompanyData = buildIsolatedCompanyAppData(
+      data,
+      normalizedCompanyWithId,
+      null,
+      {
+        companiesList: updatedList.map(c => c.id === normalizedCompanyWithId.id ? normalizedCompanyWithId : c),
+        companiesStores: updatedStores,
+        freshAccounts,
+        defaultSocietySettings: cleanSocietySettings,
       }
+    );
+    const blankSnapshot = extractCompanyStoreSnapshot(blankCompanyData);
+    blankCompanyData.companiesStores = {
+      ...updatedStores,
+      [newCmpId]: blankSnapshot,
     };
+
+    setActiveCompanyId(newCmpId, uid);
+    activeCompanyIdRef.current = newCmpId;
+    saveCompanyStoreToLocalStorage(newCmpId, blankSnapshot, uid);
 
     const nextProfile = resolveCompanyTaxProfile(companyWithId);
     setActiveNumberFormat(nextProfile.numberFormat);
@@ -3526,7 +3512,7 @@ export default function App() {
       `Created fresh blank dataset for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
-    saveAppData(updated);
+    saveAppData(updated, uid, { immediate: true });
     setToastMessage(
       isHindi
         ? `✅ "${companyWithId.name}" तैयार हो गई है${indOpt ? ` — ${indOpt.labelHi} मॉड्यूल ऑटो-सेट हो गए हैं!` : '!'}`
@@ -3537,6 +3523,8 @@ export default function App() {
 
   const handleDeleteCompany = (companyId: string) => {
     if (!requirePermission(rbac.canManageCompanies, 'कंपनी डिलीट करना', 'delete companies')) return;
+    const uid = sessionUser?.id || firebaseUser?.uid || null;
+    flushPendingAppDataSave();
     const list = data.companiesList && data.companiesList.length > 0 ? data.companiesList : [data.company];
     if (list.length <= 1) {
       showErrorToast(
@@ -3550,6 +3538,7 @@ export default function App() {
     const updatedList = list.filter(c => c.id !== companyId && c.name !== companyId);
     const stores = { ...(data.companiesStores || {}) };
     delete stores[companyId];
+    removeCompanyStoreFromLocalStorage(companyId, uid);
 
     const deletingActive = data.company.id === companyId || data.company.name === companyId;
     let updatedData: AppData;
@@ -3557,32 +3546,28 @@ export default function App() {
     if (deletingActive && updatedList.length > 0) {
       const nextCmp = updatedList[0];
       const nextKey = nextCmp.id || 'cmp_1';
-      const nextStore = stores[nextKey];
-      const freshAccounts = createDefaultChartOfAccounts();
+      const nextStore = loadCompanyStoreFromLocalStorage(nextKey, uid) || stores[nextKey] || null;
+      const isNextSociety = (nextCmp.industryPreset || nextCmp.industryType) === 'HOUSING_SOCIETY';
+      const freshAccounts = isNextSociety
+        ? ensureSocietyAccounts(createDefaultChartOfAccounts())
+        : createDefaultChartOfAccounts();
+
+      setActiveCompanyId(nextKey, uid);
+      activeCompanyIdRef.current = nextKey;
+
+      const isolatedNext = buildIsolatedCompanyAppData(
+        data,
+        { ...nextCmp, id: nextKey },
+        nextStore,
+        {
+          companiesList: updatedList,
+          companiesStores: stores,
+          freshAccounts,
+        }
+      );
 
       updatedData = logAuditAction(
-        {
-          ...data,
-          company: nextCmp,
-          accounts: (nextStore?.accounts && nextStore.accounts.length > 0) ? nextStore.accounts : freshAccounts,
-          items: nextStore?.items || [],
-          parties: nextStore?.parties || [],
-          invoices: nextStore?.invoices || [],
-          purchaseOrders: nextStore?.purchaseOrders || [],
-          purchaseInvoices: nextStore?.purchaseInvoices || [],
-          vouchers: nextStore?.vouchers || [],
-          debitCreditNotes: nextStore?.debitCreditNotes || [],
-          bankStatements: nextStore?.bankStatements || [],
-          budgets: nextStore?.budgets || [],
-          employees: nextStore?.employees || [],
-          payrolls: nextStore?.payrolls || [],
-          godowns: nextStore?.godowns,
-          itemBatches: nextStore?.itemBatches || [],
-          serialNumbers: nextStore?.serialNumbers || [],
-          stockTransfers: nextStore?.stockTransfers || [],
-          companiesList: updatedList,
-          companiesStores: stores
-        },
+        isolatedNext,
         'Active Company Deleted & Switched',
         `Deleted company ${companyId} and switched active workspace to ${nextCmp.name}`
       );
@@ -3599,7 +3584,7 @@ export default function App() {
     }
 
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
+    saveAppData(updatedData, uid, { immediate: true });
     setToastMessage(
       isHindi
         ? '🗑️ कंपनी सफलतापूर्वक डिलीट कर दी गई है!'
@@ -3610,81 +3595,60 @@ export default function App() {
 
   const handleShiftFinancialYear = (newFYStart: string) => {
     if (!requirePermission(rbac.canManageCompanies, 'वित्तीय वर्ष बदलना (Year Shift)', 'shift company financial year')) return;
+    const uid = sessionUser?.id || firebaseUser?.uid || null;
+    flushPendingAppDataSave();
     const { newCompany, newAccounts, newParties } = performFinancialYearShift(data, newFYStart);
 
     const stores = data.companiesStores || {};
-    const currentCmpId = data.company.id || 'cmp_1';
+    const currentCmpId = data.company.id || (uid ? `cmp_${uid}` : 'cmp_1');
+    const outgoingSnapshot = extractCompanyStoreSnapshot(data);
+    saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
 
     // Store current active company data before shifting
-    const updatedStores = {
+    const updatedStores: { [companyId: string]: Partial<AppData> } = {
       ...stores,
-      [currentCmpId]: {
-        accounts: data.accounts,
-        items: data.items,
-        parties: data.parties,
-        invoices: data.invoices,
-        purchaseOrders: data.purchaseOrders,
-        purchaseInvoices: data.purchaseInvoices,
-        vouchers: data.vouchers,
-        debitCreditNotes: data.debitCreditNotes,
-        bankStatements: data.bankStatements,
-        budgets: data.budgets,
-        employees: data.employees || [],
-        payrolls: data.payrolls || [],
+      [currentCmpId]: outgoingSnapshot,
+    };
+
+    const newCmpId = newCompany.id;
+    const list = data.companiesList || [{ ...data.company, id: currentCmpId }];
+    const updatedList = [...list, newCompany];
+
+    // Create New FY AppData with carried forward Accounts, Parties, Stock Items
+    const newFyAppData: AppData = buildIsolatedCompanyAppData(
+      data,
+      newCompany,
+      {
+        accounts: newAccounts,
+        accountGroups: data.accountGroups,
+        items: data.items, // Keep stock items
+        parties: newParties,
         godowns: data.godowns || [],
         itemBatches: data.itemBatches || [],
         serialNumbers: data.serialNumbers || [],
         stockTransfers: data.stockTransfers || [],
+        employees: data.employees || [], // Keep employees
+        societySettings: data.societySettings,
+        societyWings: data.societyWings || [],
+        societyUnits: data.societyUnits || [],
+        societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+        societyHeads: data.societyHeads || data.societyMaintenanceHeads || [],
+      },
+      {
+        companiesList: updatedList,
+        companiesStores: updatedStores,
+        freshAccounts: newAccounts,
       }
+    );
+    const newFySnapshot = extractCompanyStoreSnapshot(newFyAppData);
+    newFyAppData.companiesStores = {
+      ...updatedStores,
+      [newCmpId]: newFySnapshot,
     };
 
-    const newCmpId = newCompany.id;
-    const list = data.companiesList || [data.company];
-    const updatedList = [...list, newCompany];
-
-    // Create New FY AppData with carried forward Accounts, Parties, Stock Items
-    const newFyAppData: AppData = {
-      ...data,
-      company: newCompany,
-      accounts: newAccounts,
-      parties: newParties,
-      items: data.items, // Keep stock items
-      godowns: data.godowns,
-      itemBatches: data.itemBatches || [],
-      serialNumbers: data.serialNumbers || [],
-      stockTransfers: data.stockTransfers || [],
-      employees: data.employees || [], // Keep employees
-      invoices: [], // Reset vouchers for new FY
-      purchaseOrders: [],
-      purchaseInvoices: [],
-      vouchers: [],
-      debitCreditNotes: [],
-      bankStatements: [],
-      budgets: [],
-      payrolls: [],
-      companiesList: updatedList,
-      companiesStores: {
-        ...updatedStores,
-        [newCmpId]: {
-          accounts: newAccounts,
-          items: data.items,
-          parties: newParties,
-          invoices: [],
-          vouchers: [],
-          purchaseOrders: [],
-          purchaseInvoices: [],
-          debitCreditNotes: [],
-          bankStatements: [],
-          budgets: [],
-          employees: data.employees || [],
-          payrolls: [],
-          godowns: data.godowns || [],
-          itemBatches: data.itemBatches || [],
-          serialNumbers: data.serialNumbers || [],
-          stockTransfers: data.stockTransfers || [],
-        }
-      }
-    };
+    setActiveCompanyId(newCmpId, uid);
+    activeCompanyIdRef.current = newCmpId;
+    saveCompanyStoreToLocalStorage(newCmpId, newFySnapshot, uid);
 
     const updated = logAuditAction(
       newFyAppData,
@@ -3692,7 +3656,7 @@ export default function App() {
       `Shifted to new Financial Year starting ${newFYStart} for ${newCompany.name}. Carried forward ${newParties.length} parties and ${newAccounts.length} ledgers.`
     );
     setData(updated);
-    saveAppData(updated);
+    saveAppData(updated, uid, { immediate: true });
     setSelectedFYStart(normalizeFYStartDate(newFYStart));
   };
 

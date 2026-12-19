@@ -85,11 +85,15 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const nextFYStartDefault = `${currentFYYear + 1}-04-01`;
   const [shiftFyStart, setShiftFyStart] = useState(nextFYStartDefault);
 
-  // Existing Companies List or Default
-  const currentCompanies: CompanyDetails[] =
+  // Existing Companies List or Default (normalized with stable IDs)
+  const currentCompanies: CompanyDetails[] = (
     data.companiesList && data.companiesList.length > 0
       ? data.companiesList
-      : [{ ...data.company, id: data.company.id || 'cmp_1' }];
+      : [{ ...data.company, id: data.company.id || 'cmp_1' }]
+  ).map((c, idx) => ({
+    ...c,
+    id: c.id && String(c.id).trim() ? String(c.id).trim() : (idx === 0 ? (data.company.id || 'cmp_1') : `cmp_${idx + 1}`),
+  }));
 
   // New Company Form State
   const [name, setName] = useState('');
@@ -500,8 +504,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 const cmpKey = cmp.id || cmp.name;
                 const cmpProfile = resolveCompanyTaxProfile(cmp);
                 const isActive =
-                  (cmp.id && data.company.id && cmp.id === data.company.id) ||
-                  (!cmp.id && cmp.name === data.company.name);
+                  cmp.id && data.company.id
+                    ? cmp.id === data.company.id
+                    : cmp.name === data.company.name;
                 const isConfirming = confirmDeleteId === cmpKey;
                 return (
                   <div
@@ -565,7 +570,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onSwitchCompany(cmp);
+                              onSwitchCompany({ ...cmp, id: cmp.id || cmpKey });
                               onClose();
                             }}
                             className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer whitespace-nowrap"
