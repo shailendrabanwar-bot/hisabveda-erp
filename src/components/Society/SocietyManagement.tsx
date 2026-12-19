@@ -359,6 +359,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
     bill: SocietyMaintenanceBill;
     receipt?: SocietyReceipt;
   } | null>(null);
+  const [detailUnit, setDetailUnit] = useState<SocietyUnit | null>(null);
 
   // ── Tab 4: Defaulters State ───────────────────────────────────────────────────
   const [defaulterSearch, setDefaulterSearch] = useState('');
@@ -1335,45 +1336,61 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
 
       {/* Slim 1-Row KPI Summary Strip */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('wings_members')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
             <span className="truncate">{isHindi ? 'विंग व सक्रिय फ्लैट्स' : 'Wings & Active Flats'}</span>
-            <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-0.5 font-mono tabular-nums">
-            {activeUnitsCount} <span className="text-[11px] font-normal text-[var(--text-muted)]">({wings.length}W · {units.filter((u) => u.ownershipType === 'TENANT').length}R)</span>
+          <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mt-0.5 font-mono tabular-nums truncate">
+            {activeUnitsCount} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">({wings.length}W · {units.filter((u) => u.ownershipType === 'TENANT').length}R)</span>
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('reports')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
             <span className="truncate">{isHindi ? 'बकाया मेंटेनेंस (Dues)' : 'Pending Member Dues'}</span>
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-bold text-amber-400 mt-0.5 font-mono tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-amber-800 dark:text-amber-300 mt-0.5 font-mono tabular-nums truncate">
             {formatCurrency(incomeExpenseReport.totalPendingReceivables, currency)}
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('reports')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
             <span className="truncate">{isHindi ? 'सिंकिंग व रिपेयर रिजर्व' : 'Sinking & Repair Reserve'}</span>
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-bold text-emerald-400 mt-0.5 font-mono tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 font-mono tabular-nums truncate">
             {formatCurrency(incomeExpenseReport.totalSocietyReserves, currency)}
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] font-medium">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('receipts')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-sky-400 dark:hover:border-sky-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
             <span className="truncate">{isHindi ? 'कुल संग्रह बनाम बिलिंग' : 'Collected vs Billed'}</span>
-            <IndianRupee className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <IndianRupee className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-0.5 font-mono tabular-nums">
+          <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mt-0.5 font-mono tabular-nums truncate">
             {formatCurrency(incomeExpenseReport.totalCollectedInPeriod, currency)}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════════ */}
@@ -1521,10 +1538,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {/* Members Table */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-                  <tr className="text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300">
                     <th className="py-2.5 px-3 font-semibold">Wing & Unit</th>
                     <th className="py-2.5 px-3 font-semibold">Member Details</th>
                     <th className="py-2.5 px-3 font-semibold">Occupancy</th>
@@ -1541,7 +1558,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredUnits.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-[var(--text-muted)]">
+                      <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-slate-400">
                         No flat/unit members found. Add units manually or bulk import from CSV/Excel.
                       </td>
                     </tr>
@@ -1549,50 +1566,54 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                     filteredUnits.map((u) => {
                       const est = computeUnitMaintenanceCharges(u, heads, settings);
                       return (
-                        <tr key={u.id} className="hover:bg-[var(--hover-surface)] transition">
+                        <tr
+                          key={u.id}
+                          onClick={() => setDetailUnit(u)}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition cursor-pointer"
+                        >
                           <td className="py-3 px-3">
-                            <p className="font-bold text-[var(--text-primary)]">{u.unitNumber}</p>
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{u.unitNumber}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {u.wingName} · Fl {u.floor} · {u.unitType}
                             </p>
                           </td>
                           <td className="py-3 px-3">
-                            <p className="font-semibold text-[var(--text-primary)]">{u.memberName}</p>
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="font-semibold text-slate-900 dark:text-white">{u.memberName}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {[u.mobile, u.email].filter(Boolean).join(' · ') || 'No contact'}
                             </p>
                           </td>
                           <td className="py-3 px-3">
                             <span
                               className={`text-[11px] font-semibold ${
-                                u.ownershipType === 'TENANT' ? 'text-amber-400' : 'text-emerald-400'
+                                u.ownershipType === 'TENANT' ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
                               }`}
                             >
                               {u.ownershipType === 'TENANT' ? 'Tenant (Non-Occ.)' : 'Owner'}
                             </span>
-                            <p className="text-[11px] text-[var(--text-muted)]">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {u.status === 'ACTIVE' ? 'Active' : 'Inactive'}
                             </p>
                           </td>
-                          <td className="py-3 px-3 text-right text-[var(--text-secondary)]">
+                          <td className="py-3 px-3 text-right text-slate-600 dark:text-slate-300">
                             <p>{u.areaSqFt} Sq.Ft.</p>
-                            <p className="text-[11px] text-[var(--text-muted)]">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {u.parkingSlots} Slot{u.parkingSlots === 1 ? '' : 's'}
                               {u.vehicleNumbers ? ` · ${u.vehicleNumbers}` : ''}
                             </p>
                           </td>
-                          <td className="py-3 px-3 text-right font-medium text-[var(--text-primary)]">
+                          <td className="py-3 px-3 text-right font-medium text-slate-900 dark:text-white">
                             {formatCurrency(u.openingArrears || 0, currency)}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            <p className="font-bold text-[var(--text-primary)]">
+                            <p className="font-bold text-slate-900 dark:text-white">
                               {formatCurrency(est.grandTotal, currency)}
                             </p>
                             {settings.gstApplicable && est.gstApplied && (
-                              <p className="text-[10px] text-indigo-400">Incl. {est.gstRate}% GST</p>
+                              <p className="text-[10px] text-indigo-700 dark:text-indigo-300">Incl. {est.gstRate}% GST</p>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1.5">
                               {permissions.canCreateEditMasters && (
                                 <button
@@ -1783,9 +1804,9 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
 
             {showBulkPreview && bulkPreviewRows.length > 0 && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto mt-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[55vh] mt-3">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
                     <tr className="text-[var(--text-secondary)]">
                       <th className="py-2 px-2">Unit</th>
                       <th className="py-2 px-2">Member</th>
@@ -1862,10 +1883,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-                  <tr className="text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300">
                     <th className="py-2.5 px-3 font-semibold">Bill No. &amp; Period</th>
                     <th className="py-2.5 px-3 font-semibold">Flat &amp; Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Charges</th>
@@ -1879,7 +1900,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredBills.length === 0 ? (
                     <tr>
-                      <td colSpan={showBillGstColumn ? 8 : 7} className="py-10 text-center text-[var(--text-muted)]">
+                      <td colSpan={showBillGstColumn ? 8 : 7} className="py-10 text-center text-slate-500 dark:text-slate-400">
                         No maintenance bills match your filter. Use the Bulk Generator above to create bills.
                       </td>
                     </tr>
@@ -1905,65 +1926,70 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                         upiId: settings.upiId || data.company?.upiId,
                         isHindi,
                       });
+                      const matchedUnit = units.find((u) => u.id === bill.unitId);
 
                       return (
-                        <tr key={bill.id} className="hover:bg-[var(--hover-surface)] transition">
+                        <tr
+                          key={bill.id}
+                          onClick={() => setPrintPreviewState({ mode: 'BILL', bill })}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition cursor-pointer"
+                        >
                           <td className="py-3 px-3">
-                            <p className="font-mono font-bold text-[var(--text-primary)]">{bill.billNumber}</p>
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{bill.billNumber}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {periodLabel}
                               {cycleMonths > 1 ? ` (${cycleMonths}M)` : ''} · Due {bill.dueDate}
                             </p>
                           </td>
-                          <td className="py-3 px-3">
-                            <p className="font-semibold text-[var(--text-primary)]">
+                          <td className="py-3 px-3" onClick={(e) => { if (matchedUnit) { e.stopPropagation(); setDetailUnit(matchedUnit); } }}>
+                            <p className="font-semibold text-slate-900 dark:text-white hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline">
                               {bill.wingName} · {bill.unitNumber}
                             </p>
-                            <p className="text-[11px] text-[var(--text-secondary)]">{bill.memberName}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{bill.memberName}</p>
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-right text-slate-900 dark:text-slate-100">
                             {formatCurrency(bill.currentChargesTotal, currency)}
                           </td>
                           {showBillGstColumn && (
-                            <td className="py-3 px-3 text-right text-[var(--text-secondary)]">
+                            <td className="py-3 px-3 text-right text-slate-600 dark:text-slate-300">
                               {bill.gstApplied ? formatCurrency(bill.totalTax, currency) : '0 (Exempt)'}
                             </td>
                           )}
                           <td className="py-3 px-3 text-right">
-                            <p className="font-bold text-[var(--text-primary)]">
+                            <p className="font-bold text-slate-900 dark:text-white">
                               {formatCurrency(bill.grandTotal, currency)}
                             </p>
                             {bill.previousArrears > 0 && (
-                              <p className="text-[10px] text-amber-400">
+                              <p className="text-[10px] text-amber-800 dark:text-amber-300">
                                 +Arrears {formatCurrency(bill.previousArrears, currency)}
                               </p>
                             )}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            <p className="text-emerald-400">Paid: {formatCurrency(bill.amountPaid, currency)}</p>
+                            <p className="text-emerald-700 dark:text-emerald-300">Paid: {formatCurrency(bill.amountPaid, currency)}</p>
                             {due > 0 && (
-                              <p className="font-semibold text-amber-400">Due: {formatCurrency(due, currency)}</p>
+                              <p className="font-semibold text-amber-800 dark:text-amber-300">Due: {formatCurrency(due, currency)}</p>
                             )}
                           </td>
                           <td className="py-3 px-3">
                             <span
                               className={`text-[11px] font-bold ${
                                 bill.status === 'PAID'
-                                  ? 'text-emerald-400'
+                                  ? 'text-emerald-700 dark:text-emerald-300'
                                   : bill.status === 'PARTIAL'
-                                    ? 'text-amber-400'
-                                    : 'text-rose-400'
+                                    ? 'text-amber-800 dark:text-amber-300'
+                                    : 'text-rose-700 dark:text-rose-300'
                               }`}
                             >
                               {bill.status}
                             </span>
                             {lfInfo.lateFeeAmount > 0 && (
-                              <p className="text-[10px] text-rose-400">
+                              <p className="text-[10px] text-rose-700 dark:text-rose-300">
                                 +{formatCurrency(lfInfo.lateFeeAmount, currency)} Late Fee
                               </p>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1.5">
                               {due > 0.01 && permissions.canCreateEditTransactions && (
                                 <button
@@ -2054,10 +2080,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh]">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-                <tr className="text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                <tr className="text-slate-700 dark:text-slate-300">
                   <th className="py-2.5 px-3 font-semibold">Receipt No & Date</th>
                   <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
                   <th className="py-2.5 px-3 font-semibold">Bill & Month</th>
@@ -2071,28 +2097,33 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                 {filteredReceipts.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-[var(--text-muted)]">
+                    <td colSpan={8} className="py-10 text-center text-slate-500 dark:text-slate-400">
                       No maintenance receipts recorded yet.
                     </td>
                   </tr>
                 ) : (
                   filteredReceipts.map((rc) => {
                     const matchedBill = bills.find((b) => b.id === rc.billId);
+                    const matchedUnit = units.find((u) => u.id === rc.unitId);
                     return (
-                      <tr key={rc.id} className="hover:bg-[var(--hover-surface)] transition">
+                      <tr
+                        key={rc.id}
+                        onClick={() => { if (matchedBill) setPrintPreviewState({ mode: 'RECEIPT', bill: matchedBill, receipt: rc }); }}
+                        className={`hover:bg-slate-50 dark:hover:bg-slate-800/60 transition ${matchedBill ? 'cursor-pointer' : ''}`}
+                      >
                         <td className="py-3 px-3">
-                          <p className="font-mono font-bold text-[var(--text-primary)]">{rc.receiptNumber}</p>
-                          <p className="text-[11px] text-[var(--text-secondary)]">{rc.date}</p>
+                          <p className="font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{rc.receiptNumber}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{rc.date}</p>
                         </td>
-                        <td className="py-3 px-3">
-                          <p className="font-semibold text-[var(--text-primary)]">
+                        <td className="py-3 px-3" onClick={(e) => { if (matchedUnit) { e.stopPropagation(); setDetailUnit(matchedUnit); } }}>
+                          <p className="font-semibold text-slate-900 dark:text-white hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline">
                             {rc.wingName} · {rc.unitNumber}
                           </p>
-                          <p className="text-[11px] text-[var(--text-secondary)]">{rc.memberName}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{rc.memberName}</p>
                         </td>
-                        <td className="py-3 px-3">
-                          <p className="font-mono text-[var(--text-primary)]">{rc.billNumber}</p>
-                          <p className="text-[11px] text-[var(--text-secondary)]">
+                        <td className="py-3 px-3" onClick={(e) => { if (matchedBill) { e.stopPropagation(); setPrintPreviewState({ mode: 'BILL', bill: matchedBill }); } }}>
+                          <p className="font-mono text-indigo-700 dark:text-indigo-300 hover:underline">{rc.billNumber}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {formatBillingMonthLabel(
                               rc.billingMonth,
                               rc.billingFrequency || matchedBill?.billingFrequency,
@@ -2101,27 +2132,27 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                           </p>
                         </td>
                         <td className="py-3 px-3">
-                          <p className="font-semibold text-[var(--text-primary)]">
+                          <p className="font-semibold text-slate-900 dark:text-white">
                             {rc.paymentMode.replace('_', ' ')} · {rc.depositAccountName}
                           </p>
-                          <p className="text-[11px] text-[var(--text-muted)]">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {rc.referenceNo ? `Ref: ${rc.referenceNo}` : 'BRS Synced Voucher'}
                           </p>
                         </td>
-                        <td className="py-3 px-3 text-right">{formatCurrency(rc.amount, currency)}</td>
-                        <td className="py-3 px-3 text-right text-amber-400">
+                        <td className="py-3 px-3 text-right text-slate-900 dark:text-slate-100">{formatCurrency(rc.amount, currency)}</td>
+                        <td className="py-3 px-3 text-right text-amber-800 dark:text-amber-300">
                           {rc.lateFeeCollected > 0 ? formatCurrency(rc.lateFeeCollected, currency) : '—'}
                         </td>
-                        <td className="py-3 px-3 text-right font-bold text-emerald-400">
+                        <td className="py-3 px-3 text-right font-bold text-emerald-700 dark:text-emerald-300">
                           {formatCurrency(rc.totalReceived, currency)}
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
                             {matchedBill && (
                               <button
                                 type="button"
                                 onClick={() => setPrintPreviewState({ mode: 'RECEIPT', bill: matchedBill, receipt: rc })}
-                                className="p-1.5 rounded-lg hv-elevated border text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                                 title="View / Download PDF Receipt"
                               >
                                 <Printer className="w-3.5 h-3.5" />
@@ -2207,24 +2238,24 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
             {/* Ageing Buckets Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs tabular-nums">
               {[
-                { label: '0–30 Days', val: defaulterTotals.b0_30, cls: 'text-[var(--text-primary)]' },
-                { label: '31–60 Days', val: defaulterTotals.b31_60, cls: 'text-amber-400' },
-                { label: '61–90 Days', val: defaulterTotals.b61_90, cls: 'text-orange-400' },
-                { label: '90+ / Opening', val: defaulterTotals.b90Plus, cls: 'text-rose-400' },
-                { label: 'Accrued Late Fee', val: defaulterTotals.lateFee, cls: 'text-rose-400' },
-                { label: 'Total Recoverable', val: defaulterTotals.totalDue, cls: 'text-emerald-400 font-bold' },
+                { label: '0–30 Days', val: defaulterTotals.b0_30, cls: 'text-slate-900 dark:text-white' },
+                { label: '31–60 Days', val: defaulterTotals.b31_60, cls: 'text-amber-800 dark:text-amber-300' },
+                { label: '61–90 Days', val: defaulterTotals.b61_90, cls: 'text-orange-700 dark:text-orange-300' },
+                { label: '90+ / Opening', val: defaulterTotals.b90Plus, cls: 'text-rose-700 dark:text-rose-300' },
+                { label: 'Accrued Late Fee', val: defaulterTotals.lateFee, cls: 'text-rose-700 dark:text-rose-300' },
+                { label: 'Total Recoverable', val: defaulterTotals.totalDue, cls: 'text-emerald-700 dark:text-emerald-300 font-bold' },
               ].map((b) => (
-                <div key={b.label} className="hv-elevated border rounded-xl p-2.5">
-                  <p className="text-[11px] text-[var(--text-secondary)]">{b.label}</p>
-                  <p className={`text-sm font-bold mt-0.5 ${b.cls}`}>{formatCurrency(b.val, currency)}</p>
+                <div key={b.label} className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{b.label}</p>
+                  <p className={`text-sm font-bold mt-0.5 truncate ${b.cls}`}>{formatCurrency(b.val, currency)}</p>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-                  <tr className="text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300">
                     <th className="py-2.5 px-3 font-semibold">Unit & Member</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Opening</th>
                     <th className="py-2.5 px-3 font-semibold text-right">0–30d</th>
@@ -2239,7 +2270,7 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
                   {filteredDefaulters.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-emerald-400 font-medium">
+                      <td colSpan={9} className="py-8 text-center text-emerald-700 dark:text-emerald-300 font-medium">
                         Zero pending member dues as of {defaulterAsOfDate}. All units are clear!
                       </td>
                     </tr>
@@ -2258,13 +2289,18 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                       const firstUnpaidBill = bills.find(
                         (b) => b.unitId === row.unitId && b.status !== 'CANCELLED' && b.status !== 'PAID'
                       );
+                      const matchedUnit = units.find((u) => u.id === row.unitId);
                       return (
-                        <tr key={row.unitId} className="hover:bg-[var(--hover-surface)] transition">
+                        <tr
+                          key={row.unitId}
+                          onClick={() => { if (matchedUnit) setDetailUnit(matchedUnit); }}
+                          className={`hover:bg-slate-50 dark:hover:bg-slate-800/60 transition ${matchedUnit ? 'cursor-pointer' : ''}`}
+                        >
                           <td className="py-2.5 px-3">
-                            <p className="font-bold text-[var(--text-primary)]">
+                            <p className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline">
                               {row.wingName} · {row.unitNumber}
                             </p>
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {row.memberName} {row.mobile ? `· ${row.mobile}` : ''}
                             </p>
                           </td>
@@ -2272,16 +2308,16 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
                           <td className="py-2.5 px-3 text-right">{formatCurrency(row.bucket0to30, currency)}</td>
                           <td className="py-2.5 px-3 text-right">{formatCurrency(row.bucket31to60, currency)}</td>
                           <td className="py-2.5 px-3 text-right">{formatCurrency(row.bucket61to90, currency)}</td>
-                          <td className="py-2.5 px-3 text-right text-rose-400">
+                          <td className="py-2.5 px-3 text-right text-rose-700 dark:text-rose-300">
                             {formatCurrency(row.bucket90Plus - row.openingArrears, currency)}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-amber-400">
+                          <td className="py-2.5 px-3 text-right text-amber-800 dark:text-amber-300">
                             {formatCurrency(row.accruedLateFee, currency)}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold text-rose-400">
+                          <td className="py-2.5 px-3 text-right font-bold text-rose-700 dark:text-rose-300">
                             {formatCurrency(row.totalDue, currency)}
                           </td>
-                          <td className="py-2.5 px-3 text-right">
+                          <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1.5">
                               <a
                                 href={waUrl}
@@ -2358,23 +2394,23 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 tabular-nums">
               {/* Expenditure Column */}
-              <div className="hv-elevated border rounded-xl p-4 space-y-2">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-rose-400">Expenditure</h3>
-                  <span className="text-xs font-bold text-rose-400">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-2 min-w-0 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">Expenditure</h3>
+                  <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
                     {formatCurrency(incomeExpenseReport.totalExpense, currency)}
                   </span>
                 </div>
                 {incomeExpenseReport.expenseLines.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-4">No expense vouchers recorded in this period.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-4">No expense vouchers recorded in this period.</p>
                 ) : (
                   <div className="space-y-1.5 text-xs">
                     {incomeExpenseReport.expenseLines.map((line) => (
-                      <div key={line.accountId} className="flex justify-between">
-                        <span className="text-[var(--text-primary)]">
-                          {line.accountName} <span className="text-[var(--text-muted)] font-mono">({line.code})</span>
+                      <div key={line.accountId} className="flex justify-between gap-2">
+                        <span className="text-slate-900 dark:text-slate-100 truncate">
+                          {line.accountName} <span className="text-slate-500 dark:text-slate-400 font-mono">({line.code})</span>
                         </span>
-                        <span className="font-semibold">{formatCurrency(line.amount, currency)}</span>
+                        <span className="font-semibold shrink-0">{formatCurrency(line.amount, currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -2382,23 +2418,23 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               </div>
 
               {/* Income Column */}
-              <div className="hv-elevated border rounded-xl p-4 space-y-2">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">Income</h3>
-                  <span className="text-xs font-bold text-emerald-400">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-2 min-w-0 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Income</h3>
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
                     {formatCurrency(incomeExpenseReport.totalIncome, currency)}
                   </span>
                 </div>
                 {incomeExpenseReport.incomeLines.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-4">No revenue posted in this period.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-4">No revenue posted in this period.</p>
                 ) : (
                   <div className="space-y-1.5 text-xs">
                     {incomeExpenseReport.incomeLines.map((line) => (
-                      <div key={line.accountId} className="flex justify-between">
-                        <span className="text-[var(--text-primary)]">
-                          {line.accountName} <span className="text-[var(--text-muted)] font-mono">({line.code})</span>
+                      <div key={line.accountId} className="flex justify-between gap-2">
+                        <span className="text-slate-900 dark:text-slate-100 truncate">
+                          {line.accountName} <span className="text-slate-500 dark:text-slate-400 font-mono">({line.code})</span>
                         </span>
-                        <span className="font-semibold">{formatCurrency(line.amount, currency)}</span>
+                        <span className="font-semibold shrink-0">{formatCurrency(line.amount, currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -2408,25 +2444,25 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
 
             {/* Net Surplus + Sinking & Repair Fund Summary */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
-              <div className="hv-elevated border rounded-xl p-3">
-                <p className="text-[var(--text-secondary)]">Net Surplus / (Deficit)</p>
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 min-w-0 overflow-hidden">
+                <p className="text-slate-600 dark:text-slate-300 truncate">Net Surplus / (Deficit)</p>
                 <p
-                  className={`text-base font-bold mt-1 ${
-                    incomeExpenseReport.netSurplusDeficit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  className={`text-base font-bold mt-1 truncate ${
+                    incomeExpenseReport.netSurplusDeficit >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
                   }`}
                 >
                   {formatCurrency(incomeExpenseReport.netSurplusDeficit, currency)}
                 </p>
               </div>
-              <div className="hv-elevated border rounded-xl p-3">
-                <p className="text-[var(--text-secondary)]">Sinking Fund Balance (Reserve)</p>
-                <p className="text-base font-bold text-indigo-400 mt-1">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 min-w-0 overflow-hidden">
+                <p className="text-slate-600 dark:text-slate-300 truncate">Sinking Fund Balance (Reserve)</p>
+                <p className="text-base font-bold text-indigo-700 dark:text-indigo-300 mt-1 truncate">
                   {formatCurrency(incomeExpenseReport.sinkingFundBalance, currency)}
                 </p>
               </div>
-              <div className="hv-elevated border rounded-xl p-3">
-                <p className="text-[var(--text-secondary)]">Repair & Maintenance Fund (Reserve)</p>
-                <p className="text-base font-bold text-sky-400 mt-1">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 min-w-0 overflow-hidden">
+                <p className="text-slate-600 dark:text-slate-300 truncate">Repair & Maintenance Fund (Reserve)</p>
+                <p className="text-base font-bold text-sky-700 dark:text-sky-300 mt-1 truncate">
                   {formatCurrency(incomeExpenseReport.repairFundBalance, currency)}
                 </p>
               </div>
@@ -2724,10 +2760,10 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-                  <tr className="text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300">
                     <th className="py-2.5 px-3 font-semibold">Head Name & Code</th>
                     <th className="py-2.5 px-3 font-semibold">Basis</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Rate</th>
@@ -3533,6 +3569,173 @@ export const SocietyManagement: React.FC<SocietyManagementProps> = ({
           onClose={() => setPrintPreviewState(null)}
         />
       )}
+
+      {/* Member / Flat Ledger & History Drilldown Modal */}
+      {detailUnit && (() => {
+        const unitBills = bills
+          .filter((b) => b.unitId === detailUnit.id)
+          .sort((a, b) => b.billDate.localeCompare(a.billDate));
+        const unitReceipts = receipts
+          .filter((r) => r.unitId === detailUnit.id)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        const totalBilled = r2(unitBills.reduce((s, b) => s + (b.grandTotal || 0), 0));
+        const totalPaid = r2(unitReceipts.reduce((s, r) => s + (r.totalReceived || 0), 0));
+        const totalDue = r2(
+          (detailUnit.openingArrears || 0) +
+            unitBills
+              .filter((b) => b.status !== 'CANCELLED')
+              .reduce((s, b) => s + Math.max(0, (b.grandTotal || 0) - (b.amountPaid || 0)), 0)
+        );
+        const firstUnpaid = unitBills.find((b) => b.status !== 'CANCELLED' && b.status !== 'PAID');
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+              <div className="bg-slate-50 dark:bg-slate-900 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                    {detailUnit.wingName} · {detailUnit.unitNumber} — {detailUnit.memberName}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {detailUnit.unitType} · {detailUnit.areaSqFt} Sq.Ft. · {detailUnit.ownershipType === 'TENANT' ? 'Tenant (Non-Occ.)' : 'Owner'}
+                    {detailUnit.mobile ? ` · ${detailUnit.mobile}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {firstUnpaid && permissions.canCreateEditTransactions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailUnit(null);
+                        openCollectModalForBill(firstUnpaid);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Collect Due
+                    </button>
+                  )}
+                  {permissions.canCreateEditMasters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = detailUnit;
+                        setDetailUnit(null);
+                        openEditUnit(target);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetailUnit(null)}
+                    className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Opening Arrears</span>
+                    <strong className="text-slate-900 dark:text-white font-mono truncate block">{formatCurrency(detailUnit.openingArrears || 0, currency)}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Total Billed</span>
+                    <strong className="text-indigo-700 dark:text-indigo-300 font-mono truncate block">{formatCurrency(totalBilled, currency)}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Total Received</span>
+                    <strong className="text-emerald-700 dark:text-emerald-300 font-mono truncate block">{formatCurrency(totalPaid, currency)}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Net Outstanding</span>
+                    <strong className="text-rose-700 dark:text-rose-300 font-mono truncate block">{formatCurrency(totalDue, currency)}</strong>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="font-bold text-slate-900 dark:text-white">Maintenance Bills ({unitBills.length})</h4>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-48">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                        <tr className="text-slate-700 dark:text-slate-300">
+                          <th className="py-2 px-3 font-semibold">Bill No.</th>
+                          <th className="py-2 px-3 font-semibold">Period</th>
+                          <th className="py-2 px-3 font-semibold text-right">Total</th>
+                          <th className="py-2 px-3 font-semibold text-right">Paid</th>
+                          <th className="py-2 px-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
+                        {unitBills.length === 0 ? (
+                          <tr><td colSpan={5} className="py-5 text-center text-slate-500 dark:text-slate-400">No bills generated for this unit yet.</td></tr>
+                        ) : (
+                          unitBills.map((b) => (
+                            <tr
+                              key={b.id}
+                              onClick={() => setPrintPreviewState({ mode: 'BILL', bill: b })}
+                              className="hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                            >
+                              <td className="py-2 px-3 font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{b.billNumber}</td>
+                              <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{formatBillingMonthLabel(b.billingMonth, b.billingFrequency, b.billingPeriodLabel)}</td>
+                              <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">{formatCurrency(b.grandTotal, currency)}</td>
+                              <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(b.amountPaid, currency)}</td>
+                              <td className="py-2 px-3 font-bold">
+                                <span className={b.status === 'PAID' ? 'text-emerald-700 dark:text-emerald-300' : b.status === 'PARTIAL' ? 'text-amber-800 dark:text-amber-300' : 'text-rose-700 dark:text-rose-300'}>
+                                  {b.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="font-bold text-slate-900 dark:text-white">Receipts / Payments ({unitReceipts.length})</h4>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-48">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                        <tr className="text-slate-700 dark:text-slate-300">
+                          <th className="py-2 px-3 font-semibold">Receipt No.</th>
+                          <th className="py-2 px-3 font-semibold">Date</th>
+                          <th className="py-2 px-3 font-semibold">Mode</th>
+                          <th className="py-2 px-3 font-semibold text-right">Received</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
+                        {unitReceipts.length === 0 ? (
+                          <tr><td colSpan={4} className="py-5 text-center text-slate-500 dark:text-slate-400">No payments received for this unit yet.</td></tr>
+                        ) : (
+                          unitReceipts.map((rc) => {
+                            const matchedBill = bills.find((b) => b.id === rc.billId);
+                            return (
+                              <tr
+                                key={rc.id}
+                                onClick={() => { if (matchedBill) setPrintPreviewState({ mode: 'RECEIPT', bill: matchedBill, receipt: rc }); }}
+                                className={`hover:bg-slate-50 dark:hover:bg-slate-800/60 ${matchedBill ? 'cursor-pointer' : ''}`}
+                              >
+                                <td className="py-2 px-3 font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{rc.receiptNumber}</td>
+                                <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rc.date}</td>
+                                <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{rc.paymentMode.replace('_', ' ')}</td>
+                                <td className="py-2 px-3 text-right font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(rc.totalReceived, currency)}</td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

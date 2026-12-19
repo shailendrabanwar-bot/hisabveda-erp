@@ -30,6 +30,7 @@ import {
   ImagePlus,
   Check,
   ShieldCheck,
+  Receipt,
 } from 'lucide-react';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { QRCodeSVG } from 'qrcode.react';
@@ -234,6 +235,8 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const [unmatchedCode, setUnmatchedCode] = useState('');
   const [autoPromptNewBarcode, setAutoPromptNewBarcode] = useState<boolean>(() => loadAppConfig().posAutoPromptNewBarcode);
   const [showParkedDrawer, setShowParkedDrawer] = useState(false);
+  const [showRecentBills, setShowRecentBills] = useState(false);
+  const [selectedReceiptInv, setSelectedReceiptInv] = useState<SalesInvoice | null>(null);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraErrorKind, setCameraErrorKind] = useState<'PERMISSION_DENIED' | 'NO_HARDWARE' | 'UNSUPPORTED' | 'OTHER' | null>(null);
@@ -1326,17 +1329,17 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   return (
     <div className="p-3 sm:p-4 lg:p-5 max-w-[1600px] mx-auto space-y-3 font-sans">
       {/* Top Counter Terminal Header */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-10 h-10 rounded-xl hv-pill-cyan border flex items-center justify-center shrink-0">
+      <div className="sticky top-11 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/60 flex items-center justify-center shrink-0">
             <ScanBarcode className="w-5 h-5" />
           </div>
-          <div>
-            <h2 className="text-base font-extrabold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 truncate">
               <span>{isHindi ? 'हाई-स्पीड बारकोड POS टर्मिनल' : 'High-Speed Barcode POS Terminal'}</span>
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-x-2">
-              <span className="inline-flex items-center gap-1 font-mono text-cyan-500">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2">
+              <span className="inline-flex items-center gap-1 font-mono text-cyan-700 dark:text-cyan-300">
                 <Keyboard className="w-3 h-3" /> F2 Scan • F4 Hold • F8 Exact Cash • F9 Checkout & Print
               </span>
             </p>
@@ -1446,11 +1449,26 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             </button>
           )}
 
+          {/* Recent Bills Button */}
+          <button
+            type="button"
+            onClick={() => setShowRecentBills((v) => !v)}
+            className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 font-bold px-3.5 py-2 rounded-xl text-xs transition min-h-[40px] hover:opacity-90 cursor-pointer"
+          >
+            <Receipt className="w-4 h-4" />
+            <span>{isHindi ? 'हालिया बिल' : 'Recent Bills'}</span>
+            {(data.salesInvoices || []).length > 0 && (
+              <span className="bg-indigo-600 text-white font-mono font-bold px-1.5 py-0.2 rounded-md text-[10px]">
+                {(data.salesInvoices || []).length}
+              </span>
+            )}
+          </button>
+
           {/* Parked / Held Bills Button */}
           <button
             type="button"
             onClick={() => setShowParkedDrawer((v) => !v)}
-            className="flex items-center gap-1.5 hv-pill-amber border font-bold px-3.5 py-2 rounded-xl text-xs transition min-h-[40px] hover:opacity-90"
+            className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 font-bold px-3.5 py-2 rounded-xl text-xs transition min-h-[40px] hover:opacity-90 cursor-pointer"
           >
             <Clock className="w-4 h-4" />
             <span>{isHindi ? 'होल्ड बिल' : 'Held Bills'}</span>
@@ -1508,16 +1526,16 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
       {/* Parked Bills Recall Drawer */}
       {showParkedDrawer && (
-        <div className="hv-surface border border-amber-500/40 rounded-2xl p-4 shadow-xl space-y-3 animate-fadeIn">
+        <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-2xl p-4 shadow-sm space-y-3 animate-fadeIn">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-2">
               <PauseCircle className="w-4 h-4" />
               <span>{isHindi ? 'होल्ड किए गए काउंटर बिल (Recall Bill)' : 'Parked Counter Bills Queue'}</span>
             </h3>
             <button
               type="button"
               onClick={() => setShowParkedDrawer(false)}
-              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1"
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2228,41 +2246,41 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             )}
 
             {/* Totals Strip */}
-            <div className="p-4 hv-elevated border-t border-[var(--border-primary)] space-y-2 text-xs">
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 space-y-2 text-xs">
               {forceZeroTax && (
-                <div className="text-[11px] font-semibold hv-pill-amber border rounded-lg px-2.5 py-1.5 mb-1">
+                <div className="text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 rounded-lg px-2.5 py-1.5 mb-1">
                   {taxProfile.isComposition
                     ? (isHindi ? 'कंपोज़िशन डीलर: 0% GST बिल ऑफ सप्लाई' : 'Composition Dealer: 0% GST Bill of Supply')
                     : (isHindi ? 'गैर-जीएसटी बिलिंग मोड (Tax-Free)' : 'Non-GST Billing Mode (Tax-Free)')}
                 </div>
               )}
-              <div className="flex justify-between text-[var(--text-muted)]">
+              <div className="flex justify-between text-slate-600 dark:text-slate-300">
                 <span>{isHindi ? 'उप-योग (Subtotal):' : 'Subtotal:'}</span>
-                <span className="font-mono tabular-nums text-[var(--text-primary)]">{formatCurrency(totals.subtotal, currency)}</span>
+                <span className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.subtotal, currency)}</span>
               </div>
               {totals.totalDiscount > 0 && (
-                <div className="flex justify-between text-emerald-500 font-semibold">
+                <div className="flex justify-between text-emerald-700 dark:text-emerald-300 font-semibold">
                   <span>{isHindi ? 'छूट (Discount):' : 'Discount:'}</span>
                   <span className="font-mono tabular-nums">-{formatCurrency(totals.totalDiscount, currency)}</span>
                 </div>
               )}
               {!forceZeroTax && (
-                <div className="flex justify-between text-[var(--text-muted)]">
+                <div className="flex justify-between text-slate-600 dark:text-slate-300">
                   <span>{totals.isInterState ? 'IGST:' : 'CGST + SGST:'}</span>
-                  <span className="font-mono tabular-nums text-[var(--text-primary)]">{formatCurrency(totals.totalTax, currency)}</span>
+                  <span className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.totalTax, currency)}</span>
                 </div>
               )}
               {showCess && totals.cessAmount > 0 && (
-                <div className="flex justify-between text-amber-500 font-semibold">
+                <div className="flex justify-between text-amber-800 dark:text-amber-300 font-semibold">
                   <span>Cess:</span>
                   <span className="font-mono tabular-nums">{formatCurrency(totals.cessAmount, currency)}</span>
                 </div>
               )}
-              <div className="flex justify-between items-center pt-2 border-t border-[var(--border-primary)]">
-                <span className="text-sm font-extrabold text-[var(--text-primary)]">
+              <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-slate-700">
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                   {isHindi ? 'कुल देय राशि (Net Payable):' : 'Net Payable:'}
                 </span>
-                <span className="text-2xl font-black font-mono tabular-nums text-emerald-500">
+                <span className="text-2xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                   {formatCurrency(totals.grandTotal, currency)}
                 </span>
               </div>
@@ -2270,7 +2288,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
 
           {/* Express Payment & Checkout Card */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 shadow-xl space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-3">
             <div className="grid grid-cols-5 gap-1.5 text-[11px] font-bold">
               {(
                 [
@@ -2900,6 +2918,175 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             focusScanInput();
           }}
         />
+      )}
+
+      {/* Recent POS Bills & Receipts Drawer Modal */}
+      {showRecentBills && (() => {
+        const recentInvoices = [...(data.salesInvoices || [])]
+          .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.invoiceNumber || '').localeCompare(a.invoiceNumber || ''))
+          .slice(0, 50);
+        const totalRecentAmt = recentInvoices.reduce((s, inv) => s + (inv.grandTotal || 0), 0);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+              <div className="bg-slate-50 dark:bg-slate-900 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span className="truncate">{isHindi ? 'हालिया POS बिल व रसीदें' : 'Recent POS Bills & Receipts'}</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    Showing {recentInvoices.length} bills · Total {formatCurrency(totalRecentAmt, currency)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRecentBills(false)}
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 overflow-auto flex-1">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-[60vh]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                      <tr className="text-slate-700 dark:text-slate-300 font-semibold">
+                        <th className="py-2.5 px-3">Bill / Receipt No.</th>
+                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Customer</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
+                      {recentInvoices.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                            No POS bills or sales receipts recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        recentInvoices.map((inv) => (
+                          <tr
+                            key={inv.id}
+                            onClick={() => setSelectedReceiptInv(inv)}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                          >
+                            <td className="py-2.5 px-3 font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">
+                              {inv.invoiceNumber}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{inv.date}</td>
+                            <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white truncate max-w-[180px]">
+                              {inv.partyName || 'Walk-in Cash Customer'}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                                inv.status === 'PAID'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60'
+                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
+                              }`}>
+                                {inv.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                              {formatCurrency(inv.grandTotal || 0, currency)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Receipt / Bill Line-Item Detail Drilldown Modal */}
+      {selectedReceiptInv && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+            <div className="bg-slate-50 dark:bg-slate-900 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white font-mono truncate">
+                  Receipt #{selectedReceiptInv.invoiceNumber}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {selectedReceiptInv.partyName || 'Walk-in Cash Customer'} · {selectedReceiptInv.date}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedReceiptInv(null)}
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 overflow-y-auto text-xs flex-1">
+              <div className="grid grid-cols-3 gap-2 tabular-nums">
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">Taxable</span>
+                  <strong className="font-mono text-slate-900 dark:text-white truncate block">{formatCurrency(selectedReceiptInv.subtotal || 0, currency)}</strong>
+                </div>
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">Tax (GST)</span>
+                  <strong className="font-mono text-slate-900 dark:text-white truncate block">{formatCurrency(selectedReceiptInv.totalTax || 0, currency)}</strong>
+                </div>
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">Grand Total</span>
+                  <strong className="font-mono text-emerald-700 dark:text-emerald-300 truncate block">{formatCurrency(selectedReceiptInv.grandTotal || 0, currency)}</strong>
+                </div>
+              </div>
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-60">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                    <tr className="text-slate-700 dark:text-slate-300 font-semibold">
+                      <th className="py-2 px-3">Item</th>
+                      <th className="py-2 px-3 text-right">Qty</th>
+                      <th className="py-2 px-3 text-right">Rate</th>
+                      <th className="py-2 px-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 tabular-nums">
+                    {(selectedReceiptInv.items || []).map((ln, idx) => (
+                      <tr key={ln.id || idx}>
+                        <td className="py-2 px-3 font-medium text-slate-900 dark:text-white">{ln.itemName}</td>
+                        <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-300">{ln.quantity} {ln.unit}</td>
+                        <td className="py-2 px-3 text-right font-mono text-slate-600 dark:text-slate-300">{formatCurrency(ln.rate || 0, currency)}</td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 dark:text-white">{formatCurrency(ln.amount || 0, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {selectedReceiptInv.notes && (
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5">
+                  {selectedReceiptInv.notes}
+                </p>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedReceiptInv(null)}
+                className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

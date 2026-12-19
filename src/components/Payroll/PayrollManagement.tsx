@@ -66,6 +66,8 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
   const [showAddEmpModal, setShowAddEmpModal] = useState<boolean>(false);
   const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
   const [selectedSlipPayroll, setSelectedSlipPayroll] = useState<PayrollRecord | null>(null);
+  const [detailEmp, setDetailEmp] = useState<Employee | null>(null);
+  const [drillVoucherNo, setDrillVoucherNo] = useState<string | null>(null);
 
   const employees = data.employees || [];
   const payrolls = data.payrolls || [];
@@ -385,7 +387,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
             type="month"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="hv-input text-indigo-400 font-mono font-bold text-xs rounded-lg px-2 py-1 outline-none border border-[var(--border-subtle)]"
+            className="bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 font-mono font-bold text-xs rounded-lg px-2 py-1 outline-none border border-slate-200 dark:border-slate-700"
           />
         }
         primaryActions={
@@ -454,7 +456,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                 <select
                   value={settlementAccountId}
                   onChange={(e) => setSettlementAccountId(e.target.value)}
-                  className="w-full hv-input border border-emerald-500/40 text-emerald-400 text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none"
                 >
                   {(settlementMode === 'CASH' ? cashLedgers : bankLedgers).map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -509,87 +511,103 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
       {/* Slim 1-Row Payroll KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('EMPLOYEES')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'सक्रिय कर्मचारी' : 'Active Payroll Staff'}</span>
-            <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
-            {monthPayrolls.length} <span className="text-[11px] font-normal text-[var(--text-muted)]">/ {employees.length} Total</span>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
+            {monthPayrolls.length} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">/ {employees.length} Total</span>
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('PROCESSING')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-sky-400 dark:hover:border-sky-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'कुल ग्रॉस वेतन' : 'Earned Gross Payroll'}</span>
-            <DollarSign className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <DollarSign className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
             ₹{totalMonthlyGross.toLocaleString('en-IN')}
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('PROCESSING')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'वैधानिक व एडवांस कटौती' : 'Statutory & Advance'}</span>
-            <ShieldCheck className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <ShieldCheck className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-400 mt-0.5">
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-0.5 truncate">
             -₹{(totalMonthlyStatutory + totalMonthlyAdvance).toLocaleString('en-IN')}
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('SLIPS')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'शुद्ध वेतन देय' : 'Total Net Payout'}</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-400 mt-0.5">
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 truncate">
             ₹{totalMonthlyPayout.toLocaleString('en-IN')}
           </div>
-        </div>
+        </button>
       </div>
 
       {/* TAB 1: MONTHLY PROCESSING */}
       {activeTab === 'PROCESSING' && (
         <div className="space-y-2.5">
           {/* Compact settlement status line */}
-          <div className="hv-surface border border-[var(--border-primary)] px-3 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 shadow-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <Landmark className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <Landmark className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                {isHindi ? 'भुगतान:' : 'Settle:'} <strong className="text-[var(--text-primary)]">{settlementMode}</strong>
+                {isHindi ? 'भुगतान:' : 'Settle:'} <strong className="text-slate-900 dark:text-white">{settlementMode}</strong>
                 {settlementMode !== 'PAYABLE' && settlementAccountId
                   ? ` (${(data.accounts || []).find(a => a.id === settlementAccountId)?.name || ''})`
                   : ''}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 · {[applyAutoPf12 && 'PF 12%', applyAutoEsic && 'ESIC', applyAutoPt && 'PT'].filter(Boolean).join(', ') || 'Manual'}
               </span>
             </div>
             {monthPostedCount > 0 && (
-              <span className="text-[11px] font-bold hv-pill-emerald border px-2 py-0.5 rounded-md">
+              <span className="text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/60 px-2 py-0.5 rounded-md">
                 {isHindi ? `${monthPostedCount} पोस्टेड` : `${monthPostedCount} Posted to Accounts`}
               </span>
             )}
           </div>
 
           {/* Table */}
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh] shadow-xs">
               <table className="w-full text-left border-collapse text-xs min-w-[900px]">
-                <thead className="bg-slate-50 dark:bg-slate-900">
-                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300 font-bold uppercase text-[11px]">
                     <th className="p-3">Employee</th>
                     <th className="p-3 text-center">Working / LOP Days</th>
                     <th className="p-3 text-right">Earned Gross</th>
                     <th className="p-3 text-right">PF (12%) + ESIC</th>
                     <th className="p-3 text-right">PT + TDS</th>
                     <th className="p-3 text-right">Advance Ded.</th>
-                    <th className="p-3 text-right font-extrabold text-emerald-400">Net Salary</th>
+                    <th className="p-3 text-right font-extrabold text-emerald-700 dark:text-emerald-300">Net Salary</th>
                     <th className="p-3 text-center">Salary Slip</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)]">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-slate-900 dark:text-slate-100">
                   {monthPayrolls.map((pay) => {
                     const draft = draftPayrolls[pay.employeeId];
                     const curWorkingDays = draft?.workingDays ?? pay.workingDays ?? 26;
@@ -609,18 +627,44 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                         },
                       }));
                     };
+                    const empObj = employees.find((e) => e.id === pay.employeeId);
 
                     return (
-                      <tr key={pay.id} className="hover:bg-[var(--hover-surface)] font-mono">
+                      <tr key={pay.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 font-mono transition-colors">
                         <td className="p-3 font-sans">
-                          <strong className="text-[var(--text-primary)] block font-bold">{pay.employeeName}</strong>
-                          <span className="text-[10px] text-indigo-400 font-semibold block">
-                            {pay.employeeCode} • {pay.designation}
-                          </span>
-                          {(pay.postedVoucherNo || pay.paymentVoucherNo) && (
-                            <span className="text-[10px] text-emerald-400 font-mono font-semibold block mt-0.5">
-                              GL: {pay.postedVoucherNo || ''}{pay.paymentVoucherNo ? ` • ${pay.paymentVoucherNo}` : ''}
+                          <button
+                            type="button"
+                            onClick={() => empObj ? setDetailEmp(empObj) : setSelectedSlipPayroll(pay)}
+                            className="text-left group cursor-pointer"
+                          >
+                            <strong className="text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:underline block font-bold">
+                              {pay.employeeName}
+                            </strong>
+                            <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-semibold block">
+                              {pay.employeeCode} • {pay.designation}
                             </span>
+                          </button>
+                          {(pay.postedVoucherNo || pay.paymentVoucherNo) && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono font-semibold">
+                              {pay.postedVoucherNo && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDrillVoucherNo(pay.postedVoucherNo!)}
+                                  className="text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                                >
+                                  GL: {pay.postedVoucherNo}
+                                </button>
+                              )}
+                              {pay.paymentVoucherNo && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDrillVoucherNo(pay.paymentVoucherNo!)}
+                                  className="text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                                >
+                                  • {pay.paymentVoucherNo}
+                                </button>
+                              )}
+                            </div>
                           )}
                         </td>
 
@@ -654,29 +698,29 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                                 })
                               }
                               title="Unpaid Leave / LOP Days"
-                              className="w-12 hv-input border-amber-500/50 text-center font-bold text-amber-300 rounded px-1 py-1 outline-none disabled:opacity-60"
+                              className="w-12 bg-slate-50 dark:bg-slate-800 border border-amber-400/70 dark:border-amber-500/50 text-center font-bold text-amber-800 dark:text-amber-300 rounded px-1 py-1 outline-none disabled:opacity-60"
                             />
                           </div>
                           {(pay.leaveDeduction || 0) > 0 && (
-                            <span className="text-[10px] text-amber-400 block mt-0.5 font-mono font-semibold">
+                            <span className="text-[10px] text-amber-800 dark:text-amber-300 block mt-0.5 font-mono font-semibold">
                               -{currency} {(pay.leaveDeduction || 0).toLocaleString('en-IN')} LOP
                             </span>
                           )}
                         </td>
 
-                        <td className="p-3 text-right font-bold text-[var(--text-primary)]">
+                        <td className="p-3 text-right font-bold text-slate-900 dark:text-white">
                           ₹{pay.grossSalary.toLocaleString('en-IN')}
                         </td>
 
                         <td className="p-3 text-right">
-                          <div className="font-bold text-rose-300">
+                          <div className="font-bold text-rose-700 dark:text-rose-300">
                             -₹{(pay.pfDeduction + pay.esiDeduction).toLocaleString('en-IN')}
                           </div>
-                          <div className="text-[10px] text-[var(--text-secondary)]">
+                          <div className="text-[10px] text-slate-600 dark:text-slate-400">
                             PF: ₹{pay.pfDeduction.toLocaleString('en-IN')} | ESI: ₹{pay.esiDeduction.toLocaleString('en-IN')}
                           </div>
                           {(pay.esicEmployerContribution || 0) > 0 && (
-                            <div className="text-[10px] text-indigo-300 font-semibold">
+                            <div className="text-[10px] text-indigo-700 dark:text-indigo-300 font-semibold">
                               Er ESIC (3.25%): ₹{(pay.esicEmployerContribution || 0).toLocaleString('en-IN')}
                             </div>
                           )}
@@ -684,9 +728,9 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
                         <td className="p-3 text-right">
                           <div className="inline-flex items-center justify-end gap-1">
-                            <span className="text-[10px] text-[var(--text-secondary)]">PT: ₹{pay.professionalTax || 0}</span>
-                            <span className="text-[var(--text-muted)]">|</span>
-                            <span className="text-[10px] text-[var(--text-secondary)]">TDS:</span>
+                            <span className="text-[10px] text-slate-600 dark:text-slate-400">PT: ₹{pay.professionalTax || 0}</span>
+                            <span className="text-slate-400 dark:text-slate-600">|</span>
+                            <span className="text-[10px] text-slate-600 dark:text-slate-400">TDS:</span>
                             <input
                               type="number"
                               min="0"
@@ -696,7 +740,7 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                               onChange={(e) =>
                                 updateDraft({ tdsOverride: Math.max(0, Number(e.target.value) || 0) })
                               }
-                              className="w-16 hv-input text-right font-bold text-rose-300 rounded px-1.5 py-0.5 outline-none"
+                              className="w-16 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-right font-bold text-rose-700 dark:text-rose-300 rounded px-1.5 py-0.5 outline-none"
                             />
                           </div>
                         </td>
@@ -711,11 +755,11 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                             onChange={(e) =>
                               updateDraft({ advanceDeduction: Math.max(0, Number(e.target.value) || 0) })
                             }
-                            className="w-20 hv-input text-right font-bold text-rose-300 rounded px-2 py-1 outline-none disabled:opacity-60"
+                            className="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-right font-bold text-rose-700 dark:text-rose-300 rounded px-2 py-1 outline-none disabled:opacity-60"
                           />
                         </td>
 
-                        <td className="p-3 text-right font-extrabold text-emerald-400 text-sm">
+                        <td className="p-3 text-right font-extrabold text-emerald-700 dark:text-emerald-300 text-sm">
                           ₹{pay.netSalary.toLocaleString('en-IN')}
                         </td>
 
@@ -723,13 +767,13 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                           {perms.canExportData ? (
                             <button
                               onClick={() => setSelectedSlipPayroll(pay)}
-                              className="hv-pill-indigo hover:opacity-90 border px-3 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 mx-auto cursor-pointer"
+                              className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 hover:opacity-90 px-3 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 mx-auto cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               <span>View Slip</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-[var(--text-muted)]">-</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">-</span>
                           )}
                         </td>
                       </tr>
@@ -737,16 +781,16 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                   })}
                 </tbody>
                 {monthPayrolls.length > 0 && (
-                  <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-mono font-extrabold text-xs">
+                  <tfoot className="bg-slate-50 dark:bg-slate-800/80 border-t-2 border-slate-200 dark:border-slate-700 font-mono font-extrabold text-xs">
                     <tr>
-                      <td className="p-3 font-sans text-[var(--text-primary)] uppercase" colSpan={2}>
+                      <td className="p-3 font-sans text-slate-900 dark:text-white uppercase" colSpan={2}>
                         {isHindi ? 'मासिक पेरोल योग' : 'Monthly Payroll Total'} ({monthPayrolls.length})
                       </td>
-                      <td className="p-3 text-right text-[var(--text-primary)]">₹{totalMonthlyGross.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyPfEsi.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyPtTds.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-rose-400">-₹{totalMonthlyAdvance.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-emerald-400 text-sm">₹{totalMonthlyPayout.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-slate-900 dark:text-white">₹{totalMonthlyGross.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-700 dark:text-rose-300">-₹{totalMonthlyPfEsi.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-700 dark:text-rose-300">-₹{totalMonthlyPtTds.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-700 dark:text-rose-300">-₹{totalMonthlyAdvance.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-emerald-700 dark:text-emerald-300 text-sm">₹{totalMonthlyPayout.toLocaleString('en-IN')}</td>
                       <td className="p-3"></td>
                     </tr>
                   </tfoot>
@@ -766,10 +810,10 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
             </div>
           )}
 
-          <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[65vh] shadow-xs">
               <table className="w-full text-left border-collapse text-xs min-w-[820px]">
-                <thead className="bg-slate-50 dark:bg-slate-900">
-                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-secondary)] font-bold uppercase text-[11px]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-300 font-bold uppercase text-[11px]">
                     <th className="p-3">Month</th>
                     <th className="p-3">Employee Name</th>
                     <th className="p-3">Code</th>
@@ -781,34 +825,66 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                     <th className="p-3 text-center">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)] font-mono">
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-slate-900 dark:text-slate-100 font-mono">
                   {filteredPayrolls.length > 0 ? (
-                    filteredPayrolls.map((p) => (
-                      <tr key={p.id} className="hover:bg-[var(--hover-surface)]">
-                        <td className="p-3 font-bold text-indigo-300">{p.payrollMonth}</td>
-                        <td className="p-3 font-sans font-bold text-[var(--text-primary)]">
-                          <div>{p.employeeName}</div>
-                          <span className="text-[10px] text-[var(--text-secondary)] font-normal">{p.designation}</span>
+                    filteredPayrolls.map((p) => {
+                      const empObj = employees.find((e) => e.id === p.employeeId);
+                      return (
+                      <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+                        <td className="p-3 font-bold text-indigo-700 dark:text-indigo-300">{p.payrollMonth}</td>
+                        <td className="p-3 font-sans font-bold text-slate-900 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => empObj ? setDetailEmp(empObj) : setSelectedSlipPayroll(p)}
+                            className="text-left hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer"
+                          >
+                            <div>{p.employeeName}</div>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">{p.designation}</span>
+                          </button>
                         </td>
-                        <td className="p-3 text-[var(--text-secondary)]">{p.employeeCode}</td>
+                        <td className="p-3 text-slate-600 dark:text-slate-300">{p.employeeCode}</td>
                         <td className="p-3 text-[11px]">
                           {p.postedVoucherNo || p.paymentVoucherNo ? (
-                            <div className="text-emerald-400 font-semibold space-y-0.5">
-                              {p.postedVoucherNo && <div>{p.postedVoucherNo}</div>}
-                              {p.paymentVoucherNo && <div className="text-sky-400">{p.paymentVoucherNo}</div>}
+                            <div className="font-semibold space-y-0.5">
+                              {p.postedVoucherNo && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDrillVoucherNo(p.postedVoucherNo!)}
+                                  className="block text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                                >
+                                  {p.postedVoucherNo}
+                                </button>
+                              )}
+                              {p.paymentVoucherNo && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDrillVoucherNo(p.paymentVoucherNo!)}
+                                  className="block text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                                >
+                                  {p.paymentVoucherNo}
+                                </button>
+                              )}
                             </div>
                           ) : (
-                            <span className="text-[var(--text-muted)] font-sans">Draft Only</span>
+                            <span className="text-slate-500 dark:text-slate-400 font-sans">Draft Only</span>
                           )}
                         </td>
-                        <td className="p-3 text-right font-bold text-[var(--text-primary)]">₹{p.grossSalary.toLocaleString('en-IN')}</td>
-                        <td className="p-3 text-right text-rose-400 font-semibold">-₹{p.totalDeductions.toLocaleString('en-IN')}</td>
-                        <td className="p-3 text-right font-extrabold text-emerald-400">₹{p.netSalary.toLocaleString('en-IN')}</td>
+                        <td className="p-3 text-right font-bold text-slate-900 dark:text-white">₹{p.grossSalary.toLocaleString('en-IN')}</td>
+                        <td className="p-3 text-right text-rose-700 dark:text-rose-300 font-semibold">-₹{p.totalDeductions.toLocaleString('en-IN')}</td>
+                        <td className="p-3 text-right font-extrabold text-emerald-700 dark:text-emerald-300">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSlipPayroll(p)}
+                            className="hover:underline cursor-pointer"
+                          >
+                            ₹{p.netSalary.toLocaleString('en-IN')}
+                          </button>
+                        </td>
                         <td className="p-3 text-center font-sans">
                           <span className={`border text-[10px] font-bold px-2 py-0.5 rounded ${
                             p.paymentStatus === 'PAID'
-                              ? 'hv-pill-emerald'
-                              : 'hv-pill-amber'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60'
+                              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
                           }`}>
                             {p.paymentStatus}
                           </span>
@@ -823,28 +899,28 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                               <span>Print Salary Slip</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-[var(--text-muted)]">-</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">-</span>
                           )}
                         </td>
                       </tr>
-                    ))
+                    );})
                   ) : (
                     <tr>
-                      <td colSpan={9} className="p-8 text-center text-[var(--text-muted)] font-sans">
+                      <td colSpan={9} className="p-8 text-center text-slate-500 dark:text-slate-400 font-sans">
                         No processed payroll slips found for selected filters.
                       </td>
                     </tr>
                   )}
                 </tbody>
                 {filteredPayrolls.length > 0 && (
-                  <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-mono font-extrabold text-xs">
+                  <tfoot className="bg-slate-50 dark:bg-slate-800/80 border-t-2 border-slate-200 dark:border-slate-700 font-mono font-extrabold text-xs">
                     <tr>
-                      <td className="p-3 font-sans text-[var(--text-primary)] uppercase" colSpan={4}>
+                      <td className="p-3 font-sans text-slate-900 dark:text-white uppercase" colSpan={4}>
                         {isHindi ? 'कुल स्लिप्स योग' : 'Total Salary Slips'} ({filteredPayrolls.length})
                       </td>
-                      <td className="p-3 text-right text-[var(--text-primary)]">₹{totalSlipsGross.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-rose-400">-₹{totalSlipsDeductions.toLocaleString('en-IN')}</td>
-                      <td className="p-3 text-right text-emerald-400">₹{totalSlipsNet.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-slate-900 dark:text-white">₹{totalSlipsGross.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-rose-700 dark:text-rose-300">-₹{totalSlipsDeductions.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">₹{totalSlipsNet.toLocaleString('en-IN')}</td>
                       <td className="p-3" colSpan={2}></td>
                     </tr>
                   </tfoot>
@@ -866,31 +942,37 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredEmployees.map((emp) => (
-              <div key={emp.id} className="hv-surface rounded-2xl p-5 space-y-4 shadow-lg hover:border-[var(--border-subtle)] transition">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-bold text-sm text-[var(--text-primary)]">{emp.name}</h4>
-                    <p className="text-xs text-indigo-400 font-mono font-semibold">{emp.employeeCode} • {emp.designation}</p>
-                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{emp.department}</p>
+              <div
+                key={emp.id}
+                onClick={() => setDetailEmp(emp)}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 p-5 space-y-4 shadow-xs transition cursor-pointer min-w-0 overflow-hidden"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{emp.name}</h4>
+                    <p className="text-xs text-indigo-700 dark:text-indigo-300 font-mono font-semibold truncate">{emp.employeeCode} • {emp.designation}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{emp.department || 'General'}</p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                     {perms.canManagePayroll && (
                       <button
+                        type="button"
                         onClick={() => handleOpenAddEmp(emp)}
-                        className="p-1.5 hv-elevated hover:bg-[var(--hover-surface)] rounded-lg transition cursor-pointer"
+                        className="p-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
                         title={isHindi ? 'कर्मचारी विवरण बदलें' : 'Edit Employee'}
                       >
-                        <Edit className="w-4 h-4 text-amber-400" />
+                        <Edit className="w-4 h-4 text-amber-700 dark:text-amber-300" />
                       </button>
                     )}
 
                     {onDeleteEmployee && perms.canDeleteRecords && (
                       <button
+                        type="button"
                         onClick={() => {
                           onDeleteEmployee(emp.id);
                         }}
-                        className="p-1.5 hv-elevated text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/15 rounded-lg transition cursor-pointer"
+                        className="p-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg transition cursor-pointer"
                         title={isHindi ? 'कर्मचारी हटाएँ' : 'Delete Employee'}
                       >
                         <Trash2 className="w-4 h-4" />
@@ -899,36 +981,43 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                   </div>
                 </div>
 
-                <div className="hv-elevated p-3 rounded-xl grid grid-cols-2 gap-2 text-[11px]">
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">Basic Pay:</span>
-                    <strong className="text-[var(--text-primary)] font-mono">₹{emp.basicSalary.toLocaleString('en-IN')}</strong>
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 rounded-xl grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">Basic Pay:</span>
+                    <strong className="text-slate-900 dark:text-white font-mono truncate block">₹{emp.basicSalary.toLocaleString('en-IN')}</strong>
                   </div>
 
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">HRA Allowance:</span>
-                    <strong className="text-[var(--text-primary)] font-mono">₹{emp.hra.toLocaleString('en-IN')}</strong>
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">HRA Allowance:</span>
+                    <strong className="text-slate-900 dark:text-white font-mono truncate block">₹{emp.hra.toLocaleString('en-IN')}</strong>
                   </div>
 
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">PAN Number:</span>
-                    <strong className="text-indigo-400 font-mono">{emp.pan || 'N/A'}</strong>
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">PAN Number:</span>
+                    <strong className="text-indigo-700 dark:text-indigo-300 font-mono truncate block">{emp.pan || 'N/A'}</strong>
                   </div>
 
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">Aadhaar Number:</span>
-                    <strong className="text-amber-400 font-mono">{emp.aadhaar || 'N/A'}</strong>
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">Aadhaar Number:</span>
+                    <strong className="text-amber-800 dark:text-amber-300 font-mono truncate block">{emp.aadhaar || 'N/A'}</strong>
                   </div>
 
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">Bank Account:</span>
-                    <strong className="text-[var(--text-secondary)] font-mono">{emp.bankAccountNo ? '••••' + emp.bankAccountNo.slice(-4) : 'N/A'}</strong>
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">Bank Account:</span>
+                    <strong className="text-slate-700 dark:text-slate-200 font-mono truncate block">{emp.bankAccountNo ? '••••' + emp.bankAccountNo.slice(-4) : 'N/A'}</strong>
                   </div>
 
-                  <div>
-                    <span className="text-[var(--text-muted)] block font-semibold">PF Deduction:</span>
-                    <strong className="text-rose-400 font-mono">₹{emp.pfDeduction.toLocaleString('en-IN')}</strong>
+                  <div className="min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 block font-semibold truncate">PF Deduction:</span>
+                    <strong className="text-rose-700 dark:text-rose-300 font-mono truncate block">₹{emp.pfDeduction.toLocaleString('en-IN')}</strong>
                   </div>
+                </div>
+                <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 flex items-center justify-between pt-1">
+                  <span>{payrolls.filter((p) => p.employeeId === emp.id).length} Salary Slips</span>
+                  <span className="inline-flex items-center gap-1">
+                    {isHindi ? 'प्रोफ़ाइल व इतिहास देखें' : 'View Profile & Slips'}
+                    <ArrowRight className="w-3 h-3" />
+                  </span>
                 </div>
               </div>
             ))}
@@ -938,23 +1027,23 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
       {/* Add / Edit Employee Modal */}
       {showAddEmpModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="hv-surface rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto">
-            <div className="hv-elevated px-4 sm:px-6 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
-              <h3 className="font-bold text-sm text-[var(--text-primary)] flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-indigo-400" />
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+            <div className="bg-slate-50 dark:bg-slate-900 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>{editingEmp ? (isHindi ? 'कर्मचारी विवरण बदलें (Edit Employee)' : 'Edit Employee Details') : (isHindi ? 'नया कर्मचारी मास्टर जोड़ें (Add Employee)' : 'Add New Employee Master')}</span>
               </h3>
 
-              <button onClick={() => setShowAddEmpModal(false)} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1 rounded-lg hover:bg-[var(--hover-surface)] transition cursor-pointer">
+              <button onClick={() => setShowAddEmpModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEmployeeForm} className="p-4 sm:p-6 space-y-5 text-xs overflow-y-auto flex-1">
+            <form onSubmit={handleSaveEmployeeForm} className="p-4 sm:p-6 space-y-5 text-xs overflow-y-auto flex-1 text-slate-900 dark:text-slate-100">
               {/* Section 1: Basic & Position Info */}
               <div>
-                <h4 className="text-xs font-extrabold text-indigo-400 uppercase tracking-wider mb-2 pb-1 border-b border-[var(--border-primary)] flex items-center justify-between">
+                <h4 className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2 pb-1 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                   <span>1. Employee Information (कर्मचारी प्राथमिक जानकारी)</span>
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -977,27 +1066,27 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                       value={empCode}
                       onChange={(e) => setEmpCode(e.target.value)}
                       placeholder="Auto / e.g. EMP-001"
-                      className="w-full hv-input rounded-xl px-3 py-2 text-indigo-400 font-mono font-bold outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-indigo-700 dark:text-indigo-300 font-mono font-bold outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">Designation</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">Designation</label>
                     <input
                       type="text"
                       value={empDesignation}
                       onChange={(e) => setEmpDesignation(e.target.value)}
                       placeholder="e.g. Senior Accountant"
-                      className="w-full hv-input rounded-xl px-3 py-2 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">Department</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">Department</label>
                     <select
                       value={empDepartment}
                       onChange={(e) => setEmpDepartment(e.target.value)}
-                      className="w-full hv-input rounded-xl px-3 py-2 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
                     >
                       <option value="">-- Select Department --</option>
                       <option value="Finance & Accounts">Finance & Accounts</option>
@@ -1012,82 +1101,82 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
 
               {/* Section 2: Bank & Identification */}
               <div>
-                <h4 className="text-xs font-extrabold text-indigo-400 uppercase tracking-wider mb-2 pb-1 border-b border-[var(--border-primary)]">
+                <h4 className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2 pb-1 border-b border-slate-200 dark:border-slate-800">
                   2. Bank & ID Registration (बैंक व पहचान संख्या)
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">Bank Name & IFSC Code</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">Bank Name & IFSC Code</label>
                     <div className="flex gap-2">
                       <input
                         type="text"
                         placeholder="Bank Name"
                         value={empBankName}
                         onChange={(e) => setEmpBankName(e.target.value)}
-                        className="w-1/2 hv-input rounded-xl px-2.5 py-2 outline-none"
+                        className="w-1/2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 outline-none"
                       />
                       <input
                         type="text"
                         placeholder="IFSC Code"
                         value={empIfsc}
                         onChange={(e) => setEmpIfsc(e.target.value.toUpperCase())}
-                        className="w-1/2 hv-input rounded-xl px-2.5 py-2 text-indigo-400 font-mono outline-none uppercase"
+                        className="w-1/2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-indigo-700 dark:text-indigo-300 font-mono outline-none uppercase"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">Bank Account Number</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">Bank Account Number</label>
                     <input
                       type="text"
                       placeholder="Account Number"
                       value={empAccountNo}
                       onChange={(e) => setEmpAccountNo(e.target.value)}
-                      className="w-full hv-input rounded-xl px-3 py-2 font-mono outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 font-mono outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">PAN Number (पैन कार्ड)</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">PAN Number (पैन कार्ड)</label>
                     <input
                       type="text"
                       value={empPan}
                       onChange={(e) => setEmpPan(e.target.value.toUpperCase())}
                       placeholder="e.g. ABCDE1234F"
                       maxLength={10}
-                      className="w-full hv-input rounded-xl px-3 py-2 text-indigo-400 font-mono font-bold outline-none uppercase placeholder:normal-case"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-indigo-700 dark:text-indigo-300 font-mono font-bold outline-none uppercase placeholder:normal-case"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-secondary)] mb-1 font-bold">Aadhaar Number (आधार नंबर)</label>
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1 font-bold">Aadhaar Number (आधार नंबर)</label>
                     <input
                       type="text"
                       value={empAadhaar}
                       onChange={(e) => setEmpAadhaar(e.target.value)}
                       placeholder="e.g. 1234 5678 9012"
                       maxLength={14}
-                      className="w-full hv-input rounded-xl px-3 py-2 text-amber-400 font-mono font-bold outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-amber-800 dark:text-amber-300 font-mono font-bold outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Section 3: Earnings Breakdown (Fully Customizable) */}
-              <div className="hv-pill-emerald border p-3.5 rounded-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-emerald-500/30 pb-1.5">
-                  <h4 className="text-xs font-extrabold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+              <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 p-3.5 rounded-xl space-y-3">
+                <div className="flex items-center justify-between border-b border-emerald-200 dark:border-emerald-800/60 pb-1.5">
+                  <h4 className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
                     <TrendingUp className="w-3.5 h-3.5" />
                     <span>3. Earnings Structure / भत्ते व कमाई (Full Options)</span>
                   </h4>
-                  <span className="text-[10px] text-emerald-400 font-mono font-bold">
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-bold">
                     Gross: ₹{(empBasic + empHra + empConveyance + empSpecial).toLocaleString('en-IN')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">Basic Monthly Salary (बेसिक वेतन) ₹ *</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">Basic Monthly Salary (बेसिक वेतन) ₹ *</label>
                     <input
                       type="number"
                       min="0"
@@ -1095,123 +1184,123 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
                       value={empBasic || ''}
                       placeholder="0"
                       onChange={(e) => setEmpBasic(Number(e.target.value))}
-                      className="w-full hv-input border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-600/60 rounded-xl px-3 py-2 text-emerald-700 dark:text-emerald-300 font-mono font-bold outline-none focus:border-emerald-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">HRA Allowance (घर का किराया भत्ता) ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">HRA Allowance (घर का किराया भत्ता) ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empHra || ''}
                       onChange={(e) => setEmpHra(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-600/60 rounded-xl px-3 py-2 text-emerald-700 dark:text-emerald-300 font-mono font-bold outline-none focus:border-emerald-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">Conveyance Allowance (यात्रा भत्ता) ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">Conveyance Allowance (यात्रा भत्ता) ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empConveyance || ''}
                       onChange={(e) => setEmpConveyance(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-600/60 rounded-xl px-3 py-2 text-emerald-700 dark:text-emerald-300 font-mono font-bold outline-none focus:border-emerald-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">Special / Other Allowance (विशेष भत्ता) ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">Special / Other Allowance (विशेष भत्ता) ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empSpecial || ''}
                       onChange={(e) => setEmpSpecial(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-600/60 rounded-xl px-3 py-2 text-emerald-700 dark:text-emerald-300 font-mono font-bold outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Section 4: Deductions Breakdown (Fully Customizable - TDS, PF, ESI) */}
-              <div className="hv-pill-rose border p-3.5 rounded-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-rose-500/30 pb-1.5">
-                  <h4 className="text-xs font-extrabold text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+              <div className="bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 p-3.5 rounded-xl space-y-3">
+                <div className="flex items-center justify-between border-b border-rose-200 dark:border-rose-800/60 pb-1.5">
+                  <h4 className="text-xs font-extrabold text-rose-700 dark:text-rose-300 uppercase tracking-wider flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>4. Deductions Structure / कटौती विवरण (0 if No Deduction)</span>
                   </h4>
-                  <span className="text-[10px] text-rose-400 font-mono font-bold">
+                  <span className="text-[10px] text-rose-700 dark:text-rose-300 font-mono font-bold">
                     Total Deductions: ₹{(empPf + empEsi + empTds).toLocaleString('en-IN')}
                   </span>
                 </div>
 
-                <p className="text-[10px] text-[var(--text-secondary)] italic">
+                <p className="text-[10px] text-slate-600 dark:text-slate-300 italic">
                   नोट: यदि आप कर्मचारी से TDS, PF या ESI नहीं काटना चाहते हैं, तो मान 0 रखें। बिना किसी कटौती के पूरा बेसिक वेतन पे किया जा सकता है।
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">PF Deduction (पीएफ कटौती) ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">PF Deduction (पीएफ कटौती) ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empPf || ''}
                       onChange={(e) => setEmpPf(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-rose-500/50 rounded-xl px-3 py-2 text-rose-400 font-mono font-bold outline-none focus:border-rose-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-600/60 rounded-xl px-3 py-2 text-rose-700 dark:text-rose-300 font-mono font-bold outline-none focus:border-rose-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">ESI Deduction (ईएसआई कटौती) ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">ESI Deduction (ईएसआई कटौती) ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empEsi || ''}
                       onChange={(e) => setEmpEsi(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-rose-500/50 rounded-xl px-3 py-2 text-rose-400 font-mono font-bold outline-none focus:border-rose-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-600/60 rounded-xl px-3 py-2 text-rose-700 dark:text-rose-300 font-mono font-bold outline-none focus:border-rose-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[var(--text-primary)] mb-1 font-bold">TDS / Income Tax Deduction ₹</label>
+                    <label className="block text-slate-900 dark:text-slate-100 mb-1 font-bold">TDS / Income Tax Deduction ₹</label>
                     <input
                       type="number"
                       min="0"
                       value={empTds || ''}
                       onChange={(e) => setEmpTds(Number(e.target.value))}
                       placeholder="0"
-                      className="w-full hv-input border-rose-500/50 rounded-xl px-3 py-2 text-rose-400 font-mono font-bold outline-none focus:border-rose-400"
+                      className="w-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-600/60 rounded-xl px-3 py-2 text-rose-700 dark:text-rose-300 font-mono font-bold outline-none focus:border-rose-500"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Calculated Summary Bar */}
-              <div className="hv-elevated p-3 rounded-xl flex items-center justify-between text-xs">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 rounded-xl flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-[var(--text-secondary)] text-[10px] block font-bold uppercase">Resulting Monthly Net Salary</span>
-                  <span className="text-emerald-400 font-mono font-extrabold text-base">
+                  <span className="text-slate-600 dark:text-slate-300 text-[10px] block font-bold uppercase">Resulting Monthly Net Salary</span>
+                  <span className="text-emerald-700 dark:text-emerald-300 font-mono font-extrabold text-base">
                     ₹{((empBasic + empHra + empConveyance + empSpecial) - (empPf + empEsi + empTds)).toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="text-right text-[10px] text-[var(--text-secondary)]">
+                <div className="text-right text-[10px] text-slate-600 dark:text-slate-300">
                   <span>Gross: ₹{(empBasic + empHra + empConveyance + empSpecial).toLocaleString('en-IN')}</span>
-                  <span className="mx-1 text-[var(--text-muted)]">|</span>
-                  <span className="text-rose-400 font-semibold">Deductions: ₹{(empPf + empEsi + empTds).toLocaleString('en-IN')}</span>
+                  <span className="mx-1 text-slate-400">|</span>
+                  <span className="text-rose-700 dark:text-rose-300 font-semibold">Deductions: ₹{(empPf + empEsi + empTds).toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end gap-3 border-t border-[var(--border-primary)]">
+              <div className="pt-2 flex justify-end gap-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddEmpModal(false)}
-                  className="px-4 py-2 hv-elevated hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold rounded-xl transition cursor-pointer"
+                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1238,6 +1327,184 @@ export const PayrollManagement: React.FC<PayrollManagementProps> = ({
           onClose={() => setSelectedSlipPayroll(null)}
         />
       )}
+
+      {/* Employee Profile & Salary History Drilldown Modal */}
+      {detailEmp && (() => {
+        const empHistory = payrolls
+          .filter((p) => p.employeeId === detailEmp.id)
+          .sort((a, b) => b.payrollMonth.localeCompare(a.payrollMonth));
+        const grossFixed = (detailEmp.basicSalary || 0) + (detailEmp.hra || 0) + (detailEmp.conveyanceAllowance || 0) + (detailEmp.specialAllowance || 0);
+        const dedFixed = (detailEmp.pfDeduction || 0) + (detailEmp.esiDeduction || 0) + (detailEmp.tdsDeduction || 0);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden my-auto">
+              <div className="bg-slate-50 dark:bg-slate-900 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">{detailEmp.name}</h3>
+                  <p className="text-[11px] font-mono text-indigo-700 dark:text-indigo-300 truncate">
+                    {detailEmp.employeeCode} • {detailEmp.designation} {detailEmp.department ? `• ${detailEmp.department}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {perms.canManagePayroll && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = detailEmp;
+                        setDetailEmp(null);
+                        handleOpenAddEmp(target);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white text-xs font-bold cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetailEmp(null)}
+                    className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Fixed Gross</span>
+                    <strong className="font-mono text-slate-900 dark:text-white truncate block">₹{grossFixed.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Fixed Deductions</span>
+                    <strong className="font-mono text-rose-700 dark:text-rose-300 truncate block">-₹{dedFixed.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Est. Net Pay</span>
+                    <strong className="font-mono text-emerald-700 dark:text-emerald-300 truncate block">₹{(grossFixed - dedFixed).toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-w-0 overflow-hidden">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block truncate">Bank / IFSC</span>
+                    <strong className="font-mono text-slate-700 dark:text-slate-200 truncate block">{detailEmp.bankName || 'N/A'}</strong>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
+                  <div><span className="text-slate-500 dark:text-slate-400">PAN:</span> <strong className="font-mono text-indigo-700 dark:text-indigo-300">{detailEmp.pan || 'N/A'}</strong></div>
+                  <div><span className="text-slate-500 dark:text-slate-400">Aadhaar:</span> <strong className="font-mono text-amber-800 dark:text-amber-300">{detailEmp.aadhaar || 'N/A'}</strong></div>
+                  <div><span className="text-slate-500 dark:text-slate-400">Account No:</span> <strong className="font-mono text-slate-900 dark:text-white">{detailEmp.bankAccountNo || 'N/A'}</strong></div>
+                  <div><span className="text-slate-500 dark:text-slate-400">IFSC:</span> <strong className="font-mono text-slate-900 dark:text-white">{detailEmp.ifscCode || 'N/A'}</strong></div>
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white mb-2">Salary Slip History ({empHistory.length})</h4>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-60">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                        <tr className="text-slate-700 dark:text-slate-300 uppercase text-[10px] font-bold">
+                          <th className="p-2.5">Month</th>
+                          <th className="p-2.5 text-right">Gross</th>
+                          <th className="p-2.5 text-right">Deductions</th>
+                          <th className="p-2.5 text-right">Net Pay</th>
+                          <th className="p-2.5 text-center">Status</th>
+                          <th className="p-2.5 text-center">Slip</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                        {empHistory.length === 0 ? (
+                          <tr><td colSpan={6} className="p-6 text-center text-slate-500 dark:text-slate-400 font-sans">No salary slips generated yet for this employee.</td></tr>
+                        ) : (
+                          empHistory.map((sl) => (
+                            <tr key={sl.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                              <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300">{sl.payrollMonth}</td>
+                              <td className="p-2.5 text-right text-slate-900 dark:text-white">₹{sl.grossSalary.toLocaleString('en-IN')}</td>
+                              <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">-₹{sl.totalDeductions.toLocaleString('en-IN')}</td>
+                              <td className="p-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300">₹{sl.netSalary.toLocaleString('en-IN')}</td>
+                              <td className="p-2.5 text-center font-sans">
+                                <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${sl.paymentStatus === 'PAID' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'}`}>
+                                  {sl.paymentStatus}
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-center font-sans">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDetailEmp(null);
+                                    setSelectedSlipPayroll(sl);
+                                  }}
+                                  className="text-indigo-700 dark:text-indigo-300 font-bold hover:underline cursor-pointer"
+                                >
+                                  Open
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Posted GL Voucher Drilldown Modal */}
+      {drillVoucherNo && (() => {
+        const voucher: Voucher | undefined = (data.vouchers || []).find(
+          (v) => v.voucherNumber === drillVoucherNo
+        );
+        return (
+          <div className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
+              <div className="bg-slate-50 dark:bg-slate-900 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white font-mono">Voucher: {drillVoucherNo}</h3>
+                  {voucher && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{voucher.type} • {voucher.date}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrillVoucherNo(null)}
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs">
+                {voucher ? (
+                  <>
+                    <p className="text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
+                      {voucher.narration || 'Payroll GL Posting'}
+                    </p>
+                    <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-60">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                          <tr className="text-slate-700 dark:text-slate-300 uppercase text-[10px] font-bold">
+                            <th className="p-2.5">Ledger Account</th>
+                            <th className="p-2.5 text-right">Debit</th>
+                            <th className="p-2.5 text-right">Credit</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                          {(voucher.entries || []).map((ln, idx) => (
+                            <tr key={idx}>
+                              <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-white">{ln.accountName}</td>
+                              <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{ln.debit > 0 ? `₹${ln.debit.toLocaleString('en-IN')}` : '—'}</td>
+                              <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">{ln.credit > 0 ? `₹${ln.credit.toLocaleString('en-IN')}` : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-slate-500 dark:text-slate-400 py-4 text-center">Voucher record {drillVoucherNo} not found in active vouchers.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

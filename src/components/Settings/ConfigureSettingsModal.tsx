@@ -180,25 +180,25 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[120] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto text-[var(--text-primary)]">
+    <div className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto text-slate-900 dark:text-slate-100">
         
         {/* Header */}
-        <div className="hv-elevated px-5 py-4 border-b border-[var(--border-primary)] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-amber border rounded-xl">
+        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 rounded-xl shrink-0">
               <Sliders className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-black text-sm md:text-base text-[var(--text-primary)] tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-black text-sm md:text-base text-slate-900 dark:text-white tracking-tight truncate">
                   {isHindi ? '⚙️ F12: मास्टर कॉन्फ़िगरेशन एवं वरीयता केंद्र' : '⚙️ F12: Master Configuration & Advanced Preferences'}
                 </h3>
-                <span className="text-[10px] font-mono hv-pill-amber border px-1.5 py-0.5 rounded font-bold">
+                <span className="text-[10px] font-mono bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 px-1.5 py-0.5 rounded font-bold shrink-0">
                   F12 Quick Key
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {isHindi 
                   ? 'अकाउंटिंग, बिलिंग, इन्वेंट्री, वाउचर और वित्तीय रिपोर्ट की सभी असाधारण सेटिंग्स' 
                   : 'Enterprise control over Accounting rules, Fast-track Vouchers, Inventory, Tax, and Reporting'}
@@ -208,7 +208,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hv-surface border border-[var(--border-primary)] hover:bg-[var(--hover-surface)] rounded-xl transition cursor-pointer"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -223,14 +223,14 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
         )}
 
         {/* Section Navigation Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto hv-elevated border-b border-[var(--border-primary)] px-4 py-2 shrink-0 text-xs">
+        <div className="flex items-center gap-1 overflow-x-auto bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-2 shrink-0 text-xs">
           <button
             type="button"
             onClick={() => setActiveSection('features')}
             className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
               activeSection === 'features' 
                 ? 'bg-cyan-600 text-white hv-keep-white shadow' 
-                : 'hv-pill-cyan border'
+                : 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/60'
             }`}
           >
             <ToggleRight className="w-3.5 h-3.5" />
@@ -1479,17 +1479,17 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
               <div className="border-b border-[var(--border-primary)] pb-2">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="font-bold text-sm text-amber-500 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4 text-amber-500" />
+                    <h4 className="font-bold text-sm text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <Landmark className="w-4 h-4 text-amber-700 dark:text-amber-300" />
                       <span>{isHindi ? 'आयकर टीडीएस एवं वैधानिक कर सेटिंग्स (TDS / TCS Compliance)' : 'Income Tax TDS & Statutory Rules (TDS / TCS Compliance)'}</span>
                     </h4>
-                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {isHindi 
                         ? 'खरीद, सप्लायर बिलों, ठेकेदारों (194C), पेशेवर फीस (194J), किराए (194I) एवं टीसीएस पर स्वचालित कर कटौती व नियम।' 
                         : 'Configure Tax Deducted at Source (TDS Sections 194C, 194J, 194I, 194H, 194Q) & TCS rules.'}
                     </p>
                   </div>
-                  <span className="text-[10px] font-mono hv-pill-amber border px-2 py-0.5 rounded-lg font-bold">
+                  <span className="text-[10px] font-mono bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 px-2 py-0.5 rounded-lg font-bold">
                     IT Act 1961
                   </span>
                 </div>
@@ -1762,8 +1762,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 {/* 3. Thermal POS Printer Mode */}
                 <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
                   <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Printer className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                      <Printer className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
                       <span>{isHindi ? 'थर्मल POS रोल रसीद प्रिंटर मोड (Retail Roll)' : 'Thermal POS Roll Printer Support'}</span>
                     </div>
                     <p className="text-[11px] text-[var(--text-muted)]">
@@ -1804,13 +1804,13 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </div>
 
                 {/* 5. MCA 2023 Audit Trail Lock */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-start justify-between gap-3 hover:border-[var(--border-subtle)] transition">
+                <div className="bg-slate-50 dark:bg-slate-800/70 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-3 hover:border-indigo-400 dark:hover:border-indigo-500 transition">
                   <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
                       <span>{isHindi ? 'MCA 2023 अपरिवर्तनीय ऑडिट ट्रेल (Audit Lock)' : 'MCA 2023 Mandatory Audit Trail Lock'}</span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isHindi ? 'कंपनी मामलों के मंत्रालय (MCA) अनुसार किसी भी वाउचर के संपादन का इतिहास कभी न मिटने वाला रिकॉर्ड।' : 'Complies with Indian Companies Act requirement for unalterable audit trail logging.'}
                     </p>
                   </div>
@@ -1828,13 +1828,13 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 </div>
 
                 {onOpenAuditTrailViewer && (
-                  <div className="hv-elevated p-3.5 rounded-xl border border-indigo-500/30 bg-indigo-500/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="bg-indigo-50/70 dark:bg-indigo-950/30 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-700/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div className="space-y-0.5">
-                      <div className="font-extrabold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                        <History className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <div className="font-extrabold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                        <History className="w-4 h-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
                         <span>{isHindi ? 'ऑडिट ट्रेल व वर्ज़न डिफ इंस्पेक्टर' : 'Audit Trail & Version Diff Inspector'}</span>
                       </div>
-                      <p className="text-[11px] text-[var(--text-muted)]">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
                         {isHindi 
                           ? 'अपरिवर्तनीय रिवीज़न टाइमलाइन, साइड-बाय-साइड अंतर तुलना एवं डिलीटेड एंट्री रीसायकल वॉल्ट खोलें।'
                           : 'Inspect immutable transaction revisions, before vs after diffs, and restore soft-deleted vouchers.'}
@@ -1855,13 +1855,13 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                 )}
 
                 {/* 6. Period Books Lock Date */}
-                <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] flex items-center justify-between gap-3 hover:border-[var(--border-subtle)] transition">
+                <div className="bg-slate-50 dark:bg-slate-800/70 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 hover:border-rose-400 dark:hover:border-rose-500 transition">
                   <div className="space-y-1">
-                    <div className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-                      <Lock className="w-4 h-4 text-rose-400 shrink-0" />
+                    <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                      <Lock className="w-4 h-4 text-rose-700 dark:text-rose-300 shrink-0" />
                       <span>{isHindi ? 'लेखा पुस्तकें फ्रीज / लॉक तिथि' : 'Freeze & Lock Books Prior To Date'}</span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isHindi ? 'इस तिथि से पहले के किसी भी वाउचर में बदलाव या नई एंट्री पर पूर्ण रोक।' : 'Disallows editing, creation, or deletion of transactions before this freeze date.'}
                     </p>
                   </div>
@@ -1869,7 +1869,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     type="date"
                     value={config.booksLockDate}
                     onChange={(e) => handleUpdate('booksLockDate', e.target.value)}
-                    className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs text-rose-400 font-bold cursor-pointer"
+                    className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-600/60 rounded-lg px-2 py-1.5 text-xs text-rose-700 dark:text-rose-300 font-bold cursor-pointer"
                   />
                 </div>
 
@@ -2013,8 +2013,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
           {/* SECTION 7: FINANCIAL REPORTS VIEW FORMAT */}
           {activeSection === 'reports' && (
             <div className="space-y-4">
-              <div className="border-b border-[var(--border-primary)] pb-2">
-                <h4 className="font-bold text-sm text-amber-400">
+              <div className="border-b border-slate-200 dark:border-slate-800 pb-2">
+                <h4 className="font-bold text-sm text-amber-800 dark:text-amber-300">
                   {isHindi ? 'वित्तीय रिपोर्ट प्रारूप (Detailed All-Ledgers vs Condensed View)' : 'Financial Reports View Preferences (Condensed vs Detailed)'}
                 </h4>
                 <p className="text-[11px] text-[var(--text-muted)]">
@@ -2099,11 +2099,11 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="hv-elevated px-5 py-3.5 border-t border-[var(--border-primary)] flex items-center justify-between shrink-0">
+        <div className="bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={handleReset}
-            className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-rose-400 font-semibold px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] hover:border-rose-500/40 transition cursor-pointer"
+            className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 font-semibold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-rose-400 transition cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{isHindi ? 'डिफ़ॉल्ट सेटिंग्स रीसेट करें' : 'Reset Factory Defaults'}</span>
@@ -2113,7 +2113,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-xl transition cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition cursor-pointer"
             >
               {isHindi ? 'रद्द करें' : 'Cancel'}
             </button>

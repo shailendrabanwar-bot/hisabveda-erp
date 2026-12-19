@@ -310,46 +310,62 @@ export const Budgeting: React.FC<BudgetingProps> = ({
 
       {/* Slim 1-Row Budget KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ALL')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'निर्धारित बजट' : 'Budgeted Limit'}</span>
-            <PiggyBank className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <PiggyBank className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-mono font-bold text-[var(--text-primary)] mt-0.5 tabular-nums">
+          <p className="text-sm sm:text-base font-mono font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums truncate">
             {formatCurrency(totalBudgetLimit, currency)}
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setShowCharts((v) => !v)}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'वास्तविक खर्च' : 'Actual Spent'}</span>
-            <DollarSign className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <p className="text-sm sm:text-base font-mono font-bold text-emerald-500 mt-0.5 tabular-nums">
+          <p className="text-sm sm:text-base font-mono font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 tabular-nums truncate">
             {formatCurrency(totalActualSpent, currency)}
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(totalRemaining >= 0 ? 'WITHIN_BUDGET' : 'OVER_BUDGET')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-sky-400 dark:hover:border-sky-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{totalRemaining >= 0 ? (isHindi ? 'शेष बजट' : 'Remaining') : (isHindi ? 'अतिरिक्त खर्च' : 'Over Budget')}</span>
-            {totalRemaining >= 0 ? <TrendingDown className="w-3.5 h-3.5 text-blue-500 shrink-0" /> : <TrendingUp className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+            {totalRemaining >= 0 ? <TrendingDown className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" /> : <TrendingUp className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />}
           </div>
-          <p className={`text-sm sm:text-base font-mono font-bold mt-0.5 tabular-nums ${totalRemaining >= 0 ? 'text-blue-500' : 'text-rose-500'}`}>
+          <p className={`text-sm sm:text-base font-mono font-bold mt-0.5 tabular-nums truncate ${totalRemaining >= 0 ? 'text-sky-700 dark:text-sky-300' : 'text-rose-700 dark:text-rose-300'}`}>
             {formatCurrency(Math.abs(totalRemaining), currency)}
           </p>
-        </div>
+        </button>
 
-        <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 py-2 px-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(overBudgetCount > 0 ? 'OVER_BUDGET' : nearLimitCount > 0 ? 'NEAR_LIMIT' : 'ALL')}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500 shadow-xs py-2 px-3 min-w-0 overflow-hidden text-left transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="truncate">{isHindi ? 'उपयोग दर' : 'Utilization'}</span>
-            <span className={`text-[10px] font-bold ${overBudgetCount > 0 ? 'text-rose-500' : nearLimitCount > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+            <span className={`text-[10px] font-bold shrink-0 ${overBudgetCount > 0 ? 'text-rose-700 dark:text-rose-300' : nearLimitCount > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
               {overBudgetCount > 0 ? `${overBudgetCount} Over` : nearLimitCount > 0 ? `${nearLimitCount} Near` : 'Healthy'}
             </span>
           </div>
           <div className="flex items-center gap-2 mt-0.5">
-            <span className="text-sm sm:text-base font-mono font-bold tabular-nums">{overallPercent.toFixed(1)}%</span>
-            <div className="flex-1 hv-progress-track h-1.5 rounded-full overflow-hidden border border-[var(--border-subtle)]">
+            <span className="text-sm sm:text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white">{overallPercent.toFixed(1)}%</span>
+            <div className="flex-1 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 ${
                   overallPercent > 100 ? 'bg-rose-500' : overallPercent >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
@@ -358,7 +374,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
               />
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Active filter indicator */}
@@ -505,113 +521,121 @@ export const Budgeting: React.FC<BudgetingProps> = ({
               return (
                 <div
                   key={item.id}
-                  className={`bg-[var(--bg-surface)] rounded-xl border p-4 shadow-sm transition space-y-3 flex flex-col justify-between ${
-                    isOver 
-                      ? 'border-rose-500/60' 
-                      : isNear 
-                      ? 'border-amber-500/50' 
-                      : 'border-slate-200 dark:border-slate-800'
+                  className={`bg-white dark:bg-slate-900 rounded-xl border p-4 shadow-xs transition space-y-3 flex flex-col justify-between min-w-0 overflow-hidden ${
+                    isOver
+                      ? 'border-rose-400 dark:border-rose-500/60'
+                      : isNear
+                      ? 'border-amber-400 dark:border-amber-500/50'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500'
                   }`}
                 >
-                  {/* Card Header */}
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md hv-pill-indigo border">
-                          {item.category}
+                  {/* Card Header (clickable to open ledger) */}
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('ledger', item.accountId)}
+                    className="w-full text-left cursor-pointer group space-y-3"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60">
+                            {item.category}
+                          </span>
+                          <h4 className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:underline mt-1.5 leading-snug truncate">
+                            {item.accountName}
+                          </h4>
+                        </div>
+
+                        {/* Status Badge */}
+                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 flex items-center gap-1 ${
+                          isOver
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-700/60'
+                            : isNear
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60'
+                        }`}>
+                          {isOver && <AlertTriangle className="w-3 h-3" />}
+                          {isNear && <Info className="w-3 h-3" />}
+                          {!isOver && !isNear && <CheckCircle2 className="w-3 h-3" />}
+                          <span>
+                            {isOver
+                              ? (isHindi ? 'ओवर बजट' : 'OVER BUDGET')
+                              : isNear
+                              ? (isHindi ? 'सीमा के पास' : 'NEAR LIMIT')
+                              : (isHindi ? 'सामान्य' : 'WITHIN LIMIT')}
+                          </span>
                         </span>
-                        <h4 className="font-bold text-sm text-[var(--text-primary)] mt-1.5 leading-snug">
-                          {item.accountName}
-                        </h4>
                       </div>
 
-                      {/* Status Badge */}
-                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 flex items-center gap-1 ${
-                        isOver
-                          ? 'hv-pill-rose animate-pulse'
-                          : isNear
-                          ? 'hv-pill-amber'
-                          : 'hv-pill-emerald'
-                      }`}>
-                        {isOver && <AlertTriangle className="w-3 h-3" />}
-                        {isNear && <Info className="w-3 h-3" />}
-                        {!isOver && !isNear && <CheckCircle2 className="w-3 h-3" />}
-                        <span>
-                          {isOver 
-                            ? (isHindi ? 'ओवर बजट' : 'OVER BUDGET') 
-                            : isNear 
-                            ? (isHindi ? 'सीमा के पास' : 'NEAR LIMIT') 
-                            : (isHindi ? 'सामान्य' : 'WITHIN LIMIT')}
+                      {item.notes && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 italic mt-1.5 line-clamp-2">
+                          "{item.notes}"
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Amounts & Numbers */}
+                    <div className="bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/80 dark:divide-slate-700 p-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs pb-1.5">
+                        <span className="text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'वास्तविक खर्च:' : 'Actual Spent:'}</span>
+                        <span className={`font-mono font-bold tabular-nums shrink-0 ${isOver ? 'text-rose-700 dark:text-rose-300' : 'text-slate-900 dark:text-white'}`}>
+                          {formatCurrency(item.actualSpent, currency)}
                         </span>
-                      </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-xs py-1.5">
+                        <span className="text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'मासिक बजट सीमा:' : 'Monthly Limit:'}</span>
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
+                          {formatCurrency(item.monthlyLimit, currency)}
+                        </span>
+                      </div>
+
+                      <div className="pt-1.5 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-600 dark:text-slate-300 truncate">
+                          {item.remaining >= 0 ? (isHindi ? 'बजट अंतर (Variance):' : 'Variance (Remaining):') : (isHindi ? 'अतिरिक्त खर्च (Overrun):' : 'Overrun Variance:')}
+                        </span>
+                        <span className={`font-mono font-bold tabular-nums shrink-0 ${item.remaining >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                          {item.remaining < 0 ? '+' : '-'}{formatCurrency(Math.abs(item.remaining), currency)} ({item.variancePercent >= 0 ? '+' : ''}{item.variancePercent.toFixed(1)}%)
+                        </span>
+                      </div>
                     </div>
 
-                    {item.notes && (
-                      <p className="text-[11px] text-[var(--text-muted)] italic mt-1.5 line-clamp-2">
-                        "{item.notes}"
-                      </p>
-                    )}
-                  </div>
+                    {/* Progress Bar Visualization */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-600 dark:text-slate-300 font-medium">{isHindi ? 'उपयोग:' : 'Utilization:'}</span>
+                        <span className={`font-mono font-bold tabular-nums ${
+                          isOver ? 'text-rose-700 dark:text-rose-300' : isNear ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
+                        }`}>
+                          {item.percentUsed.toFixed(1)}%
+                        </span>
+                      </div>
 
-                  {/* Amounts & Numbers */}
-                  <div className="bg-[var(--bg-elevated)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-2.5">
-                    <div className="flex items-center justify-between text-xs pb-1.5">
-                      <span className="text-[var(--text-muted)]">{isHindi ? 'वास्तविक खर्च:' : 'Actual Spent:'}</span>
-                      <span className={`font-mono font-bold tabular-nums ${isOver ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
-                        {formatCurrency(item.actualSpent, currency)}
-                      </span>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden p-0.5">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            isOver
+                              ? 'bg-rose-500'
+                              : isNear
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.min(100, item.percentUsed)}%` }}
+                        ></div>
+                      </div>
+
+                      {isOver && (
+                        <p className="text-[10px] text-rose-700 dark:text-rose-300 font-semibold mt-1 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>
+                            {isHindi
+                              ? `सावधानी: इस खाते पर बजट सीमा ${formatCurrency(Math.abs(item.remaining), currency)} से अधिक हो गई है!`
+                              : `Alert: Limit exceeded by ${formatCurrency(Math.abs(item.remaining), currency)}!`}
+                          </span>
+                        </p>
+                      )}
                     </div>
-
-                    <div className="flex items-center justify-between text-xs py-1.5">
-                      <span className="text-[var(--text-muted)]">{isHindi ? 'मासिक बजट सीमा:' : 'Monthly Limit:'}</span>
-                      <span className="font-mono font-semibold text-[var(--text-secondary)] tabular-nums">
-                        {formatCurrency(item.monthlyLimit, currency)}
-                      </span>
-                    </div>
-
-                    <div className="pt-1.5 flex items-center justify-between text-xs">
-                      <span className="text-[var(--text-muted)]">
-                        {item.remaining >= 0 ? (isHindi ? 'बजट अंतर (Variance):' : 'Variance (Remaining):') : (isHindi ? 'अतिरिक्त खर्च (Overrun):' : 'Overrun Variance:')}
-                      </span>
-                      <span className={`font-mono font-bold tabular-nums ${item.remaining >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                        {item.remaining < 0 ? '+' : '-'}{formatCurrency(Math.abs(item.remaining), currency)} ({item.variancePercent >= 0 ? '+' : ''}{item.variancePercent.toFixed(1)}%)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Progress Bar Visualization */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[var(--text-muted)] font-medium">{isHindi ? 'उपयोग:' : 'Utilization:'}</span>
-                      <span className={`font-mono font-bold tabular-nums ${
-                        isOver ? 'text-rose-500' : isNear ? 'text-amber-500' : 'text-emerald-500'
-                      }`}>
-                        {item.percentUsed.toFixed(1)}%
-                      </span>
-                    </div>
-
-                    <div className="w-full hv-progress-track h-2.5 rounded-full overflow-hidden border border-[var(--border-subtle)] p-0.5">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          isOver
-                            ? 'bg-rose-500 shadow-sm shadow-rose-500'
-                            : isNear
-                            ? 'bg-amber-500'
-                            : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.min(100, item.percentUsed)}%` }}
-                      ></div>
-                    </div>
-
-                    {isOver && (
-                      <p className="text-[10px] text-rose-500 font-semibold mt-1 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                        {isHindi
-                          ? `सावधानी: इस खाते पर बजट सीमा ${formatCurrency(Math.abs(item.remaining), currency)} से अधिक हो गई है!`
-                          : `Alert: Limit exceeded by ${formatCurrency(Math.abs(item.remaining), currency)}!`}
-                      </p>
-                    )}
-                  </div>
+                  </button>
 
                   {/* Action Buttons */}
                   <div className="flex items-center justify-between border-t border-slate-200 dark:border-slate-800 pt-2.5 gap-2">
@@ -619,7 +643,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                       {perms.canCreateEditVouchers && (
                         <button
                           onClick={() => handleOpenEditModal(item)}
-                          className="p-1.5 hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] hover:text-indigo-500 rounded-lg transition cursor-pointer"
+                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 rounded-lg transition cursor-pointer"
                           title={isHindi ? 'बजट संपादित करें' : 'Edit Budget Limit'}
                         >
                           <Edit3 className="w-4 h-4" />
@@ -628,7 +652,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                       {perms.canDeleteRecords && (
                         <button
                           onClick={() => setConfirmDeleteBudget({ id: item.id, name: item.accountName })}
-                          className="p-1.5 hover:bg-[var(--hover-surface)] text-[var(--text-muted)] hover:text-rose-500 rounded-lg transition cursor-pointer"
+                          className="p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300 rounded-lg transition cursor-pointer"
                           title={isHindi ? 'बजट हटाएँ' : 'Delete Budget'}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -639,7 +663,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => onNavigateTab('ledger', item.accountId)}
-                        className="text-[11px] text-indigo-500 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                        className="text-[11px] text-indigo-700 dark:text-indigo-300 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
                       >
                         <span>{isHindi ? 'लेज़र' : 'Ledger'}</span>
                         <ArrowUpRight className="w-3 h-3" />
@@ -648,7 +672,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
                       {perms.canCreateEditVouchers && (
                         <button
                           onClick={() => onOpenQuickModal('payment')}
-                          className="text-[11px] bg-[var(--bg-elevated)] hover:bg-indigo-600 text-[var(--text-primary)] hover:text-white px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] font-semibold transition cursor-pointer"
+                          className="text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 text-slate-900 dark:text-white hover:text-white px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold transition cursor-pointer"
                         >
                           {isHindi ? '+ खर्च दर्ज करें' : '+ Record Expense'}
                         </button>
@@ -660,12 +684,12 @@ export const Budgeting: React.FC<BudgetingProps> = ({
             })}
           </div>
         ) : (
-          <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-3">
-            <PiggyBank className="w-10 h-10 text-[var(--text-muted)] mx-auto" />
-            <h4 className="font-bold text-[var(--text-primary)] text-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-3">
+            <PiggyBank className="w-10 h-10 text-slate-400 dark:text-slate-500 mx-auto" />
+            <h4 className="font-bold text-slate-900 dark:text-white text-sm">
               {isHindi ? 'कोई बजट सीमा नहीं मिली' : 'No Budget Limits Found'}
             </h4>
-            <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {isHindi
                 ? 'अपने व्यवसाय के खर्चों पर नियंत्रण रखने के लिए खर्च खातों के लिए मासिक सीमा निर्धारित करें।'
                 : 'Set monthly budget limits for your expense accounts to stay in control of business costs.'}
@@ -685,41 +709,45 @@ export const Budgeting: React.FC<BudgetingProps> = ({
 
       {/* Unbudgeted Expense Accounts Quick Section */}
       {unbudgetedExpenseAccounts.length > 0 && (
-        <div className="bg-[var(--bg-surface)] rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 p-4 space-y-3">
           <div className="flex items-center justify-between pb-2.5">
             <div>
-              <h4 className="font-bold text-xs text-[var(--text-primary)] flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-amber-500" />
+              <h4 className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>{isHindi ? 'बिना बजट वाले खर्च खाते' : 'Expense Accounts Without Budget Limits'}</span>
               </h4>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isHindi ? 'नीचे दिए गए खातों के लिए त्वरित 1-क्लिक में बजट सीमा जोड़ें:' : 'Set budget limits for these accounts with 1-click:'}
               </p>
             </div>
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
               {unbudgetedExpenseAccounts.length} {isHindi ? 'खाते' : 'accounts'}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-3">
             {unbudgetedExpenseAccounts.map((acc) => {
               const spent = getActualSpentForAccount(acc.id);
               return (
                 <div
                   key={acc.id}
-                  className="bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 rounded-xl flex items-center justify-between text-xs hover:border-indigo-500 transition"
+                  className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 rounded-xl flex items-center justify-between gap-2 text-xs hover:border-indigo-400 dark:hover:border-indigo-500 transition min-w-0 overflow-hidden"
                 >
-                  <div>
-                    <span className="text-[10px] text-[var(--text-muted)] font-mono block">{acc.code}</span>
-                    <span className="font-bold text-[var(--text-primary)] block truncate">{acc.name}</span>
-                    <span className="text-[10px] text-indigo-500 font-mono tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('ledger', acc.id)}
+                    className="text-left min-w-0 flex-1 cursor-pointer group"
+                  >
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono block truncate">{acc.code}</span>
+                    <span className="font-bold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:underline block truncate">{acc.name}</span>
+                    <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-mono tabular-nums truncate block">
                       Spent: {formatCurrency(spent, currency)}
                     </span>
-                  </div>
+                  </button>
                   {perms.canCreateEditVouchers && (
                     <button
                       onClick={() => handleOpenAddModal(acc.id)}
-                      className="flex items-center gap-1 hv-pill-indigo border hover:bg-indigo-600 hover:text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg transition shrink-0 cursor-pointer"
+                      className="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-600 hover:text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg transition shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                       <span>{isHindi ? 'बजट तय करें' : 'Set Budget'}</span>
@@ -749,19 +777,19 @@ export const Budgeting: React.FC<BudgetingProps> = ({
       {/* Inline Delete Budget Confirmation Modal */}
       {confirmDeleteBudget && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-surface)] border border-rose-500/50 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/50 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl hv-pill-rose border flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-base text-[var(--text-primary)]">
+                <h3 className="font-bold text-base text-slate-900 dark:text-white">
                   {isHindi ? 'बजट सीमा हटाने की पुष्टि' : 'Delete Budget Limit?'}
                 </h3>
-                <p className="text-xs text-[var(--text-muted)]">{confirmDeleteBudget.name}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{confirmDeleteBudget.name}</p>
               </div>
             </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               {isHindi
                 ? `क्या आप वाकई "${confirmDeleteBudget.name}" की मासिक बजट सीमा हटाना चाहते हैं?`
                 : `Are you sure you want to remove the monthly budget limit for "${confirmDeleteBudget.name}"?`}
@@ -770,7 +798,7 @@ export const Budgeting: React.FC<BudgetingProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteBudget(null)}
-                className="px-4 py-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold rounded-xl text-xs transition cursor-pointer"
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-semibold rounded-xl text-xs transition cursor-pointer"
               >
                 {isHindi ? 'रद्द करें' : 'Cancel'}
               </button>
