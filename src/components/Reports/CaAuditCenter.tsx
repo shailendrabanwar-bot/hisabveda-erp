@@ -13,7 +13,8 @@ import {
   ArrowRight,
   AlertTriangle,
   ShieldCheck,
-  History
+  History,
+  X
 } from 'lucide-react';
 import { AppData, UserRole } from '../../types';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
@@ -94,6 +95,9 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
   // Status feedback
   const [busyAction, setBusyAction] = useState<'XML' | 'ZIP' | string | null>(null);
   const [lastExportMessage, setLastExportMessage] = useState<string | null>(null);
+  const [drillSection, setDrillSection] = useState<
+    'MASTERS' | 'VOUCHERS' | 'SALES' | 'PURCHASES' | 'RECEIPT' | 'PAYMENT' | 'CONTRA' | 'JOURNAL' | 'CREDIT_NOTE' | 'DEBIT_NOTE' | 'DIFF' | null
+  >(null);
 
   const resolved = useMemo(
     () =>
@@ -166,7 +170,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
       {
         filename: '03_Balance_Sheet.xlsx',
         label: isHindi ? 'बैलेंस शीट (Liabilities & Assets)' : 'Balance Sheet (Liabilities & Assets Summary)',
-        count: zeroDiffAudit.isBalanced ? 'Balanced' : 'Diff check',
+        count: zeroDiffAudit.isZeroDifference ? 'Balanced' : 'Diff check',
       },
       {
         filename: '04_GSTR1_Sales_Register.xlsx',
@@ -194,7 +198,7 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
         count: cashFlowPreview.reconciliation.isReconciledWithBalanceSheet ? 'Reconciled' : 'Check proof',
       },
     ],
-    [isHindi, tallyPreview.stats.ledgerMastersCount, zeroDiffAudit.isBalanced, packSummary, cashFlowPreview.reconciliation.isReconciledWithBalanceSheet]
+    [isHindi, tallyPreview.stats.ledgerMastersCount, zeroDiffAudit.isZeroDifference, packSummary, cashFlowPreview.reconciliation.isReconciledWithBalanceSheet]
   );
 
   const handleDownloadTallyXml = () => {
@@ -264,18 +268,18 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
   return (
     <div className="md:flex-1 md:min-h-0 flex flex-col p-4 md:p-5 gap-4 max-w-7xl mx-auto w-full md:overflow-hidden">
       {/* Pinned Top Header & Date-Range Controls */}
-      <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl p-4 flex flex-col gap-3">
+      <div className="shrink-0 sticky top-11 md:static z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col gap-3 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
-              <BookOpenCheck className="w-5 h-5 text-indigo-400 shrink-0" />
-              <span>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5 truncate">
+              <BookOpenCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="truncate">
                 {isHindi
                   ? 'CA एवं ऑडिट एक्सपोर्ट केंद्र (CA & Audit Center)'
                   : 'CA & Audit Export Center'}
               </span>
             </h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-1">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 truncate">
               {getSafeCompanyDisplayName(periodData.company)} · GSTIN: {periodData.company.gstin || 'Unregistered'} ·{' '}
               <span className="font-mono">{resolved.periodLabel}</span>
             </p>
@@ -358,69 +362,93 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
         </div>
 
         {/* Compact Summary KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[var(--border-primary)]">
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-3 py-2.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setDrillSection('MASTERS')}
+            className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-lg px-3 py-2.5 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+            title={isHindi ? 'लेजर एवं पार्टी मास्टर्स देखें' : 'Click to inspect masters & parties'}
+          >
+            <div className="text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold truncate">
               {isHindi ? 'लेजर एवं पार्टी मास्टर्स' : 'Masters Ready'}
             </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
               {tallyPreview.stats.ledgerMastersCount}
-              <span className="text-xs font-normal text-[var(--text-secondary)] ml-1.5">
+              <span className="text-xs font-normal text-slate-600 dark:text-slate-400 ml-1.5">
                 ({packSummary.partiesCount} parties)
               </span>
             </div>
-          </div>
+          </button>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-3 py-2.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">
+          <button
+            type="button"
+            onClick={() => setDrillSection('VOUCHERS')}
+            className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-lg px-3 py-2.5 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+            title={isHindi ? 'वाउचर व बिल देखें' : 'Click to inspect vouchers & bills'}
+          >
+            <div className="text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold truncate">
               {isHindi ? 'कुल वाउचर एवं बिल' : 'Vouchers & Bills'}
             </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
+            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
               {tallyPreview.stats.vouchersCount}
-              <span className="text-xs font-normal text-[var(--text-secondary)] ml-1.5">
+              <span className="text-xs font-normal text-slate-600 dark:text-slate-400 ml-1.5">
                 in period
               </span>
             </div>
-          </div>
+          </button>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-3 py-2.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">
+          <button
+            type="button"
+            onClick={() => setDrillSection('SALES')}
+            className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-lg px-3 py-2.5 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+            title={isHindi ? 'बिक्री एवं खरीद देखें' : 'Click to inspect sales invoices'}
+          >
+            <div className="text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 font-semibold truncate">
               {isHindi ? 'बिक्री / खरीद टर्नओवर' : 'Sales / Purchase Total'}
             </div>
-            <div className="text-sm font-bold font-mono tabular-nums text-[var(--text-primary)] mt-1">
+            <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1 truncate">
               {formatCurrency(packSummary.totalSalesVal, currency)}{' '}
-              <span className="text-[var(--text-secondary)] font-normal">/</span>{' '}
+              <span className="text-slate-500 dark:text-slate-400 font-normal">/</span>{' '}
               {formatCurrency(packSummary.totalPurVal, currency)}
             </div>
-          </div>
+          </button>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-3 py-2.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-medium">
+          <button
+            type="button"
+            onClick={() => setDrillSection('DIFF')}
+            className={`text-left rounded-lg px-3 py-2.5 min-w-0 overflow-hidden transition cursor-pointer shadow-xs border ${
+              zeroDiffAudit.isZeroDifference
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 hover:border-emerald-400'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 hover:border-amber-400'
+            }`}
+            title={isHindi ? 'ट्रायल बैलेंस मिलान देखें' : 'Click to inspect books reconciliation summary'}
+          >
+            <div className="text-[11px] uppercase tracking-wider text-slate-700 dark:text-slate-300 font-semibold truncate">
               {isHindi ? 'ट्रायल बैलेंस मिलान' : 'Books Reconciliation'}
             </div>
-            <div className="text-sm font-bold mt-1 flex items-center gap-1.5">
-              {zeroDiffAudit.isBalanced ? (
+            <div className="text-sm font-bold mt-1 flex items-center gap-1.5 min-w-0">
+              {zeroDiffAudit.isZeroDifference ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="text-emerald-400 font-mono tabular-nums">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                  <span className="text-emerald-700 dark:text-emerald-300 font-mono tabular-nums truncate">
                     Dr = Cr ({currency}0.00 Diff)
                   </span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="text-amber-400 font-mono tabular-nums">
-                    Diff {formatCurrency(zeroDiffAudit.difference, currency)}
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                  <span className="text-amber-800 dark:text-amber-300 font-mono tabular-nums truncate">
+                    Diff {formatCurrency(zeroDiffAudit.trialBalanceDiff, currency)}
                   </span>
                 </>
               )}
             </div>
-          </div>
+          </button>
         </div>
 
         {!perms.canExportData && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-            <Lock className="w-4 h-4 shrink-0" />
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs">
+            <Lock className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span>
               {isHindi
                 ? `वर्तमान भूमिका (${effectiveRole}) को डेटा एक्सपोर्ट करने का अधिकार नहीं है। Admin या Auditor लॉगिन का उपयोग करें।`
@@ -430,15 +458,15 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
         )}
 
         {lastExportMessage && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{lastExportMessage}</span>
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+              <span className="truncate">{lastExportMessage}</span>
             </div>
             <button
               type="button"
               onClick={() => setLastExportMessage(null)}
-              className="text-[11px] underline hover:opacity-80 shrink-0"
+              className="text-[11px] font-semibold underline hover:opacity-80 shrink-0 cursor-pointer"
             >
               Dismiss
             </button>
@@ -455,8 +483,8 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
           <section className="hv-surface border border-[var(--border-primary)] rounded-xl p-5 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shrink-0">
-                  <FileCode2 className="w-5 h-5 text-indigo-400" />
+                <div className="w-10 h-10 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-center shrink-0">
+                  <FileCode2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
@@ -502,39 +530,28 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[var(--border-primary)] text-xs font-mono tabular-nums">
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Sales</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.salesCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Purchase</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.purchaseCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Receipt</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.receiptCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Payment</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.paymentCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Contra</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.contraCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Journal</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.journalCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Credit Note</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.creditNoteCount}</span>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)] block text-[11px] font-sans">Debit Note</span>
-                  <span className="font-semibold text-[var(--text-primary)]">{tallyPreview.stats.debitNoteCount}</span>
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums">
+                {([
+                  { key: 'SALES' as const, label: 'Sales', count: tallyPreview.stats.salesCount },
+                  { key: 'PURCHASES' as const, label: 'Purchase', count: tallyPreview.stats.purchaseCount },
+                  { key: 'RECEIPT' as const, label: 'Receipt', count: tallyPreview.stats.receiptCount },
+                  { key: 'PAYMENT' as const, label: 'Payment', count: tallyPreview.stats.paymentCount },
+                  { key: 'CONTRA' as const, label: 'Contra', count: tallyPreview.stats.contraCount },
+                  { key: 'JOURNAL' as const, label: 'Journal', count: tallyPreview.stats.journalCount },
+                  { key: 'CREDIT_NOTE' as const, label: 'Credit Note', count: tallyPreview.stats.creditNoteCount },
+                  { key: 'DEBIT_NOTE' as const, label: 'Debit Note', count: tallyPreview.stats.debitNoteCount },
+                ]).map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    onClick={() => setDrillSection(entry.key)}
+                    className="text-left p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 transition cursor-pointer min-w-0 overflow-hidden"
+                    title={`Inspect ${entry.label} records`}
+                  >
+                    <span className="text-slate-600 dark:text-slate-400 block text-[11px] font-sans truncate">{entry.label}</span>
+                    <span className="font-bold text-indigo-700 dark:text-indigo-300">{entry.count}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -614,8 +631,8 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
           <section className="hv-surface border border-[var(--border-primary)] rounded-xl p-5 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                  <FolderArchive className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center shrink-0">
+                  <FolderArchive className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
@@ -634,44 +651,60 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
             </div>
 
             {/* 8 Workbooks Manifest Table */}
-            <div className="border border-[var(--border-primary)] rounded-lg overflow-x-auto w-full">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-auto max-h-[380px] w-full">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-[var(--bg-elevated)] border-b border-[var(--border-primary)] text-[var(--text-secondary)]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                  <tr>
                     <th className="py-2 px-3 font-semibold">Workbook File</th>
                     <th className="py-2 px-2 font-semibold">Coverage</th>
                     <th className="py-2 px-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)]">
-                  {auditWorkbookCatalog.map((item) => (
-                    <tr key={item.filename} className="hover:bg-[var(--bg-elevated)]/60">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {auditWorkbookCatalog.map((item) => {
+                    const targetDrill =
+                      item.filename.startsWith('01_') ? 'MASTERS' :
+                      item.filename.startsWith('02_') || item.filename.startsWith('03_') ? 'DIFF' :
+                      item.filename.startsWith('04_') ? 'SALES' :
+                      item.filename.startsWith('05_') ? 'PURCHASES' :
+                      item.filename.startsWith('06_') ? 'VOUCHERS' :
+                      'RECEIPT';
+                    return (
+                    <tr
+                      key={item.filename}
+                      onClick={() => setDrillSection(targetDrill)}
+                      className="hover:bg-indigo-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors"
+                    >
                       <td className="py-2 px-3">
-                        <div className="font-mono font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span>{item.filename}</span>
+                        <div className="font-mono font-medium text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="underline decoration-indigo-300 dark:decoration-indigo-700">{item.filename}</span>
                         </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                           {item.label}
                         </div>
                       </td>
-                      <td className="py-2 px-2 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                      <td className="py-2 px-2 font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {item.count}
                       </td>
                       <td className="py-2 px-3 text-right">
                         <button
                           type="button"
                           disabled={!perms.canExportData || busyAction !== null}
-                          onClick={() => handleDownloadSingleWorkbook(item.filename)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDownloadSingleWorkbook(item.filename);
+                          }}
                           title={`Download ${item.filename}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-primary)] hover:border-emerald-500/50 text-[11px] font-medium text-[var(--text-primary)] disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-emerald-500 text-[11px] font-medium text-slate-800 dark:text-slate-200 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                         >
                           <Download className="w-3 h-3" />
                           <span>.xlsx</span>
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -698,6 +731,214 @@ export const CaAuditCenter: React.FC<CaAuditCenterProps> = ({
           </section>
         </div>
       </div>
+
+      {/* CA Audit Center Record Preview Drilldown Modal */}
+      {drillSection && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDrillSection(null)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[85vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  {drillSection === 'MASTERS' && 'Ledger & Party Masters Preview'}
+                  {drillSection === 'VOUCHERS' && 'All Accounting Vouchers Preview'}
+                  {drillSection === 'SALES' && 'Active Sales Invoices Preview'}
+                  {drillSection === 'PURCHASES' && 'Active Purchase Bills Preview'}
+                  {drillSection === 'RECEIPT' && 'Receipt Vouchers Preview'}
+                  {drillSection === 'PAYMENT' && 'Payment Vouchers Preview'}
+                  {drillSection === 'CONTRA' && 'Contra Vouchers Preview'}
+                  {drillSection === 'JOURNAL' && 'Journal Vouchers Preview'}
+                  {drillSection === 'CREDIT_NOTE' && 'Credit Notes Preview'}
+                  {drillSection === 'DEBIT_NOTE' && 'Debit Notes Preview'}
+                  {drillSection === 'DIFF' && 'Books Zero-Difference Reconciliation Summary'}
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">{resolved.periodLabel}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrillSection(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Close preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-auto flex-1 p-4 text-xs">
+              {drillSection === 'MASTERS' && (
+                <table className="w-full text-left border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="p-2.5">Account / Ledger</th>
+                      <th className="p-2.5">Group / Type</th>
+                      <th className="p-2.5 text-right">Opening Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                    {(periodData.accounts || []).filter((a) => !a.isGroup).map((acc) => (
+                      <tr key={acc.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="p-2.5 font-semibold text-slate-900 dark:text-white">{acc.name}</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{acc.type}</td>
+                        <td className="p-2.5 text-right font-mono text-slate-800 dark:text-slate-200">{formatCurrency(acc.openingBalance || 0, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {drillSection === 'SALES' && (
+                <table className="w-full text-left border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="p-2.5">Invoice No</th>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Customer</th>
+                      <th className="p-2.5 text-right">Grand Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                    {(periodData.invoices || []).filter((i) => i.status !== 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN').map((inv) => (
+                      <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300">{inv.invoiceNumber}</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{inv.date}</td>
+                        <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-white">{inv.partyName}</td>
+                        <td className="p-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(inv.grandTotal || 0, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {drillSection === 'PURCHASES' && (
+                <table className="w-full text-left border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="p-2.5">Bill No</th>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Vendor</th>
+                      <th className="p-2.5 text-right">Grand Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                    {(periodData.purchaseInvoices || []).filter((p) => p.status !== 'CANCELLED').map((pur) => (
+                      <tr key={pur.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300">{pur.billNumber}</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{pur.date}</td>
+                        <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-white">{pur.partyName}</td>
+                        <td className="p-2.5 text-right font-bold text-amber-700 dark:text-amber-300">{formatCurrency(pur.grandTotal || 0, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {(drillSection === 'CREDIT_NOTE' || drillSection === 'DEBIT_NOTE') && (
+                <table className="w-full text-left border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="p-2.5">Note No</th>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Party</th>
+                      <th className="p-2.5 text-right">Grand Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                    {(periodData.debitCreditNotes || []).filter((n) => n.type === drillSection).map((n) => (
+                      <tr key={n.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300">{n.noteNumber}</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{n.date}</td>
+                        <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-white">{n.partyName}</td>
+                        <td className="p-2.5 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(n.grandTotal || 0, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {(drillSection === 'VOUCHERS' || drillSection === 'RECEIPT' || drillSection === 'PAYMENT' || drillSection === 'CONTRA' || drillSection === 'JOURNAL') && (
+                <table className="w-full text-left border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="p-2.5">Voucher No</th>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Type</th>
+                      <th className="p-2.5">Party / Narration</th>
+                      <th className="p-2.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                    {(periodData.vouchers || [])
+                      .filter((v) => !(v as any).isOptional && !(v as any).isCancelled)
+                      .filter((v) => drillSection === 'VOUCHERS' || v.type === drillSection)
+                      .map((v) => (
+                        <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300">{v.voucherNumber}</td>
+                          <td className="p-2.5 text-slate-600 dark:text-slate-300">{v.date}</td>
+                          <td className="p-2.5 font-sans text-slate-700 dark:text-slate-200">{v.type}</td>
+                          <td className="p-2.5 font-sans text-slate-700 dark:text-slate-300 max-w-xs truncate">{v.partyName || v.narration || '-'}</td>
+                          <td className="p-2.5 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(v.totalAmount || 0, currency)}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              )}
+
+              {drillSection === 'DIFF' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase block">Total Debits</span>
+                      <span className="text-base font-bold font-mono text-slate-900 dark:text-white">{formatCurrency(zeroDiffAudit.trialBalanceDr, currency)}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase block">Total Credits</span>
+                      <span className="text-base font-bold font-mono text-slate-900 dark:text-white">{formatCurrency(zeroDiffAudit.trialBalanceCr, currency)}</span>
+                    </div>
+                    <div className={`p-3 rounded-xl border ${zeroDiffAudit.isZeroDifference ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60' : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60'}`}>
+                      <span className="text-[11px] font-semibold uppercase block text-slate-700 dark:text-slate-300">Difference</span>
+                      <span className={`text-base font-bold font-mono ${zeroDiffAudit.isZeroDifference ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>
+                        {formatCurrency(zeroDiffAudit.trialBalanceDiff, currency)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                    {zeroDiffAudit.isZeroDifference
+                      ? 'Double-entry Trial Balance is perfectly reconciled (Dr = Cr). Books are ready for CA sign-off and Tally XML export.'
+                      : 'There is a Trial Balance difference. Review opening balances and recent journal vouchers or open the Audit Trail Viewer.'}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex items-center justify-end gap-2">
+              {onOpenAuditTrailViewer && drillSection === 'DIFF' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrillSection(null);
+                    onOpenAuditTrailViewer();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Open Audit Trail & Diffs
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDrillSection(null)}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1463,9 +1463,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                   Sales: {row.invoiceCount} • Purchase: {row.purchaseCount} • Vouchers: {row.voucherCount} • Notes: {row.noteCount}
                                 </span>
                               </div>
-                                <div className="overflow-x-auto w-full rounded-xl border border-[var(--border-primary)] bg-[var(--bg-surface)]">
+                                <div className="overflow-auto max-h-[380px] w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                                 <table className="w-full text-sm text-left tabular-nums">
-                                  <thead className="hv-elevated text-[var(--text-secondary)] font-bold text-xs uppercase border-b border-[var(--border-primary)]">
+                                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase border-b border-slate-200 dark:border-slate-800">
                                     <tr>
                                       <th className="p-2">Date</th>
                                       <th className="p-2">Ref No</th>
@@ -1591,12 +1591,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
           {/* SECTION A: TRADING ACCOUNT */}
           <div className="space-y-3 hv-elevated p-4 rounded-xl border border-[var(--border-primary)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
-              <h4 className="text-xs font-black text-amber-500 uppercase tracking-wider flex items-center gap-2">
-                <Boxes className="w-4 h-4 text-amber-500" />
-                <span>1. Trading Account Section (व्यापारिक विवरण)</span>
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2 gap-2">
+              <h4 className="text-xs font-black text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-2 min-w-0 truncate">
+                <Boxes className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                <span className="truncate">1. Trading Account Section (व्यापारिक विवरण)</span>
               </h4>
-              <span className="text-[10px] text-[var(--text-muted)] font-mono">Gross Income & Cost of Goods</span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-mono shrink-0">Gross Income & Cost of Goods</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm tabular-nums">
@@ -1659,7 +1659,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="flex justify-between font-bold text-amber-500 pt-2 border-t border-[var(--border-subtle)] hv-elevated p-1.5 rounded">
+                <div
+                  onClick={() => openGroupDrilldown(
+                    isHindi ? 'कुल प्रत्यक्ष लागत विवरण (Trading Debit Side)' : 'Total Direct Costs Breakdown',
+                    directExpenseAccounts,
+                    { metricLabel: isHindi ? 'कुल प्रत्यक्ष लागत' : 'Total Direct Costs', metricValue: totalTradingDebit }
+                  )}
+                  className="flex justify-between font-bold text-amber-800 dark:text-amber-300 pt-2 border-t border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 p-2 rounded cursor-pointer transition"
+                >
                   <span>Total Direct Costs:</span>
                   <span className="font-mono">{formatCurrency(totalTradingDebit, currency)}</span>
                 </div>
@@ -2362,9 +2369,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           </div>
 
           {tbYearWise ? (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border-primary)]">
-              <table className="w-full text-left text-sm text-[var(--text-primary)] min-w-[980px] tabular-nums">
-                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
+            <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <table className="w-full text-left text-sm text-slate-900 dark:text-slate-100 min-w-[980px] tabular-nums">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group' : 'Account Particulars'}</th>
@@ -2509,9 +2516,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               </table>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border-primary)]">
+            <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <table
-                className={`w-full text-left text-sm text-[var(--text-primary)] tabular-nums ${
+                className={`w-full text-left text-sm text-slate-900 dark:text-slate-100 tabular-nums ${
                   (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) >= 3
                     ? 'min-w-[1160px]'
                     : (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) === 2
@@ -2519,7 +2526,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       : 'min-w-[720px]'
                 }`}
               >
-                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold text-xs uppercase tracking-wider border-b border-[var(--border-subtle)] whitespace-nowrap">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group / Head' : 'Account Particulars'}</th>

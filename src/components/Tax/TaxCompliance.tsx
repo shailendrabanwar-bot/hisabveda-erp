@@ -24,7 +24,8 @@ import {
   Truck,
   ClipboardCheck,
   BookOpenCheck,
-  Lock
+  Lock,
+  X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { AppData, GstPortalData, SalesInvoice, UserRole } from '../../types';
@@ -123,6 +124,8 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   // Active Tab & View Options state
   const [activeTab, setActiveTab] = useState<'GSTR3B' | 'GSTR1' | 'GSTR2B' | 'GSTR9' | 'GST_AUDIT' | 'TDS' | 'EWAY_BILL' | 'INSPECTOR'>('GSTR3B');
   const [showAiCopilot, setShowAiCopilot] = useState(false);
+  const [gstDrillSection, setGstDrillSection] = useState<'OUTPUT' | 'ITC' | 'NET' | 'COMPOSITION' | null>(null);
+  const [drillVoucherNo, setDrillVoucherNo] = useState<string | null>(null);
 
   // GST Inspector state
   const [testGstin, setTestGstin] = useState(data.company.gstin || '07AAAAA0000A1Z5');
@@ -939,14 +942,14 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {/* Non-GST / Composition Dealer Mode Banners */}
       {taxProfile.isNonGst && (
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="text-xs text-[var(--text-secondary)]">
-            <strong className="text-amber-500 mr-1.5">{isHindi ? 'गैर-जीएसटी मोड:' : 'Non-GST Mode:'}</strong>
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl py-2.5 px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="text-xs text-amber-900 dark:text-amber-100 min-w-0">
+            <strong className="text-amber-800 dark:text-amber-300 mr-1.5">{isHindi ? 'गैर-जीएसटी मोड:' : 'Non-GST Mode:'}</strong>
             {isHindi
               ? `${data.company.name} के लिए GST अक्षम है (${taxProfile.country} • ${currency})।`
               : `GST collection disabled for ${data.company.name} (${taxProfile.country} • ${currency}).`}
           </div>
-          <span className="text-[11px] font-mono font-bold hv-pill-slate border px-2 py-0.5 rounded shrink-0">
+          <span className="text-[11px] font-mono font-bold bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded shrink-0">
             Non-GST
           </span>
         </div>
@@ -954,75 +957,109 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       {taxProfile.isComposition && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+          <button
+            type="button"
+            onClick={() => setGstDrillSection('COMPOSITION')}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          >
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase truncate">
               {isHindi ? 'बिल ऑफ सप्लाई (CMP-08)' : 'CMP-08 Bills'}
             </span>
-            <span className="text-sm sm:text-base font-bold text-[var(--text-primary)] font-mono tabular-nums">
+            <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-mono tabular-nums shrink-0">
               {compositionSummary.invoiceCount}
             </span>
-          </div>
-          <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+          </button>
+          <button
+            type="button"
+            onClick={() => setGstDrillSection('COMPOSITION')}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          >
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase truncate">
               {isHindi ? 'टर्नओवर' : 'Taxable Turnover'}
             </span>
-            <span className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums">
+            <span className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums truncate">
               {formatCurrency(compositionSummary.taxableTurnover, currency)}
             </span>
-          </div>
-          <div className="hv-surface border border-amber-500/40 rounded-xl py-2 px-3 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-amber-500 uppercase">
+          </button>
+          <button
+            type="button"
+            onClick={() => setGstDrillSection('COMPOSITION')}
+            className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 hover:border-amber-400 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          >
+            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 uppercase truncate">
               {isHindi ? `देय कर (${compositionSummary.compositionTaxRate}%)` : `Tax (${compositionSummary.compositionTaxRate}%)`}
             </span>
-            <span className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums">
+            <span className="text-sm sm:text-base font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums truncate">
               {formatCurrency(compositionSummary.compositionTaxPayable, currency)}
             </span>
-          </div>
+          </button>
         </div>
       )}
 
       {/* Ultra-Slim 1-Row Statutory Tax Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
-          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+        <button
+          type="button"
+          onClick={() => setGstDrillSection(taxProfile.isComposition ? 'COMPOSITION' : 'NET')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500 rounded-xl py-2.5 px-3 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          title={isHindi ? 'कर विवरण देखें' : 'Click to inspect tax liability breakdown'}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block truncate">
             {isHindi ? 'कुल देय कर' : 'Pending Tax Liability'}
           </span>
-          <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+          <div className="text-sm sm:text-base font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums mt-0.5 truncate">
             {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : summary.totalTaxPayable, currency)}
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
-          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+        <button
+          type="button"
+          onClick={() => setGstDrillSection('OUTPUT')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 rounded-xl py-2.5 px-3 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          title={isHindi ? 'आउटवर्ड GST बिक्री बिल देखें' : 'Click to drill into outward GST sales invoices'}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block truncate">
             {isHindi ? 'आउटवर्ड GST देयता' : 'Output GST (3.1)'}
           </span>
-          <div className="text-sm sm:text-base font-bold text-rose-500 font-mono tabular-nums mt-0.5">
+          <div className="text-sm sm:text-base font-bold text-rose-700 dark:text-rose-300 font-mono tabular-nums mt-0.5 truncate">
             {formatCurrency(totalOutputGST, currency)}
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface border border-[var(--border-primary)] rounded-xl py-2 px-3">
-          <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block truncate">
+        <button
+          type="button"
+          onClick={() => setGstDrillSection('ITC')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500 rounded-xl py-2.5 px-3 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          title={isHindi ? 'ITC खरीद व वाउचर देखें' : 'Click to drill into ITC purchase & expense vouchers'}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block truncate">
             {isHindi ? 'उपलब्ध ITC (Table 4)' : 'Available ITC (Table 4)'}
           </span>
-          <div className="text-sm sm:text-base font-bold text-emerald-500 font-mono tabular-nums mt-0.5">
+          <div className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums mt-0.5 truncate">
             {formatCurrency(totalAvailableITC, currency)}
           </div>
-        </div>
+        </button>
 
-        <div className="hv-surface border border-amber-500/40 rounded-xl py-2 px-3 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[11px] font-extrabold text-amber-500 uppercase tracking-wider block truncate">
+        <div
+          onClick={() => setGstDrillSection(taxProfile.isComposition ? 'COMPOSITION' : 'NET')}
+          className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 hover:border-amber-400 rounded-xl py-2.5 px-3 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition cursor-pointer shadow-xs"
+          title={isHindi ? 'GST सेट-ऑफ विवरण देखें' : 'Click to view GST set-off settlement summary'}
+        >
+          <div className="min-w-0 flex-1">
+            <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-wider block truncate">
               {taxProfile.isComposition ? (isHindi ? 'कंपोज़िशन कर' : 'Composition Tax') : (isHindi ? 'नकद GST देय' : 'Net GST Cash')}
             </span>
-            <div className="text-sm sm:text-base font-bold text-amber-500 font-mono tabular-nums mt-0.5">
+            <div className="text-sm sm:text-base font-bold text-amber-700 dark:text-amber-200 font-mono tabular-nums mt-0.5 truncate">
               {formatCurrency(taxProfile.isComposition ? compositionSummary.compositionTaxPayable : totalNetCashPayable, currency)}
             </div>
           </div>
           {taxProfile.tdsTcsEnabled && (
             <button
               type="button"
-              onClick={() => setActiveTab('TDS')}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveTab('TDS');
+              }}
               className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-[10px] rounded-lg transition shrink-0 cursor-pointer"
               title={isHindi ? 'टीडीएस विवरण देखें' : 'Manage TDS Returns'}
             >
@@ -1079,31 +1116,35 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Nature of Supplies</th>
                     <th className="p-3 text-right">Total Taxable Value</th>
-                    <th className="p-3 text-right text-indigo-500">Integrated Tax (IGST)</th>
-                    <th className="p-3 text-right text-indigo-500">Central Tax (CGST)</th>
-                    <th className="p-3 text-right text-indigo-500">State/UT Tax (SGST)</th>
+                    <th className="p-3 text-right text-indigo-700 dark:text-indigo-300">Integrated Tax (IGST)</th>
+                    <th className="p-3 text-right text-indigo-700 dark:text-indigo-300">Central Tax (CGST)</th>
+                    <th className="p-3 text-right text-indigo-700 dark:text-indigo-300">State/UT Tax (SGST)</th>
                     <th className="p-3 text-right">Cess</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
-                  <tr>
-                    <td className="p-3 font-sans font-medium text-[var(--text-primary)]">
+                  <tr
+                    onClick={() => setGstDrillSection('OUTPUT')}
+                    className="hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 cursor-pointer transition-colors"
+                    title={isHindi ? 'बिक्री इनवॉइस देखें' : 'Click to drill into outward taxable invoices'}
+                  >
+                    <td className="p-3 font-sans font-medium text-slate-900 dark:text-white">
                       (a) Outward taxable supplies (other than zero rated, nil rated and exempted)
                     </td>
-                    <td className="p-3 text-right font-bold text-[var(--text-primary)]">{formatCurrency(totalB2BSales, currency)}</td>
-                    <td className="p-3 text-right text-indigo-500">{formatCurrency(totalIGST, currency)}</td>
-                    <td className="p-3 text-right text-indigo-500">{formatCurrency(totalCGST, currency)}</td>
-                    <td className="p-3 text-right text-indigo-500">{formatCurrency(totalSGST, currency)}</td>
-                    <td className="p-3 text-right text-amber-500">{formatCurrency(totalOutwardCess, currency)}</td>
+                    <td className="p-3 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(totalB2BSales, currency)}</td>
+                    <td className="p-3 text-right text-indigo-700 dark:text-indigo-300">{formatCurrency(totalIGST, currency)}</td>
+                    <td className="p-3 text-right text-indigo-700 dark:text-indigo-300">{formatCurrency(totalCGST, currency)}</td>
+                    <td className="p-3 text-right text-indigo-700 dark:text-indigo-300">{formatCurrency(totalSGST, currency)}</td>
+                    <td className="p-3 text-right text-amber-700 dark:text-amber-300">{formatCurrency(totalOutwardCess, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)]">
+                  <tr className="text-slate-500 dark:text-slate-400">
                     <td className="p-3 font-sans">(b) Outward taxable supplies (zero rated)</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
@@ -1112,7 +1153,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)]">
+                  <tr className="text-slate-500 dark:text-slate-400">
                     <td className="p-3 font-sans">(c) Other outward supplies (Nil rated, exempted)</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">-</td>
@@ -1121,7 +1162,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">-</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)]">
+                  <tr className="text-slate-500 dark:text-slate-400">
                     <td className="p-3 font-sans">(d) Inward supplies liable to reverse charge</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
@@ -1131,7 +1172,10 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                   </tr>
                 </tbody>
                 <tfoot>
-                  <tr className="hv-elevated border-t-2 border-slate-200 dark:border-slate-700 font-bold text-amber-500 text-xs font-mono">
+                  <tr
+                    onClick={() => setGstDrillSection('OUTPUT')}
+                    className="bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer border-t-2 border-slate-200 dark:border-slate-700 font-bold text-amber-800 dark:text-amber-300 text-xs font-mono transition-colors"
+                  >
                     <td className="p-3 uppercase font-sans">Total Outward Tax Liabilities (Table 3.1)</td>
                     <td className="p-3 text-right">{formatCurrency(totalB2BSales, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(totalIGST, currency)}</td>
@@ -1160,27 +1204,31 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Details</th>
-                    <th className="p-3 text-right text-emerald-500">Integrated Tax (IGST)</th>
-                    <th className="p-3 text-right text-emerald-500">Central Tax (CGST)</th>
-                    <th className="p-3 text-right text-emerald-500">State/UT Tax (SGST)</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">Integrated Tax (IGST)</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">Central Tax (CGST)</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">State/UT Tax (SGST)</th>
                     <th className="p-3 text-right">Cess</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
-                  <tr className="font-bold text-[var(--text-primary)]">
+                  <tr
+                    onClick={() => setGstDrillSection('ITC')}
+                    className="font-bold text-slate-900 dark:text-white hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 cursor-pointer transition-colors"
+                    title={isHindi ? 'ITC वाउचर विवरण देखें' : 'Click to drill into ITC purchase & expense vouchers'}
+                  >
                     <td className="p-3 font-sans">(A) ITC Available (whether in full or part)</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcIgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcCgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcSgst, currency)}</td>
-                    <td className="p-3 text-right text-amber-500">{formatCurrency(itcCess, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcIgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcCgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcSgst, currency)}</td>
+                    <td className="p-3 text-right text-amber-700 dark:text-amber-300">{formatCurrency(itcCess, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)] text-[11px]">
+                  <tr className="text-slate-500 dark:text-slate-400 text-[11px]">
                     <td className="p-3 pl-6 font-sans">└ (1) Import of Goods</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">-</td>
@@ -1188,7 +1236,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)] text-[11px]">
+                  <tr className="text-slate-500 dark:text-slate-400 text-[11px]">
                     <td className="p-3 pl-6 font-sans">└ (2) Import of Services</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">-</td>
@@ -1196,15 +1244,19 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-secondary)] font-semibold">
+                  <tr
+                    onClick={() => setGstDrillSection('ITC')}
+                    className="text-slate-700 dark:text-slate-200 font-semibold hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 cursor-pointer transition-colors"
+                    title={isHindi ? 'ITC वाउचर विवरण देखें' : 'Click to drill into ITC purchase & expense vouchers'}
+                  >
                     <td className="p-3 pl-6 font-sans">└ (5) All Other ITC (From Purchase Vouchers & Expenses)</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcIgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcCgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(itcSgst, currency)}</td>
-                    <td className="p-3 text-right text-amber-500">{formatCurrency(itcCess, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcIgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcCgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(itcSgst, currency)}</td>
+                    <td className="p-3 text-right text-amber-700 dark:text-amber-300">{formatCurrency(itcCess, currency)}</td>
                   </tr>
 
-                  <tr className="text-[var(--text-muted)]">
+                  <tr className="text-slate-500 dark:text-slate-400">
                     <td className="p-3 font-sans">(B) ITC Reversed</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(0, currency)}</td>
@@ -1213,7 +1265,10 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                   </tr>
                 </tbody>
                 <tfoot>
-                  <tr className="hv-pill-emerald border-t-2 font-bold font-mono">
+                  <tr
+                    onClick={() => setGstDrillSection('ITC')}
+                    className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60 cursor-pointer border-t-2 border-emerald-200 dark:border-emerald-800 font-bold font-mono transition-colors"
+                  >
                     <td className="p-3 uppercase font-sans">(C) NET ITC AVAILABLE (A - B)</td>
                     <td className="p-3 text-right">{formatCurrency(itcIgst, currency)}</td>
                     <td className="p-3 text-right">{formatCurrency(itcCgst, currency)}</td>
@@ -1252,60 +1307,75 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-[var(--text-secondary)]">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-[var(--text-muted)] text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-3">Description</th>
-                    <th className="p-3 text-right text-rose-500">Total Tax Payable</th>
-                    <th className="p-3 text-right text-emerald-500">Paid via IGST ITC</th>
-                    <th className="p-3 text-right text-emerald-500">Paid via CGST ITC</th>
-                    <th className="p-3 text-right text-emerald-500">Paid via SGST ITC</th>
-                    <th className="p-3 text-right text-amber-500 font-extrabold">Net Cash Payable (INR)</th>
+                    <th className="p-3 text-right text-rose-700 dark:text-rose-300">Total Tax Payable</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">Paid via IGST ITC</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">Paid via CGST ITC</th>
+                    <th className="p-3 text-right text-emerald-700 dark:text-emerald-300">Paid via SGST ITC</th>
+                    <th className="p-3 text-right text-amber-800 dark:text-amber-300 font-extrabold">Net Cash Payable (INR)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
-                  <tr>
-                    <td className="p-3 font-sans font-bold text-[var(--text-primary)]">Integrated Tax (IGST)</td>
-                    <td className="p-3 text-right font-bold text-rose-500">{formatCurrency(outputIgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(igstPaidViaIgstItc, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(igstPaidViaCgstItc, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(igstPaidViaSgstItc, currency)}</td>
-                    <td className="p-3 text-right font-black text-amber-500 text-sm hv-elevated">
+                  <tr
+                    onClick={() => setGstDrillSection('NET')}
+                    className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20 cursor-pointer transition-colors"
+                    title={isHindi ? 'सेट-ऑफ विवरण देखें' : 'Click to inspect GST set-off breakdown'}
+                  >
+                    <td className="p-3 font-sans font-bold text-slate-900 dark:text-white">Integrated Tax (IGST)</td>
+                    <td className="p-3 text-right font-bold text-rose-700 dark:text-rose-300">{formatCurrency(outputIgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(igstPaidViaIgstItc, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(igstPaidViaCgstItc, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(igstPaidViaSgstItc, currency)}</td>
+                    <td className="p-3 text-right font-black text-amber-800 dark:text-amber-300 text-sm bg-slate-50/80 dark:bg-slate-800/50">
                       {formatCurrency(cashPayableIgst, currency)}
                     </td>
                   </tr>
 
-                  <tr>
-                    <td className="p-3 font-sans font-bold text-[var(--text-primary)]">Central Tax (CGST)</td>
-                    <td className="p-3 text-right font-bold text-rose-500">{formatCurrency(outputCgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(cgstPaidViaIgstItc, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(cgstPaidViaCgstItc, currency)}</td>
-                    <td className="p-3 text-right text-[var(--text-muted)]">-</td>
-                    <td className="p-3 text-right font-black text-amber-500 text-sm hv-elevated">
+                  <tr
+                    onClick={() => setGstDrillSection('NET')}
+                    className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20 cursor-pointer transition-colors"
+                    title={isHindi ? 'सेट-ऑफ विवरण देखें' : 'Click to inspect GST set-off breakdown'}
+                  >
+                    <td className="p-3 font-sans font-bold text-slate-900 dark:text-white">Central Tax (CGST)</td>
+                    <td className="p-3 text-right font-bold text-rose-700 dark:text-rose-300">{formatCurrency(outputCgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(cgstPaidViaIgstItc, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(cgstPaidViaCgstItc, currency)}</td>
+                    <td className="p-3 text-right text-slate-500 dark:text-slate-400">-</td>
+                    <td className="p-3 text-right font-black text-amber-800 dark:text-amber-300 text-sm bg-slate-50/80 dark:bg-slate-800/50">
                       {formatCurrency(cashPayableCgst, currency)}
                     </td>
                   </tr>
 
-                  <tr>
-                    <td className="p-3 font-sans font-bold text-[var(--text-primary)]">State/UT Tax (SGST)</td>
-                    <td className="p-3 text-right font-bold text-rose-500">{formatCurrency(outputSgst, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(sgstPaidViaIgstItc, currency)}</td>
-                    <td className="p-3 text-right text-[var(--text-muted)]">-</td>
-                    <td className="p-3 text-right text-emerald-500">{formatCurrency(sgstPaidViaSgstItc, currency)}</td>
-                    <td className="p-3 text-right font-black text-amber-500 text-sm hv-elevated">
+                  <tr
+                    onClick={() => setGstDrillSection('NET')}
+                    className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20 cursor-pointer transition-colors"
+                    title={isHindi ? 'सेट-ऑफ विवरण देखें' : 'Click to inspect GST set-off breakdown'}
+                  >
+                    <td className="p-3 font-sans font-bold text-slate-900 dark:text-white">State/UT Tax (SGST)</td>
+                    <td className="p-3 text-right font-bold text-rose-700 dark:text-rose-300">{formatCurrency(outputSgst, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(sgstPaidViaIgstItc, currency)}</td>
+                    <td className="p-3 text-right text-slate-500 dark:text-slate-400">-</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(sgstPaidViaSgstItc, currency)}</td>
+                    <td className="p-3 text-right font-black text-amber-800 dark:text-amber-300 text-sm bg-slate-50/80 dark:bg-slate-800/50">
                       {formatCurrency(cashPayableSgst, currency)}
                     </td>
                   </tr>
                 </tbody>
                 <tfoot>
-                  <tr className="hv-elevated border-t-2 border-amber-500/40 font-black text-xs font-mono">
-                    <td className="p-3 font-sans uppercase text-amber-500">TOTAL NET GST LIABILITY SETTLEMENT</td>
-                    <td className="p-3 text-right text-rose-500">{formatCurrency(totalOutputGST, currency)}</td>
-                    <td className="p-3 text-right text-emerald-500" colSpan={3}>
+                  <tr
+                    onClick={() => setGstDrillSection('NET')}
+                    className="bg-slate-50 dark:bg-slate-800/60 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 cursor-pointer border-t-2 border-amber-300 dark:border-amber-700/60 font-black text-xs font-mono transition-colors"
+                  >
+                    <td className="p-3 font-sans uppercase text-amber-800 dark:text-amber-300">TOTAL NET GST LIABILITY SETTLEMENT</td>
+                    <td className="p-3 text-right text-rose-700 dark:text-rose-300">{formatCurrency(totalOutputGST, currency)}</td>
+                    <td className="p-3 text-right text-emerald-700 dark:text-emerald-300" colSpan={3}>
                       Total ITC Set-Off: {formatCurrency(totalItcUtilized, currency)}
                     </td>
-                    <td className="p-3 text-right hv-pill-amber text-sm sm:text-base">
+                    <td className="p-3 text-right bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-sm sm:text-base">
                       {formatCurrency(totalNetCashPayable, currency)}
                     </td>
                   </tr>
@@ -1314,12 +1384,12 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
             </div>
 
             {/* Carry Forward ITC Callout */}
-            <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-2.5 hv-elevated text-xs gap-2">
-              <span className="text-[var(--text-muted)] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-2.5 bg-emerald-50/70 dark:bg-emerald-950/25 text-xs gap-2">
+              <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Remaining ITC carried forward to next filing period:</span>
               </span>
-              <div className="flex items-center gap-4 font-mono font-bold text-emerald-500">
+              <div className="flex flex-wrap items-center gap-4 font-mono font-bold text-emerald-700 dark:text-emerald-300">
                 <span>IGST: {formatCurrency(remItcIgst, currency)}</span>
                 <span>CGST: {formatCurrency(remItcCgst, currency)}</span>
                 <span>SGST: {formatCurrency(remItcSgst, currency)}</span>
@@ -1330,29 +1400,35 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           {/* INWARD SUPPLIES VOUCHERS BREAKDOWN CARD */}
           <div className="hv-surface rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
-              <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <FileText className="w-4 h-4 text-indigo-500" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>Inward Purchases & Expense Vouchers Contributing to ITC ({inwardVoucherCount})</span>
               </h3>
-              <span className="text-xs text-[var(--text-muted)]">Total Inward Taxable Base: <strong className="font-mono text-[var(--text-primary)]">{formatCurrency(totalInwardTaxableValue, currency)}</strong></span>
+              <span className="text-xs text-slate-600 dark:text-slate-300">Total Inward Taxable Base: <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(totalInwardTaxableValue, currency)}</strong></span>
             </div>
 
-            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 text-xs max-h-[380px] overflow-y-auto">
               {inwardVouchersList.map((vch) => (
-                <div key={vch.voucherNumber} className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 hover:bg-[var(--hover-surface)] transition gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono font-bold hv-pill-indigo px-2 py-0.5 rounded border">
+                <button
+                  type="button"
+                  key={vch.voucherNumber}
+                  onClick={() => setDrillVoucherNo(vch.voucherNumber)}
+                  className="w-full text-left flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 hover:bg-indigo-50/60 dark:hover:bg-slate-800/60 transition gap-2 cursor-pointer"
+                  title={isHindi ? 'वाउचर प्रविष्टि देखें' : 'Click to inspect voucher Dr/Cr entries'}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800/60 shrink-0">
                       {vch.voucherNumber}
                     </span>
-                    <div>
-                      <span className="font-bold text-[var(--text-primary)] block">{vch.partyName}</span>
-                      <span className="text-[11px] text-[var(--text-muted)]">{vch.narration} • {vch.date}</span>
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-900 dark:text-white block truncate">{vch.partyName}</span>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate">{vch.narration} • {vch.date}</span>
                     </div>
                   </div>
-                  <span className="font-mono font-bold text-emerald-500 self-end sm:self-center">
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 self-end sm:self-center shrink-0">
                     {formatCurrency(vch.amount, currency)}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1711,6 +1787,352 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
           </div>
         </div>
       )}
+
+      {/* GST Summary Section Drilldown Modal */}
+      {gstDrillSection && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setGstDrillSection(null)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[85vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  {gstDrillSection === 'OUTPUT' && (isHindi ? 'आउटवर्ड GST बिक्री इनवॉइस (Table 3.1)' : 'Outward GST Sales Invoices (Table 3.1)')}
+                  {gstDrillSection === 'ITC' && (isHindi ? 'ITC खरीद एवं व्यय वाउचर (Table 4)' : 'Eligible ITC Purchase & Expense Vouchers (Table 4)')}
+                  {gstDrillSection === 'NET' && (isHindi ? 'शुद्ध GST नकद देयता एवं सेट-ऑफ सारांश (Table 6)' : 'Net GST Cash Liability & Set-Off Breakdown (Table 6)')}
+                  {gstDrillSection === 'COMPOSITION' && (isHindi ? 'कंपोज़िशन टर्नओवर बिल (CMP-08)' : 'Composition Turnover Bills (CMP-08)')}
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">{getPeriodDisplayLabel()}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGstDrillSection(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Close drilldown"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-auto flex-1 p-4 space-y-3">
+              {(gstDrillSection === 'OUTPUT' || gstDrillSection === 'COMPOSITION') && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] uppercase text-slate-600 dark:text-slate-400 block">Invoices</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">{activeInvoices.length}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] uppercase text-slate-600 dark:text-slate-400 block">Taxable Value</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">{formatCurrency(totalB2BSales, currency)}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60">
+                      <span className="text-[10px] uppercase text-rose-700 dark:text-rose-300 block">Total Output GST</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-200">{formatCurrency(totalOutputGST, currency)}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60">
+                      <span className="text-[10px] uppercase text-indigo-700 dark:text-indigo-300 block">IGST / CGST / SGST</span>
+                      <span className="font-mono text-[11px] font-bold text-indigo-800 dark:text-indigo-200 truncate block">
+                        {formatCurrency(totalIGST, currency)} / {formatCurrency(totalCGST, currency)} / {formatCurrency(totalSGST, currency)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className="p-2.5">Invoice No</th>
+                          <th className="p-2.5">Date</th>
+                          <th className="p-2.5">Customer</th>
+                          <th className="p-2.5 text-right">Taxable</th>
+                          <th className="p-2.5 text-right">GST</th>
+                          <th className="p-2.5 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                        {activeInvoices.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-6 text-center text-slate-500 dark:text-slate-400 font-sans">
+                              {isHindi ? 'इस अवधि में कोई बिक्री इनवॉइस नहीं है।' : 'No active sales invoices in this period.'}
+                            </td>
+                          </tr>
+                        ) : activeInvoices.map((inv) => (
+                          <tr
+                            key={inv.id}
+                            onClick={() => {
+                              setGstDrillSection(null);
+                              if (onPrintInvoice) onPrintInvoice(inv);
+                              else if (onSelectInvoice) onSelectInvoice(inv);
+                              else if (onEditInvoice) onEditInvoice(inv);
+                            }}
+                            className="hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 cursor-pointer transition-colors"
+                          >
+                            <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300 underline">{inv.invoiceNumber}</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300">{inv.date}</td>
+                            <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-white">{inv.partyName}</td>
+                            <td className="p-2.5 text-right text-slate-700 dark:text-slate-200">{formatCurrency(inv.subtotal - inv.totalDiscount, currency)}</td>
+                            <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">{formatCurrency((inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0), currency)}</td>
+                            <td className="p-2.5 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(inv.grandTotal, currency)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {gstDrillSection === 'ITC' && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] uppercase text-slate-600 dark:text-slate-400 block">ITC Vouchers</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">{inwardVoucherCount}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-[10px] uppercase text-emerald-700 dark:text-emerald-300 block">IGST ITC</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-200">{formatCurrency(itcIgst, currency)}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-[10px] uppercase text-emerald-700 dark:text-emerald-300 block">CGST ITC</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-200">{formatCurrency(itcCgst, currency)}</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-[10px] uppercase text-emerald-700 dark:text-emerald-300 block">SGST ITC</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-200">{formatCurrency(itcSgst, currency)}</span>
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className="p-2.5">Voucher No</th>
+                          <th className="p-2.5">Date</th>
+                          <th className="p-2.5">Party / Ledger</th>
+                          <th className="p-2.5">Type</th>
+                          <th className="p-2.5 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                        {inwardVouchersList.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="p-6 text-center text-slate-500 dark:text-slate-400 font-sans">
+                              {isHindi ? 'इस अवधि में कोई खरीद/ITC वाउचर नहीं है।' : 'No inward purchase or expense vouchers found in this period.'}
+                            </td>
+                          </tr>
+                        ) : inwardVouchersList.map((vch) => (
+                          <tr
+                            key={vch.voucherNumber}
+                            onClick={() => {
+                              setGstDrillSection(null);
+                              setDrillVoucherNo(vch.voucherNumber);
+                            }}
+                            className="hover:bg-emerald-50/60 dark:hover:bg-slate-800/70 cursor-pointer transition-colors"
+                          >
+                            <td className="p-2.5 font-bold text-indigo-700 dark:text-indigo-300 underline">{vch.voucherNumber}</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300">{vch.date}</td>
+                            <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-white">{vch.partyName}</td>
+                            <td className="p-2.5 font-sans text-slate-600 dark:text-slate-300">{vch.type}</td>
+                            <td className="p-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(vch.amount, currency)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {gstDrillSection === 'NET' && (
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60">
+                      <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 uppercase block">Total Output GST</span>
+                      <span className="text-base font-bold font-mono text-rose-800 dark:text-rose-200">{formatCurrency(totalOutputGST, currency)}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase block">ITC Set-Off Utilized</span>
+                      <span className="text-base font-bold font-mono text-emerald-800 dark:text-emerald-200">{formatCurrency(totalItcUtilized, currency)}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+                      <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 uppercase block">Net Cash Payable</span>
+                      <span className="text-base font-bold font-mono text-amber-800 dark:text-amber-200">{formatCurrency(totalNetCashPayable, currency)}</span>
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                    <table className="w-full text-xs text-left font-mono">
+                      <thead className="bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 font-sans">
+                        <tr>
+                          <th className="p-2.5">Tax Head</th>
+                          <th className="p-2.5 text-right">Output</th>
+                          <th className="p-2.5 text-right">ITC Used</th>
+                          <th className="p-2.5 text-right">Net Cash</th>
+                          <th className="p-2.5 text-right">Carry-Forward ITC</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                        <tr>
+                          <td className="p-2.5 font-sans font-bold text-slate-900 dark:text-white">IGST</td>
+                          <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">{formatCurrency(outputIgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(igstPaidViaIgstItc + igstPaidViaCgstItc + igstPaidViaSgstItc, currency)}</td>
+                          <td className="p-2.5 text-right font-bold text-amber-800 dark:text-amber-300">{formatCurrency(cashPayableIgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(remItcIgst, currency)}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2.5 font-sans font-bold text-slate-900 dark:text-white">CGST</td>
+                          <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">{formatCurrency(outputCgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(cgstPaidViaIgstItc + cgstPaidViaCgstItc, currency)}</td>
+                          <td className="p-2.5 text-right font-bold text-amber-800 dark:text-amber-300">{formatCurrency(cashPayableCgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(remItcCgst, currency)}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2.5 font-sans font-bold text-slate-900 dark:text-white">SGST</td>
+                          <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">{formatCurrency(outputSgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(sgstPaidViaIgstItc + sgstPaidViaSgstItc, currency)}</td>
+                          <td className="p-2.5 text-right font-bold text-amber-800 dark:text-amber-300">{formatCurrency(cashPayableSgst, currency)}</td>
+                          <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">{formatCurrency(remItcSgst, currency)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex flex-wrap items-center justify-end gap-2">
+              {gstDrillSection === 'OUTPUT' && onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGstDrillSection(null);
+                    onNavigateTab('invoices');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Open Sales Invoices →
+                </button>
+              )}
+              {gstDrillSection === 'ITC' && onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGstDrillSection(null);
+                    onNavigateTab('purchases');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Open Purchases →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGstDrillSection(null)}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inward Voucher Detail Drilldown Modal */}
+      {drillVoucherNo && (() => {
+        const matchedVch = activeVouchers.find((v) => v.voucherNumber === drillVoucherNo);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setDrillVoucherNo(null)}
+          >
+            <div
+              className="w-full max-w-2xl max-h-[85vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-mono truncate">
+                    {drillVoucherNo} {matchedVch ? `• ${matchedVch.type}` : ''}
+                  </h3>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {matchedVch ? `${matchedVch.date} • ${matchedVch.partyName || 'Multiple Ledgers'}` : 'Voucher Details'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrillVoucherNo(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label="Close voucher drilldown"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 overflow-auto flex-1 space-y-3 text-xs">
+                {matchedVch ? (
+                  <>
+                    <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead className="bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                          <tr>
+                            <th className="p-2.5">Ledger Account</th>
+                            <th className="p-2.5 text-right">Debit (Dr)</th>
+                            <th className="p-2.5 text-right">Credit (Cr)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                          {(matchedVch.entries || []).map((ent, idx) => (
+                            <tr key={idx}>
+                              <td className="p-2.5 font-sans font-medium text-slate-900 dark:text-white">
+                                {ent.accountName || data.accounts.find((a) => a.id === ent.accountId)?.name || ent.accountId}
+                              </td>
+                              <td className="p-2.5 text-right text-emerald-700 dark:text-emerald-300">
+                                {ent.debit > 0 ? formatCurrency(ent.debit, currency) : '—'}
+                              </td>
+                              <td className="p-2.5 text-right text-rose-700 dark:text-rose-300">
+                                {ent.credit > 0 ? formatCurrency(ent.credit, currency) : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {matchedVch.narration && (
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                        <span className="font-bold text-slate-900 dark:text-white">Narration: </span>
+                        {matchedVch.narration}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-slate-500 dark:text-slate-400">Voucher record not found in active period.</p>
+                )}
+              </div>
+              <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex items-center justify-end gap-2">
+                {onNavigateTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrillVoucherNo(null);
+                      onNavigateTab('vouchers');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Open Vouchers →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDrillVoucherNo(null)}
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
