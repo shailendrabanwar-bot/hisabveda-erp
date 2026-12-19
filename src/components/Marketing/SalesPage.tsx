@@ -63,11 +63,19 @@ import {
   RotateCcw,
   BadgeCheck,
   Sun,
-  Moon
+  Moon,
+  Briefcase,
+  ChevronDown,
+  FileCheck2,
+  FileText,
+  HardHat,
+  Package,
+  Wallet
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
 import { PWAInstallButton } from '../Common/PWAInstallButton';
+import { initialSampleData } from '../../data/sampleData';
 import { formatCurrency } from '../../utils/storage';
 import {
   DEFAULT_WINDOWS_INSTALLER_URL,
@@ -444,10 +452,24 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [customVideoEmbedUrl, setCustomVideoEmbedUrl] = useState('');
   const [embedInputUrl, setEmbedInputUrl] = useState('');
   const [showEmbedVideoModal, setShowEmbedVideoModal] = useState(false);
+  const [walkthroughActionRow, setWalkthroughActionRow] = useState<string | null>(null);
 
   // Modules directory tab
   const [activeModuleGroup, setActiveModuleGroup] = useState<number>(0);
-  const [activeIndustryTab, setActiveIndustryTab] = useState<'MEDICAL' | 'MOBILE' | 'GARMENTS' | 'HOTEL' | 'JEWELLERY' | 'SCHOOL' | 'GENERAL' | 'MANUFACTURING'>('MEDICAL');
+  const [activeIndustryTab, setActiveIndustryTab] = useState<
+    | 'MEDICAL'
+    | 'MOBILE'
+    | 'GARMENTS'
+    | 'HOTEL'
+    | 'JEWELLERY'
+    | 'SCHOOL'
+    | 'MANUFACTURING'
+    | 'GENERAL'
+    | 'SOCIETY'
+    | 'CA_TAX'
+    | 'CONSTRUCTION'
+    | 'SERVICES'
+  >('MEDICAL');
 
   const industryShowcaseTabs = [
     {
@@ -456,12 +478,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       subtitle: isHindi ? 'बैच, एक्सपायरी, साल्ट & ड्रग लाइसेंस' : 'Batch, Expiry, Salt & Drug License',
       icon: Layers,
       items: [
-        isHindi ? 'ड्रग लाइसेंस (DL 20B / 21B) और फार्मासिस्ट प्रोफाइल' : 'Drug License (DL 20B/21B) & Pharmacist Profile',
-        isHindi ? 'साल्ट / जेनेरिक कम्पोजीशन (जैसे Paracetamol 650mg) द्वारा त्वरित साल्ट सर्च' : 'Salt / Generic Composition Search & Substitute Finder',
-        isHindi ? 'स्ट्रिप-टू-लूज यूनिट कन्वर्जन (1 Strip = 10 Tablets) स्टॉक व बिलिंग में सटीक कटौती' : 'Strip-to-Tablet Secondary Unit Conversion & Loose POS Deductions',
-        isHindi ? 'ड्रग शेड्यूल टैग (Schedule H, H1, Narcotic) लाल चेतावनी बैज के साथ' : 'Drug Schedule Tags (Schedule H, H1, Narcotic) with Red Badge Alerts',
-        isHindi ? '30, 60, 90 दिनों की एक्सपायरी वाले स्टॉक का नियर-एक्सपायरी अलर्ट फिल्टर' : 'Near-Expiry & Expired Stock Return Alert Filter (30/60/90 Days)'
-      ]
+        isHindi ? 'ड्रग लाइसेंस (DL 20B / 21B), डॉक्टर/मरीज विवरण व फार्मासिस्ट प्रोफाइल' : 'Drug License (DL 20B/21B), Doctor/Patient Fields & Pharmacist Profile',
+        isHindi ? 'साल्ट / जेनेरिक कम्पोजीशन (Paracetamol 650mg) द्वारा त्वरित सब्स्टिट्यूट सर्च' : 'Salt / Generic Composition Search & Quick Substitute Finder',
+        isHindi ? 'स्ट्रिप-टू-लूज टैबलेट कन्वर्जन (1 Strip = 10 Tabs) सटीक POS स्टॉक कटौती' : 'Strip-to-Tablet Secondary Unit Conversion & Loose POS Deduction',
+        isHindi ? 'Schedule H/H1 टैग व 30/60/90 दिनों की FEFO नियर-एक्सपायरी अलर्ट सूची' : 'Schedule H/H1 Tags & 30/60/90-Day FEFO Near-Expiry Alerts',
+      ],
     },
     {
       id: 'MOBILE' as const,
@@ -469,51 +490,47 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       subtitle: isHindi ? 'IMEI / सीरियल नंबर & वारंटी ट्रैकिंग' : 'IMEI / Serial Number & Warranty Management',
       icon: Smartphone,
       items: [
-        isHindi ? 'परचेज बिल और ओपनिंग स्टॉक में बल्क IMEI-1 / IMEI-2 नंबर स्कैन/एंट्री' : 'Bulk IMEI-1 / IMEI-2 Number Entry on Purchase & Opening Stock',
-        isHindi ? 'ब्रांड, मॉडल / वेरिएंट (जैसे 8GB/128GB Black) और वारंटी अवधि (महीने)' : 'Brand, Model Variant & Warranty Duration (Months) in Item Master',
-        isHindi ? 'सेल्स इनवॉइस और POS पर केवल उपलब्ध (In-Stock) IMEI नंबरों की चयन सूची' : 'In-Stock IMEI Selection on Sales Invoice & Retail POS',
-        isHindi ? 'बेचे गए IMEI नंबरों को स्वतः "Sold" मार्क कर ग्राहक नाम व इनवॉइस से लिंक करना' : 'Automatic "Sold" Status Tracking Linked to Customer & Invoice No.',
-        isHindi ? 'इनवॉइस और POS रसीद पर आइटम के नीचे वारंटी और IMEI नंबर का क्लीन प्रिंट' : 'Clean Printed IMEI & Warranty Duration Directly Beneath Item Name'
-      ]
+        isHindi ? 'परचेज बिल और ओपनिंग स्टॉक में बल्क IMEI-1 / IMEI-2 स्कैन व एंट्री' : 'Bulk IMEI-1 / IMEI-2 Serial Entry on Purchase & Opening Stock',
+        isHindi ? 'ब्रांड, मॉडल वेरिएंट (8GB/128GB) और वारंटी अवधि (महीने) ट्रैकिंग' : 'Brand, Model Variant & Warranty Duration Tracking in Item Master',
+        isHindi ? 'बिक्री और POS पर केवल In-Stock IMEI की चयन सूची व ऑटो "Sold" स्टेटस' : 'In-Stock IMEI Selection on Invoices with Automatic "Sold" Tracking',
+        isHindi ? 'इनवॉइस व थर्मल रसीद पर आइटम के नीचे IMEI और वारंटी का क्लीन प्रिंट' : 'Clean Printed IMEI & Warranty Details Directly on Tax Invoices',
+      ],
     },
     {
       id: 'GARMENTS' as const,
-      title: isHindi ? 'गारमेंट्स, बुटीक & फुटवियर' : 'Garments & Footwear',
-      subtitle: isHindi ? 'साइज, कलर & आर्टिकल वेरिएंट मैट्रिक्स' : 'Size, Color & Style Variant Matrix',
+      title: isHindi ? 'गारमेंट्स & फुटवियर' : 'Garments & Footwear',
+      subtitle: isHindi ? 'साइज, कलर & बारकोड हैंग-टैग मैट्रिक्स' : 'Size, Color & Style Variant Matrix',
       icon: QrCode,
       items: [
-        isHindi ? 'साइज (XS, S, M, L, XL, XXL, 6–11 शू साइज) और कलर वेरिएंट मैट्रिक्स' : 'Size & Color Quick-Select Chips (XS–XXL, Shoes 6–11)',
-        isHindi ? 'ब्रांड, आर्टिकल / स्टाइल नंबर, फैब्रिक / मटेरियल फील्ड्स' : 'Brand, Article / Style Number & Fabric / Material Fields',
-        isHindi ? 'प्रत्येक साइज-कलर कॉम्बिनेशन के लिए अलग बारकोड हैंग-टैग स्टिकर प्रिंटिंग' : 'Individual Variant Barcode Hang-Tag Sticker Generation',
-        isHindi ? 'सेल्स इनवॉइस व POS में साइज और कलर बैज प्रदर्शन व साइज-कलर स्टॉक मैट्रिक्स' : 'Size & Color Stock Matrix View across Inventory Items',
-        isHindi ? 'इनवॉइस और बारकोड हैंग-टैग पर साइज, कलर और MRP का सुंदर मुद्रण' : 'Clean Size & Color Printing on Sales Invoice & POS Receipts'
-      ]
+        isHindi ? 'साइज (XS–XXL, शू साइज 6–11) और कलर वेरिएंट क्विक-सिलेक्ट मैट्रिक्स' : 'Size & Color Variant Matrix (Apparel XS–XXL, Footwear 6–11)',
+        isHindi ? 'ब्रांड, आर्टिकल / स्टाइल नंबर और फैब्रिक / मटेरियल विवरण' : 'Brand, Article / Style Number & Fabric / Material Master Fields',
+        isHindi ? 'प्रत्येक साइज-कलर वेरिएंट के लिए अलग बारकोड हैंग-टैग स्टिकर प्रिंटिंग' : 'Individual Variant Barcode Hang-Tag Sticker Printing',
+        isHindi ? 'साइज-कलर स्टॉक सारांश और इनवॉइस पर साइज, कलर व MRP मुद्रण' : 'Size & Color Stock Matrix with MRP on Invoices & POS Receipts',
+      ],
     },
     {
       id: 'HOTEL' as const,
-      title: isHindi ? 'होटल रूम & रेस्टोरेंट POS' : 'Hotel Rooms & Restaurant KOT',
+      title: isHindi ? 'होटल रूम & रेस्टोरेंट KOT' : 'Hotel Rooms & Restaurant KOT',
       subtitle: isHindi ? 'टेबल KOT POS & रूम बुकिंग मैनेजमेंट' : 'Table KOT POS & Room Check-In/Check-Out',
       icon: Users,
       items: [
-        isHindi ? 'रेस्टोरेंट & कैफे KOT POS और होटल रूम बुकिंग के लिए सेपरेट ऑन/ऑफ टॉगल' : 'Granular On/Off Toggles for Restaurant KOT POS & Hotel Booking',
-        isHindi ? 'इंटरेक्टिव रूम स्टेटस कार्ड (उपलब्ध, बुक/ऑक्यूपाइड, हाउसकीपिंग सफाई)' : 'Interactive Room Status Cards (Available, Occupied, Cleaning)',
-        isHindi ? 'एक-क्लिक गेस्ट चेक-इन (नाम, फोन, आईडी प्रूफ, एडवांस भुगतान) और चेक-आउट बिलिंग' : 'One-Click Guest Check-In, ID Proof, Advance & Check-Out Billing',
-        isHindi ? 'प्रति रात्रि टैरिफ (Tariff per Night) की गणना और इनवॉइस में रूम चार्ज' : 'Nightly Tariff Calculation & Direct Invoice Integration',
-        isHindi ? 'जीरो साइडबोर्ड ब्लोट - केवल टॉगल ऑन होने पर ही संबंधित टैब प्रकट होना' : 'Zero Sidebar Bloat - Tabs appear dynamically only when toggled ON'
-      ]
+        isHindi ? 'रेस्टोरेंट/कैफे टेबल POS और किचन KOT टिकट प्रिंटिंग (FSSAI सपोर्ट)' : 'Restaurant Table POS & Instant Kitchen KOT Ticket Printing',
+        isHindi ? 'इंटरेक्टिव रूम स्टेटस कार्ड (उपलब्ध, ऑक्यूपाइड, हाउसकीपिंग सफाई)' : 'Interactive Room Status Board (Available, Occupied, Cleaning)',
+        isHindi ? 'एक-क्लिक गेस्ट चेक-इन (ID प्रूफ, एडवांस) व चेक-आउट GST बिलिंग' : 'One-Click Guest Check-In, ID Proof, Advance & Check-Out Billing',
+        isHindi ? 'प्रति रात्रि टैरिफ की ऑटो गणना और रूम सर्विस/मेन्यू बिल का एकीकरण' : 'Nightly Tariff Calculation & Combined Room + Restaurant Folio Billing',
+      ],
     },
     {
       id: 'JEWELLERY' as const,
-      title: isHindi ? 'ज्वेलरी & गोल्ड/सिल्वर शोरूम' : 'Jewellery & Gold/Silver Showroom',
+      title: isHindi ? 'ज्वेलरी & गोल्ड/सिल्वर' : 'Jewellery & Gold/Silver',
       subtitle: isHindi ? 'हॉलमार्क HUID, शुद्धता & मेकिंग चार्ज' : 'Hallmark HUID, Metal Purity & Making Charges',
       icon: Coins,
       items: [
-        isHindi ? 'मेटल टाइप (Gold, Silver, Diamond, Platinum) और शुद्धता (24K, 22K 916, 18K)' : 'Metal Type (Gold, Silver, Diamond) & Purity (24K, 22K 916, 18K)',
+        isHindi ? 'मेटल प्रकार (Gold/Silver/Diamond) और शुद्धता (24K, 22K 916, 18K)' : 'Metal Type (Gold, Silver, Diamond) & Purity (24K, 22K 916, 18K)',
         isHindi ? 'ग्रॉस वेट, स्टोन/लेस वेट और ऑटो-कैलकुलेटेड नेट वेट (ग्राम में)' : 'Gross Weight, Stone/Less Weight & Auto-Calculated Net Weight (g)',
-        isHindi ? '6-कैरेक्टर HUID (हॉलमार्क यूनिक आइडेंटिफिकेशन नंबर) बारकोड हैंग-टैग' : '6-Character Alphanumeric HUID Hallmark Number on Tags',
-        isHindi ? 'आज का मेटल रेट प्रति ग्राम और मेकिंग चार्ज (प्रति ग्राम या %) ऑटो-कैलकुलेशन' : 'Today Metal Rate / Gram & Making Charges Auto-Calculation',
-        isHindi ? 'पुराना सोना एक्सचेंज (Old Gold Trade-In) डिडक्शन रो और 3% GST इनवॉइस' : 'Old Gold / Silver Exchange Trade-In Deduction Row & 3% GST'
-      ]
+        isHindi ? '6-अंकीय HUID हॉलमार्क कोड टैग और आज का लाइव मेटल रेट प्रति ग्राम' : '6-Character HUID Hallmark Tags & Daily Metal Rate / Gram Billing',
+        isHindi ? 'मेकिंग चार्ज (₹/ग्राम या %), पुराना सोना एक्सचेंज व 3% GST बिलिंग' : 'Making Charges, Old Gold Trade-In Deduction & 3% Jewellery GST',
+      ],
     },
     {
       id: 'SCHOOL' as const,
@@ -521,38 +538,84 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       subtitle: isHindi ? 'फीस रसीद, किश्तें & बैच लेजर' : 'Fee Receipts, Installments & Class Ledger',
       icon: GraduationCap,
       items: [
-        isHindi ? 'छात्र फीस रसीद और किश्त (Installment) ट्रैकिंग' : 'Student Fee Receipt & Installment Tracking',
-        isHindi ? 'बैच / कक्षा-वार फीस लेजर और बकाया सारांश' : 'Batch / Class-wise Fee Ledger & Pending Dues Summary',
-        isHindi ? 'ऑटोमैटिक WhatsApp फीस बकाया रिमाइंडर' : 'Automated WhatsApp Fee Due Reminders',
-        isHindi ? 'ट्रांसपोर्ट, हॉस्टल, लैब एवं परीक्षा शुल्क हेड प्रबंधन' : 'Transport & Hostel Fee Heads with Receipt Breakdown',
-        isHindi ? 'स्कॉलरशिप, भाई-बहन एवं छूट (Discount) प्रबंधन' : 'Scholarship, Sibling & Fee Discount Management'
-      ]
+        isHindi ? 'छात्र फीस रसीद, मासिक आवर्ती बिलिंग और किश्त (Installment) ट्रैकिंग' : 'Student Fee Receipts, Recurring Billing & Installment Tracking',
+        isHindi ? 'बैच / कक्षा-वार फीस लेजर और बकाया शुल्क सारांश रिपोर्ट' : 'Batch / Class-Wise Fee Ledger & Pending Dues Summary',
+        isHindi ? 'ऑटोमैटिक WhatsApp फीस रसीद व देय रिमाइंडर संदेश' : 'Automated WhatsApp Fee Receipts & Due Date Reminders',
+        isHindi ? 'ट्रांसपोर्ट, हॉस्टल, परीक्षा शुल्क हेड और स्कॉलरशिप/छूट प्रबंधन' : 'Transport, Hostel & Exam Fee Heads with Scholarship/Discount Control',
+      ],
     },
     {
       id: 'MANUFACTURING' as const,
       title: isHindi ? 'मैन्युफैक्चरिंग & प्रोडक्शन' : 'Manufacturing & Production',
-      subtitle: isHindi ? 'बिल ऑफ मटेरियल्स (BOM), रॉ-टू-फिनिश्ड कन्वर्जन & बैच कॉस्टिंग' : 'Bill of Materials (BOM), Raw-to-Finished Conversion & Batch Costing',
+      subtitle: isHindi ? 'BOM रेसिपी, रॉ-टू-फिनिश्ड कन्वर्जन & बैच कॉस्टिंग' : 'BOM Recipes, Raw-to-Finished Conversion & Costing',
       icon: Factory,
       items: [
-        isHindi ? 'बिल ऑफ मटेरियल्स (BOM) रेसिपी & 1-क्लिक रॉ-टू-फिनिश्ड स्टॉक प्रोडक्शन' : 'Bill of Materials (BOM) Recipes & 1-Click Raw-to-Finished Stock Production',
-        isHindi ? 'ऑटोमैटिक रॉ मटेरियल कटौती, वेस्टेज & यूनिट प्रोडक्शन कॉस्टिंग' : 'Automatic Raw Material Deduction, Wastage & Unit Production Costing',
-        isHindi ? 'बैच ट्रैकिंग, मल्टी-गोदाम स्टॉक ट्रांसफर & जॉब वर्क चालान' : 'Batch Tracking, Multi-Godown Stock Transfer & Job Work Challans',
-        isHindi ? 'B2B होलसेल GST इनवॉइसिंग & डायरेक्ट E-Way Bill JSON एक्सपोर्ट' : 'B2B Wholesale GST Invoicing & Direct E-Way Bill JSON Export'
-      ]
+        isHindi ? 'बिल ऑफ मटेरियल्स (BOM) रेसिपी और 1-क्लिक प्रोडक्शन एंट्री' : 'Bill of Materials (BOM) Recipes & 1-Click Stock Production Entry',
+        isHindi ? 'ऑटोमैटिक रॉ मटेरियल कटौती, वेस्टेज एवं प्रति यूनिट प्रोडक्शन कॉस्टिंग' : 'Automatic Raw Material Deduction, Wastage & Unit Production Costing',
+        isHindi ? 'मल्टी-गोदाम स्टॉक ट्रांसफर, बैच ट्रैकिंग व जॉब वर्क चालान' : 'Multi-Godown Stock Transfers, Batch Tracking & Job Work Challans',
+        isHindi ? 'B2B होलसेल GST इनवॉइसिंग एवं डायरेक्ट E-Way Bill JSON एक्सपोर्ट' : 'B2B Wholesale GST Invoicing & Direct E-Way Bill JSON Export',
+      ],
     },
     {
       id: 'GENERAL' as const,
       title: isHindi ? 'जनरल रिटेल & होलसेल' : 'General Retail & Wholesale',
-      subtitle: isHindi ? 'तेज GST बिलिंग, बारकोड & एकाउंटिंग' : 'Fast GST Billing, Barcode & Accounting',
+      subtitle: isHindi ? 'तेज़ GST बिलिंग, बारकोड POS & एकाउंटिंग' : 'Fast GST Billing, Barcode POS & Accounting',
       icon: Zap,
       items: [
-        isHindi ? 'A4, हाफ-पेज और थर्मल 3-इंच इनवॉइस प्रिंटिंग और डायनामिक UPI QR' : 'A4, Half-Page & Thermal POS Printing with UPI QR Codes',
-        isHindi ? 'AI परचेज बिल स्कैनर और AI बैंक स्टेटमेंट पार्सर (BRS)' : 'AI Purchase Bill Scanner & AI Bank Statement BRS Reconciliation',
-        isHindi ? 'GSTR-1, GSTR-2B ITC मिलान, GSTR-3B और E-Way Bill JSON' : 'GSTR-1, GSTR-2B ITC Comparison, GSTR-3B & E-Way Bill Export',
-        isHindi ? 'कर्मचारी पेरोल, सैलरी स्लिप PDF, TDS रजिस्टर और बजटिंग' : 'Employee Payroll, Salary Slip PDF, TDS Register & Budgeting',
-        isHindi ? 'मल्टी-काउंटर क्लाउड सिंक या 100% प्राइवेट लोकल डिवाइस मोड' : 'Multi-Counter Cloud Sync or 100% Private Local Device Mode'
-      ]
-    }
+        isHindi ? 'A4, हाफ-पेज और थर्मल 80mm POS प्रिंटिंग एवं डायनामिक UPI QR कोड' : 'A4, Half-Page & Thermal 80mm POS Printing with Dynamic UPI QR',
+        isHindi ? 'AI मल्टी-पेज परचेज बिल स्कैनर और AI बैंक स्टेटमेंट पार्सर (BRS)' : 'AI Multi-Page Purchase Bill Scanner & Auto Bank Statement BRS',
+        isHindi ? 'होलसेल व MRP प्राइसिंग, पार्टी उधारी एजिंग एवं WhatsApp बिल शेयरिंग' : 'Wholesale & MRP Pricing, Party Aging Dues & WhatsApp Dispatch',
+        isHindi ? 'GSTR-1, GSTR-2B ITC मिलान, GSTR-3B एवं E-Way Bill JSON एक्सपोर्ट' : 'GSTR-1, GSTR-2B ITC Matching, GSTR-3B & E-Way Bill JSON Export',
+      ],
+    },
+    {
+      id: 'SOCIETY' as const,
+      title: isHindi ? 'हाउसिंग सोसायटी & अपार्टमेंट (RWA)' : 'Housing Society & Apartment (RWA)',
+      subtitle: isHindi ? 'विंग/फ्लैट मेंटेनेंस, सिंकिंग फंड & रसीदें' : 'Wing/Flat Maintenance, Sinking Fund & Receipts',
+      icon: Building2,
+      items: [
+        isHindi ? 'विंग/फ्लैट सदस्य डायरेक्टरी, क्षेत्रफल-वार दरें व पार्किंग शुल्क हेड्स' : 'Wing/Flat Member Directory, Sq.Ft Maintenance Rates & Parking Heads',
+        isHindi ? '1-क्लिक मासिक बल्क मेंटेनेंस बिल जनरेशन एवं ऑटो लेट-फीस गणना' : '1-Click Monthly Bulk Maintenance Billing & Late-Fee Calculation',
+        isHindi ? 'सिंकिंग फंड, रिपेयर फंड, वॉटर चार्ज एवं RWA GST टॉगल (₹7,500 नियम)' : 'Sinking Fund, Repair Fund & Optional RWA GST Threshold Toggle',
+        isHindi ? 'UPI QR सहित मेंटेनेंस रसीद PDF, WhatsApp रिमाइंडर व फंड बही-खाता' : 'UPI QR Maintenance Receipts, WhatsApp Reminders & Society Ledger',
+      ],
+    },
+    {
+      id: 'CA_TAX' as const,
+      title: isHindi ? 'चार्टर्ड अकाउंटेंट & टैक्स फर्म' : 'Chartered Accountants & Tax Firms',
+      subtitle: isHindi ? 'CA ऑडिट सेंटर, MCA ट्रेल & मल्टी-कंपनी' : 'CA Audit Center, MCA Trail & Multi-Company',
+      icon: ShieldCheck,
+      items: [
+        isHindi ? 'असीमित क्लाइंट कंपनियों का पृथक डेटा और 1-क्लिक स्विचिंग' : 'Isolated Multi-Company Client Workspaces with Instant Switching',
+        isHindi ? 'MCA नियम 11(g) ऑडिट ट्रेल — हर बदलाव का Before vs After विज़ुअल डिफ़' : 'MCA Rule 11(g) Audit Trail with Before vs After Visual Diff Logs',
+        isHindi ? 'रीड-ओनली CA ऑडिटर मोड, Tally XML इम्पोर्ट/एक्सपोर्ट एवं ट्रायल बैलेंस' : 'Read-Only CA Auditor Mode, Tally XML Migration & Trial Balance Drilldown',
+        isHindi ? 'GSTR-1/2B/3B मिलान, TDS/TCS रजिस्टर एवं ऑडिट-रेडी ZIP पैकेज' : 'GSTR-1/2B/3B Reconciliation, TDS/TCS Register & Audit-Ready ZIP Export',
+      ],
+    },
+    {
+      id: 'CONSTRUCTION' as const,
+      title: isHindi ? 'कंस्ट्रक्शन & कॉन्ट्रैक्टर्स' : 'Construction & Contractors',
+      subtitle: isHindi ? 'साइट बजट, बिलिंग & लेबर/मटेरियल कॉस्ट' : 'Site Budgets, RA Bills & Vendor Payables',
+      icon: HardHat,
+      items: [
+        isHindi ? 'साइट/प्रोजेक्ट कॉस्ट सेंटर बजटिंग एवं वास्तविक खर्च बनाम बजट तुलना' : 'Project / Site Cost-Center Budgeting vs Actual Expense Variance',
+        isHindi ? 'मटेरियल परचेज बिल, ट्रांसपोर्टर/वाहन विवरण और E-Way Bill JSON' : 'Material Purchase Entries, Transporter/Vehicle Details & E-Way Bills',
+        isHindi ? 'सब-कॉन्ट्रैक्टर भुगतान वाउचर्स व स्वतः TDS (194C) कटौती रजिस्टर' : 'Sub-Contractor Payment Vouchers with Auto TDS (Sec 194C) Register',
+        isHindi ? 'साइट वर्कर हाज़िरी, एडवांस कटौती, पेरोल एवं मशीनरी किराया खाते' : 'Site Worker Attendance, Advances, Payroll & Equipment Hire Ledgers',
+      ],
+    },
+    {
+      id: 'SERVICES' as const,
+      title: isHindi ? 'सर्विसेज & एजेंसियाँ' : 'Services & Agencies',
+      subtitle: isHindi ? 'SAC सेवा बिलिंग, TDS & आवर्ती चालान' : 'SAC Service Billing, TDS & Recurring Invoices',
+      icon: Briefcase,
+      items: [
+        isHindi ? 'बिना स्टॉक वाला क्लीन अकाउंट्स-ओनली मोड एवं SAC कोड GST बिलिंग' : 'Clean Accounts-Only Mode (No Stock Clutter) with SAC Service Billing',
+        isHindi ? 'क्लाइंट रिटेनर के लिए आवर्ती इनवॉइस (मासिक/त्रैमासिक ऑटो शेड्यूल)' : 'Recurring Retainer Invoices with Monthly/Quarterly Scheduling',
+        isHindi ? 'TDS (194J/194H) ट्रैकिंग, पार्टी स्टेटमेंट और भुगतान फॉलो-अप' : 'TDS (Sec 194J/194H) Tracking, Client Statements & Dues Follow-Up',
+        isHindi ? 'स्टाफ पेरोल, प्रोजेक्ट एक्सपेंस रिम्बर्समेंट और P&L प्रॉफिटेबिलिटी रिपोर्ट' : 'Staff Payroll Slips, Expense Reimbursements & Profit & Loss Reports',
+      ],
+    },
   ];
 
   const getEmbedUrl = (rawUrl: string) => {
@@ -1217,10 +1280,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <h2 className={`text-xl sm:text-2xl font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
                   {isHindi ? 'देखें Hisabveda ERP रोज़मर्रा के काम कैसे आसान बनाता है' : 'See How Hisabveda ERP Automates Daily Accounting'}
                 </h2>
-                <p className="text-slate-600 text-xs sm:text-sm mt-1">
+                <p className={`text-xs sm:text-sm mt-1 ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isHindi
-                    ? 'प्रत्येक प्रमुख मॉड्यूल के 5-चरणीय लाइव वर्कफ़्लो को क्लिक करके देखें या कस्टम YouTube डेमो लिंक जोड़ें।'
-                    : 'Click through 5-step interactive workflows for key modules, or attach your own YouTube demo stream.'}
+                    ? 'प्रत्येक प्रमुख मॉड्यूल के 5-चरणीय लाइव स्क्रीन प्रीव्यू को क्लिक करके देखें या कस्टम YouTube डेमो लिंक जोड़ें।'
+                    : 'Click any module below to explore live HisabVeda ERP screen previews, or press Play to step through automatically.'}
                 </p>
               </div>
 
@@ -1230,9 +1293,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     setEmbedInputUrl(customVideoEmbedUrl);
                     setShowEmbedVideoModal(true);
                   }}
-                  className="text-xs font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
+                  className={`text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm border ${
+                    isSiteDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
                 >
-                  <Video className="w-4 h-4 text-indigo-600" />
+                  <Video className="w-4 h-4 text-indigo-500" />
                   <span>{customVideoEmbedUrl ? (isHindi ? 'YouTube वीडियो बदलें' : 'Change Video URL') : (isHindi ? '+ YouTube डेमो जोड़ें' : '+ Attach YouTube Video')}</span>
                 </button>
               </div>
@@ -1242,48 +1309,53 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-bold">
               {(
                 [
-                  { id: 'BILLING', icon: Receipt, label: isHindi ? '1. GST बिलिंग (10 सेकंड)' : '1. GST Billing' },
-                  { id: 'AI_SCAN', icon: ScanLine, label: isHindi ? '2. AI बिल स्कैनर' : '2. AI Purchase Scan' },
-                  { id: 'INVENTORY', icon: Building2, label: isHindi ? '3. स्टॉक & बारकोड' : '3. Stock & Inventory' },
-                  { id: 'BANK', icon: Landmark, label: isHindi ? '4. AI बैंक BRS' : '4. AI Bank BRS' },
-                  { id: 'GSTR', icon: BarChart3, label: isHindi ? '5. GSTR-1 & 3B' : '5. GSTR-1 & 3B' },
-                  { id: 'PAYROLL', icon: Users, label: isHindi ? '6. सैलरी व पेरोल' : '6. Payroll Slips' }
+                  { id: 'BILLING', icon: Receipt, label: isHindi ? '1. GST इनवॉइस + UPI QR' : '1. GST Invoice + UPI QR' },
+                  { id: 'AI_SCAN', icon: ScanLine, label: isHindi ? '2. मल्टी-पेज Tally PDF स्कैन' : '2. Tally PDF OCR Scanner' },
+                  { id: 'INVENTORY', icon: Package, label: isHindi ? '3. स्टॉक व Actions ▾ टेबल' : '3. Stock & Actions ▾ Table' },
+                  { id: 'BANK', icon: Landmark, label: isHindi ? '4. AI बैंक BRS मिलान' : '4. AI Bank Reconciliation' },
+                  { id: 'GSTR', icon: ShieldCheck, label: isHindi ? '5. GSTR & ऑडिट डिफ़' : '5. GSTR & Audit Diff' },
+                  { id: 'PAYROLL', icon: Users, label: isHindi ? '6. सैलरी पे स्लिप' : '6. Employee Pay Slip' }
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
+                const active = activeVideoTab === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => {
                       setActiveVideoTab(tab.id);
-                      setIsPlayingVideo(true);
                       setVideoStep(0);
+                      setWalkthroughActionRow(null);
+                      setIsPlayingVideo(true);
                     }}
-                    className={`px-4 py-2.5 rounded-xl whitespace-nowrap shrink-0 transition-all flex items-center gap-2 cursor-pointer ${
-                      activeVideoTab === tab.id
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'bg-white text-slate-700 hover:text-indigo-600 border border-slate-200'
+                    className={`px-3.5 py-2 rounded-xl whitespace-nowrap shrink-0 transition-all flex items-center gap-2 cursor-pointer border ${
+                      active
+                        ? 'bg-indigo-600 text-white hv-keep-white border-indigo-600 shadow-sm'
+                        : isSiteDark
+                          ? 'bg-slate-800/80 text-slate-200 border-slate-700 hover:bg-slate-800'
+                          : 'bg-white text-slate-700 hover:text-indigo-600 border-slate-200'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className={`w-4 h-4 ${active ? 'text-white hv-keep-white' : 'text-indigo-500'}`} />
                     <span>{tab.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Player Frame (High-contrast software terminal canvas) */}
-            <div className="relative rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden min-h-[340px] flex flex-col justify-between p-5 sm:p-7 text-slate-100">
+            {/* REAL ERP SCREEN PREVIEW FRAME (Always shows live realistic ERP screen — never an empty black box) */}
+            <div className="relative rounded-2xl bg-[#0f172a] border border-slate-800 overflow-hidden min-h-[420px] flex flex-col justify-between p-4 sm:p-6 text-[#f1f5f9] shadow-xl">
               {customVideoEmbedUrl ? (
                 <div className="w-full space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-slate-800 pb-3">
-                    <span className="font-bold text-white flex items-center gap-2">
-                      <Video className="w-4 h-4 text-indigo-400" />
+                    <span className="font-bold text-[#ffffff] flex items-center gap-2">
+                      <Video className="w-4 h-4 text-[#a5b4fc]" />
                       {isHindi ? 'कस्टम YouTube वीडियो डेमो' : 'Official YouTube Demo Video'}
                     </span>
                     <button
                       onClick={() => setCustomVideoEmbedUrl('')}
-                      className="text-slate-200 hover:text-white px-3 py-1 rounded-lg bg-slate-800 text-xs font-semibold cursor-pointer"
+                      className="text-[#f1f5f9] hover:text-[#ffffff] px-3 py-1 rounded-lg bg-slate-800 text-xs font-semibold cursor-pointer"
                     >
                       {isHindi ? 'इंटरैक्टिव डेमो पर लौटें' : 'Switch to Interactive Walkthrough'}
                     </button>
@@ -1291,215 +1363,418 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <iframe
                     src={getEmbedUrl(customVideoEmbedUrl)}
                     title="Hisabveda ERP Video Demo"
-                    className="w-full h-[340px] sm:h-[400px] rounded-xl border-0 bg-black"
+                    className="w-full h-[360px] sm:h-[420px] rounded-xl border-0 bg-black"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
                 </div>
               ) : (
                 <>
+                  {/* Top Header Strip */}
                   <div className="flex flex-wrap items-center justify-between text-xs border-b border-slate-800 pb-3 gap-2">
-                    <span className="font-mono text-indigo-300 font-bold">
-                      {activeVideoTab === 'BILLING' && (isHindi ? 'वर्कफ़्लो 1: त्वरित GST इनवॉइस + डायनामिक UPI QR' : 'Workflow 1: Fast GST Tax Invoice & UPI QR')}
-                      {activeVideoTab === 'AI_SCAN' && (isHindi ? 'वर्कफ़्लो 2: AI PDF/फोटो परचेज बिल स्कैनर' : 'Workflow 2: AI Purchase Bill PDF/Photo Extractor')}
-                      {activeVideoTab === 'INVENTORY' && (isHindi ? 'वर्कफ़्लो 3: बारकोड स्टॉक, HSN और लो-स्टॉक अलर्ट' : 'Workflow 3: Inventory Barcode, HSN & Low-Stock Alerts')}
-                      {activeVideoTab === 'BANK' && (isHindi ? 'वर्कफ़्लो 4: AI बैंक स्टेटमेंट अपलोड & ऑटो BRS' : 'Workflow 4: AI Bank Statement Upload & Auto BRS')}
-                      {activeVideoTab === 'GSTR' && (isHindi ? 'वर्कफ़्लो 5: GSTR-1, GSTR-2B, 3B & JSON एक्सपोर्ट' : 'Workflow 5: GSTR-1, 2B, 3B & Portal JSON Export')}
-                      {activeVideoTab === 'PAYROLL' && (isHindi ? 'वर्कफ़्लो 6: कर्मचारी उपस्थिति & मासिक वेतन स्लिप' : 'Workflow 6: Staff Attendance & Salary Slips')}
-                    </span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono text-[#a5b4fc] font-bold truncate">
+                        {activeVideoTab === 'BILLING' && (isHindi ? 'स्क्रीन 1: A4 GST टैक्स इनवॉइस + डायनामिक UPI QR प्रिंट शीट' : 'Screen 1: GST Tax Invoice + Dynamic UPI QR Print Sheet')}
+                        {activeVideoTab === 'AI_SCAN' && (isHindi ? 'स्क्रीन 2: AI मल्टी-पेज Tally PDF बिल OCR स्कैनर' : 'Screen 2: Multi-Page Tally PDF Bill OCR Scanner')}
+                        {activeVideoTab === 'INVENTORY' && (isHindi ? 'स्क्रीन 3: मल्टी-कॉलम स्टॉक व Actions ▾ टेबल' : 'Screen 3: Multi-Column Stock & Actions ▾ Table')}
+                        {activeVideoTab === 'BANK' && (isHindi ? 'स्क्रीन 4: AI बैंक स्टेटमेंट मिलान (BRS)' : 'Screen 4: AI Bank Statement Reconciliation (BRS)')}
+                        {activeVideoTab === 'GSTR' && (isHindi ? 'स्क्रीन 5: GSTR-1/2B/3B व Before/After ऑडिट डिफ़' : 'Screen 5: GSTR-1/2B/3B & Before/After Audit Diff')}
+                        {activeVideoTab === 'PAYROLL' && (isHindi ? 'स्क्रीन 6: कर्मचारी सैलरी पे स्लिप PDF प्रीव्यू' : 'Screen 6: Employee Salary Pay Slip Print Sheet')}
+                      </span>
+                    </div>
 
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                      <Lock className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{isHindi ? 'सुरक्षित सैंपल डेटा प्रीव्यू' : 'Masked Sample Data Preview'}</span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-mono tabular-nums text-[#6ee7b7] font-bold">
+                        Step {videoStep + 1} / 5
+                      </span>
+                      <span className="hidden sm:flex items-center gap-1.5 text-[#cbd5e1]">
+                        <Lock className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                        <span>{isHindi ? 'सैंपल डेटा' : 'Sample Data Preview'}</span>
+                      </span>
                     </div>
                   </div>
 
-                  <div className="my-auto py-5 max-w-3xl mx-auto w-full">
-                    {isPlayingVideo ? (
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-5 space-y-4">
-                        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 text-xs">
-                          <span className="font-bold text-white">Hisabveda ERP Walkthrough</span>
-                          <span className="font-mono tabular-nums text-indigo-300 font-bold">
-                            Step {videoStep + 1} / 5
-                          </span>
+                  {/* Active Walkthrough Step Caption Bar */}
+                  <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-[#f8fafc] font-semibold">
+                      {activeVideoTab === 'BILLING' && (
+                        [
+                          'Step 1: Customer & GSTIN auto-selected — CGST/SGST chosen by place of supply.',
+                          'Step 2: ERP items & HSN codes added with automatic stock deduction.',
+                          'Step 3: Taxable subtotal, discounts, CGST/SGST & round-off computed live.',
+                          'Step 4: Amount-locked dynamic UPI QR printed right on the GST invoice.',
+                          'Step 5: Share A4/Thermal PDF via WhatsApp & sync live across counters.'
+                        ][videoStep]
+                      )}
+                      {activeVideoTab === 'AI_SCAN' && (
+                        [
+                          'Step 1: Upload multi-page Tally PDF or supplier invoice photo.',
+                          'Step 2: AI reads Vendor Name, GSTIN, Invoice No & Invoice Date.',
+                          'Step 3: Every line item, HSN code, qty, rate & GST % is mapped.',
+                          'Step 4: Freight, packing charges & round-off matched to bill total.',
+                          'Step 5: Click Post — Purchase Voucher, Stock Qty & ITC update instantly.'
+                        ][videoStep]
+                      )}
+                      {activeVideoTab === 'INVENTORY' && (
+                        [
+                          'Step 1: Search any SKU, HSN code, salt composition, IMEI, or barcode.',
+                          'Step 2: Low-stock reorder alerts highlight items needing restock.',
+                          'Step 3: Real-time closing valuation tracks cost vs selling margins.',
+                          'Step 4: Click Actions ▾ on any row for barcode print, adjust stock, or ledger.',
+                          'Step 5: Changes reflect immediately in Sales Invoices, POS & Balance Sheet.'
+                        ][videoStep]
+                      )}
+                      {activeVideoTab === 'BANK' && (
+                        [
+                          'Step 1: Upload HDFC/SBI/ICICI passbook statement (PDF or CSV).',
+                          'Step 2: AI auto-matches NEFT/IMPS/UPI refs with recorded vouchers.',
+                          'Step 3: Unmatched bank charges or receipts stand out for review.',
+                          'Step 4: Post a 1-click Receipt/Payment voucher directly from bank line.',
+                          'Step 5: Book Balance equals Bank Balance — audit-ready BRS report.'
+                        ][videoStep]
+                      )}
+                      {activeVideoTab === 'GSTR' && (
+                        [
+                          'Step 1: GSTR-1 output liability compiled live from sales invoices.',
+                          'Step 2: GSTR-2B purchase ITC matched supplier-by-supplier.',
+                          'Step 3: Net GSTR-3B payable calculated with carried-forward ITC.',
+                          'Step 4: MCA Rule 11(g) logs immutable Before (v1) vs After (v2) snapshots.',
+                          'Step 5: Export portal-ready JSON & CA Audit Trail ZIP package.'
+                        ][videoStep]
+                      )}
+                      {activeVideoTab === 'PAYROLL' && (
+                        [
+                          'Step 1: Mark daily employee attendance, paid leaves & overtime hours.',
+                          'Step 2: Basic, HRA, conveyance & special allowances auto-calculated.',
+                          'Step 3: Statutory PF, ESI, PT & salary advance deductions applied.',
+                          'Step 4: Printable A4 Employee Salary Pay Slip generated in 1 click.',
+                          'Step 5: Net Salary Payable & expense vouchers posted automatically.'
+                        ][videoStep]
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setVideoStep((prev) => (prev > 0 ? prev - 1 : 4))}
+                        className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-700 text-[#f1f5f9] border border-slate-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        ← Prev
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVideoStep((prev) => (prev + 1) % 5)}
+                        className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-[#ffffff] text-[11px] font-bold cursor-pointer"
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* LIVE VISUAL ERP SCREEN STAGE */}
+                  <div className="my-4 w-full">
+                    {/* 1. GST INVOICE + UPI QR PRINT SHEET */}
+                    {activeVideoTab === 'BILLING' && (() => {
+                      const sampleInv = initialSampleData.invoices[0];
+                      return (
+                        <div className="bg-white text-slate-900 rounded-xl border border-slate-300 shadow-lg p-4 sm:p-5 space-y-3 max-w-4xl mx-auto">
+                          <div className={`flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 rounded-lg px-2 py-1 transition-all ${videoStep === 0 ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : ''}`}>
+                            <div>
+                              <div className="text-sm sm:text-base font-extrabold text-slate-900">{initialSampleData.company.name}</div>
+                              <div className="text-[11px] text-slate-600 font-mono">GSTIN: {initialSampleData.company.gstin} · Bhopal, MP</div>
+                              <div className="text-[11px] text-slate-700 mt-1">
+                                <span className="font-bold">Bill To:</span> {sampleInv.partyName} · <span className="font-mono">{sampleInv.partyGstin}</span>
+                              </div>
+                            </div>
+                            <div className="text-right font-mono text-[11px]">
+                              <div className="text-xs font-extrabold text-indigo-700">TAX INVOICE · ORIGINAL</div>
+                              <div className="font-bold text-slate-900 mt-0.5">{sampleInv.invoiceNumber}</div>
+                              <div className="text-slate-600">Date: {sampleInv.date} · {sampleInv.status}</div>
+                            </div>
+                          </div>
+
+                          <div className={`overflow-x-auto rounded-lg border border-slate-200 transition-all ${videoStep === 1 ? 'ring-2 ring-indigo-500' : ''}`}>
+                            <table className="w-full text-left text-[11px]">
+                              <thead className="bg-slate-100 text-slate-700">
+                                <tr>
+                                  <th className="px-2.5 py-2 font-bold">Item Description</th>
+                                  <th className="px-2 py-2 font-bold">HSN/SAC</th>
+                                  <th className="px-2 py-2 font-bold text-right">Qty</th>
+                                  <th className="px-2 py-2 font-bold text-right">Rate</th>
+                                  <th className="px-2 py-2 font-bold text-right">GST</th>
+                                  <th className="px-2.5 py-2 font-bold text-right">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200 text-slate-800">
+                                {sampleInv.items.map((line) => (
+                                  <tr key={line.id}>
+                                    <td className="px-2.5 py-2 font-semibold">{line.itemName}</td>
+                                    <td className="px-2 py-2 font-mono">{line.hsnSacCode}</td>
+                                    <td className="px-2 py-2 font-mono tabular-nums text-right">{line.quantity} {line.unit}</td>
+                                    <td className="px-2 py-2 font-mono tabular-nums text-right">{formatCurrency(line.rate)}</td>
+                                    <td className="px-2 py-2 font-mono text-right">{line.taxRate}%</td>
+                                    <td className="px-2.5 py-2 font-mono tabular-nums font-bold text-right">{formatCurrency(line.totalAmount)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1 items-center">
+                            <div className={`sm:col-span-7 flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 bg-slate-50 transition-all ${videoStep === 3 ? 'ring-2 ring-emerald-500 bg-emerald-50/50' : ''}`}>
+                              <div className="bg-white p-1.5 rounded border border-slate-200 shrink-0">
+                                <QRCodeSVG value={`upi://pay?pa=hisabveda@upi&pn=HisabVedaInfotech&am=${sampleInv.grandTotal}&cu=INR`} size={58} />
+                              </div>
+                              <div className="text-[11px] leading-snug text-slate-700">
+                                <div className="font-extrabold text-slate-900">Scan & Pay via Any UPI App</div>
+                                <div>Amount locked to <span className="font-mono font-bold text-slate-900">{formatCurrency(sampleInv.grandTotal)}</span></div>
+                                <div className="text-slate-600 font-mono text-[10px]">HDFC Bank · A/c {initialSampleData.company.accountNumber} · {initialSampleData.company.ifscCode}</div>
+                              </div>
+                            </div>
+                            <div className={`sm:col-span-5 text-[11px] space-y-1 p-2.5 rounded-lg border border-slate-200 bg-slate-50 font-mono transition-all ${videoStep === 2 || videoStep === 4 ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : ''}`}>
+                              <div className="flex justify-between text-slate-700"><span>Taxable Subtotal</span><span className="tabular-nums">{formatCurrency(sampleInv.subtotal - sampleInv.totalDiscount)}</span></div>
+                              <div className="flex justify-between text-slate-700"><span>CGST (9%)</span><span className="tabular-nums">{formatCurrency(sampleInv.cgstAmount)}</span></div>
+                              <div className="flex justify-between text-slate-700"><span>SGST (9%)</span><span className="tabular-nums">{formatCurrency(sampleInv.sgstAmount)}</span></div>
+                              <div className="flex justify-between font-extrabold text-xs text-slate-900 pt-1.5 border-t border-slate-300">
+                                <span>Grand Total</span>
+                                <span className="tabular-nums text-indigo-700">{formatCurrency(sampleInv.grandTotal)}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* 2. MULTI-PAGE TALLY PDF BILL OCR SCANNER */}
+                    {activeVideoTab === 'AI_SCAN' && (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 max-w-4xl mx-auto">
+                        <div className="lg:col-span-5 bg-white text-slate-900 rounded-xl border border-slate-300 p-3.5 space-y-2.5 shadow-lg">
+                          <div className="flex items-center justify-between text-[11px] border-b border-slate-200 pb-2">
+                            <span className="font-bold flex items-center gap-1.5"><FileText className="w-3.5 h-3.5 text-rose-600" /> Tally_Purchase_Batch.pdf</span>
+                            <span className="font-mono text-slate-600">Page {(videoStep % 3) + 1}/3</span>
+                          </div>
+                          <div className={`p-2 rounded border text-[11px] transition-all ${videoStep === 1 ? 'border-indigo-500 bg-indigo-50' : 'border-dashed border-slate-300 bg-slate-50'}`}>
+                            <div className="font-extrabold">Cybernet Hardware Wholesalers</div>
+                            <div className="font-mono text-[10px] text-slate-600">GSTIN: 07AABCC1122D1ZI · Bill #CHW/2025/482</div>
+                          </div>
+                          <div className={`space-y-1.5 text-[10px] p-2 rounded border transition-all ${videoStep === 2 ? 'border-emerald-500 bg-emerald-50' : 'border-dashed border-slate-300'}`}>
+                            <div className="flex justify-between font-medium"><span>Smart POS Thermal Printer (844332)</span><span className="font-mono">10 × ₹4,200</span></div>
+                            <div className="flex justify-between font-medium"><span>Barcode Scanner 2D (847160)</span><span className="font-mono">8 × ₹3,312</span></div>
+                          </div>
+                          <div className={`p-2 rounded border flex justify-between text-[11px] font-bold font-mono transition-all ${videoStep === 3 ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}>
+                            <span>Total (Incl. 18% GST)</span><span className="text-indigo-700">₹ 80,830.00</span>
+                          </div>
                         </div>
 
-                        {activeVideoTab === 'BILLING' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-indigo-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>TAX INVOICE #HV-2026-089</span>
-                              <span className="text-emerald-400">READY TO PRINT</span>
-                            </div>
-                            {videoStep === 0 && (
-                              <div className="p-2.5 space-y-1">
-                                <div className="font-bold text-white text-sm">Step 1: Party Selection & Live GSTIN Check</div>
-                                <p className="text-slate-300">Party: Sharma Enterprises (GSTIN: 23AABCU9603R1ZM)</p>
-                                <div className="text-emerald-400">Intra-State CGST/SGST vs IGST auto-selected by state code</div>
-                              </div>
-                            )}
-                            {videoStep === 1 && (
-                              <div className="p-2.5 space-y-1">
-                                <div className="font-bold text-white text-sm">Step 2: Add Stock Item & Quantity</div>
-                                <p className="text-slate-300">Item: Brass Bearing (HSN 8482) · Qty: 100 Pcs @ ₹450.00</p>
-                                <div className="text-emerald-400">Real-time inventory stock deducted automatically</div>
-                              </div>
-                            )}
-                            {videoStep === 2 && (
-                              <div className="p-2.5 space-y-1">
-                                <div className="font-bold text-white text-sm">Step 3: Tax & Round-Off Calculation</div>
-                                <p className="text-slate-300">Taxable: ₹45,000 · CGST 9%: ₹4,050 · SGST 9%: ₹4,050</p>
-                                <div className="text-amber-300 font-bold tabular-nums">Grand Total: ₹53,100.00</div>
-                              </div>
-                            )}
-                            {videoStep === 3 && (
-                              <div className="p-2.5 space-y-1">
-                                <div className="font-bold text-white text-sm">Step 4: Dynamic Invoice UPI QR Printed</div>
-                                <p className="text-slate-300">Customer scans printed QR with ₹53,100 pre-filled automatically</p>
-                                <div className="text-emerald-400">Thermal 80mm & A4 Print formats ready</div>
-                              </div>
-                            )}
-                            {videoStep === 4 && (
-                              <div className="p-2.5 space-y-1">
-                                <div className="font-bold text-white text-sm">Step 5: WhatsApp PDF Share & Cloud Sync</div>
-                                <p className="text-slate-300">PDF invoice shared on WhatsApp & synced to Counter 2 instantly</p>
-                                <div className="text-emerald-400">Full bill completed in under 10 seconds</div>
-                              </div>
-                            )}
+                        <div className="lg:col-span-7 bg-slate-900/90 border border-slate-700 rounded-xl p-4 space-y-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-[#ffffff] flex items-center gap-1.5"><Sparkles className="w-4 h-4 text-[#a5b4fc]" /> Extracted Purchase Draft</span>
+                            <span className="text-[#6ee7b7] font-mono text-[11px] font-bold">GSTIN Valid · Matched</span>
                           </div>
-                        )}
-
-                        {activeVideoTab === 'AI_SCAN' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-emerald-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>AI PURCHASE BILL PARSER</span>
-                              <span>DOCUMENT ENGINE</span>
-                            </div>
-                            {videoStep === 0 && <div className="p-2">Step 1: Upload supplier PDF or mobile camera photo of purchase bill.</div>}
-                            {videoStep === 1 && <div className="p-2">Step 2: AI extracts Vendor Name, GSTIN, Invoice No & Invoice Date.</div>}
-                            {videoStep === 2 && <div className="p-2">Step 3: Line items, HSN codes, quantities, rates & GST % auto-mapped.</div>}
-                            {videoStep === 3 && <div className="p-2">Step 4: Freight / Packing charges & round-off matched to bill total.</div>}
-                            {videoStep === 4 && <div className="p-2 text-emerald-400 font-bold">Step 5: Verify & Save — Stock increases and Payable Ledger updates.</div>}
+                          <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                            <div className="bg-slate-950 border border-slate-700 rounded-lg p-2"><div className="text-[#cbd5e1] text-[10px]">Taxable</div><div className="font-bold text-[#ffffff]">₹ 68,500</div></div>
+                            <div className="bg-slate-950 border border-slate-700 rounded-lg p-2"><div className="text-[#cbd5e1] text-[10px]">CGST + SGST</div><div className="font-bold text-[#6ee7b7]">₹ 12,330</div></div>
+                            <div className="bg-slate-950 border border-slate-700 rounded-lg p-2"><div className="text-[#cbd5e1] text-[10px]">ITC Claim</div><div className="font-bold text-[#a5b4fc]">Eligible</div></div>
                           </div>
-                        )}
-
-                        {activeVideoTab === 'INVENTORY' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-indigo-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>STOCK & BARCODE CONTROL</span>
-                              <span className="text-amber-400">LIVE LEDGER</span>
-                            </div>
-                            <div className="p-2 space-y-1.5">
-                              <div className="font-bold text-white">Item: Hydraulic Oil 20L Can (HSN 2710)</div>
-                              <div className="flex justify-between">
-                                <span>Barcode: 890123456789</span>
-                                <span className="text-emerald-400 font-bold tabular-nums">In Stock: {120 + videoStep * 15} Cans</span>
-                              </div>
-                              <div className="text-amber-300">Low-Stock Reorder Alert triggers automatically below threshold.</div>
-                            </div>
+                          <div className="rounded-lg border border-slate-700 overflow-hidden text-[11px]">
+                            <table className="w-full text-left">
+                              <thead className="bg-slate-800 text-[#e2e8f0]">
+                                <tr><th className="px-2.5 py-1.5">Item</th><th className="px-2 py-1.5">HSN</th><th className="px-2 py-1.5 text-right">Qty</th><th className="px-2.5 py-1.5 text-right">GST</th></tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-800 text-[#f1f5f9]">
+                                <tr><td className="px-2.5 py-1.5">Smart POS Thermal Printer</td><td className="px-2 py-1.5 font-mono">844332</td><td className="px-2 py-1.5 text-right font-mono">10 Pcs</td><td className="px-2.5 py-1.5 text-right font-mono">18%</td></tr>
+                                <tr><td className="px-2.5 py-1.5">Barcode Scanner 2D Handheld</td><td className="px-2 py-1.5 font-mono">847160</td><td className="px-2 py-1.5 text-right font-mono">8 Pcs</td><td className="px-2.5 py-1.5 text-right font-mono">18%</td></tr>
+                              </tbody>
+                            </table>
                           </div>
-                        )}
-
-                        {activeVideoTab === 'BANK' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-indigo-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>AI BANK STATEMENT BRS</span>
-                              <span className="text-emerald-400">AUTO MATCHED</span>
-                            </div>
-                            <div className="p-2 space-y-1">
-                              <div className="font-bold text-white">Bank Passbook PDF / CSV Imported (Step {videoStep + 1}/5)</div>
-                              <div className="tabular-nums">Book Balance: ₹3,42,890.50 · Bank Balance: ₹3,42,890.50</div>
-                              <div className="text-emerald-400 font-bold">Unmatched NEFT/UPI transfers highlighted for 1-click voucher entry</div>
-                            </div>
-                          </div>
-                        )}
-
-                        {activeVideoTab === 'GSTR' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-indigo-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>GSTR-1, GSTR-2B & GSTR-3B SUMMARY</span>
-                              <span>PORTAL READY</span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3 p-1">
-                              <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                                <span className="block text-slate-400">Taxable Sales</span>
-                                <span className="font-bold text-white tabular-nums">₹ 12,45,000.00</span>
-                              </div>
-                              <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                                <span className="block text-slate-400">Output Tax / Net Payable</span>
-                                <span className="font-bold text-amber-300 tabular-nums">₹ 2,24,100.00</span>
-                              </div>
-                            </div>
-                            <div className="text-emerald-400 px-1">Download JSON / Excel Summary for CA review & GST portal upload</div>
-                          </div>
-                        )}
-
-                        {activeVideoTab === 'PAYROLL' && (
-                          <div className="space-y-2 text-xs bg-slate-900 p-4 rounded-xl border border-slate-800 font-mono text-slate-300">
-                            <div className="flex justify-between text-indigo-300 font-bold border-b border-slate-800 pb-1.5">
-                              <span>PAYROLL & ATTENDANCE LEDGER</span>
-                              <span className="text-emerald-400">STEP {videoStep + 1}/5</span>
-                            </div>
-                            <div className="p-2 space-y-1">
-                              <div className="font-bold text-white">Employee: Rajesh Kumar (Senior Accountant)</div>
-                              <div className="tabular-nums">Basic: ₹25,000 · Overtime: ₹3,500 · Advance Adjusted: ₹0</div>
-                              <div className="text-emerald-400 font-bold">Monthly Salary Slip PDF & Expense Voucher generated</div>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800">
-                          <button
-                            onClick={() => setVideoStep((prev) => (prev > 0 ? prev - 1 : 4))}
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
-                          >
-                            ← {isHindi ? 'पिछला' : 'Previous'}
-                          </button>
-                          <div className="flex items-center gap-1.5">
-                            {[0, 1, 2, 3, 4].map((step) => (
-                              <button
-                                key={step}
-                                onClick={() => setVideoStep(step)}
-                                aria-label={`Step ${step + 1}`}
-                                className={`w-2.5 h-2.5 rounded-full transition cursor-pointer ${
-                                  videoStep === step ? 'bg-indigo-400 scale-125' : 'bg-slate-700'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                          <button
-                            onClick={() => setVideoStep((prev) => (prev + 1) % 5)}
-                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
-                          >
-                            {isHindi ? 'अगला' : 'Next'} →
-                          </button>
                         </div>
                       </div>
-                    ) : (
-                      <div className="text-center space-y-4 max-w-md mx-auto py-4">
-                        <button
-                          onClick={() => setIsPlayingVideo(true)}
-                          className="w-16 h-16 mx-auto rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shadow-lg transition cursor-pointer"
-                          aria-label="Play interactive walkthrough"
-                        >
-                          <Play className="w-7 h-7 fill-white ml-0.5" />
-                        </button>
-                        <div>
-                          <h3 className="text-lg font-extrabold text-white">
-                            {isHindi ? 'इंटरैक्टिव प्रोडक्ट डेमो चलाएँ' : 'Start Interactive Product Walkthrough'}
-                          </h3>
-                          <p className="text-xs text-slate-400 mt-1">
-                            {isHindi
-                              ? 'ऊपर दिए गए किसी भी मॉड्यूल को चुनें और देखें GST बिलिंग, AI बिल स्कैनर व बैंक BRS कैसे काम करते हैं।'
-                              : 'Select any tab above or click Play to step through GST Billing, AI Bill Scan, Inventory, Bank BRS & GSTR.'}
-                          </p>
+                    )}
+
+                    {/* 3. MULTI-COLUMN STOCK & ACTIONS ▾ TABLE */}
+                    {activeVideoTab === 'INVENTORY' && (
+                      <div className="bg-white text-slate-900 rounded-xl border border-slate-300 overflow-hidden shadow-lg max-w-4xl mx-auto">
+                        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-extrabold text-slate-900">Inventory & Stock Master · Actions ▾</span>
+                          <div className="flex items-center gap-2 text-[11px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">Reorder Alert: 1 SKU</span>
+                            <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono">{initialSampleData.items.length} Active SKUs</span>
+                          </div>
                         </div>
-                        <button
-                          onClick={() => setIsPlayingVideo(true)}
-                          className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition cursor-pointer inline-flex items-center gap-2"
-                        >
-                          <Play className="w-4 h-4 fill-white" />
-                          <span>{isHindi ? 'वॉकथ्रू शुरू करें' : 'Play Walkthrough'}</span>
-                        </button>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-[11px] min-w-[580px]">
+                            <thead className="bg-slate-100 text-slate-700">
+                              <tr>
+                                <th className="px-3 py-2 font-bold">Item Name</th>
+                                <th className="px-2 py-2 font-bold">SKU / HSN</th>
+                                <th className="px-2 py-2 font-bold text-right">Purchase</th>
+                                <th className="px-2 py-2 font-bold text-right">Sale Price</th>
+                                <th className="px-2 py-2 font-bold text-right">Stock</th>
+                                <th className="px-3 py-2 font-bold text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {initialSampleData.items.slice(0, 4).map((item, idx) => {
+                                const open = walkthroughActionRow === item.id || (walkthroughActionRow === null && videoStep === 3 && idx === 1);
+                                return (
+                                  <tr key={item.id} className={open ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                                    <td className="px-3 py-2 font-semibold text-slate-900">{item.name}</td>
+                                    <td className="px-2 py-2 font-mono text-[10px] text-slate-600">{item.code} · {item.hsnSacCode}</td>
+                                    <td className="px-2 py-2 font-mono tabular-nums text-right text-slate-700">{formatCurrency(item.purchasePrice)}</td>
+                                    <td className="px-2 py-2 font-mono tabular-nums text-right font-bold text-slate-900">{formatCurrency(item.salesPrice)}</td>
+                                    <td className={`px-2 py-2 font-mono tabular-nums text-right font-bold ${item.currentStock <= 15 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                                      {item.currentStock} {item.unit}
+                                    </td>
+                                    <td className="px-3 py-2 text-right relative">
+                                      <button
+                                        type="button"
+                                        onClick={() => setWalkthroughActionRow(open ? '__none__' : item.id)}
+                                        className="px-2 py-1 rounded border border-slate-300 bg-white text-[10px] font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <span>Actions</span>
+                                        <ChevronDown className="w-3 h-3" />
+                                      </button>
+                                      {open && (
+                                        <div className="absolute right-3 top-8 z-20 w-36 bg-white border border-slate-200 rounded-lg shadow-xl py-1 text-left text-[10px] text-slate-800">
+                                          <div className="px-2.5 py-1 hover:bg-indigo-50 font-semibold">Print Barcode Label</div>
+                                          <div className="px-2.5 py-1 hover:bg-indigo-50">Adjust Stock Qty</div>
+                                          <div className="px-2.5 py-1 hover:bg-indigo-50">View Stock Ledger</div>
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. AI BANK STATEMENT RECONCILIATION */}
+                    {activeVideoTab === 'BANK' && (
+                      <div className="space-y-3 max-w-4xl mx-auto">
+                        <div className="grid grid-cols-3 gap-2.5 text-xs">
+                          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#cbd5e1]">Book Balance (HDFC)</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#ffffff]">₹ 4,85,020.00</div>
+                          </div>
+                          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#cbd5e1]">Bank Statement Balance</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#6ee7b7]">₹ 4,85,020.00</div>
+                          </div>
+                          <div className="bg-emerald-950/60 border border-emerald-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#6ee7b7]">Reconciliation Diff</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#ffffff]">₹ 0.00 · Matched</div>
+                          </div>
+                        </div>
+
+                        <div className="bg-white text-slate-900 rounded-xl border border-slate-300 overflow-hidden shadow-lg">
+                          <table className="w-full text-left text-[11px]">
+                            <thead className="bg-slate-100 text-slate-700">
+                              <tr>
+                                <th className="px-3 py-2 font-bold">Date</th>
+                                <th className="px-3 py-2 font-bold">Bank Narration / UTR</th>
+                                <th className="px-2 py-2 font-bold text-right">Amount</th>
+                                <th className="px-3 py-2 font-bold text-right">BRS Match</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              <tr className={videoStep === 1 ? 'bg-emerald-50' : ''}>
+                                <td className="px-3 py-2 font-mono">12 Jul 2026</td>
+                                <td className="px-3 py-2 font-semibold">IMPS/HDFC998877 · Metro Retail Mart</td>
+                                <td className="px-2 py-2 font-mono tabular-nums text-right text-emerald-700 font-bold">+ ₹1,05,020</td>
+                                <td className="px-3 py-2 text-right font-bold text-emerald-700">Matched · RCT/001</td>
+                              </tr>
+                              <tr className={videoStep === 2 ? 'bg-emerald-50' : ''}>
+                                <td className="px-3 py-2 font-mono">15 Jul 2026</td>
+                                <td className="px-3 py-2 font-semibold">UPI/9988776655 · Cybernet Hardware</td>
+                                <td className="px-2 py-2 font-mono tabular-nums text-right text-rose-700 font-bold">- ₹25,000</td>
+                                <td className="px-3 py-2 text-right font-bold text-emerald-700">Matched · PAY/001</td>
+                              </tr>
+                              <tr className={videoStep === 3 ? 'bg-amber-50' : ''}>
+                                <td className="px-3 py-2 font-mono">20 Jul 2026</td>
+                                <td className="px-3 py-2 font-semibold">NETB-RENT-JUL · Office Rent Expense</td>
+                                <td className="px-2 py-2 font-mono tabular-nums text-right text-rose-700 font-bold">- ₹45,000</td>
+                                <td className="px-3 py-2 text-right font-bold text-amber-700">1-Click Post Voucher</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. GSTR-1/2B/3B & BEFORE/AFTER AUDIT DIFF */}
+                    {activeVideoTab === 'GSTR' && (
+                      <div className="space-y-3 max-w-4xl mx-auto">
+                        <div className="grid grid-cols-3 gap-2.5 text-xs">
+                          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#cbd5e1]">GSTR-1 Output Tax</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#ffffff]">₹ 27,270.00</div>
+                          </div>
+                          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#cbd5e1]">GSTR-2B ITC Matched</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#6ee7b7]">₹ 53,000.00</div>
+                          </div>
+                          <div className="bg-slate-900 border border-slate-700 rounded-xl p-3">
+                            <div className="text-[10px] text-[#cbd5e1]">GSTR-3B Net Payable</div>
+                            <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#7dd3fc]">₹ 0.00 (ITC)</div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="rounded-xl bg-rose-950/50 border border-rose-800 p-3.5 space-y-1.5 text-[11px] font-mono">
+                            <div className="flex justify-between text-[#fda4af] font-extrabold">
+                              <span>Before Revision (v1)</span><span>INV/2025/002</span>
+                            </div>
+                            <div className="flex justify-between text-[#f1f5f9]"><span>Taxable Value:</span><span className="line-through">₹ 28,000.00</span></div>
+                            <div className="flex justify-between text-[#f1f5f9]"><span>IGST (18%):</span><span className="line-through">₹ 5,040.00</span></div>
+                            <div className="flex justify-between font-bold text-[#ffffff] pt-1 border-t border-rose-800"><span>Grand Total:</span><span className="line-through">₹ 33,040.00</span></div>
+                          </div>
+                          <div className="rounded-xl bg-emerald-950/50 border border-emerald-800 p-3.5 space-y-1.5 text-[11px] font-mono">
+                            <div className="flex justify-between text-[#6ee7b7] font-extrabold">
+                              <span>After Revision (v2 · Active)</span><span>MCA 11(g) Logged</span>
+                            </div>
+                            <div className="flex justify-between text-[#f1f5f9]"><span>Taxable Value:</span><span className="font-bold text-[#6ee7b7]">₹ 31,000.00</span></div>
+                            <div className="flex justify-between text-[#f1f5f9]"><span>IGST (18%):</span><span className="font-bold text-[#6ee7b7]">₹ 5,580.00</span></div>
+                            <div className="flex justify-between font-bold text-[#ffffff] pt-1 border-t border-emerald-800"><span>Grand Total:</span><span className="text-[#6ee7b7]">₹ 36,580.00</span></div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6. EMPLOYEE SALARY PAY SLIP */}
+                    {activeVideoTab === 'PAYROLL' && (
+                      <div className="bg-white text-slate-900 rounded-xl border border-slate-300 shadow-lg p-4 sm:p-5 max-w-3xl mx-auto space-y-3 text-[11px]">
+                        <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-slate-200">
+                          <div>
+                            <div className="text-sm font-extrabold text-slate-900">{initialSampleData.company.name}</div>
+                            <div className="text-[10px] text-slate-600">Salary Pay Slip · June 2025</div>
+                          </div>
+                          <div className="text-right font-mono text-[10px] text-slate-700">
+                            <div className="font-bold text-slate-900">Rajesh Kumar · EMP-004</div>
+                            <div>Senior Accountant · 26 / 26 Days Present</div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="rounded-lg border border-slate-200 p-2.5 space-y-1">
+                            <div className="font-extrabold text-emerald-700 border-b border-slate-100 pb-1">Earnings</div>
+                            <div className="flex justify-between"><span>Basic Salary</span><span className="font-mono tabular-nums">₹ 25,000</span></div>
+                            <div className="flex justify-between"><span>House Rent (HRA)</span><span className="font-mono tabular-nums">₹ 8,000</span></div>
+                            <div className="flex justify-between"><span>Overtime Pay</span><span className="font-mono tabular-nums">₹ 3,500</span></div>
+                            <div className="flex justify-between font-bold pt-1 border-t border-slate-200"><span>Gross Earnings</span><span className="font-mono tabular-nums">₹ 36,500</span></div>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 p-2.5 space-y-1">
+                            <div className="font-extrabold text-rose-700 border-b border-slate-100 pb-1">Deductions</div>
+                            <div className="flex justify-between"><span>Employee PF (12%)</span><span className="font-mono tabular-nums">₹ 1,800</span></div>
+                            <div className="flex justify-between"><span>Professional Tax (PT)</span><span className="font-mono tabular-nums">₹ 200</span></div>
+                            <div className="flex justify-between"><span>Advance Adjusted</span><span className="font-mono tabular-nums">₹ 1,000</span></div>
+                            <div className="flex justify-between font-bold pt-1 border-t border-slate-200"><span>Total Deductions</span><span className="font-mono tabular-nums">₹ 3,000</span></div>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between bg-indigo-50 border border-indigo-200 rounded-lg px-3.5 py-2.5">
+                          <span className="font-bold text-slate-800">Net Take-Home Pay (HDFC NEFT)</span>
+                          <span className="text-base font-extrabold font-mono tabular-nums text-indigo-700">₹ 33,500.00</span>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1508,34 +1783,48 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <div className="flex flex-wrap items-center justify-between text-xs border-t border-slate-800 pt-3 gap-3">
                     <div className="flex items-center gap-3">
                       <button
+                        type="button"
                         onClick={() => setIsPlayingVideo(!isPlayingVideo)}
-                        className="p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:text-white cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[#f1f5f9] hover:bg-slate-700 cursor-pointer flex items-center gap-1.5 font-semibold"
                         aria-label={isPlayingVideo ? 'Pause walkthrough' : 'Play walkthrough'}
                       >
-                        {isPlayingVideo ? <Pause className="w-4 h-4 text-amber-400" /> : <Play className="w-4 h-4 text-indigo-400" />}
+                        {isPlayingVideo ? <Pause className="w-3.5 h-3.5 text-[#fcd34d]" /> : <Play className="w-3.5 h-3.5 text-[#a5b4fc]" />}
+                        <span>{isPlayingVideo ? 'Pause' : 'Auto-Play'}</span>
                       </button>
-                      <span className="font-mono tabular-nums text-slate-300 text-xs font-bold">
-                        {isPlayingVideo ? `Step 0${videoStep + 1} / 05` : 'Ready'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {[0, 1, 2, 3, 4].map((step) => (
+                          <button
+                            key={step}
+                            type="button"
+                            onClick={() => setVideoStep(step)}
+                            aria-label={`Step ${step + 1}`}
+                            className={`w-2.5 h-2.5 rounded-full transition cursor-pointer ${
+                              videoStep === step ? 'bg-indigo-400 scale-125' : 'bg-slate-600'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </div>
 
-                    <div className="flex-1 max-w-xs bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div className="flex-1 max-w-xs bg-slate-800 h-1.5 rounded-full overflow-hidden hidden sm:block">
                       <div
                         className="h-full bg-indigo-500 transition-all duration-300"
-                        style={{ width: isPlayingVideo ? `${((videoStep + 1) / 5) * 100}%` : '0%' }}
+                        style={{ width: `${((videoStep + 1) / 5) * 100}%` }}
                       />
                     </div>
 
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => setVideoSpeed((prev) => (prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1))}
-                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 text-xs font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-[#f1f5f9] rounded-lg border border-slate-700 text-xs font-mono cursor-pointer"
                       >
                         {videoSpeed}x
                       </button>
                       <button
+                        type="button"
                         onClick={onLaunchDemo}
-                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs transition cursor-pointer whitespace-nowrap"
+                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-[#ffffff] font-bold rounded-xl text-xs transition cursor-pointer whitespace-nowrap"
                       >
                         {isHindi ? 'असली सॉफ़्टवेयर खोलें →' : 'Launch Live App →'}
                       </button>
@@ -1941,32 +2230,35 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <span>{isHindi ? 'विशेष व्यापार समाधान' : 'Industry-Specific Retail Solutions'}</span>
             </div>
             <h2 className={`text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
-              {isHindi ? 'हर व्यापार के लिए अनुकूलित विशेष फीचर्स' : 'Tailor-Made Features for Every Retail Trade'}
+              {isHindi ? 'हर व्यवसाय और उद्योग के लिए अनुकूलित विशेष फीचर्स' : 'Tailor-Made Features for Every Business & Industry'}
             </h2>
             <p className={`text-sm sm:text-base ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
               {isHindi
-                ? 'अपने व्यवसाय का प्रकार चुनें और देखें कि HisabVeda ERP आपके दैनिक व्यापार, बिलिंग व स्टॉक को कैसे आसान बनाता है।'
-                : 'Select your industry below to explore specialized inventory, barcode, and billing features built for your exact trade.'}
+                ? 'सभी 12 उद्योग प्रसेट में से अपना व्यवसाय चुनें और देखें कि HisabVeda ERP आपके दैनिक बिलिंग, स्टॉक व खातों को कैसे आसान बनाता है।'
+                : 'Choose from 12+ built-in ERP industry presets to explore the exact 4 specialized modules tailored for your business.'}
             </p>
           </div>
 
-          {/* Industry Tabs Bar */}
-          <div className="flex flex-wrap items-center justify-center gap-2 max-w-5xl mx-auto">
+          {/* Industry Tabs Bar (All 12+ ERP Presets) */}
+          <div className="flex flex-wrap items-center justify-center gap-2 max-w-6xl mx-auto">
             {industryShowcaseTabs.map((ind) => {
               const Icon = ind.icon;
               const isSelected = activeIndustryTab === ind.id;
               return (
                 <button
                   key={ind.id}
+                  type="button"
                   onClick={() => setActiveIndustryTab(ind.id)}
-                  className={`flex items-center gap-2 px-4 py-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md scale-105'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 shadow-sm'
+                      ? 'bg-indigo-600 border-indigo-600 text-white hv-keep-white shadow-md'
+                      : isSiteDark
+                        ? 'bg-slate-950 border-slate-700 text-slate-200 hover:border-indigo-500'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 shadow-xs'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isSelected ? 'text-white' : 'text-indigo-600'}`} />
-                  <span>{ind.title}</span>
+                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white hv-keep-white' : 'text-indigo-500'}`} />
+                  <span className="whitespace-nowrap">{ind.title}</span>
                 </button>
               );
             })}
@@ -1977,18 +2269,33 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             const currentInd = industryShowcaseTabs.find((i) => i.id === activeIndustryTab) || industryShowcaseTabs[0];
             const Icon = currentInd.icon;
             return (
-              <div className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 sm:p-10 shadow-lg space-y-6 animate-fadeIn">
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+              <div
+                className={`max-w-4xl mx-auto border rounded-3xl p-6 sm:p-10 shadow-lg space-y-6 ${
+                  isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+                }`}
+              >
+                <div className={`flex flex-wrap items-center justify-between gap-4 border-b pb-5 ${isSiteDark ? 'border-slate-800' : 'border-slate-100'}`}>
                   <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
+                        isSiteDark
+                          ? 'bg-indigo-950/60 border-indigo-800 text-indigo-300'
+                          : 'bg-indigo-50 border-indigo-100 text-indigo-600'
+                      }`}
+                    >
                       <Icon className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">{currentInd.title}</h3>
-                      <p className="text-xs sm:text-sm font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">{currentInd.subtitle}</p>
+                      <h3 className={`text-xl sm:text-2xl font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                        {currentInd.title}
+                      </h3>
+                      <p className={`text-xs sm:text-sm font-semibold mt-0.5 ${isSiteDark ? 'text-indigo-300' : 'text-indigo-600'}`}>
+                        {currentInd.subtitle}
+                      </p>
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setShowCheckoutModal(true)}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer"
                   >
@@ -1998,16 +2305,31 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {currentInd.items.map((featureText, fIdx) => (
-                    <div key={fIdx} className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium leading-relaxed">{featureText}</span>
+                    <div
+                      key={fIdx}
+                      className={`flex items-start gap-3 p-4 rounded-2xl border ${
+                        isSiteDark
+                          ? 'bg-slate-900 border-slate-800'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <CheckCircle2 className={`w-5 h-5 shrink-0 mt-0.5 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                      <span className={`text-xs sm:text-sm font-medium leading-relaxed ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        {featureText}
+                      </span>
                     </div>
                   ))}
                 </div>
 
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-4 text-xs sm:text-sm">
-                  <div className="flex items-center gap-2 text-amber-900 font-bold">
-                    <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                <div
+                  className={`border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs sm:text-sm ${
+                    isSiteDark
+                      ? 'bg-amber-950/40 border-amber-800/80 text-amber-100'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-bold">
+                    <Sparkles className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-amber-300' : 'text-amber-600'}`} />
                     <span>
                       {isHindi
                         ? '1-क्लिक डेमो डेटा लोडर से तुरंत सभी ट्रेड-स्पेसिफिक आइटम व इनवॉइस लोड करें।'
@@ -2015,8 +2337,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     </span>
                   </div>
                   <button
+                    type="button"
                     onClick={onLaunchDemo}
-                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs transition whitespace-nowrap cursor-pointer"
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white hv-keep-white rounded-xl font-bold shadow-xs transition whitespace-nowrap cursor-pointer"
                   >
                     {isHindi ? 'लाइव डेमो खोलें' : 'Open Demo'}
                   </button>
@@ -2035,51 +2358,85 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         onOpenCaAuditorMode={onOpenCaAuditorMode}
       />
 
-      {/* MOBILE APP & SMARTPHONE CAPABILITIES SECTION (Alternating bg-white) */}
+      {/* MOBILE APP & SMARTPHONE CAPABILITIES SECTION (High-Contrast Dark Phone Frame) */}
       <section id="mobile" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left: Smartphone Screen Mockup */}
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-[320px] rounded-[2rem] border-4 border-slate-800 bg-slate-900 p-4 shadow-xl space-y-4 text-slate-100">
-              <div className="flex items-center justify-between text-xs text-slate-400 px-1 border-b border-slate-800 pb-2.5">
-                <span className="font-bold text-white flex items-center gap-1.5">
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                  Hisabveda Mobile
+            <div className="w-full max-w-[332px] rounded-[2.25rem] border-[5px] border-slate-700 bg-[#0f172a] p-4 shadow-2xl space-y-3 text-[#f8fafc]">
+              {/* Top Phone Status Row */}
+              <div className="flex items-center justify-between text-xs px-1 border-b border-slate-800 pb-2.5">
+                <span className="font-bold text-[#ffffff] flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                  HisabVeda Mobile
                 </span>
-                <span className="text-emerald-400 font-semibold">PWA · Cloud Sync</span>
+                <span className="text-[#6ee7b7] font-semibold">PWA · Cloud Sync</span>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                <div className="text-xs text-slate-400">{isHindi ? 'आज की लाइव बिक्री' : "Today's Counter Sales"}</div>
-                <div className="text-xl font-extrabold font-mono tabular-nums text-white">₹ 48,650.00</div>
-                <div className="text-xs text-emerald-400">{isHindi ? 'Counter 1 से लाइव सिंक' : 'Synced live from Counter 1'}</div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 text-xs font-bold">
-                <div className="p-3 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 space-y-1">
-                  <Receipt className="w-4 h-4 text-indigo-400" />
-                  <div>{isHindi ? 'मोबाइल से बिल बनाएँ' : 'Create Bill + QR'}</div>
+              {/* Today's Counter Sales */}
+              <div className="p-3.5 rounded-xl bg-[#020617] border border-slate-800 space-y-1">
+                <div className="text-xs font-medium text-slate-300 text-[#cbd5e1]">
+                  {isHindi ? 'आज की लाइव बिक्री' : "Today's Counter Sales"}
                 </div>
-                <div className="p-3 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 space-y-1">
-                  <ScanLine className="w-4 h-4 text-emerald-400" />
-                  <div>{isHindi ? 'कैमरा AI बिल स्कैन' : 'Photo AI Bill Scan'}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-amber-600/20 border border-amber-500/30 text-amber-200 space-y-1">
-                  <Users className="w-4 h-4 text-amber-400" />
-                  <div>{isHindi ? 'उधारी / लेजर देखें' : 'Party Dues Check'}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-sky-600/20 border border-sky-500/30 text-sky-200 space-y-1">
-                  <MessageSquare className="w-4 h-4 text-sky-400" />
-                  <div>{isHindi ? 'WhatsApp बिल भेजें' : 'WhatsApp Share'}</div>
+                <div className="text-2xl font-extrabold font-mono tabular-nums text-[#ffffff]">₹ 48,650.00</div>
+                <div className="text-xs text-[#6ee7b7] font-medium">
+                  {isHindi ? 'Counter 1 से लाइव सिंक' : 'Synced live from Counter 1'}
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+              {/* Mini Mobile Receipt + Scannable UPI QR Preview */}
+              <div className="rounded-xl bg-white text-slate-900 border border-slate-200 p-3 shadow-sm space-y-2">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-dashed border-slate-300">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-slate-900 truncate">Mini Receipt · INV/2025/003</div>
+                    <div className="text-[10px] text-slate-600 truncate">Metro Retail Mart · Paid via UPI</div>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-emerald-700 shrink-0">GST</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-[10px] text-slate-700 flex-1 min-w-0">
+                    <div className="flex justify-between"><span>ERP Suite × 1</span><span className="font-mono tabular-nums">₹31,500</span></div>
+                    <div className="flex justify-between"><span>CGST + SGST (18%)</span><span className="font-mono tabular-nums">₹5,670</span></div>
+                    <div className="flex justify-between font-extrabold text-[11px] text-slate-900 pt-1 border-t border-slate-200">
+                      <span>Total</span>
+                      <span className="font-mono tabular-nums text-indigo-700">₹37,170</span>
+                    </div>
+                  </div>
+                  <div className="bg-white p-1 rounded border border-slate-200 shrink-0">
+                    <QRCodeSVG value="upi://pay?pa=hisabveda@upi&pn=HisabVedaInfotech&am=37170&cu=INR" size={50} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Actions */}
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
+                <div className="p-2.5 rounded-xl bg-indigo-950/80 border border-indigo-700/60 text-[#e0e7ff] flex items-center gap-2">
+                  <Receipt className="w-3.5 h-3.5 text-[#a5b4fc] shrink-0" />
+                  <span className="truncate">{isHindi ? 'बिल + QR' : 'Bill + QR'}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-700/60 text-[#d1fae5] flex items-center gap-2">
+                  <ScanLine className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
+                  <span className="truncate">{isHindi ? 'AI बिल स्कैन' : 'AI Bill Scan'}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-950/80 border border-amber-700/60 text-[#fef3c7] flex items-center gap-2">
+                  <Users className="w-3.5 h-3.5 text-[#fcd34d] shrink-0" />
+                  <span className="truncate">{isHindi ? 'उधारी लेजर' : 'Party Dues'}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-sky-950/80 border border-sky-700/60 text-[#e0f2fe] flex items-center gap-2">
+                  <MessageSquare className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
+                  <span className="truncate">{isHindi ? 'WhatsApp' : 'WhatsApp'}</span>
+                </div>
+              </div>
+
+              {/* Android & iOS Ready Strip */}
+              <div className="p-3 rounded-xl bg-[#020617] border border-slate-800 flex items-center justify-between text-xs">
                 <div>
-                  <div className="font-bold text-white">Android & iOS Ready</div>
-                  <div className="text-slate-400">{isHindi ? 'होम स्क्रीन पर 1-क्लिक इंस्टॉल' : '1-Tap Home Screen Install'}</div>
+                  <div className="font-bold text-white text-[#ffffff]">Android & iOS Ready</div>
+                  <div className="text-slate-300 text-[#cbd5e1]">
+                    {isHindi ? '1-टैप फोन व टैबलेट रेडी' : '1-Tap Phone & Tablet Ready'}
+                  </div>
                 </div>
-                <QrCode className="w-7 h-7 text-indigo-400 shrink-0" />
+                <QrCode className="w-7 h-7 text-[#a5b4fc] shrink-0" />
               </div>
             </div>
           </div>
@@ -2087,13 +2444,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           {/* Right: Mobile Capabilities Breakdown */}
           <div className="lg:col-span-7 space-y-6">
             <div className="space-y-2">
-              <div className="text-xs font-bold tracking-wider text-emerald-700 uppercase">
+              <div className={`text-xs font-bold tracking-wider uppercase ${isSiteDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                 {isHindi ? 'मोबाइल एवं ऑन-द-गो एकाउंटिंग' : 'Mobile App & On-The-Go Access'}
               </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 [text-wrap:balance]">
+              <h2 className={`text-2xl sm:text-4xl font-extrabold [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
                 {isHindi ? 'आपकी पूरी दुकान व मुनीम अब सीधे आपकी जेब में — Android व iPhone दोनों पर' : 'Run Your Business From Anywhere on Android & iPhone'}
               </h2>
-              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+              <p className={`text-sm sm:text-base leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {isHindi
                   ? 'Hisabveda ERP सिर्फ कंप्यूटर तक सीमित नहीं है। आप यात्रा में हों या गोदाम में — अपने स्मार्टफोन से लाइव बिक्री, स्टॉक, पार्टी उधारी और बिलिंग तुरंत संभाल सकते हैं।'
                   : 'Hisabveda ERP is not tied to one shop desk. Whether travelling or visiting clients, manage live sales, stock, receivables, and billing right from your smartphone.'}
@@ -2101,48 +2458,48 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className={`p-4 rounded-2xl border space-y-1.5 ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200/80'}`}>
+                <div className={`font-bold text-sm flex items-center gap-2 ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  <Smartphone className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
                   <span>{isHindi ? '1-क्लिक PWA मोबाइल ऐप' : '1-Click PWA Mobile App'}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isHindi
                     ? 'Android (Chrome) या iPhone (Safari) से बिना Play Store झंझट के सीधे होम स्क्रीन पर फुल-स्क्रीन मोबाइल ऐप इंस्टॉल करें।'
                     : 'Install directly onto Android or iPhone home screens via Chrome/Safari as a native-feeling full-screen app without Play Store delays.'}
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <QrCode className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div className={`p-4 rounded-2xl border space-y-1.5 ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200/80'}`}>
+                <div className={`font-bold text-sm flex items-center gap-2 ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  <QrCode className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
                   <span>{isHindi ? 'QR कोड स्कैन से तुरंत मोबाइल लिंक' : 'Instant QR Phone Link'}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isHindi
                     ? 'डेस्कटॉप सॉफ्टवेयर के Mobile Setup से QR स्कैन करें और सेकंडों में अपने फोन पर सुरक्षित क्लाइंट/ऑनर व्यू खोलें।'
                     : 'Scan the built-in QR code inside the ERP header to open the mobile-optimized workspace on your phone in seconds.'}
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <ScanLine className="w-4 h-4 text-amber-600 shrink-0" />
+              <div className={`p-4 rounded-2xl border space-y-1.5 ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200/80'}`}>
+                <div className={`font-bold text-sm flex items-center gap-2 ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  <ScanLine className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-amber-400' : 'text-amber-600'}`} />
                   <span>{isHindi ? 'मोबाइल कैमरा से AI बिल स्कैन & WhatsApp' : 'Phone Camera AI Scan & WhatsApp'}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isHindi
                     ? 'फोन के कैमरे से परचेज बिल की फोटो खींचकर ऑटो एंट्री करें, और ग्राहकों को तुरंत UPI QR वाले PDF बिल WhatsApp पर भेजें।'
                     : 'Snap purchase bill photos straight from your phone camera for AI data entry, and dispatch GST PDF bills with UPI QR over WhatsApp.'}
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-sky-600 shrink-0" />
+              <div className={`p-4 rounded-2xl border space-y-1.5 ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200/80'}`}>
+                <div className={`font-bold text-sm flex items-center gap-2 ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  <Layers className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-sky-400' : 'text-sky-600'}`} />
                   <span>{isHindi ? 'Android APK बिल्डर टूल भी शामिल' : 'Built-In Android APK Builder'}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isHindi
                     ? 'यदि आप अलग से Android `.APK` फ़ाइल बनाना चाहते हैं, तो सॉफ़्टवेयर में इन-बिल्ट Capacitor APK बिल्डर स्क्रिप्ट भी दी गई है।'
                     : 'Need a standalone `.APK` installer for Android distribution? Includes a ready-to-run Capacitor Android APK generator script inside the app.'}
@@ -2935,52 +3292,52 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       </section>
 
       {/* ENTERPRISE FOOTER & CONTACT (KYC COMPLIANT · High Contrast Guaranteed) */}
-      <footer id="contact" className="scroll-mt-24 hv-keep-white bg-slate-900 text-slate-200 border-t border-slate-800 py-12">
+      <footer id="contact" className="scroll-mt-24 hv-keep-white bg-slate-950 bg-[#0f172a] text-white text-[#f8fafc] border-t border-slate-800 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8 items-start text-center md:text-left">
           <div className="space-y-2.5">
             <div className="flex items-center justify-center md:justify-start gap-2.5">
               <SnaLogo size="sm" showText={false} />
-              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white hv-keep-white">
+              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white text-[#ffffff] hv-keep-white">
                 HisabVeda Infotech
               </span>
             </div>
-            <p className="text-xs text-slate-300 hv-keep-white leading-relaxed">
+            <p className="text-xs text-slate-200 text-[#e2e8f0] hv-keep-white leading-relaxed">
               {isHindi ? 'विश्वसनीय भारतीय GST बिलिंग, AI एवं एकाउंटिंग सॉफ़्टवेयर' : 'Trusted Indian GST Billing, AI & Accounting ERP Software'}
             </p>
-            <div className="text-xs text-slate-200 hv-keep-white leading-relaxed pt-1 space-y-1">
+            <div className="text-xs text-slate-200 text-[#e2e8f0] hv-keep-white leading-relaxed pt-1 space-y-1">
               <div>
-                <span className="text-white hv-keep-white font-semibold">Legal Entity:</span>{' '}
-                <span className="text-slate-300 hv-keep-white">HisabVeda Infotech</span>
+                <span className="text-white text-[#ffffff] hv-keep-white font-semibold">Legal Entity:</span>{' '}
+                <span className="text-slate-200 text-[#e2e8f0] hv-keep-white">HisabVeda Infotech</span>
               </div>
               <div>
-                <span className="text-white hv-keep-white font-semibold">Address:</span>{' '}
-                <span className="text-slate-300 hv-keep-white">A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</span>
+                <span className="text-white text-[#ffffff] hv-keep-white font-semibold">Address:</span>{' '}
+                <span className="text-slate-200 text-[#e2e8f0] hv-keep-white">A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</span>
               </div>
             </div>
           </div>
 
-          <div className="space-y-2 text-xs text-slate-200 hv-keep-white">
-            <div className="font-bold text-white hv-keep-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
-            <div className="flex items-center justify-center md:justify-start gap-2 text-indigo-300 hv-keep-white font-mono font-bold text-sm">
-              <PhoneCall className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="text-white hv-keep-white">Phone/WhatsApp: +91 8109955303</span>
+          <div className="space-y-2 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
+            <div className="font-bold text-white text-[#ffffff] hv-keep-white text-sm mb-1">{isHindi ? 'संपर्क एवं ग्राहक सहायता (Contact Us):' : 'Contact & Customer Support:'}</div>
+            <div className="flex items-center justify-center md:justify-start gap-2 text-white text-[#ffffff] hv-keep-white font-mono font-bold text-sm">
+              <PhoneCall className="w-4 h-4 text-[#6ee7b7] shrink-0" />
+              <span className="text-white text-[#ffffff] hv-keep-white">Phone/WhatsApp: +91 8109955303</span>
             </div>
-            <div className="text-slate-300">
+            <div className="text-slate-200 text-[#e2e8f0]">
               Email:{' '}
-              <a href="mailto:support@hisabveda.com" className="text-emerald-300 hover:underline font-semibold">
+              <a href="mailto:support@hisabveda.com" className="text-[#6ee7b7] hover:underline font-semibold">
                 support@hisabveda.com
               </a>
             </div>
-            <div className="text-xs text-slate-300">
+            <div className="text-xs text-slate-200 text-[#e2e8f0]">
               Support Hours: Mon–Sat, 10:00 AM – 6:30 PM IST
             </div>
-            <div className="text-xs text-slate-300">
+            <div className="text-xs text-slate-200 text-[#e2e8f0]">
               Web:{' '}
-              <a href="https://hisabveda.com" className="text-indigo-300 hover:underline">
+              <a href="https://hisabveda.com" className="text-[#a5b4fc] hover:underline">
                 https://hisabveda.com
               </a>
               {' · '}
-              <a href="https://hisabveda.in" className="text-indigo-300 hover:underline">
+              <a href="https://hisabveda.in" className="text-[#a5b4fc] hover:underline">
                 hisabveda.in
               </a>
             </div>
@@ -2990,31 +3347,31 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <button
               type="button"
               onClick={handleTriggerDownloadClick}
-              className="px-5 py-3 bg-white/10 hover:bg-white/20 text-white hv-keep-white border border-slate-700 font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              className="px-5 py-3 bg-white/10 hover:bg-white/20 text-white text-[#ffffff] hv-keep-white border border-slate-600 font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-4 h-4 text-emerald-400" />
+              <Download className="w-4 h-4 text-[#6ee7b7]" />
               <span>{isHindi ? 'फ्री ट्रायल डाउनलोड करें' : 'Download Free Trial'}</span>
             </button>
             <a
               href={`https://wa.me/918109955303?text=${encodeURIComponent('Namaste, I want to know more / purchase HisabVeda-ERP Accounting Solution.')}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
+              className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-[#ffffff] hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap"
             >
               <MessageSquare className="w-4 h-4" />
               <span>{isHindi ? 'WhatsApp पर पूछें' : 'WhatsApp Inquiry'}</span>
             </a>
             <button
               onClick={() => setShowCheckoutModal(true)}
-              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs rounded-xl transition cursor-pointer whitespace-nowrap"
+              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white text-[#ffffff] hv-keep-white font-bold text-xs rounded-xl transition cursor-pointer whitespace-nowrap"
             >
               {isHindi ? 'अभी खरीदें' : 'Buy License'}
             </button>
           </div>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-300">
-          <div className="text-slate-300">
+        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-xs text-slate-200 text-[#e2e8f0] hv-keep-white">
+          <div className="text-slate-200 text-[#e2e8f0] hv-keep-white">
             © {new Date().getFullYear()} HisabVeda Infotech. All Rights Reserved.
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
@@ -3024,7 +3381,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('PRIVACY');
               }}
-              className="text-slate-300 hover:text-white transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'गोपनीयता नीति' : 'Privacy Policy'}
             </a>
@@ -3034,7 +3391,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('TERMS');
               }}
-              className="text-slate-300 hover:text-white transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'नियम व शर्तें' : 'Terms & Conditions'}
             </a>
@@ -3044,7 +3401,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('REFUND');
               }}
-              className="text-slate-300 hover:text-white transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'रिफंड एवं रद्दीकरण नीति' : 'Refund & Cancellation Policy'}
             </a>
@@ -3054,7 +3411,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('CONTACT');
               }}
-              className="text-slate-300 hover:text-white transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'संपर्क करें' : 'Contact Us'}
             </a>
@@ -3064,7 +3421,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('ABOUT');
               }}
-              className="text-slate-300 hover:text-white transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-white transition underline cursor-pointer"
             >
               {isHindi ? 'हमारे बारे में' : 'About Us'}
             </a>
@@ -3074,7 +3431,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 e.preventDefault();
                 openLegalDoc('DISCLAIMER');
               }}
-              className="text-slate-300 hover:text-amber-300 transition underline cursor-pointer"
+              className="text-slate-200 text-[#e2e8f0] hover:text-[#fcd34d] transition underline cursor-pointer"
             >
               {isHindi ? 'डिस्क्लेमर' : 'Disclaimer'}
             </a>
