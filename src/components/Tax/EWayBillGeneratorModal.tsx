@@ -36,7 +36,8 @@ import {
   validateInvoicesForEWayBill, 
   simulateEWayBillGeneration, 
   downloadEWayBillJsonFile,
-  resolveInvoiceLocations
+  resolveInvoiceLocations,
+  formatEwbNumberSpaced
 } from '../../utils/ewayBill';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
@@ -169,6 +170,13 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
   // Track whether user manually overrode distance
   const [isDistanceManual, setIsDistanceManual] = useState(false);
 
+  // Editable 6-digit Pincode overrides for Dispatch From (supplier) & Ship To (per invoice)
+  const [fromPincodeOverride, setFromPincodeOverride] = useState<string>('');
+  const [toPincodeOverrides, setToPincodeOverrides] = useState<Record<string, string>>({});
+
+  // Official NIC 12-digit E-Way Bill No. entered manually after uploading JSON on ewaybillgst.gov.in
+  const [officialEwbNos, setOfficialEwbNos] = useState<Record<string, string>>({});
+
   // Selected Invoices Objects
   const selectedInvoices = useMemo(() => {
     return availableInvoices.filter(i => selectedIds.includes(i.id));
@@ -183,10 +191,15 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
     return selectedInvoices[0];
   }, [selectedInvoices, activePreviewInvoiceId]);
 
+  const activeToPinOverride = activeInvoice ? (toPincodeOverrides[activeInvoice.id] ?? '') : '';
+
   // Primary selected invoice location & PIN-to-PIN auto distance
   const primaryLocation = useMemo(() => {
-    return resolveInvoiceLocations(activeInvoice, data.company);
-  }, [activeInvoice, data.company]);
+    return resolveInvoiceLocations(activeInvoice, data.company, {
+      fromPincode: fromPincodeOverride.length === 6 ? fromPincodeOverride : undefined,
+      toPincode: activeToPinOverride.length === 6 ? activeToPinOverride : undefined,
+    });
+  }, [activeInvoice, data.company, fromPincodeOverride, activeToPinOverride]);
 
   const effectiveAutoDistance = primaryLocation.distInfo.distanceKm;
 
@@ -199,7 +212,11 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
   const combinedConfigs = useMemo(() => {
     const map: Record<string, Partial<TransportDetailsConfig>> = {};
     selectedInvoices.forEach(inv => {
-      const invLoc = resolveInvoiceLocations(inv, data.company);
+      const invToPin = toPincodeOverrides[inv.id] ?? '';
+      const invLoc = resolveInvoiceLocations(inv, data.company, {
+        fromPincode: fromPincodeOverride.length === 6 ? fromPincodeOverride : undefined,
+        toPincode: invToPin.length === 6 ? invToPin : undefined,
+      });
       const distToUse =
         isDistanceManual && transportConfig.distanceKm && transportConfig.distanceKm > 0
           ? transportConfig.distanceKm
@@ -207,12 +224,14 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
 
       map[inv.id] = {
         ...transportConfig,
+        fromPincode: fromPincodeOverride.length === 6 ? fromPincodeOverride : undefined,
+        toPincode: invToPin.length === 6 ? invToPin : undefined,
         distanceKm: distToUse,
         ...(customConfigs[inv.id] || {})
       };
     });
     return map;
-  }, [selectedInvoices, transportConfig, customConfigs, data.company, isDistanceManual]);
+  }, [selectedInvoices, transportConfig, customConfigs, data.company, isDistanceManual, fromPincodeOverride, toPincodeOverrides]);
 
   // Generate Current JSON Payload
   const currentJsonPayload: EWayBillBulkJsonPayload = useMemo(() => {
@@ -311,13 +330,15 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
     setActiveTab('simulation');
   };
 
-  // Save generated e-Way bill numbers back to invoices
+  // Save generated (or entered official 12-digit) e-Way bill numbers back to invoices
   const handleSaveEwbToInvoices = () => {
     if (!onUpdateInvoiceEwbNumber) return;
     simulatedBills.forEach(sim => {
       const matchInv = selectedInvoices.find(i => i.invoiceNumber === sim.docNo);
       if (matchInv) {
-        onUpdateInvoiceEwbNumber(matchInv.id, sim.ewayBillNo, sim.ewayBillDate);
+        const enteredOfficial = (officialEwbNos[sim.ewayBillNo] || '').replace(/\D/g, '');
+        const finalEwbNo = enteredOfficial.length === 12 ? enteredOfficial : sim.ewayBillNo;
+        onUpdateInvoiceEwbNumber(matchInv.id, finalEwbNo, sim.ewayBillDate);
       }
     });
     setSavedToInvoices(true);
@@ -909,14 +930,31 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                           {activeDocPayload?.fromPlace || primaryLocation.fromPlace || '—'}
                         </span>
 
-                        <span className="font-bold text-slate-600">Pincode</span>
-                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
-                          {activeDocPayload?.fromPincode && activeDocPayload.fromPincode > 0
-                            ? activeDocPayload.fromPincode
-                            : primaryLocation.fromPincode > 0
-                            ? primaryLocation.fromPincode
-                            : 'Missing (update Company Address)'}
-                        </span>
+                        <span className="font-bold text-slate-600 self-center">Pincode</span>
+                        <div className="col-span-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={
+                              fromPincodeOverride !== ''
+                                ? fromPincodeOverride
+                                : primaryLocation.fromPincode > 0
+                                ? String(primaryLocation.fromPincode)
+                                : ''
+                            }
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                              setFromPincodeOverride(digits);
+                              if (digits.length === 6) {
+                                setIsDistanceManual(false);
+                              }
+                            }}
+                            placeholder="Enter 6-digit PIN"
+                            aria-label="Dispatch From 6-digit Pincode"
+                            className="w-full bg-white border border-slate-300 rounded px-2 py-1 font-mono font-bold text-slate-950 focus:border-[#0b4f8a] focus:outline-none"
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -957,14 +995,33 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                           {activeDocPayload?.toPlace || primaryLocation.toPlace || '—'}
                         </span>
 
-                        <span className="font-bold text-slate-600">Pincode</span>
-                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
-                          {activeDocPayload?.toPincode && activeDocPayload.toPincode > 0
-                            ? activeDocPayload.toPincode
-                            : primaryLocation.toPincode > 0
-                            ? primaryLocation.toPincode
-                            : 'Missing (update Party Address)'}
-                        </span>
+                        <span className="font-bold text-slate-600 self-center">Pincode</span>
+                        <div className="col-span-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={
+                              activeInvoice && Object.prototype.hasOwnProperty.call(toPincodeOverrides, activeInvoice.id)
+                                ? toPincodeOverrides[activeInvoice.id]
+                                : primaryLocation.toPincode > 0
+                                ? String(primaryLocation.toPincode)
+                                : ''
+                            }
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                              if (activeInvoice) {
+                                setToPincodeOverrides(prev => ({ ...prev, [activeInvoice.id]: digits }));
+                              }
+                              if (digits.length === 6) {
+                                setIsDistanceManual(false);
+                              }
+                            }}
+                            placeholder="Enter 6-digit PIN"
+                            aria-label="Ship To 6-digit Pincode"
+                            className="w-full bg-white border border-slate-300 rounded px-2 py-1 font-mono font-bold text-slate-950 focus:border-[#0b4f8a] focus:outline-none"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1528,8 +1585,24 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                   )}
 
                   {/* Exact Official A4 NIC e-Way Bill Print & Preview Slips */}
-                  <div id="printable-eway-slip" className="space-y-6">
+                  <div id="printable-eway-slip" className="space-y-4">
                     {simulatedBills.map((sim, index) => {
+                      const rawOfficialDigits = (officialEwbNos[sim.ewayBillNo] || '').replace(/\D/g, '').slice(0, 12);
+                      const isOfficialEwb = rawOfficialDigits.length === 12;
+                      const effectiveEwbNo = isOfficialEwb ? rawOfficialDigits : sim.ewayBillNo;
+                      const effectiveFormattedEwbNo = formatEwbNumberSpaced(effectiveEwbNo);
+
+                      let effectiveQrPayload = sim.qrPayload;
+                      if (isOfficialEwb) {
+                        try {
+                          const parsed = JSON.parse(sim.qrPayload) as Record<string, unknown>;
+                          parsed.ewbNo = effectiveEwbNo;
+                          effectiveQrPayload = JSON.stringify(parsed);
+                        } catch {
+                          effectiveQrPayload = sim.qrPayload;
+                        }
+                      }
+
                       const dispatchPlace = [
                         sim.fromPlace,
                         sim.fromStateName
@@ -1565,220 +1638,259 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         .join(' / ') || '-';
 
                       return (
-                        <div
-                          key={sim.ewayBillNo}
-                          style={{
-                            pageBreakAfter: index < simulatedBills.length - 1 ? 'always' : 'auto',
-                            breakInside: 'avoid',
-                          }}
-                          className="bg-white text-black border border-slate-500 max-w-[794px] mx-auto p-5 sm:p-7 shadow-lg font-sans"
-                        >
-                          {/* Top Centered Title & Large Scannable QR Code */}
-                          <div className="flex flex-col items-center justify-center pb-4">
-                            <h4 className="text-xl font-bold text-black tracking-normal mb-2.5">
-                              e-Way Bill
-                            </h4>
-                            <div className="p-1 bg-white">
-                              <QRCodeSVG value={sim.qrPayload} size={132} level="M" />
+                        <div key={sim.ewayBillNo} className="space-y-2">
+                          {/* Official NIC E-Way Bill No. Input Bar (hidden on print) */}
+                          <div className="no-print max-w-[794px] mx-auto hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+                              <label className="text-[11px] font-bold text-[var(--text-primary)] whitespace-nowrap">
+                                Official NIC E-Way Bill No. (12-digit from ewaybillgst.gov.in)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={12}
+                                value={rawOfficialDigits}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+                                  setOfficialEwbNos(prev => ({ ...prev, [sim.ewayBillNo]: digits }));
+                                }}
+                                placeholder="e.g. 632131454919"
+                                className="hv-input border rounded-lg px-2.5 py-1.5 font-mono font-bold text-xs tracking-wider w-full sm:w-48 focus:border-emerald-500 focus:outline-none"
+                              />
                             </div>
+                            {isOfficialEwb ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Official EWB Applied
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-amber border text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Simulation Preview ({rawOfficialDigits.length}/12)
+                              </span>
+                            )}
                           </div>
 
-                          {/* Official Bordered A4 Table */}
-                          <table className="w-full border-collapse border border-slate-500 text-[11px] leading-snug text-black">
-                            <tbody>
-                              {/* Top Metadata Rows */}
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold w-[36%]">
-                                  E-Way Bill No:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono font-bold text-[12px] tracking-wider">
-                                  {sim.formattedEwbNo || sim.ewayBillNo}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  E-Way Bill Date:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono">
-                                  {sim.ewayBillDate}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Generated By:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-medium break-words">
-                                  {sim.generatedBy || '—'}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Valid From:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono">
-                                  {sim.validFrom}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Valid Until:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono">
-                                  {sim.validUntil}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-500">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Portal:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono">
-                                  {sim.portalNo || '1'}
-                                </td>
-                              </tr>
-
-                              {/* PART - A Header */}
-                              <tr className="border-b border-slate-500 bg-slate-100">
-                                <td colSpan={2} className="px-2.5 py-1.5 font-bold text-[11.5px] uppercase tracking-wide text-black">
-                                  PART - A
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  GSTIN of Supplier
-                                </td>
-                                <td className="px-2.5 py-1.5 break-words">
-                                  <span className="font-mono font-bold">{sim.fromGstin || '—'}</span>
-                                  {sim.fromTrdName ? `, ${sim.fromTrdName}` : ''}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Place of Dispatch
-                                </td>
-                                <td className="px-2.5 py-1.5">
-                                  {dispatchPlace}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  GSTIN of Recipient
-                                </td>
-                                <td className="px-2.5 py-1.5 break-words">
-                                  <span className="font-mono font-bold">{sim.toGstin || 'URP'}</span>
-                                  {sim.toTrdName ? `, ${sim.toTrdName}` : ''}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Place of Delivery
-                                </td>
-                                <td className="px-2.5 py-1.5">
-                                  {deliveryPlace}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Document No.
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono font-semibold">
-                                  {sim.docNo}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Document Date
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono">
-                                  {sim.docDate}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Transaction Type:
-                                </td>
-                                <td className="px-2.5 py-1.5 font-medium">
-                                  {sim.transactionTypeLabel || 'Regular'}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Value of Goods
-                                </td>
-                                <td className="px-2.5 py-1.5 font-mono font-bold">
-                                  {formatCurrency(sim.totInvValue, currency)}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  HSN Code
-                                </td>
-                                <td className="px-2.5 py-1.5 break-words">
-                                  {sim.hsnDisplay || sim.hsnCode}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-400">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Reason for Transportation
-                                </td>
-                                <td className="px-2.5 py-1.5">
-                                  {sim.reasonForTransport}
-                                </td>
-                              </tr>
-                              <tr className="border-b border-slate-500">
-                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
-                                  Transporter
-                                </td>
-                                <td className="px-2.5 py-1.5 break-words">
-                                  {transporterLabel}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-
-                          {/* PART - B Header & 8-Column Table */}
-                          <div className="mt-3 border border-slate-500 overflow-x-auto">
-                            <div className="bg-slate-100 border-b border-slate-500 px-2.5 py-1.5 font-bold text-[11.5px] uppercase tracking-wide text-black">
-                              PART - B
+                          {/* White Bordered Single-Page A4 e-Way Bill Slip */}
+                          <div
+                            style={{
+                              pageBreakAfter: index < simulatedBills.length - 1 ? 'always' : 'auto',
+                              breakInside: 'avoid',
+                            }}
+                            className="bg-white text-black border border-slate-500 max-w-[794px] mx-auto p-4 sm:p-5 shadow-lg font-sans"
+                          >
+                            {/* Top Centered Title, Simulation Watermark (if not official), & QR Code */}
+                            <div className="flex flex-col items-center justify-center pb-2.5">
+                              <h4 className="text-lg font-bold text-black leading-tight mb-1">
+                                e-Way Bill
+                              </h4>
+                              {!isOfficialEwb && (
+                                <div className="mb-1.5 px-2.5 py-0.5 border border-amber-500 bg-amber-50 text-amber-900 font-bold text-[8.5px] uppercase tracking-wider text-center rounded-sm">
+                                  [SIMULATION PREVIEW — UPLOAD NIC JSON ON EWAYBILLGST.GOV.IN FOR OFFICIAL EWB]
+                                </div>
+                              )}
+                              <div className="p-0.5 bg-white">
+                                <QRCodeSVG value={effectiveQrPayload} size={104} level="M" />
+                              </div>
                             </div>
-                            <table className="w-full border-collapse text-left text-[10px] leading-tight text-black">
-                              <thead className="bg-slate-50 border-b border-slate-400 font-bold">
-                                <tr>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">Mode</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">Vehicle / Trans Doc No &amp; Dt.</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">From</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">Entered Date</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">Entered By</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">CEWB No. (If any)</th>
-                                  <th className="px-2 py-1.5 border-r border-slate-400">Multi Veh.Info (If any)</th>
-                                  <th className="px-2 py-1.5 text-center">Portal</th>
-                                </tr>
-                              </thead>
+
+                            {/* Official Bordered A4 Table (compact single-page padding) */}
+                            <table className="w-full border-collapse border border-slate-500 text-[10.5px] leading-tight text-black">
                               <tbody>
-                                <tr>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-medium">{sim.transModeLabel}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-mono font-semibold break-words">{vehDocLine}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400">{sim.fromPlace || sim.fromStateName || '—'}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-mono whitespace-nowrap">{sim.enteredDate}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-mono break-all">{sim.enteredBy || '—'}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-mono text-center">{sim.cewbNo || '-'}</td>
-                                  <td className="px-2 py-2 border-r border-slate-400 font-mono text-center">{sim.multiVehInfo || '-'}</td>
-                                  <td className="px-2 py-2 font-mono text-center">{sim.portalNo || '1'}</td>
+                                {/* Top Metadata Rows */}
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold w-[36%] whitespace-nowrap">
+                                    E-Way Bill No:
+                                  </td>
+                                  <td className="px-2 py-1 font-mono font-bold text-[11.5px] tracking-wider">
+                                    {effectiveFormattedEwbNo || effectiveEwbNo}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    E-Way Bill Date:
+                                  </td>
+                                  <td className="px-2 py-1 font-mono">
+                                    {sim.ewayBillDate}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Generated By:
+                                  </td>
+                                  <td className="px-2 py-1 font-medium break-words">
+                                    {sim.generatedBy || '—'}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Valid From:
+                                  </td>
+                                  <td className="px-2 py-1 font-mono">
+                                    {sim.validFrom}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Valid Until:
+                                  </td>
+                                  <td className="px-2 py-1 font-mono">
+                                    {sim.validUntil}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-500">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Portal:
+                                  </td>
+                                  <td className="px-2 py-1 font-mono">
+                                    {sim.portalNo || '1'}
+                                  </td>
+                                </tr>
+
+                                {/* PART - A Header */}
+                                <tr className="border-b border-slate-500 bg-slate-100">
+                                  <td colSpan={2} className="px-2 py-1 font-bold text-[11px] uppercase tracking-wide text-black">
+                                    PART - A
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    GSTIN of Supplier
+                                  </td>
+                                  <td className="px-2 py-1 break-words">
+                                    <span className="font-mono font-bold">{sim.fromGstin || '—'}</span>
+                                    {sim.fromTrdName ? `, ${sim.fromTrdName}` : ''}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Place of Dispatch
+                                  </td>
+                                  <td className="px-2 py-1">
+                                    {dispatchPlace}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    GSTIN of Recipient
+                                  </td>
+                                  <td className="px-2 py-1 break-words">
+                                    <span className="font-mono font-bold">{sim.toGstin || 'URP'}</span>
+                                    {sim.toTrdName ? `, ${sim.toTrdName}` : ''}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Place of Delivery
+                                  </td>
+                                  <td className="px-2 py-1">
+                                    {deliveryPlace}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Document No.
+                                  </td>
+                                  <td className="px-2 py-1 font-mono font-semibold">
+                                    {sim.docNo}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Document Date
+                                  </td>
+                                  <td className="px-2 py-1 font-mono">
+                                    {sim.docDate}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Transaction Type:
+                                  </td>
+                                  <td className="px-2 py-1 font-medium">
+                                    {sim.transactionTypeLabel || 'Regular'}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Value of Goods
+                                  </td>
+                                  <td className="px-2 py-1 font-mono font-bold">
+                                    {formatCurrency(sim.totInvValue, currency)}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    HSN Code
+                                  </td>
+                                  <td className="px-2 py-1 break-words">
+                                    {sim.hsnDisplay || sim.hsnCode}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-400">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Reason for Transportation
+                                  </td>
+                                  <td className="px-2 py-1">
+                                    {sim.reasonForTransport}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-500">
+                                  <td className="px-2 py-1 border-r border-slate-400 font-semibold whitespace-nowrap">
+                                    Transporter
+                                  </td>
+                                  <td className="px-2 py-1 break-words">
+                                    {transporterLabel}
+                                  </td>
                                 </tr>
                               </tbody>
                             </table>
-                          </div>
 
-                          {/* Bottom Centered 1D Barcode & Official Note */}
-                          <div className="pt-5 pb-1 flex flex-col items-center justify-center text-center">
-                            <div className="w-[270px] max-w-full">
-                              <BarcodeSvg value={sim.ewayBillNo} height={44} showText={false} darkText={true} />
+                            {/* PART - B Header & 8-Column Table (no mid-word wrapping on Mode / Portal / headers) */}
+                            <div className="mt-2 border border-slate-500 overflow-x-auto print:overflow-visible">
+                              <div className="bg-slate-100 border-b border-slate-500 px-2 py-1 font-bold text-[11px] uppercase tracking-wide text-black">
+                                PART - B
+                              </div>
+                              <table className="w-full border-collapse text-left text-[9.5px] leading-tight text-black">
+                                <thead className="bg-slate-50 border-b border-slate-400 font-bold">
+                                  <tr>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">Mode</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">Vehicle / Trans Doc No &amp; Dt.</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">From</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">Entered Date</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">Entered By</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">CEWB No. (If any)</th>
+                                    <th className="px-1.5 py-1 border-r border-slate-400 whitespace-nowrap">Multi Veh.Info (If any)</th>
+                                    <th className="px-1.5 py-1 text-center whitespace-nowrap">Portal</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <tr>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-medium whitespace-nowrap">{sim.transModeLabel}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-mono font-semibold break-words">{vehDocLine}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 whitespace-nowrap">{sim.fromPlace || sim.fromStateName || '—'}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-mono whitespace-nowrap">{sim.enteredDate}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-mono break-all">{sim.enteredBy || '—'}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-mono text-center whitespace-nowrap">{sim.cewbNo || '-'}</td>
+                                    <td className="px-1.5 py-1.5 border-r border-slate-400 font-mono text-center whitespace-nowrap">{sim.multiVehInfo || '-'}</td>
+                                    <td className="px-1.5 py-1.5 font-mono text-center whitespace-nowrap">{sim.portalNo || '1'}</td>
+                                  </tr>
+                                </tbody>
+                              </table>
                             </div>
-                            <div className="font-mono font-bold text-[12px] tracking-[0.18em] text-black mt-1">
-                              {sim.ewayBillNo}
+
+                            {/* Bottom Centered 1D Barcode & Official Note */}
+                            <div className="pt-3 pb-0.5 flex flex-col items-center justify-center text-center">
+                              <div className="w-[240px] max-w-full">
+                                <BarcodeSvg value={effectiveEwbNo} height={36} showText={false} darkText={true} />
+                              </div>
+                              <div className="font-mono font-bold text-[11px] tracking-[0.18em] text-black mt-0.5">
+                                {effectiveEwbNo}
+                              </div>
+                              <p className="text-[9.5px] text-slate-800 mt-2.5 pt-1.5 border-t border-slate-300 w-full text-left">
+                                <span className="font-bold">Note*:</span> If any discrepancy in information please try after sometimes
+                              </p>
                             </div>
-                            <p className="text-[10px] text-slate-800 mt-4 pt-2 border-t border-slate-300 w-full text-left">
-                              <span className="font-bold">Note*:</span> If any discrepancy in information please try after sometimes
-                            </p>
                           </div>
                         </div>
                       );

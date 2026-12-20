@@ -84,6 +84,8 @@ export interface TransportDetailsConfig {
   transDocNo?: string;
   transDocDate?: string;
   distanceKm?: number;
+  fromPincode?: number | string;
+  toPincode?: number | string;
   subSupplyType?: string;
   subSupplyDesc?: string;
   transactionType?: number;
@@ -730,11 +732,16 @@ export function estimateTransportDistance(fromStateCode: number, toStateCode: nu
 /**
  * Resolve dynamic supplier & buyer location metadata from real Company & Invoice records.
  */
-export function resolveInvoiceLocations(invoice: SalesInvoice | undefined, company: CompanyDetails) {
+export function resolveInvoiceLocations(
+  invoice: SalesInvoice | undefined,
+  company: CompanyDetails,
+  overrides?: { fromPincode?: number | string; toPincode?: number | string }
+) {
   const userGstin = company.gstin ? String(company.gstin).trim().toUpperCase() : '';
   const fromStateCode = parseStateCodeNum(company.stateCode || company.state, userGstin);
   const fromStateName = getStateNameFromCode(fromStateCode) || company.state || '';
-  const fromPincode = parsePincode(company.pincode, company.address);
+  const fromPinOverride = extractPincodeFromText(overrides?.fromPincode);
+  const fromPincode = fromPinOverride > 0 ? fromPinOverride : parsePincode(company.pincode, company.address);
   const fromPlace = company.city?.trim() || extractCityFromAddress(company.address, fromStateName);
 
   const rawPartyGstin = invoice?.partyGstin ? String(invoice.partyGstin).trim().toUpperCase() : '';
@@ -745,7 +752,8 @@ export function resolveInvoiceLocations(invoice: SalesInvoice | undefined, compa
     fromStateCode;
   const toStateName = getStateNameFromCode(toStateCode) || invoice?.partyState || invoice?.placeOfSupply || '';
   const buyerAddr = invoice?.shippingAddress || invoice?.partyAddress || '';
-  const toPincode = parsePincode(invoice?.partyPincode, `${buyerAddr} ${invoice?.placeOfSupply || ''}`);
+  const toPinOverride = extractPincodeFromText(overrides?.toPincode);
+  const toPincode = toPinOverride > 0 ? toPinOverride : parsePincode(invoice?.partyPincode, `${buyerAddr} ${invoice?.placeOfSupply || ''}`);
   const toPlace =
     invoice?.partyCity?.trim() || extractCityFromAddress(buyerAddr, toStateName);
 
@@ -780,7 +788,10 @@ export function convertInvoiceToEWayBill(
   company: CompanyDetails,
   config?: Partial<TransportDetailsConfig>
 ): EWayBillDocPayload {
-  const loc = resolveInvoiceLocations(invoice, company);
+  const loc = resolveInvoiceLocations(invoice, company, {
+    fromPincode: config?.fromPincode,
+    toPincode: config?.toPincode,
+  });
   const { userGstin, fromStateCode, fromPincode, fromPlace, toStateCode, toPincode, toPlace, distInfo } = loc;
 
   // Distance: manual override if > 0, else auto-computed PIN-to-PIN distance
