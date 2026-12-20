@@ -75,6 +75,7 @@ export interface EWayBillBulkJsonPayload {
 }
 
 export interface TransportDetailsConfig {
+  supplyType?: 'O' | 'I';
   transMode: '1' | '2' | '3' | '4';
   transporterId?: string;
   transporterName?: string;
@@ -100,13 +101,17 @@ export interface EWayBillValidationIssue {
 
 export interface SimulatedEWayBillResult {
   ewayBillNo: string;
+  formattedEwbNo: string;
   ewayBillDate: string;
   validFrom: string;
   validUntil: string;
   generatedBy: string;
+  portalNo: string;
   docType: string;
   docNo: string;
   docDate: string;
+  transactionType: number;
+  transactionTypeLabel: string;
   fromTrdName: string;
   fromGstin: string;
   fromAddr1: string;
@@ -127,6 +132,7 @@ export interface SimulatedEWayBillResult {
   igstValue: number;
   totInvValue: number;
   hsnCode: string;
+  hsnDisplay: string;
   itemSummary: string;
   reasonForTransport: string;
   transMode: '1' | '2' | '3' | '4';
@@ -140,6 +146,8 @@ export interface SimulatedEWayBillResult {
   transDistance: string;
   enteredDate: string;
   enteredBy: string;
+  cewbNo: string;
+  multiVehInfo: string;
   status: 'ACTIVE' | 'CANCELLED';
   qrPayload: string;
 }
@@ -227,6 +235,23 @@ const TRANS_MODE_LABELS: Record<string, string> = {
   '3': 'Air',
   '4': 'Ship',
 };
+
+const TRANSACTION_TYPE_LABELS: Record<number, string> = {
+  1: 'Regular',
+  2: 'Bill To - Ship To',
+  3: 'Bill From - Dispatch From',
+  4: 'Combination of 2 and 3',
+};
+
+export function getTransactionTypeLabel(txType?: number): string {
+  return TRANSACTION_TYPE_LABELS[txType || 1] || 'Regular';
+}
+
+export function formatEwbNumberSpaced(ewbNo?: string): string {
+  const digits = String(ewbNo || '').replace(/\D/g, '');
+  if (!digits) return '—';
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
+}
 
 // Offline latitude/longitude lookup for Indian 3-digit PIN prefixes (major hubs & districts)
 const PIN3_COORDS: Record<string, [number, number, string]> = {
@@ -860,7 +885,7 @@ export function convertInvoiceToEWayBill(
 
   return {
     userGstin,
-    supplyType: 'O',
+    supplyType: config?.supplyType || 'O',
     subSupplyType: config?.subSupplyType || '1',
     subSupplyDesc: config?.subSupplyDesc || '',
     docType,
@@ -1087,8 +1112,13 @@ export function simulateEWayBillGeneration(doc: EWayBillDocPayload): SimulatedEW
     new Set((doc.itemList || []).map((i) => (i.hsnCode > 0 ? String(i.hsnCode) : '')).filter(Boolean))
   );
   const hsnCode = hsnCodes.length > 0 ? hsnCodes.join(', ') : '—';
+  const primaryHsn = primaryItem?.hsnCode && primaryItem.hsnCode > 0 ? String(primaryItem.hsnCode) : '—';
+  const extraItemsCount = Math.max(0, (doc.itemList?.length || 1) - 1);
+  const hsnDisplay = primaryItem
+    ? `${primaryHsn} - ${primaryItem.productName}${extraItemsCount > 0 ? ` (+${extraItemsCount})` : ''}`
+    : primaryHsn;
   const itemSummary = primaryItem
-    ? `${primaryItem.productName}${doc.itemList.length > 1 ? ` (+${doc.itemList.length - 1} more)` : ''}`
+    ? `${primaryItem.productName}${extraItemsCount > 0 ? ` (+${extraItemsCount} more)` : ''}`
     : 'Goods';
 
   const fromStateName = getStateNameFromCode(doc.actFromStateCode || doc.fromStateCode);
@@ -1096,6 +1126,9 @@ export function simulateEWayBillGeneration(doc: EWayBillDocPayload): SimulatedEW
   const reasonLabel = `${doc.supplyType === 'O' ? 'Outward' : 'Inward'} - ${
     SUB_SUPPLY_LABELS[doc.subSupplyType] || 'Supply'
   }`;
+  const formattedEwbNo = formatEwbNumberSpaced(ewayBillNo);
+  const transactionType = doc.transactionType || 1;
+  const transactionTypeLabel = getTransactionTypeLabel(transactionType);
 
   const qrPayload = JSON.stringify({
     ewbNo: ewayBillNo,
@@ -1106,18 +1139,22 @@ export function simulateEWayBillGeneration(doc: EWayBillDocPayload): SimulatedEW
     totVal: doc.totInvValue,
     toGstin: doc.toGstin,
     vehNo: doc.vehicleNo || '',
-    hsn: hsnCode,
+    hsn: primaryHsn,
   });
 
   return {
     ewayBillNo,
+    formattedEwbNo,
     ewayBillDate: enteredDate,
     validFrom: `${enteredDate} [${dist} Kms]`,
     validUntil: `${formatToEwbDate(validUntilDate.toISOString())} 11:59:00 PM`,
     generatedBy: doc.fromGstin ? `${doc.fromGstin} - ${doc.fromTrdName}` : doc.fromTrdName,
+    portalNo: '1',
     docType: doc.docType,
     docNo: doc.docNo,
     docDate: doc.docDate,
+    transactionType,
+    transactionTypeLabel,
     fromTrdName: doc.fromTrdName,
     fromGstin: doc.fromGstin,
     fromAddr1: doc.fromAddr1,
@@ -1138,6 +1175,7 @@ export function simulateEWayBillGeneration(doc: EWayBillDocPayload): SimulatedEW
     igstValue: doc.igstValue,
     totInvValue: doc.totInvValue,
     hsnCode,
+    hsnDisplay,
     itemSummary,
     reasonForTransport: reasonLabel,
     transMode: doc.transMode,
@@ -1151,6 +1189,8 @@ export function simulateEWayBillGeneration(doc: EWayBillDocPayload): SimulatedEW
     transDistance: `${doc.transDistance} KM`,
     enteredDate,
     enteredBy: doc.fromGstin || doc.fromTrdName,
+    cewbNo: '-',
+    multiVehInfo: '-',
     status: 'ACTIVE',
     qrPayload,
   };

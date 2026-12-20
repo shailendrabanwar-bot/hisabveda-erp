@@ -43,6 +43,7 @@ import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
 import { printDomElement } from '../../utils/printReport';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PrintConfigPanel } from '../Common/PrintConfigPanel';
+import { BarcodeSvg } from '../Common/BarcodeSvg';
 
 interface EWayBillGeneratorModalProps {
   data: AppData;
@@ -61,30 +62,85 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
 }) => {
   const currency = data.company.currency;
   
-  // Available eligible invoices (Non-cancelled outward sales invoices)
+  // Parse invoice date reliably (supports YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, ISO)
+  const parseInvoiceTs = (inv: SalesInvoice): number => {
+    const raw = String(inv.date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+      const ts = new Date(raw.includes('T') ? raw : `${raw}T00:00:00`).getTime();
+      if (!isNaN(ts)) return ts;
+    }
+    const dmy = raw.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const ts = new Date(`${dmy[3]}-${dmy[2]}-${dmy[1]}T00:00:00`).getTime();
+      if (!isNaN(ts)) return ts;
+    }
+    const fallback = Date.parse(raw);
+    if (!isNaN(fallback)) return fallback;
+    const createdRaw = (inv as unknown as Record<string, unknown>).createdAt;
+    return createdRaw ? Date.parse(String(createdRaw)) || 0 : 0;
+  };
+
+  // Available eligible invoices sorted with Current / Most Recent first
   const availableInvoices = useMemo(() => {
-    return data.invoices.filter(i => i.status !== 'CANCELLED');
+    return data.invoices
+      .filter(i => i.status !== 'CANCELLED')
+      .slice()
+      .sort((a, b) => {
+        const diff = parseInvoiceTs(b) - parseInvoiceTs(a);
+        if (diff !== 0) return diff;
+        const createdDiff = (Date.parse(String((b as unknown as Record<string, unknown>).createdAt || '')) || 0) -
+          (Date.parse(String((a as unknown as Record<string, unknown>).createdAt || '')) || 0);
+        if (createdDiff !== 0) return createdDiff;
+        return String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''), undefined, { numeric: true });
+      });
   }, [data.invoices]);
 
-  // Selected invoices state
+  // Identify Current (today) and Recent invoices
+  const { todayStartTs, latestInvoiceTs, hasInvoicesNearToday } = useMemo(() => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const latest = availableInvoices.length > 0 ? parseInvoiceTs(availableInvoices[0]) : 0;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const nearToday = availableInvoices.some(inv => {
+      const ts = parseInvoiceTs(inv);
+      return ts > 0 && Math.abs(start - ts) <= thirtyDaysMs;
+    });
+    return { todayStartTs: start, latestInvoiceTs: latest, hasInvoicesNearToday: nearToday };
+  }, [availableInvoices]);
+
+  const getInvoiceRecencyTag = (inv: SalesInvoice): 'CURRENT' | 'RECENT' | null => {
+    const ts = parseInvoiceTs(inv);
+    if (!ts) return null;
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    if (ts >= todayStartTs && ts < todayStartTs + oneDayMs) return 'CURRENT';
+    const refTs = hasInvoicesNearToday ? todayStartTs : latestInvoiceTs;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    if (refTs > 0 && refTs - ts <= thirtyDaysMs && ts <= refTs + oneDayMs) {
+      if (!hasInvoicesNearToday && ts === latestInvoiceTs) return 'CURRENT';
+      return 'RECENT';
+    }
+    return null;
+  };
+
+  // Selected invoices state: pre-select ONLY when opened from a specific invoice; otherwise start with 0 selected
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
     if (initialSelectedInvoiceIds.length > 0) {
-      return initialSelectedInvoiceIds;
+      const validSet = new Set(availableInvoices.map(i => i.id));
+      return initialSelectedInvoiceIds.filter(id => validSet.has(id));
     }
-    // Default select invoices > 50,000 threshold or the first 3
-    const overFifty = availableInvoices.filter(i => i.grandTotal >= 50000).map(i => i.id);
-    return overFifty.length > 0 ? overFifty : availableInvoices.slice(0, 3).map(i => i.id);
+    return [];
   });
 
   // Filter & Search in selection table
   const [tableSearch, setTableSearch] = useState('');
-  const [tableFilter, setTableFilter] = useState<'ALL' | 'OVER_50K' | 'INTERSTATE' | 'SELECTED'>('ALL');
+  const [tableFilter, setTableFilter] = useState<'RECENT' | 'OVER_50K' | 'ALL'>('ALL');
 
   // Active Tab: 'selection' | 'transport' | 'json' | 'simulation'
   const [activeTab, setActiveTab] = useState<'selection' | 'transport' | 'json' | 'simulation'>('selection');
 
   // Global Transport Details Config (Part-B)
   const [transportConfig, setTransportConfig] = useState<TransportDetailsConfig>({
+    supplyType: 'O',
     transMode: '1', // 1: Road
     vehicleNo: '',
     vehicleType: 'R', // Regular
@@ -101,6 +157,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
 
   // Per-invoice custom overrides (optional)
   const [customConfigs, setCustomConfigs] = useState<Record<string, Partial<TransportDetailsConfig>>>({});
+  const [activePreviewInvoiceId, setActivePreviewInvoiceId] = useState<string>('');
 
   // Simulation Results
   const [simulatedBills, setSimulatedBills] = useState<SimulatedEWayBillResult[]>([]);
@@ -117,10 +174,19 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
     return availableInvoices.filter(i => selectedIds.includes(i.id));
   }, [availableInvoices, selectedIds]);
 
+  // Active invoice shown inside the official NIC Entry Form
+  const activeInvoice = useMemo(() => {
+    if (activePreviewInvoiceId) {
+      const found = selectedInvoices.find(i => i.id === activePreviewInvoiceId);
+      if (found) return found;
+    }
+    return selectedInvoices[0];
+  }, [selectedInvoices, activePreviewInvoiceId]);
+
   // Primary selected invoice location & PIN-to-PIN auto distance
   const primaryLocation = useMemo(() => {
-    return resolveInvoiceLocations(selectedInvoices[0], data.company);
-  }, [selectedInvoices, data.company]);
+    return resolveInvoiceLocations(activeInvoice, data.company);
+  }, [activeInvoice, data.company]);
 
   const effectiveAutoDistance = primaryLocation.distInfo.distanceKm;
 
@@ -160,6 +226,13 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
 
   const hasValidationErrors = validationIssues.some(i => i.severity === 'error');
 
+  // Active document payload matching the currently previewed invoice in Step 2 Entry Form
+  const activeDocPayload: EWayBillDocPayload | undefined = useMemo(() => {
+    if (!activeInvoice) return currentJsonPayload.billLists[0];
+    const idx = selectedInvoices.findIndex(i => i.id === activeInvoice.id);
+    return idx >= 0 ? currentJsonPayload.billLists[idx] : currentJsonPayload.billLists[0];
+  }, [activeInvoice, selectedInvoices, currentJsonPayload]);
+
   // Handle invoice toggle
   const toggleInvoiceSelect = (id: string) => {
     setSelectedIds(prev => 
@@ -167,11 +240,25 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
     );
   };
 
-  const handleSelectAll = () => {
-    if (selectedIds.length === availableInvoices.length) {
+  const handleToggleHeaderCheckbox = () => {
+    if (selectedIds.length > 0 && selectedIds.length === availableInvoices.length) {
       setSelectedIds([]);
     } else {
       setSelectedIds(availableInvoices.map(i => i.id));
+    }
+  };
+
+  const handleSelectAll = () => {
+    setSelectedIds(availableInvoices.map(i => i.id));
+  };
+
+  const handleDeselectAll = () => {
+    setSelectedIds([]);
+  };
+
+  const handleSelectLatest = () => {
+    if (availableInvoices.length > 0) {
+      setSelectedIds([availableInvoices[0].id]);
     }
   };
 
@@ -180,7 +267,11 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
     setSelectedIds(overFifty);
   };
 
-  // Filtered invoices for the selection table
+  const totalRecentCount = useMemo(() => {
+    return availableInvoices.filter(inv => getInvoiceRecencyTag(inv) !== null).length;
+  }, [availableInvoices, todayStartTs, latestInvoiceTs, hasInvoicesNearToday]);
+
+  // Filtered invoices for the selection table (already sorted Current / Most Recent first)
   const displayedInvoices = useMemo(() => {
     return availableInvoices.filter(inv => {
       // Search check
@@ -194,12 +285,11 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
       if (!matchSearch) return false;
 
       // Filter check
+      if (tableFilter === 'RECENT') return getInvoiceRecencyTag(inv) !== null;
       if (tableFilter === 'OVER_50K') return inv.grandTotal >= 50000;
-      if (tableFilter === 'INTERSTATE') return inv.isInterState;
-      if (tableFilter === 'SELECTED') return selectedIds.includes(inv.id);
       return true;
     });
-  }, [availableInvoices, tableSearch, tableFilter, selectedIds]);
+  }, [availableInvoices, tableSearch, tableFilter, todayStartTs, latestInvoiceTs, hasInvoicesNearToday]);
 
   // Handle Copy JSON
   const handleCopyJson = () => {
@@ -313,7 +403,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
             }`}
           >
             <Truck className="w-3.5 h-3.5 text-amber-500" />
-            <span>{isHindi ? '2. परिवहन विवरण (Part-B)' : '2. Transport Details'}</span>
+            <span>{isHindi ? '2. ई-वे बिल एंट्री फॉर्म' : '2. e-Way Bill Entry Form'}</span>
           </button>
 
           <button
@@ -380,58 +470,90 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                 </div>
               </div>
 
-              {/* Table Controls */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
-                <div className="relative flex-1 max-w-sm">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--text-muted)]" />
-                  <input
-                    type="text"
-                    value={tableSearch}
-                    onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder={isHindi ? 'इनवॉइस #, पार्टी या स्थान खोजें...' : 'Search Invoice #, party name, or POS...'}
-                    className="w-full hv-input border rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
+              {/* Search, Quick Filter Tabs & One-Click Selection Toolbar */}
+              <div className="hv-elevated p-3 rounded-xl border border-[var(--border-subtle)] space-y-2.5">
+                <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={tableSearch}
+                      onChange={(e) => setTableSearch(e.target.value)}
+                      placeholder={isHindi ? 'इनवॉइस #, पार्टी या स्थान खोजें...' : 'Search Invoice #, party name, or POS...'}
+                      className="w-full hv-input border rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex items-center gap-1 hv-surface p-1 rounded-lg border border-[var(--border-primary)] text-[11px]">
+                  {/* Quick Filter Tabs */}
+                  <div className="flex items-center gap-1 hv-surface p-1 rounded-lg border border-[var(--border-primary)] text-[11px] flex-wrap">
                     <button
                       type="button"
-                      onClick={() => setTableFilter('ALL')}
-                      className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${tableFilter === 'ALL' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                      onClick={() => setTableFilter('RECENT')}
+                      className={`px-2.5 py-1 rounded font-semibold cursor-pointer transition ${tableFilter === 'RECENT' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
                     >
-                      {isHindi ? 'सभी' : 'All'}
+                      {isHindi ? `हाल के / वर्तमान (${totalRecentCount})` : `Current / Recent (${totalRecentCount})`}
                     </button>
                     <button
                       type="button"
                       onClick={() => setTableFilter('OVER_50K')}
-                      className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${tableFilter === 'OVER_50K' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-amber-500 hover:text-amber-600'}`}
+                      className={`px-2.5 py-1 rounded font-semibold cursor-pointer transition ${tableFilter === 'OVER_50K' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-amber-500 hover:text-amber-600'}`}
                     >
-                      &gt; ₹50,000 ({totalMandatoryCount})
+                      {isHindi ? `अनिवार्य >₹50k (${totalMandatoryCount})` : `Mandatory >₹50k (${totalMandatoryCount})`}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTableFilter('INTERSTATE')}
-                      className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${tableFilter === 'INTERSTATE' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                      onClick={() => setTableFilter('ALL')}
+                      className={`px-2.5 py-1 rounded font-semibold cursor-pointer transition ${tableFilter === 'ALL' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
                     >
-                      {isHindi ? 'इंटर-स्टेट (IGST)' : 'Inter-State'}
+                      {isHindi ? `सभी इनवॉइस (${availableInvoices.length})` : `All Invoices (${availableInvoices.length})`}
+                    </button>
+                  </div>
+                </div>
+
+                {/* One-Click Selection Buttons + Live Counter */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={availableInvoices.length === 0}
+                      onClick={handleSelectLatest}
+                      className="text-[11px] hv-pill-indigo border px-2.5 py-1 rounded-lg font-bold transition cursor-pointer hover:opacity-90 disabled:opacity-40"
+                    >
+                      {isHindi ? 'नवीनतम चुनें (1)' : 'Select Latest (1)'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTableFilter('SELECTED')}
-                      className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${tableFilter === 'SELECTED' ? 'bg-indigo-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                      disabled={totalMandatoryCount === 0}
+                      onClick={handleSelectOver50k}
+                      className="text-[11px] hv-pill-amber border px-2.5 py-1 rounded-lg font-bold transition cursor-pointer hover:opacity-90 disabled:opacity-40"
                     >
-                      {isHindi ? 'चयनित' : 'Selected'} ({selectedIds.length})
+                      {isHindi ? '⚡ >₹50k चुनें' : 'Select >₹50k'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={availableInvoices.length === 0}
+                      onClick={handleSelectAll}
+                      className="text-[11px] hv-surface border border-[var(--border-primary)] text-[var(--text-primary)] px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                    >
+                      {isHindi ? 'सभी चुनें' : 'Select All'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedIds.length === 0}
+                      onClick={handleDeselectAll}
+                      className="text-[11px] hv-surface border border-[var(--border-primary)] text-[var(--text-muted)] hover:text-rose-500 px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                    >
+                      {isHindi ? 'सभी हटाएँ' : 'Deselect All'}
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleSelectOver50k}
-                    className="text-[11px] hv-pill-amber border px-2.5 py-1 rounded-lg font-bold transition cursor-pointer hover:opacity-90"
-                  >
-                    {isHindi ? '⚡ केवल > ₹50k चुनें' : '⚡ Select All > ₹50k'}
-                  </button>
+                  <div className={`text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg border ${
+                    selectedIds.length > 0 ? 'hv-pill-emerald' : 'hv-pill-slate'
+                  }`}>
+                    {isHindi
+                      ? `${selectedIds.length} / ${availableInvoices.length} चयनित`
+                      : `${selectedIds.length} of ${availableInvoices.length} selected`}
+                  </div>
                 </div>
               </div>
 
@@ -445,7 +567,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                           <input
                             type="checkbox"
                             checked={selectedIds.length > 0 && selectedIds.length === availableInvoices.length}
-                            onChange={handleSelectAll}
+                            onChange={handleToggleHeaderCheckbox}
                             className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
                           />
                         </th>
@@ -469,6 +591,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         displayedInvoices.map(inv => {
                           const isSelected = selectedIds.includes(inv.id);
                           const isOver50k = inv.grandTotal >= 50000;
+                          const recencyTag = getInvoiceRecencyTag(inv);
                           return (
                             <tr
                               key={inv.id}
@@ -486,7 +609,19 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                                 />
                               </td>
                               <td className="p-3">
-                                <div className="font-bold text-[var(--text-primary)] font-mono">{inv.invoiceNumber}</div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-[var(--text-primary)] font-mono">{inv.invoiceNumber}</span>
+                                  {recencyTag === 'CURRENT' && (
+                                    <span className="text-[9px] hv-pill-emerald border px-1.5 py-0.2 rounded font-bold uppercase tracking-wide">
+                                      Current
+                                    </span>
+                                  )}
+                                  {recencyTag === 'RECENT' && (
+                                    <span className="text-[9px] hv-pill-sky border px-1.5 py-0.2 rounded font-bold uppercase tracking-wide">
+                                      Recent
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="text-[10px] text-[var(--text-muted)]">{inv.date}</div>
                               </td>
                               <td className="p-3">
@@ -563,229 +698,586 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: TRANSPORTATION & LOGISTICS DETAILS (PART-B) */}
+          {/* TAB 2: OFFICIAL NIC E-WAYBILL ENTRY FORM */}
           {activeTab === 'transport' && (
             <div className="space-y-4">
-              <div className="hv-pill-amber p-4 rounded-xl border space-y-2">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-amber-500" />
-                    <span>{isHindi ? 'भाग-बी: परिवहन एवं लॉजिस्टिक्स विवरण (Part-B Transport Details)' : 'Part-B: Transporter & Vehicle Configuration'}</span>
-                  </h4>
-                  <span className="text-[10px] hv-pill-amber font-bold px-2 py-0.5 rounded border">
-                    Rule 138(2) CGST
-                  </span>
-                </div>
-                <p className="text-[var(--text-secondary)] text-[11px] leading-relaxed">
-                  {isHindi 
-                    ? 'नीचे दिया गया ट्रांसपोर्ट विवरण सभी चयनित ' + selectedIds.length + ' इनवॉइसों पर स्वतः लागू होगा। आप आवश्यकतानुसार वाहन नंबर या ट्रांसपोर्टर बदल सकते हैं।'
-                    : 'The transport configuration below will be applied to all ' + selectedIds.length + ' selected consignment(s). Formatted to NIC JSON specifications.'}
-                </p>
-              </div>
-
-              {/* Form Grid */}
-              <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Mode of Transport */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'परिवहन का माध्यम (Transport Mode) *' : 'Mode of Transport *'}
-                    </label>
-                    <select
-                      value={transportConfig.transMode}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, transMode: e.target.value as any }))}
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    >
-                      <option value="1">1 - Road (सड़क मार्ग)</option>
-                      <option value="2">2 - Rail (रेलवे)</option>
-                      <option value="3">3 - Air (हवाई मार्ग)</option>
-                      <option value="4">4 - Ship (समुद्री / पोत मार्ग)</option>
-                    </select>
-                  </div>
-
-                  {/* Vehicle Number */}
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {isHindi ? 'वाहन नंबर (Vehicle Number) *' : 'Vehicle Number *'}
-                      </label>
-                      <span className="text-[10px] text-[var(--text-muted)] font-mono">No spaces</span>
+              {/* Official NIC White Boxed Entry Form */}
+              <div className="bg-white text-slate-900 border-2 border-[#0b4f8a] rounded-lg overflow-hidden shadow-md">
+                {/* Official NIC Top Banner */}
+                <div className="bg-[#0b4f8a] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#f59e0b]">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-white text-[#0b4f8a] font-black flex items-center justify-center text-[11px] shrink-0 border border-amber-300">
+                      GST
                     </div>
-                    <input
-                      type="text"
-                      value={transportConfig.vehicleNo || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ 
-                        ...prev, 
-                        vehicleNo: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() 
-                      }))}
-                      placeholder={primaryLocation.fromStateCode > 0 ? `e.g. ST${String(primaryLocation.fromStateCode).padStart(2, '0')}AB1234` : 'e.g. MP04AB1234'}
-                      className="w-full hv-input border rounded-xl px-3 py-2 font-mono uppercase tracking-wider text-xs focus:border-amber-500 focus:outline-none font-bold"
-                    />
-                  </div>
-
-                  {/* Vehicle Type */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'वाहन प्रकार (Vehicle Type) *' : 'Vehicle Type *'}
-                    </label>
-                    <select
-                      value={transportConfig.vehicleType}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, vehicleType: e.target.value as any }))}
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    >
-                      <option value="R">Regular (सामान्य कार्गो - 200 km/day)</option>
-                      <option value="O">Over Dimensional Cargo (ODC - 20 km/day)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Transporter ID */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'ट्रांसपोर्टर आईडी / GSTIN' : 'Transporter ID / TRANSIN'}
-                    </label>
-                    <input
-                      type="text"
-                      value={transportConfig.transporterId || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ 
-                        ...prev, 
-                        transporterId: e.target.value.toUpperCase() 
-                      }))}
-                      placeholder="15-digit GSTIN / TRANSIN"
-                      className="w-full hv-input border rounded-xl px-3 py-2 font-mono text-xs focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Transporter Name */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'ट्रांसपोर्टर का नाम' : 'Transporter Name'}
-                    </label>
-                    <input
-                      type="text"
-                      value={transportConfig.transporterName || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, transporterName: e.target.value }))}
-                      placeholder="Enter transporter name (optional)"
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Transit Distance in KM */}
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {isHindi ? 'दूरी (Distance in KM) *' : 'Approx Transit Distance (KM) *'}
-                      </label>
-                      <span className="text-[10px] text-[var(--text-muted)]">Max 4000 KM</span>
+                    <div>
+                      <div className="text-[10px] tracking-wider uppercase text-sky-100 font-semibold">
+                        Goods and Services Tax — e-Way Bill System
+                      </div>
+                      <h4 className="text-sm sm:text-base font-extrabold tracking-wide leading-tight">
+                        E-WAYBILL ENTRY FORM
+                      </h4>
                     </div>
-                    <input
-                      type="number"
-                      min={1}
-                      max={4000}
-                      value={isDistanceManual ? (transportConfig.distanceKm || '') : effectiveAutoDistance}
-                      onChange={(e) => {
-                        setIsDistanceManual(true);
-                        setTransportConfig(prev => ({ ...prev, distanceKm: parseInt(e.target.value, 10) || 0 }));
-                      }}
-                      placeholder={String(effectiveAutoDistance || 100)}
-                      className="w-full hv-input border rounded-xl px-3 py-2 font-mono font-bold text-xs focus:border-amber-500 focus:outline-none"
-                    />
                   </div>
-                </div>
 
-                {/* Auto PIN-to-PIN Distance Info Bar */}
-                <div className="hv-surface p-3 rounded-xl border border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                    <span className="font-bold text-[var(--text-primary)]">
-                      {primaryLocation.distInfo.fromLabel}
-                    </span>
-                    <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
-                    <span className="font-bold text-[var(--text-primary)]">
-                      {primaryLocation.distInfo.toLabel}
-                    </span>
-                    <span className="px-2 py-0.5 rounded hv-pill-emerald border font-mono font-bold text-[10px]">
-                      {effectiveAutoDistance} KM · {primaryLocation.distInfo.method.replace(/_/g, ' ')} (×1.28)
-                    </span>
-                    {!isDistanceManual && (
-                      <span className="text-[10px] text-[var(--text-muted)]">
-                        {isHindi ? '(ऑटो गणना)' : '(Auto-calculated)'}
-                      </span>
+                    {selectedInvoices.length > 1 && (
+                      <select
+                        value={activeInvoice?.id || ''}
+                        onChange={(e) => setActivePreviewInvoiceId(e.target.value)}
+                        aria-label="Preview selected invoice"
+                        className="bg-white text-slate-900 border border-sky-200 rounded px-2 py-1 text-[11px] font-mono font-bold focus:outline-none"
+                      >
+                        {selectedInvoices.map((inv, idx) => (
+                          <option key={inv.id} value={inv.id}>
+                            #{idx + 1}: {inv.invoiceNumber} — {inv.partyName}
+                          </option>
+                        ))}
+                      </select>
                     )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleRecalculateDistance}
-                      className="px-2.5 py-1 hv-pill-indigo border rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{isHindi ? 'दूरी पुनः गणना (Recalculate KM)' : 'Recalculate KM'}</span>
-                    </button>
+                    <span className="bg-white/15 border border-white/30 px-2 py-0.5 rounded font-mono text-[10px] font-semibold">
+                      {selectedInvoices.length} Selected
+                    </span>
                     <a
                       href="https://ewaybillgst.gov.in"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1 hv-elevated border border-[var(--border-primary)] text-[var(--text-primary)] rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                      className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-2.5 py-1 rounded inline-flex items-center gap-1 transition"
                     >
-                      <ExternalLink className="w-3 h-3 text-indigo-500" />
+                      <ExternalLink className="w-3 h-3" />
                       <span>ewaybillgst.gov.in</span>
                     </a>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Transport Doc (LR / RR / Airway Bill No.) */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'ट्रांसपोर्ट डॉक / LR नंबर' : 'Trans Doc / Lorry Receipt (LR) No.'}
-                    </label>
-                    <input
-                      type="text"
-                      value={transportConfig.transDocNo || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, transDocNo: e.target.value }))}
-                      placeholder="LR-98842"
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none font-mono"
-                    />
+                <div className="p-3 sm:p-4 space-y-3 text-[11px]">
+                  {/* Section 1: Transaction Details */}
+                  <div className="border border-slate-300 rounded overflow-hidden">
+                    <div className="bg-[#e8f1fa] border-b border-slate-300 px-3 py-1.5 font-extrabold text-[#0b4f8a] text-[11px] uppercase tracking-wide flex items-center justify-between">
+                      <span>Transaction Details</span>
+                      <span className="text-[10px] font-normal text-slate-600 normal-case">
+                        Auto-filled from {activeDocPayload?.docNo || 'selected invoice'}
+                      </span>
+                    </div>
+                    <div className="p-3 space-y-3 bg-white">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {/* Supply Type */}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-bold text-slate-700 w-28 shrink-0">
+                            Supply Type <span className="text-rose-600">*</span>
+                          </span>
+                          <div className="flex items-center gap-4">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
+                              <input
+                                type="radio"
+                                name="nic-supply-type"
+                                checked={(transportConfig.supplyType || 'O') === 'O'}
+                                onChange={() => setTransportConfig(prev => ({ ...prev, supplyType: 'O' }))}
+                                className="accent-[#0b4f8a]"
+                              />
+                              <span>Outward</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
+                              <input
+                                type="radio"
+                                name="nic-supply-type"
+                                checked={transportConfig.supplyType === 'I'}
+                                onChange={() => setTransportConfig(prev => ({ ...prev, supplyType: 'I' }))}
+                                className="accent-[#0b4f8a]"
+                              />
+                              <span>Inward</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Sub Type */}
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <label className="font-bold text-slate-700 w-28 shrink-0">
+                            Sub Type <span className="text-rose-600">*</span>
+                          </label>
+                          <select
+                            value={transportConfig.subSupplyType || '1'}
+                            onChange={(e) => setTransportConfig(prev => ({ ...prev, subSupplyType: e.target.value }))}
+                            className="flex-1 min-w-[160px] bg-white border border-slate-300 rounded px-2.5 py-1.5 text-[11px] font-medium text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                          >
+                            <option value="1">Supply</option>
+                            <option value="3">Export</option>
+                            <option value="4">Job Work</option>
+                            <option value="5">For Own Use</option>
+                            <option value="7">Sales Return</option>
+                            <option value="8">Others</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 border-t border-slate-200">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Document Type <span className="text-rose-600">*</span>
+                          </label>
+                          <select
+                            value={transportConfig.docType || 'INV'}
+                            onChange={(e) => setTransportConfig(prev => ({ ...prev, docType: e.target.value as TransportDetailsConfig['docType'] }))}
+                            className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-[11px] font-medium text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                          >
+                            <option value="INV">Tax Invoice</option>
+                            <option value="CHL">Delivery Challan</option>
+                            <option value="BIL">Bill of Supply</option>
+                            <option value="BOE">Bill of Entry</option>
+                            <option value="OTH">Others</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Document No. <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={activeDocPayload?.docNo || '—'}
+                            className="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1.5 font-mono font-bold text-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Document Date <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={activeDocPayload?.docDate || '—'}
+                            className="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1.5 font-mono font-semibold text-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Transaction Type <span className="text-rose-600">*</span>
+                          </label>
+                          <select
+                            value={transportConfig.transactionType || 1}
+                            onChange={(e) => setTransportConfig(prev => ({ ...prev, transactionType: parseInt(e.target.value, 10) || 1 }))}
+                            className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-[11px] font-medium text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                          >
+                            <option value={1}>Regular</option>
+                            <option value={2}>Bill To - Ship To</option>
+                            <option value={3}>Bill From - Dispatch From</option>
+                            <option value={4}>Combination of 2 and 3</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Trans Doc Date */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'LR / डॉक्युमेंट दिनांक' : 'LR Document Date'}
-                    </label>
-                    <input
-                      type="date"
-                      value={transportConfig.transDocDate || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, transDocDate: e.target.value }))}
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    />
+                  {/* Section 2: Two-Column Address Cards (Bill From + Dispatch From | Bill To + Ship To) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {/* Left: Bill From & Dispatch From */}
+                    <div className="border border-slate-300 rounded overflow-hidden">
+                      <div className="bg-[#e8f1fa] border-b border-slate-300 px-3 py-1.5 font-extrabold text-[#0b4f8a] text-[11px] uppercase tracking-wide">
+                        Bill From &amp; Dispatch From
+                      </div>
+                      <div className="p-3 grid grid-cols-3 gap-y-2 gap-x-2 text-[11px] bg-white">
+                        <span className="font-bold text-slate-600">Name</span>
+                        <span className="col-span-2 font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.fromTrdName || data.company.name || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">GSTIN</span>
+                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.fromGstin || data.company.gstin || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">State</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {primaryLocation.fromStateName
+                            ? `${String(primaryLocation.fromStateCode).padStart(2, '0')} - ${primaryLocation.fromStateName}`
+                            : '—'}
+                        </span>
+
+                        <div className="col-span-3 border-t border-dashed border-slate-300 pt-2 mt-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0b4f8a]">
+                          Dispatch From
+                        </div>
+
+                        <span className="font-bold text-slate-600">Address</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1 break-words">
+                          {activeDocPayload?.fromAddr1 || data.company.address || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">Place</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.fromPlace || primaryLocation.fromPlace || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">Pincode</span>
+                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.fromPincode && activeDocPayload.fromPincode > 0
+                            ? activeDocPayload.fromPincode
+                            : primaryLocation.fromPincode > 0
+                            ? primaryLocation.fromPincode
+                            : 'Missing (update Company Address)'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Right: Bill To & Ship To */}
+                    <div className="border border-slate-300 rounded overflow-hidden">
+                      <div className="bg-[#e8f1fa] border-b border-slate-300 px-3 py-1.5 font-extrabold text-[#0b4f8a] text-[11px] uppercase tracking-wide">
+                        Bill To &amp; Ship To
+                      </div>
+                      <div className="p-3 grid grid-cols-3 gap-y-2 gap-x-2 text-[11px] bg-white">
+                        <span className="font-bold text-slate-600">Name</span>
+                        <span className="col-span-2 font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.toTrdName || activeInvoice?.partyName || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">GSTIN</span>
+                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.toGstin || 'URP'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">State</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {primaryLocation.toStateName
+                            ? `${String(primaryLocation.toStateCode).padStart(2, '0')} - ${primaryLocation.toStateName}`
+                            : '—'}
+                        </span>
+
+                        <div className="col-span-3 border-t border-dashed border-slate-300 pt-2 mt-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0b4f8a]">
+                          Ship To
+                        </div>
+
+                        <span className="font-bold text-slate-600">Address</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1 break-words">
+                          {activeInvoice?.shippingAddress || activeDocPayload?.toAddr1 || activeInvoice?.partyAddress || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">Place</span>
+                        <span className="col-span-2 text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.toPlace || primaryLocation.toPlace || '—'}
+                        </span>
+
+                        <span className="font-bold text-slate-600">Pincode</span>
+                        <span className="col-span-2 font-mono font-bold text-slate-950 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                          {activeDocPayload?.toPincode && activeDocPayload.toPincode > 0
+                            ? activeDocPayload.toPincode
+                            : primaryLocation.toPincode > 0
+                            ? primaryLocation.toPincode
+                            : 'Missing (update Party Address)'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Sub-supply Type */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      {isHindi ? 'सप्लाई उप-प्रकार (Sub-Supply Type)' : 'Sub-Supply Type'}
-                    </label>
-                    <select
-                      value={transportConfig.subSupplyType}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, subSupplyType: e.target.value }))}
-                      className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-                    >
-                      <option value="1">1 - Supply (नियमित माल बिक्री)</option>
-                      <option value="3">3 - Export (निर्यात)</option>
-                      <option value="4">4 - Job Work (जॉब वर्क)</option>
-                      <option value="5">5 - For Own Use (स्वयं के उपयोग हेतु)</option>
-                      <option value="7">7 - Sales Return (बिक्री वापसी)</option>
-                      <option value="8">8 - Others (अन्य)</option>
-                    </select>
+                  {/* Section 3: Item Details Table */}
+                  <div className="border border-slate-300 rounded overflow-hidden">
+                    <div className="bg-[#e8f1fa] border-b border-slate-300 px-3 py-1.5 font-extrabold text-[#0b4f8a] text-[11px] uppercase tracking-wide flex items-center justify-between">
+                      <span>Item Details</span>
+                      <span className="text-[10px] font-mono text-slate-700 font-semibold normal-case">
+                        {activeDocPayload?.itemList?.length || 0} line item(s)
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto bg-white">
+                      <table className="w-full border-collapse text-left text-[11px]">
+                        <thead className="bg-slate-100 text-slate-700 border-b border-slate-300">
+                          <tr>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold">Product Name</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold">Description</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold text-center">HSN</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold text-right">Quantity</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold text-center">Unit</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold text-right">Taxable Value (Rs.)</th>
+                            <th className="px-2.5 py-1.5 border-r border-slate-200 font-bold text-center">CGST + SGST (%)</th>
+                            <th className="px-2.5 py-1.5 font-bold text-center">IGST (%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {(activeDocPayload?.itemList || []).map((item) => (
+                            <tr key={item.itemNo} className="hover:bg-sky-50/50">
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 font-semibold text-slate-900">
+                                {item.productName}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-slate-700">
+                                {item.productDesc}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-center font-mono text-slate-900">
+                                {item.hsnCode > 0 ? item.hsnCode : '—'}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono text-slate-900">
+                                {Number(item.quantity || 0).toFixed(2)}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-center font-mono text-slate-800">
+                                {item.qtyUnit}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono font-semibold text-slate-950">
+                                {Number(item.taxableAmount || 0).toFixed(2)}
+                              </td>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200 text-center font-mono text-slate-800">
+                                {Number(item.cgstRate || 0)} + {Number(item.sgstRate || 0)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-center font-mono text-slate-800">
+                                {Number(item.igstRate || 0)}
+                              </td>
+                            </tr>
+                          ))}
+                          {(!activeDocPayload || activeDocPayload.itemList.length === 0) && (
+                            <tr>
+                              <td colSpan={8} className="px-3 py-4 text-center text-slate-500">
+                                Select an invoice in Step 1 to populate item details.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Bottom Summary Strip */}
+                    <div className="bg-slate-50 border-t border-slate-300 px-3 py-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                      <div className="bg-white border border-slate-200 rounded px-2 py-1">
+                        <span className="block text-[9.5px] font-bold uppercase text-slate-500">Total Taxable Amount</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {formatCurrency(activeDocPayload?.totalValue || 0, currency)}
+                        </span>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded px-2 py-1">
+                        <span className="block text-[9.5px] font-bold uppercase text-slate-500">CGST Amount</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {formatCurrency(activeDocPayload?.cgstValue || 0, currency)}
+                        </span>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded px-2 py-1">
+                        <span className="block text-[9.5px] font-bold uppercase text-slate-500">SGST Amount</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {formatCurrency(activeDocPayload?.sgstValue || 0, currency)}
+                        </span>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded px-2 py-1">
+                        <span className="block text-[9.5px] font-bold uppercase text-slate-500">IGST Amount</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {formatCurrency(activeDocPayload?.igstValue || 0, currency)}
+                        </span>
+                      </div>
+                      <div className="bg-[#e8f1fa] border border-[#0b4f8a]/30 rounded px-2 py-1 col-span-2 sm:col-span-1">
+                        <span className="block text-[9.5px] font-bold uppercase text-[#0b4f8a]">Total Inv. Amount</span>
+                        <span className="font-mono font-extrabold text-[#0b4f8a]">
+                          {formatCurrency(activeDocPayload?.totInvValue || 0, currency)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 4: Transportation Details & PART-B */}
+                  <div className="border border-slate-300 rounded overflow-hidden">
+                    <div className="bg-[#e8f1fa] border-b border-slate-300 px-3 py-1.5 font-extrabold text-[#0b4f8a] text-[11px] uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
+                      <span>Transportation Details</span>
+                      <span className="text-[10px] font-semibold text-slate-700 normal-case">
+                        Applied to all {selectedIds.length} selected consignment(s) · Rule 138(2) CGST
+                      </span>
+                    </div>
+
+                    <div className="p-3 space-y-3 bg-white">
+                      {/* Transporter ID, Transporter Name, Auto Distance */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Transporter ID</label>
+                          <input
+                            type="text"
+                            value={transportConfig.transporterId || ''}
+                            onChange={(e) => setTransportConfig(prev => ({
+                              ...prev,
+                              transporterId: e.target.value.toUpperCase()
+                            }))}
+                            placeholder="15-digit GSTIN / TRANSIN"
+                            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono text-[11px] text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Transporter Name</label>
+                          <input
+                            type="text"
+                            value={transportConfig.transporterName || ''}
+                            onChange={(e) => setTransportConfig(prev => ({ ...prev, transporterName: e.target.value }))}
+                            placeholder="Enter transporter name"
+                            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-[11px] text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Auto Calculated PIN to PIN (in KM)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 bg-emerald-50 border border-emerald-400 text-emerald-900 rounded px-2.5 py-1.5 font-mono font-extrabold text-[11px] truncate">
+                              {effectiveAutoDistance} KM
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleRecalculateDistance}
+                              title="Recalculate PIN-to-PIN Distance"
+                              className="px-2 py-1.5 bg-[#e8f1fa] hover:bg-sky-100 border border-[#0b4f8a]/40 text-[#0b4f8a] rounded font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span className="hidden xl:inline">Recalc</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Approximate Distance (in KM) <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={4000}
+                            value={isDistanceManual ? (transportConfig.distanceKm || '') : effectiveAutoDistance}
+                            onChange={(e) => {
+                              setIsDistanceManual(true);
+                              setTransportConfig(prev => ({ ...prev, distanceKm: parseInt(e.target.value, 10) || 0 }));
+                            }}
+                            placeholder={String(effectiveAutoDistance || 100)}
+                            className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold text-[11px] text-slate-950 focus:border-[#0b4f8a] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Route info strip */}
+                      <div className="bg-slate-50 border border-slate-200 rounded px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-700">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#0b4f8a] shrink-0" />
+                          <span className="font-bold text-slate-900">{primaryLocation.distInfo.fromLabel}</span>
+                          <ArrowRight className="w-3 h-3 text-slate-400" />
+                          <span className="font-bold text-slate-900">{primaryLocation.distInfo.toLabel}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 font-mono font-bold text-[10px]">
+                            {primaryLocation.distInfo.method.replace(/_/g, ' ')} (×1.28)
+                          </span>
+                          {!isDistanceManual && (
+                            <span className="text-slate-500">(Auto-filled)</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRecalculateDistance}
+                          className="text-[#0b4f8a] hover:underline font-bold cursor-pointer"
+                        >
+                          Recalculate KM
+                        </button>
+                      </div>
+
+                      {/* PART-B Sub-Box */}
+                      <div className="border border-slate-300 rounded overflow-hidden">
+                        <div className="bg-slate-100 border-b border-slate-300 px-3 py-1 font-extrabold text-slate-800 text-[10.5px] uppercase tracking-wider">
+                          PART-B
+                        </div>
+                        <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+                          {/* Mode Radio Buttons */}
+                          <div className="lg:col-span-2">
+                            <label className="block font-bold text-slate-700 mb-1.5">
+                              Mode <span className="text-rose-600">*</span>
+                            </label>
+                            <div className="flex flex-wrap items-center gap-4 pt-1">
+                              {[
+                                { val: '1', label: 'Road' },
+                                { val: '2', label: 'Rail' },
+                                { val: '3', label: 'Air' },
+                                { val: '4', label: 'Ship' },
+                              ].map((m) => (
+                                <label key={m.val} className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
+                                  <input
+                                    type="radio"
+                                    name="nic-trans-mode"
+                                    checked={transportConfig.transMode === m.val}
+                                    onChange={() => setTransportConfig(prev => ({ ...prev, transMode: m.val as TransportDetailsConfig['transMode'] }))}
+                                    className="accent-[#0b4f8a]"
+                                  />
+                                  <span>{m.label}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Vehicle Type Radio Buttons */}
+                          <div className="lg:col-span-2">
+                            <label className="block font-bold text-slate-700 mb-1.5">
+                              Vehicle Type <span className="text-rose-600">*</span>
+                            </label>
+                            <div className="flex flex-wrap items-center gap-4 pt-1">
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
+                                <input
+                                  type="radio"
+                                  name="nic-veh-type"
+                                  checked={(transportConfig.vehicleType || 'R') === 'R'}
+                                  onChange={() => setTransportConfig(prev => ({ ...prev, vehicleType: 'R' }))}
+                                  className="accent-[#0b4f8a]"
+                                />
+                                <span>Regular</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
+                                <input
+                                  type="radio"
+                                  name="nic-veh-type"
+                                  checked={transportConfig.vehicleType === 'O'}
+                                  onChange={() => setTransportConfig(prev => ({ ...prev, vehicleType: 'O' }))}
+                                  className="accent-[#0b4f8a]"
+                                />
+                                <span>Over Dimensional Cargo</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* Vehicle No. */}
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              Vehicle No. <span className="text-rose-600">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              value={transportConfig.vehicleNo || ''}
+                              onChange={(e) => setTransportConfig(prev => ({
+                                ...prev,
+                                vehicleNo: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                              }))}
+                              placeholder={primaryLocation.fromStateCode > 0 ? `e.g. MP04AB1234` : 'No spaces'}
+                              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold uppercase tracking-wider text-slate-950 focus:border-[#0b4f8a] focus:outline-none"
+                            />
+                          </div>
+
+                          {/* Transporter Doc. No. */}
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              Transporter Doc. No.
+                            </label>
+                            <input
+                              type="text"
+                              value={transportConfig.transDocNo || ''}
+                              onChange={(e) => setTransportConfig(prev => ({ ...prev, transDocNo: e.target.value }))}
+                              placeholder="LR / RR / Airway Bill No."
+                              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                            />
+                          </div>
+
+                          {/* Transporter Doc. Date */}
+                          <div className="md:col-span-2 lg:col-span-2">
+                            <label className="block font-bold text-slate-700 mb-1">
+                              Transporter Doc. Date
+                            </label>
+                            <input
+                              type="date"
+                              value={transportConfig.transDocDate || ''}
+                              onChange={(e) => setTransportConfig(prev => ({ ...prev, transDocDate: e.target.value }))}
+                              className="w-full sm:w-56 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-900 focus:border-[#0b4f8a] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setActiveTab('selection')}
@@ -794,14 +1286,24 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                   {isHindi ? '← पिछला: इनवॉइस चयन' : '← Back: Invoices Selection'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('json')}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-5 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 cursor-pointer"
-                >
-                  <span>{isHindi ? 'JSON प्रीव्यू एवं सत्यापन देखें (Next: JSON)' : 'Next: Preview JSON & Validate'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRunSimulation}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold text-xs px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'सीधे ई-वे बिल स्लिप देखें' : 'Preview Official A4 Slip'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('json')}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-5 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 cursor-pointer"
+                  >
+                    <span>{isHindi ? 'JSON प्रीव्यू एवं सत्यापन देखें' : 'Next: Preview JSON & Validate'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1000,10 +1502,10 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         type="button"
                         onClick={() =>
                           printDomElement('printable-eway-slip', {
-                            paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
-                            orientation: ewbPrintConfig.printOrientation,
-                            marginMode: ewbPrintConfig.printMargins,
-                            title: 'GST e-Way Bill Slips'
+                            paperSize: 'A4',
+                            orientation: 'portrait',
+                            marginMode: 'compact',
+                            title: 'e-Way Bill'
                           })
                         }
                         className="hv-surface hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-bold text-xs px-3.5 py-2 rounded-xl border border-[var(--border-primary)] transition flex items-center gap-1.5 cursor-pointer"
@@ -1025,189 +1527,262 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                     </div>
                   )}
 
-                  {/* Authentic NIC E-Way Bill Form GST EWB-01 Print Slips */}
-                  <div id="printable-eway-slip" className="space-y-5">
-                    {simulatedBills.map((sim, index) => (
-                      <div
-                        key={sim.ewayBillNo}
-                        className="bg-white text-slate-900 border-2 border-slate-800 rounded-xl p-4 sm:p-6 space-y-4 shadow-xl text-xs"
-                      >
-                        {/* Official NIC Header with Scannable QR Code */}
-                        <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-800 pb-3">
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-600">
-                              Government of India · Goods &amp; Services Tax (Form GST EWB-01)
-                            </div>
-                            <h4 className="text-xl font-black tracking-wide text-slate-950">
-                              E-WAY BILL SYSTEM
+                  {/* Exact Official A4 NIC e-Way Bill Print & Preview Slips */}
+                  <div id="printable-eway-slip" className="space-y-6">
+                    {simulatedBills.map((sim, index) => {
+                      const dispatchPlace = [
+                        sim.fromPlace,
+                        sim.fromStateName
+                          ? `${sim.fromStateName.toUpperCase()}${sim.fromPincode > 0 ? `-${sim.fromPincode}` : ''}`
+                          : sim.fromPincode > 0
+                          ? String(sim.fromPincode)
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || '—';
+
+                      const deliveryPlace = [
+                        sim.toPlace,
+                        sim.toStateName
+                          ? `${sim.toStateName.toUpperCase()}${sim.toPincode > 0 ? `-${sim.toPincode}` : ''}`
+                          : sim.toPincode > 0
+                          ? String(sim.toPincode)
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || '—';
+
+                      const transporterLabel =
+                        [sim.transporterId, sim.transporterName].filter(Boolean).join(' & ') || '-';
+
+                      const vehDocLine = [
+                        sim.vehicleNo || '',
+                        sim.transDocNo || sim.transDocDate
+                          ? `${sim.transDocNo ? sim.transDocNo : ''}${sim.transDocNo && sim.transDocDate ? ' & ' : ''}${sim.transDocDate || ''}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' / ') || '-';
+
+                      return (
+                        <div
+                          key={sim.ewayBillNo}
+                          style={{
+                            pageBreakAfter: index < simulatedBills.length - 1 ? 'always' : 'auto',
+                            breakInside: 'avoid',
+                          }}
+                          className="bg-white text-black border border-slate-500 max-w-[794px] mx-auto p-5 sm:p-7 shadow-lg font-sans"
+                        >
+                          {/* Top Centered Title & Large Scannable QR Code */}
+                          <div className="flex flex-col items-center justify-center pb-4">
+                            <h4 className="text-xl font-bold text-black tracking-normal mb-2.5">
+                              e-Way Bill
                             </h4>
-                            <div className="inline-flex items-center gap-2 pt-0.5">
-                              <span className="text-[11px] font-semibold text-slate-700">e-Way Bill No:</span>
-                              <span className="font-mono font-black text-base tracking-wider text-slate-950">
-                                {sim.ewayBillNo}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-400 text-emerald-800 text-[10px] font-bold uppercase">
-                                {sim.status}
-                              </span>
+                            <div className="p-1 bg-white">
+                              <QRCodeSVG value={sim.qrPayload} size={132} level="M" />
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3">
-                            <div className="text-right text-[10px] text-slate-600 hidden sm:block leading-snug">
-                              <div className="font-bold text-slate-900">Scan to Verify EWB</div>
-                              <div>Ref: {sim.docNo}</div>
-                              <div className="font-mono">{sim.transDistance}</div>
-                            </div>
-                            <div className="p-1.5 bg-white border border-slate-800 rounded-md shrink-0">
-                              <QRCodeSVG value={sim.qrPayload} size={76} level="M" />
-                            </div>
-                          </div>
-                        </div>
+                          {/* Official Bordered A4 Table */}
+                          <table className="w-full border-collapse border border-slate-500 text-[11px] leading-snug text-black">
+                            <tbody>
+                              {/* Top Metadata Rows */}
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold w-[36%]">
+                                  E-Way Bill No:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono font-bold text-[12px] tracking-wider">
+                                  {sim.formattedEwbNo || sim.ewayBillNo}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  E-Way Bill Date:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono">
+                                  {sim.ewayBillDate}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Generated By:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-medium break-words">
+                                  {sim.generatedBy || '—'}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Valid From:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono">
+                                  {sim.validFrom}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Valid Until:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono">
+                                  {sim.validUntil}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-500">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Portal:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono">
+                                  {sim.portalNo || '1'}
+                                </td>
+                              </tr>
 
-                        {/* E-Way Bill Key Meta Grid */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 border-b border-slate-300 pb-3 text-[11px]">
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">e-Way Bill Date</span>
-                            <span className="font-mono font-bold text-slate-900">{sim.ewayBillDate}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Generated By</span>
-                            <span className="font-semibold text-slate-900 break-words">{sim.generatedBy || '—'}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Approx Distance</span>
-                            <span className="font-mono font-bold text-slate-900">{sim.transDistance}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Valid From</span>
-                            <span className="font-mono font-semibold text-slate-900">{sim.validFrom}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Valid Until</span>
-                            <span className="font-mono font-bold text-emerald-800">{sim.validUntil}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Doc #{index + 1}</span>
-                            <span className="font-mono font-semibold text-slate-900">{sim.docType} · {sim.docNo} ({sim.docDate})</span>
-                          </div>
-                        </div>
-
-                        {/* PART-A */}
-                        <div className="space-y-2">
-                          <div className="bg-slate-100 border border-slate-400 px-3 py-1 font-extrabold text-[11px] uppercase tracking-wider text-slate-900">
-                            PART - A
-                          </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 border border-slate-300 divide-y md:divide-y-0 md:divide-x divide-slate-300 text-[11px]">
-                            <div className="divide-y divide-slate-200">
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">GSTIN of Supplier</span>
-                                <span className="col-span-3 font-mono font-bold text-slate-950 break-all">
-                                  {sim.fromGstin || '—'} {sim.fromTrdName ? `(${sim.fromTrdName})` : ''}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Place of Dispatch</span>
-                                <span className="col-span-3 text-slate-900">
-                                  {[sim.fromPlace, sim.fromStateName, sim.fromPincode > 0 ? sim.fromPincode : ''].filter(Boolean).join(', ') || '—'}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">GSTIN of Recipient</span>
-                                <span className="col-span-3 font-mono font-bold text-slate-950 break-all">
-                                  {sim.toGstin} {sim.toTrdName ? `(${sim.toTrdName})` : ''}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Place of Delivery</span>
-                                <span className="col-span-3 text-slate-900">
-                                  {[sim.toPlace, sim.toStateName, sim.toPincode > 0 ? sim.toPincode : ''].filter(Boolean).join(', ') || '—'}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="divide-y divide-slate-200">
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Document No.</span>
-                                <span className="col-span-3 font-mono font-bold text-slate-950">{sim.docNo}</span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Document Date</span>
-                                <span className="col-span-3 font-mono text-slate-900">{sim.docDate}</span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Value of Goods</span>
-                                <span className="col-span-3 font-mono font-extrabold text-slate-950">
+                              {/* PART - A Header */}
+                              <tr className="border-b border-slate-500 bg-slate-100">
+                                <td colSpan={2} className="px-2.5 py-1.5 font-bold text-[11.5px] uppercase tracking-wide text-black">
+                                  PART - A
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  GSTIN of Supplier
+                                </td>
+                                <td className="px-2.5 py-1.5 break-words">
+                                  <span className="font-mono font-bold">{sim.fromGstin || '—'}</span>
+                                  {sim.fromTrdName ? `, ${sim.fromTrdName}` : ''}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Place of Dispatch
+                                </td>
+                                <td className="px-2.5 py-1.5">
+                                  {dispatchPlace}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  GSTIN of Recipient
+                                </td>
+                                <td className="px-2.5 py-1.5 break-words">
+                                  <span className="font-mono font-bold">{sim.toGstin || 'URP'}</span>
+                                  {sim.toTrdName ? `, ${sim.toTrdName}` : ''}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Place of Delivery
+                                </td>
+                                <td className="px-2.5 py-1.5">
+                                  {deliveryPlace}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Document No.
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono font-semibold">
+                                  {sim.docNo}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Document Date
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono">
+                                  {sim.docDate}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Transaction Type:
+                                </td>
+                                <td className="px-2.5 py-1.5 font-medium">
+                                  {sim.transactionTypeLabel || 'Regular'}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Value of Goods
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono font-bold">
                                   {formatCurrency(sim.totInvValue, currency)}
-                                  <span className="block text-[9.5px] font-normal text-slate-600">
-                                    Taxable: {formatCurrency(sim.taxableValue, currency)}
-                                    {sim.igstValue > 0
-                                      ? ` | IGST: ${formatCurrency(sim.igstValue, currency)}`
-                                      : ` | CGST: ${formatCurrency(sim.cgstValue, currency)} | SGST: ${formatCurrency(sim.sgstValue, currency)}`}
-                                  </span>
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">HSN Code</span>
-                                <span className="col-span-3 font-mono text-slate-900">{sim.hsnCode}</span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Reason for Transport</span>
-                                <span className="col-span-3 font-semibold text-slate-900">{sim.reasonForTransport}</span>
-                              </div>
-                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
-                                <span className="col-span-2 text-slate-600 font-semibold">Transporter</span>
-                                <span className="text-slate-900 col-span-3 break-words">
-                                  {[sim.transporterId, sim.transporterName].filter(Boolean).join(' - ') || 'Self / Not Specified'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  HSN Code
+                                </td>
+                                <td className="px-2.5 py-1.5 break-words">
+                                  {sim.hsnDisplay || sim.hsnCode}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-400">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Reason for Transportation
+                                </td>
+                                <td className="px-2.5 py-1.5">
+                                  {sim.reasonForTransport}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-500">
+                                <td className="px-2.5 py-1.5 border-r border-slate-400 font-semibold">
+                                  Transporter
+                                </td>
+                                <td className="px-2.5 py-1.5 break-words">
+                                  {transporterLabel}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
 
-                        {/* PART-B Table */}
-                        <div className="space-y-2">
-                          <div className="bg-slate-100 border border-slate-400 px-3 py-1 font-extrabold text-[11px] uppercase tracking-wider text-slate-900">
-                            PART - B
-                          </div>
-                          <div className="overflow-x-auto border border-slate-300">
-                            <table className="w-full text-left border-collapse text-[11px]">
-                              <thead className="bg-slate-50 border-b border-slate-300 text-slate-700 font-bold">
+                          {/* PART - B Header & 8-Column Table */}
+                          <div className="mt-3 border border-slate-500 overflow-x-auto">
+                            <div className="bg-slate-100 border-b border-slate-500 px-2.5 py-1.5 font-bold text-[11.5px] uppercase tracking-wide text-black">
+                              PART - B
+                            </div>
+                            <table className="w-full border-collapse text-left text-[10px] leading-tight text-black">
+                              <thead className="bg-slate-50 border-b border-slate-400 font-bold">
                                 <tr>
-                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Mode</th>
-                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Vehicle / Trans Doc No &amp; Dt.</th>
-                                  <th className="px-2.5 py-1.5 border-r border-slate-300">From</th>
-                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Entered Date</th>
-                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Entered By</th>
-                                  <th className="px-2.5 py-1.5">CEWB No. (If any)</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">Mode</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">Vehicle / Trans Doc No &amp; Dt.</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">From</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">Entered Date</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">Entered By</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">CEWB No. (If any)</th>
+                                  <th className="px-2 py-1.5 border-r border-slate-400">Multi Veh.Info (If any)</th>
+                                  <th className="px-2 py-1.5 text-center">Portal</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 <tr>
-                                  <td className="px-2.5 py-2 border-r border-slate-300 font-semibold">{sim.transModeLabel}</td>
-                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono font-bold text-slate-950">
-                                    {sim.vehicleNo || '—'}
-                                    {(sim.transDocNo || sim.transDocDate) && (
-                                      <span className="block text-[10px] font-normal text-slate-600">
-                                        {sim.transDocNo ? `${sim.transDocNo}` : ''} {sim.transDocDate ? `& ${sim.transDocDate}` : ''}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-2.5 py-2 border-r border-slate-300">{sim.fromPlace || sim.fromStateName || '—'}</td>
-                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono text-[10px]">{sim.enteredDate}</td>
-                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono text-[10px] break-all">{sim.enteredBy || '—'}</td>
-                                  <td className="px-2.5 py-2 font-mono text-slate-500">—</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-medium">{sim.transModeLabel}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-mono font-semibold break-words">{vehDocLine}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400">{sim.fromPlace || sim.fromStateName || '—'}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-mono whitespace-nowrap">{sim.enteredDate}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-mono break-all">{sim.enteredBy || '—'}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-mono text-center">{sim.cewbNo || '-'}</td>
+                                  <td className="px-2 py-2 border-r border-slate-400 font-mono text-center">{sim.multiVehInfo || '-'}</td>
+                                  <td className="px-2 py-2 font-mono text-center">{sim.portalNo || '1'}</td>
                                 </tr>
                               </tbody>
                             </table>
                           </div>
-                        </div>
 
-                        {/* Footer Note */}
-                        <div className="text-[10px] text-slate-600 pt-1 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2">
-                          <span>Preview generated per Section 68 of CGST Act read with Rule 138. Upload JSON at https://ewaybillgst.gov.in for official EWB generation.</span>
-                          <span className="font-mono font-semibold text-slate-800">NIC Schema v1.0.0421</span>
+                          {/* Bottom Centered 1D Barcode & Official Note */}
+                          <div className="pt-5 pb-1 flex flex-col items-center justify-center text-center">
+                            <div className="w-[270px] max-w-full">
+                              <BarcodeSvg value={sim.ewayBillNo} height={44} showText={false} darkText={true} />
+                            </div>
+                            <div className="font-mono font-bold text-[12px] tracking-[0.18em] text-black mt-1">
+                              {sim.ewayBillNo}
+                            </div>
+                            <p className="text-[10px] text-slate-800 mt-4 pt-2 border-t border-slate-300 w-full text-left">
+                              <span className="font-bold">Note*:</span> If any discrepancy in information please try after sometimes
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Bottom Buttons */}
@@ -1225,10 +1800,10 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         type="button"
                         onClick={() =>
                           printDomElement('printable-eway-slip', {
-                            paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
-                            orientation: ewbPrintConfig.printOrientation,
-                            marginMode: ewbPrintConfig.printMargins,
-                            title: 'NIC e-Way Bill Slip'
+                            paperSize: 'A4',
+                            orientation: 'portrait',
+                            marginMode: 'compact',
+                            title: 'e-Way Bill'
                           })
                         }
                         className="hv-surface hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-bold text-xs px-4 py-2.5 rounded-xl border border-[var(--border-primary)] transition flex items-center gap-1.5 cursor-pointer"
