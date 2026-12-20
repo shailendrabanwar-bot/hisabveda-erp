@@ -24,6 +24,7 @@ import {
   Layers,
   ArrowRight
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { AppData, SalesInvoice } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { 
@@ -35,8 +36,7 @@ import {
   validateInvoicesForEWayBill, 
   simulateEWayBillGeneration, 
   downloadEWayBillJsonFile,
-  estimateTransportDistance,
-  parseStateCodeNum
+  resolveInvoiceLocations
 } from '../../utils/ewayBill';
 import { INDIAN_STATE_CODES } from '../../utils/gstin';
 import { AppConfiguration, loadAppConfig } from '../../utils/appConfig';
@@ -109,28 +109,44 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
   const [ewbPrintConfig, setEwbPrintConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [showEwbPrintConfig, setShowEwbPrintConfig] = useState(false);
 
+  // Track whether user manually overrode distance
+  const [isDistanceManual, setIsDistanceManual] = useState(false);
+
   // Selected Invoices Objects
   const selectedInvoices = useMemo(() => {
     return availableInvoices.filter(i => selectedIds.includes(i.id));
   }, [availableInvoices, selectedIds]);
 
+  // Primary selected invoice location & PIN-to-PIN auto distance
+  const primaryLocation = useMemo(() => {
+    return resolveInvoiceLocations(selectedInvoices[0], data.company);
+  }, [selectedInvoices, data.company]);
+
+  const effectiveAutoDistance = primaryLocation.distInfo.distanceKm;
+
+  const handleRecalculateDistance = () => {
+    setIsDistanceManual(false);
+    setTransportConfig(prev => ({ ...prev, distanceKm: effectiveAutoDistance }));
+  };
+
   // Combined configurations for each selected invoice
   const combinedConfigs = useMemo(() => {
     const map: Record<string, Partial<TransportDetailsConfig>> = {};
     selectedInvoices.forEach(inv => {
-      // Calculate realistic auto-distance based on states if not manually set
-      const fromSt = parseStateCodeNum(data.company.stateCode || data.company.state);
-      const toSt = parseStateCodeNum(inv.partyGstin ? inv.partyGstin.substring(0, 2) : inv.placeOfSupply);
-      const autoDist = estimateTransportDistance(fromSt, toSt);
+      const invLoc = resolveInvoiceLocations(inv, data.company);
+      const distToUse =
+        isDistanceManual && transportConfig.distanceKm && transportConfig.distanceKm > 0
+          ? transportConfig.distanceKm
+          : invLoc.distInfo.distanceKm;
 
       map[inv.id] = {
         ...transportConfig,
-        distanceKm: transportConfig.distanceKm || autoDist,
+        distanceKm: distToUse,
         ...(customConfigs[inv.id] || {})
       };
     });
     return map;
-  }, [selectedInvoices, transportConfig, customConfigs, data.company]);
+  }, [selectedInvoices, transportConfig, customConfigs, data.company, isDistanceManual]);
 
   // Generate Current JSON Payload
   const currentJsonPayload: EWayBillBulkJsonPayload = useMemo(() => {
@@ -483,7 +499,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                                 <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
                                   inv.isInterState ? 'hv-pill-purple' : 'hv-pill-slate'
                                 }`}>
-                                  {inv.placeOfSupply || inv.partyState || 'Delhi'}
+                                  {inv.placeOfSupply || inv.partyState || '—'}
                                 </span>
                               </td>
                               <td className="p-3 text-center">
@@ -591,7 +607,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                   <div>
                     <div className="flex justify-between items-center mb-1">
                       <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                        {isHindi ? 'वाहन नंबर (Vehicle Number) *' : 'Vehicle Number (e.g. DL01AB1234) *'}
+                        {isHindi ? 'वाहन नंबर (Vehicle Number) *' : 'Vehicle Number *'}
                       </label>
                       <span className="text-[10px] text-[var(--text-muted)] font-mono">No spaces</span>
                     </div>
@@ -602,7 +618,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         ...prev, 
                         vehicleNo: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() 
                       }))}
-                      placeholder="DL01AB1234"
+                      placeholder={primaryLocation.fromStateCode > 0 ? `e.g. ST${String(primaryLocation.fromStateCode).padStart(2, '0')}AB1234` : 'e.g. MP04AB1234'}
                       className="w-full hv-input border rounded-xl px-3 py-2 font-mono uppercase tracking-wider text-xs focus:border-amber-500 focus:outline-none font-bold"
                     />
                   </div>
@@ -636,7 +652,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         ...prev, 
                         transporterId: e.target.value.toUpperCase() 
                       }))}
-                      placeholder="07AAAAA0000A1Z5"
+                      placeholder="15-digit GSTIN / TRANSIN"
                       className="w-full hv-input border rounded-xl px-3 py-2 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
@@ -650,7 +666,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                       type="text"
                       value={transportConfig.transporterName || ''}
                       onChange={(e) => setTransportConfig(prev => ({ ...prev, transporterName: e.target.value }))}
-                      placeholder="TCI Freight Logistics / VRL / Delhivery"
+                      placeholder="Enter transporter name (optional)"
                       className="w-full hv-input border rounded-xl px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
@@ -667,30 +683,55 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                       type="number"
                       min={1}
                       max={4000}
-                      value={transportConfig.distanceKm || ''}
-                      onChange={(e) => setTransportConfig(prev => ({ ...prev, distanceKm: parseInt(e.target.value, 10) || 0 }))}
-                      placeholder="250"
-                      className="w-full hv-input border rounded-xl px-3 py-2 font-mono text-xs focus:border-amber-500 focus:outline-none"
+                      value={isDistanceManual ? (transportConfig.distanceKm || '') : effectiveAutoDistance}
+                      onChange={(e) => {
+                        setIsDistanceManual(true);
+                        setTransportConfig(prev => ({ ...prev, distanceKm: parseInt(e.target.value, 10) || 0 }));
+                      }}
+                      placeholder={String(effectiveAutoDistance || 100)}
+                      className="w-full hv-input border rounded-xl px-3 py-2 font-mono font-bold text-xs focus:border-amber-500 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Distance Quick Presets */}
-                <div className="hv-surface p-2.5 rounded-xl border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-[var(--text-muted)] font-medium">
-                    {isHindi ? 'क्विक दूरी प्रीसेट्स:' : 'Quick Distance Presets:'}
-                  </span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[50, 150, 350, 850, 1400].map(km => (
-                      <button
-                        key={km}
-                        type="button"
-                        onClick={() => setTransportConfig(prev => ({ ...prev, distanceKm: km }))}
-                        className="px-2 py-0.5 hv-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[10px] font-mono rounded border border-[var(--border-primary)] cursor-pointer"
-                      >
-                        {km} KM
-                      </button>
-                    ))}
+                {/* Auto PIN-to-PIN Distance Info Bar */}
+                <div className="hv-surface p-3 rounded-xl border border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {primaryLocation.distInfo.fromLabel}
+                    </span>
+                    <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {primaryLocation.distInfo.toLabel}
+                    </span>
+                    <span className="px-2 py-0.5 rounded hv-pill-emerald border font-mono font-bold text-[10px]">
+                      {effectiveAutoDistance} KM · {primaryLocation.distInfo.method.replace(/_/g, ' ')} (×1.28)
+                    </span>
+                    {!isDistanceManual && (
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        {isHindi ? '(ऑटो गणना)' : '(Auto-calculated)'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleRecalculateDistance}
+                      className="px-2.5 py-1 hv-pill-indigo border rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{isHindi ? 'दूरी पुनः गणना (Recalculate KM)' : 'Recalculate KM'}</span>
+                    </button>
+                    <a
+                      href="https://ewaybillgst.gov.in"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 hv-elevated border border-[var(--border-primary)] text-[var(--text-primary)] rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                    >
+                      <ExternalLink className="w-3 h-3 text-indigo-500" />
+                      <span>ewaybillgst.gov.in</span>
+                    </a>
                   </div>
                 </div>
 
@@ -968,7 +1009,7 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                         className="hv-surface hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-bold text-xs px-3.5 py-2 rounded-xl border border-[var(--border-primary)] transition flex items-center gap-1.5 cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5 text-amber-500" />
-                        <span>{isHindi ? 'प्रिंट स्लिप' : 'Print Slip'}</span>
+                        <span>{isHindi ? 'ई-वे बिल प्रिंट करें' : 'Print e-Way Bill'}</span>
                       </button>
                     </div>
                   </div>
@@ -984,118 +1025,193 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                     </div>
                   )}
 
-                  {/* Official e-Way Bill Slips (Physical White Paper Print Style) */}
-                  <div id="printable-eway-slip" className="space-y-4">
+                  {/* Authentic NIC E-Way Bill Form GST EWB-01 Print Slips */}
+                  <div id="printable-eway-slip" className="space-y-5">
                     {simulatedBills.map((sim, index) => (
-                      <div 
-                        key={sim.ewayBillNo} 
-                        className="bg-white text-slate-900 border border-slate-300 rounded-2xl p-5 space-y-4 shadow-xl"
+                      <div
+                        key={sim.ewayBillNo}
+                        className="bg-white text-slate-900 border-2 border-slate-800 rounded-xl p-4 sm:p-6 space-y-4 shadow-xl text-xs"
                       >
-                        {/* Slip Top Header */}
-                        <div className="border-b border-slate-200 pb-3 flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <div className="text-[10px] text-indigo-700 font-bold uppercase tracking-widest">
-                              Government of India • GST e-Way Bill System
+                        {/* Official NIC Header with Scannable QR Code */}
+                        <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-800 pb-3">
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-600">
+                              Government of India · Goods &amp; Services Tax (Form GST EWB-01)
                             </div>
-                            <h4 className="text-lg font-black text-slate-900 font-mono tracking-wider mt-0.5">
-                              e-Way Bill No: <span className="text-amber-700">{sim.ewayBillNo}</span>
+                            <h4 className="text-xl font-black tracking-wide text-slate-950">
+                              E-WAY BILL SYSTEM
                             </h4>
+                            <div className="inline-flex items-center gap-2 pt-0.5">
+                              <span className="text-[11px] font-semibold text-slate-700">e-Way Bill No:</span>
+                              <span className="font-mono font-black text-base tracking-wider text-slate-950">
+                                {sim.ewayBillNo}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-400 text-emerald-800 text-[10px] font-bold uppercase">
+                                {sim.status}
+                              </span>
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-3">
-                            <span className="bg-emerald-50 text-emerald-700 border border-emerald-300 text-[10px] px-2.5 py-1 rounded-full font-bold uppercase">
-                              STATUS: ACTIVE / GENERATED
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Part-A & Part-B Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          {/* Part-A: Document & Supplier/Recipient */}
-                          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                            <div className="font-bold text-indigo-700 border-b border-slate-200 pb-1.5 flex items-center justify-between">
-                              <span>PART-A: DOCUMENT & CONSIGNMENT DETAILS</span>
-                              <span className="text-[10px] text-slate-600 font-mono">Invoice: {sim.docNo}</span>
+                            <div className="text-right text-[10px] text-slate-600 hidden sm:block leading-snug">
+                              <div className="font-bold text-slate-900">Scan to Verify EWB</div>
+                              <div>Ref: {sim.docNo}</div>
+                              <div className="font-mono">{sim.transDistance}</div>
                             </div>
-
-                            <div className="grid grid-cols-2 gap-2 text-[11px]">
-                              <div>
-                                <span className="text-slate-600 block">Generated On:</span>
-                                <span className="text-slate-900 font-semibold font-mono">{sim.ewayBillDate}</span>
-                              </div>
-                              <div>
-                                <span className="text-slate-600 block">Valid Until:</span>
-                                <span className="text-emerald-700 font-bold font-mono">{sim.validUntil}</span>
-                              </div>
-                            </div>
-
-                            <div className="pt-1 space-y-1 text-[11px]">
-                              <div>
-                                <span className="text-slate-600">From (Consignor):</span>{' '}
-                                <span className="text-slate-900 font-bold">{sim.fromTrdName}</span>
-                                <span className="text-slate-600 font-mono block text-[10px]">GSTIN: {sim.fromGstin}</span>
-                              </div>
-
-                              <div className="pt-1">
-                                <span className="text-slate-600">To (Consignee):</span>{' '}
-                                <span className="text-slate-900 font-bold">{sim.toTrdName}</span>
-                                <span className="text-slate-600 font-mono block text-[10px]">GSTIN: {sim.toGstin}</span>
-                              </div>
-
-                              <div className="pt-1 flex justify-between items-center font-mono">
-                                <span className="text-slate-600">Total Consignment Value:</span>
-                                <span className="text-amber-700 font-bold text-xs">{formatCurrency(sim.totInvValue, currency)}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Part-B: Vehicle & Transportation */}
-                          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                            <div className="font-bold text-amber-700 border-b border-slate-200 pb-1.5 flex items-center justify-between">
-                              <span>PART-B: VEHICLE & MOVEMENT DETAILS</span>
-                              <span className="text-[10px] text-slate-600 font-mono">Road (1)</span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2 text-[11px]">
-                              <div>
-                                <span className="text-slate-600 block">Vehicle Number:</span>
-                                <span className="text-amber-700 font-black font-mono text-sm tracking-wider">{sim.vehicleNo}</span>
-                              </div>
-                              <div>
-                                <span className="text-slate-600 block">Transit Distance:</span>
-                                <span className="text-slate-900 font-bold font-mono">{sim.transDistance}</span>
-                              </div>
-                            </div>
-
-                            {/* Simulated QR Code / Barcode Block */}
-                            <div className="mt-3 p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-3">
-                              <div className="space-y-0.5">
-                                <div className="text-[10px] font-bold text-slate-900 uppercase flex items-center gap-1">
-                                  <QrCode className="w-3.5 h-3.5 text-indigo-700" />
-                                  <span>Digital QR Code Verification</span>
-                                </div>
-                                <div className="text-[9px] text-slate-600 font-mono">
-                                  Encrypted with NIC Public Key • Scan via e-Way Bill App
-                                </div>
-                              </div>
-                              <div className="w-14 h-14 bg-white p-1 rounded border border-slate-300 flex items-center justify-center shrink-0">
-                                <QrCode className="w-full h-full text-slate-950" />
-                              </div>
+                            <div className="p-1.5 bg-white border border-slate-800 rounded-md shrink-0">
+                              <QRCodeSVG value={sim.qrPayload} size={76} level="M" />
                             </div>
                           </div>
                         </div>
 
-                        {/* Footer Disclaimer */}
-                        <div className="text-[10px] text-slate-600 pt-1 border-t border-slate-200 flex items-center justify-between">
-                          <span>Simulated strictly following Section 68 of CGST Act read with Rule 138.</span>
-                          <span className="font-mono">JSON Doc #{index + 1}</span>
+                        {/* E-Way Bill Key Meta Grid */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 border-b border-slate-300 pb-3 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">e-Way Bill Date</span>
+                            <span className="font-mono font-bold text-slate-900">{sim.ewayBillDate}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Generated By</span>
+                            <span className="font-semibold text-slate-900 break-words">{sim.generatedBy || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Approx Distance</span>
+                            <span className="font-mono font-bold text-slate-900">{sim.transDistance}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Valid From</span>
+                            <span className="font-mono font-semibold text-slate-900">{sim.validFrom}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Valid Until</span>
+                            <span className="font-mono font-bold text-emerald-800">{sim.validUntil}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold block text-[10px] uppercase">Doc #{index + 1}</span>
+                            <span className="font-mono font-semibold text-slate-900">{sim.docType} · {sim.docNo} ({sim.docDate})</span>
+                          </div>
+                        </div>
+
+                        {/* PART-A */}
+                        <div className="space-y-2">
+                          <div className="bg-slate-100 border border-slate-400 px-3 py-1 font-extrabold text-[11px] uppercase tracking-wider text-slate-900">
+                            PART - A
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 border border-slate-300 divide-y md:divide-y-0 md:divide-x divide-slate-300 text-[11px]">
+                            <div className="divide-y divide-slate-200">
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">GSTIN of Supplier</span>
+                                <span className="col-span-3 font-mono font-bold text-slate-950 break-all">
+                                  {sim.fromGstin || '—'} {sim.fromTrdName ? `(${sim.fromTrdName})` : ''}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Place of Dispatch</span>
+                                <span className="col-span-3 text-slate-900">
+                                  {[sim.fromPlace, sim.fromStateName, sim.fromPincode > 0 ? sim.fromPincode : ''].filter(Boolean).join(', ') || '—'}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">GSTIN of Recipient</span>
+                                <span className="col-span-3 font-mono font-bold text-slate-950 break-all">
+                                  {sim.toGstin} {sim.toTrdName ? `(${sim.toTrdName})` : ''}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Place of Delivery</span>
+                                <span className="col-span-3 text-slate-900">
+                                  {[sim.toPlace, sim.toStateName, sim.toPincode > 0 ? sim.toPincode : ''].filter(Boolean).join(', ') || '—'}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="divide-y divide-slate-200">
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Document No.</span>
+                                <span className="col-span-3 font-mono font-bold text-slate-950">{sim.docNo}</span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Document Date</span>
+                                <span className="col-span-3 font-mono text-slate-900">{sim.docDate}</span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Value of Goods</span>
+                                <span className="col-span-3 font-mono font-extrabold text-slate-950">
+                                  {formatCurrency(sim.totInvValue, currency)}
+                                  <span className="block text-[9.5px] font-normal text-slate-600">
+                                    Taxable: {formatCurrency(sim.taxableValue, currency)}
+                                    {sim.igstValue > 0
+                                      ? ` | IGST: ${formatCurrency(sim.igstValue, currency)}`
+                                      : ` | CGST: ${formatCurrency(sim.cgstValue, currency)} | SGST: ${formatCurrency(sim.sgstValue, currency)}`}
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">HSN Code</span>
+                                <span className="col-span-3 font-mono text-slate-900">{sim.hsnCode}</span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Reason for Transport</span>
+                                <span className="col-span-3 font-semibold text-slate-900">{sim.reasonForTransport}</span>
+                              </div>
+                              <div className="grid grid-cols-5 px-3 py-1.5 gap-2">
+                                <span className="col-span-2 text-slate-600 font-semibold">Transporter</span>
+                                <span className="text-slate-900 col-span-3 break-words">
+                                  {[sim.transporterId, sim.transporterName].filter(Boolean).join(' - ') || 'Self / Not Specified'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* PART-B Table */}
+                        <div className="space-y-2">
+                          <div className="bg-slate-100 border border-slate-400 px-3 py-1 font-extrabold text-[11px] uppercase tracking-wider text-slate-900">
+                            PART - B
+                          </div>
+                          <div className="overflow-x-auto border border-slate-300">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead className="bg-slate-50 border-b border-slate-300 text-slate-700 font-bold">
+                                <tr>
+                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Mode</th>
+                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Vehicle / Trans Doc No &amp; Dt.</th>
+                                  <th className="px-2.5 py-1.5 border-r border-slate-300">From</th>
+                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Entered Date</th>
+                                  <th className="px-2.5 py-1.5 border-r border-slate-300">Entered By</th>
+                                  <th className="px-2.5 py-1.5">CEWB No. (If any)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr>
+                                  <td className="px-2.5 py-2 border-r border-slate-300 font-semibold">{sim.transModeLabel}</td>
+                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono font-bold text-slate-950">
+                                    {sim.vehicleNo || '—'}
+                                    {(sim.transDocNo || sim.transDocDate) && (
+                                      <span className="block text-[10px] font-normal text-slate-600">
+                                        {sim.transDocNo ? `${sim.transDocNo}` : ''} {sim.transDocDate ? `& ${sim.transDocDate}` : ''}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-2.5 py-2 border-r border-slate-300">{sim.fromPlace || sim.fromStateName || '—'}</td>
+                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono text-[10px]">{sim.enteredDate}</td>
+                                  <td className="px-2.5 py-2 border-r border-slate-300 font-mono text-[10px] break-all">{sim.enteredBy || '—'}</td>
+                                  <td className="px-2.5 py-2 font-mono text-slate-500">—</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* Footer Note */}
+                        <div className="text-[10px] text-slate-600 pt-1 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2">
+                          <span>Preview generated per Section 68 of CGST Act read with Rule 138. Upload JSON at https://ewaybillgst.gov.in for official EWB generation.</span>
+                          <span className="font-mono font-semibold text-slate-800">NIC Schema v1.0.0421</span>
                         </div>
                       </div>
                     ))}
                   </div>
 
                   {/* Bottom Buttons */}
-                  <div className="flex items-center justify-between pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 no-print">
                     <button
                       type="button"
                       onClick={() => setActiveTab('json')}
@@ -1104,14 +1220,32 @@ export const EWayBillGeneratorModal: React.FC<EWayBillGeneratorModalProps> = ({
                       {isHindi ? '← पिछला: JSON देखें' : '← Back to JSON'}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleDownloadJson}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-5 py-2.5 rounded-xl shadow transition flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>{isHindi ? 'अंतिम पोर्टल JSON डाउनलोड करें' : 'Download Portal JSON File'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          printDomElement('printable-eway-slip', {
+                            paperSize: ewbPrintConfig.defaultPaperSize === 'A5' ? 'A5' : 'A4',
+                            orientation: ewbPrintConfig.printOrientation,
+                            marginMode: ewbPrintConfig.printMargins,
+                            title: 'NIC e-Way Bill Slip'
+                          })
+                        }
+                        className="hv-surface hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-bold text-xs px-4 py-2.5 rounded-xl border border-[var(--border-primary)] transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4 text-amber-500" />
+                        <span>{isHindi ? 'ई-वे बिल प्रिंट करें' : 'Print e-Way Bill'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleDownloadJson}
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-5 py-2.5 rounded-xl shadow transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>{isHindi ? 'NIC JSON डाउनलोड करें' : 'Download NIC JSON'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

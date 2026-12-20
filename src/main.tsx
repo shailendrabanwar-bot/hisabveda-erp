@@ -66,8 +66,7 @@ if (import.meta.env.PROD && isWebPwaRuntimeSupported()) {
     }
   });
 
-  window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
+  window.addEventListener('vite:preloadError', () => {
     void runLiveDeploymentCacheCheck(true);
   });
 }

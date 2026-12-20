@@ -140,7 +140,7 @@ let activeTabForReloadRecovery = 'dashboard';
 
 const isDynamicImportError = (err: unknown): boolean => {
   const msg = String((err as any)?.message || err || '');
-  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|chunkloaderror|loading chunk/i.test(
+  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|chunkloaderror|loading chunk|chunk module resolved empty|unable to preload css/i.test(
     msg
   );
 };
@@ -209,7 +209,11 @@ const loadWithRetry = async (
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      return await runQueuedLazyLoad(loader);
+      const mod = await runQueuedLazyLoad(loader);
+      if (!mod || typeof mod !== 'object') {
+        throw new Error('Chunk module resolved empty (stale cache or interrupted download)');
+      }
+      return mod;
     } catch (err) {
       lastErr = err;
       if (isDynamicImportError(err)) {
@@ -242,7 +246,20 @@ const loadWithRetry = async (
 const lazyNamed = <T extends React.ComponentType<any>>(
   loader: () => Promise<Record<string, any>>,
   exportName: string
-) => React.lazy(() => loadWithRetry(loader).then((mod) => ({ default: mod[exportName] as T })));
+) =>
+  React.lazy(() =>
+    loadWithRetry(async () => {
+      const mod = await loader();
+      if (!mod || typeof mod !== 'object') {
+        throw new Error(`Chunk module resolved empty for ${exportName}`);
+      }
+      const comp = mod[exportName] ?? mod.default;
+      if (!comp) {
+        throw new Error(`Chunk module resolved empty export "${exportName}"`);
+      }
+      return { default: comp as T };
+    }) as Promise<{ default: T }>
+  );
 
 // Lazy-loaded UI Components (prevents 120+ burst module requests on initial boot)
 const Header = lazyNamed(() => import('./components/Header'), 'Header');

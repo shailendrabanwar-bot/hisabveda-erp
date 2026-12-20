@@ -28,8 +28,7 @@ import {
   validateInvoicesForEWayBill, 
   simulateEWayBillGeneration, 
   downloadEWayBillJsonFile,
-  estimateTransportDistance,
-  parseStateCodeNum
+  resolveInvoiceLocations
 } from '../../utils/ewayBill';
 
 interface EWayBillTabProps {
@@ -61,13 +60,13 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
 
   const [transportConfig, setTransportConfig] = useState<TransportDetailsConfig>({
     transMode: '1', // Road
-    vehicleNo: 'DL01AB1234',
+    vehicleNo: '',
     vehicleType: 'R',
-    transporterId: '07AAAAA0000A1Z5',
-    transporterName: 'TCI Freight Logistics Ltd',
-    transDocNo: 'LR-99882',
+    transporterId: '',
+    transporterName: '',
+    transDocNo: '',
     transDocDate: new Date().toISOString().split('T')[0],
-    distanceKm: 250,
+    distanceKm: 0,
     subSupplyType: '1',
     docType: 'INV'
   });
@@ -82,11 +81,12 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
   const combinedConfigs = useMemo(() => {
     const map: Record<string, Partial<TransportDetailsConfig>> = {};
     selectedInvoices.forEach(inv => {
-      const fromSt = parseStateCodeNum(data.company.stateCode || data.company.state);
-      const toSt = parseStateCodeNum(inv.partyGstin ? inv.partyGstin.substring(0, 2) : inv.placeOfSupply);
+      const invLoc = resolveInvoiceLocations(inv, data.company);
       map[inv.id] = {
         ...transportConfig,
-        distanceKm: transportConfig.distanceKm || estimateTransportDistance(fromSt, toSt)
+        distanceKm: transportConfig.distanceKm && transportConfig.distanceKm > 0
+          ? transportConfig.distanceKm
+          : invLoc.distInfo.distanceKm
       };
     });
     return map;
@@ -384,7 +384,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                       ...prev, 
                       vehicleNo: e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() 
                     }))}
-                    placeholder="DL01AB1234"
+                    placeholder="e.g. MP04AB1234"
                     className="w-full hv-input border rounded-xl px-2.5 py-1.5 font-mono text-xs uppercase text-amber-500 font-bold focus:border-amber-500 focus:outline-none"
                   />
                 </div>
@@ -395,7 +395,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                     type="number"
                     value={transportConfig.distanceKm || ''}
                     onChange={(e) => setTransportConfig(prev => ({ ...prev, distanceKm: parseInt(e.target.value, 10) || 0 }))}
-                    placeholder="250"
+                    placeholder="Auto from PIN"
                     className="w-full hv-input border rounded-xl px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -407,7 +407,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                   type="text"
                   value={transportConfig.transporterName || ''}
                   onChange={(e) => setTransportConfig(prev => ({ ...prev, transporterName: e.target.value }))}
-                  placeholder="TCI Freight Logistics / VRL"
+                  placeholder="Enter transporter name"
                   className="w-full hv-input border rounded-xl px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -419,7 +419,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                     type="text"
                     value={transportConfig.transporterId || ''}
                     onChange={(e) => setTransportConfig(prev => ({ ...prev, transporterId: e.target.value.toUpperCase() }))}
-                    placeholder="07AAAAA0000A1Z5"
+                    placeholder="15-digit GSTIN / ID"
                     className="w-full hv-input border rounded-xl px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -430,7 +430,7 @@ export const EWayBillTab: React.FC<EWayBillTabProps> = ({
                     type="text"
                     value={transportConfig.transDocNo || ''}
                     onChange={(e) => setTransportConfig(prev => ({ ...prev, transDocNo: e.target.value }))}
-                    placeholder="LR-99882"
+                    placeholder="LR / GR No."
                     className="w-full hv-input border rounded-xl px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
