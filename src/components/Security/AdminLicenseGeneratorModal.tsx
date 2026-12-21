@@ -5,6 +5,7 @@ import {
   KeyRound,
   Lock,
   Unlock,
+  Rocket,
   Copy,
   Check,
   ClipboardPaste,
@@ -56,6 +57,7 @@ interface AdminLicenseGeneratorModalProps {
   prefillHwid?: string;
   prefillOwnerName?: string;
   prefillWhatsapp?: string;
+  onOpenQuickIndustryDemo?: () => void;
 }
 
 interface GeneratedLicenseBundle {
@@ -132,6 +134,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   prefillHwid,
   prefillOwnerName,
   prefillWhatsapp,
+  onOpenQuickIndustryDemo,
 }) => {
   const isElectronRuntime =
     isElectronDesktopRuntime() ||
@@ -504,6 +507,20 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenQuickIndustryDemo && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQuickIndustryDemo();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition cursor-pointer shadow-sm"
+                title="Launch Isolated Industry Demo Company"
+              >
+                <Rocket className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Launch Industry Demo</span>
+              </button>
+            )}
             {unlockedKeyPair && (
               <button
                 type="button"

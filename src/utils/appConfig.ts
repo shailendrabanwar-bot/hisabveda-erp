@@ -426,6 +426,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: true,
         enableBatchExpiry: true,
         enableSerialImei: false,
@@ -457,8 +458,9 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: true,
-        enableBatchExpiry: true,
+        enableBatchExpiry: false,
         enableSerialImei: false,
         enableSizeColorVariants: false,
         enableJewelleryFields: false,
@@ -479,7 +481,7 @@ export function applyIndustryPreset(
         enablePayrollAttendance: true,
         enableCustomerPortalModule: true,
         enableAiComplianceCopilotModule: true,
-        maintainBatches: true,
+        maintainBatches: false,
         enableManufacturing: false,
         defaultUnit: 'PCS',
       };
@@ -488,6 +490,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: true,
@@ -519,6 +522,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: true,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -550,6 +554,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -581,6 +586,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: true,
         enableSerialImei: false,
@@ -612,6 +618,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -641,7 +648,7 @@ export function applyIndustryPreset(
     case 'SCHOOL_COACHING':
       return {
         ...base,
-        accountingWithoutInventory: false,
+        accountingWithoutInventory: true,
         enableHousingSociety: false,
         enableSchoolErp: true,
         enableBarcodePos: false,
@@ -676,6 +683,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: true,
         enableSerialImei: false,
@@ -707,6 +715,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -738,6 +747,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: true,
         enableHousingSociety: false,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -769,6 +779,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: true,
         enableHousingSociety: true,
+        enableSchoolErp: false,
         enableBarcodePos: false,
         enablePurchases: true,
         enableBankReconciliation: true,
@@ -820,6 +831,7 @@ export function buildAppConfigForCompany(
       | 'tdsTcsEnabled'
       | 'batchGodownEnabled'
       | 'negativeStockMode'
+      | 'isDemoCompany'
     >
   >
 ): AppConfiguration {
@@ -839,10 +851,13 @@ export function buildAppConfigForCompany(
   const forceBatchGodown = !isSociety && company.batchGodownEnabled === true;
 
   const isSchool = targetPreset === 'SCHOOL_COACHING';
+  const isDemo = Boolean(company.isDemoCompany);
   const preserveManualSociety =
+    !isDemo &&
     Boolean(current.societyModuleManualOverride) &&
     current.industryPreset === targetPreset;
   const preserveManualSchool =
+    !isDemo &&
     Boolean(current.schoolModuleManualOverride) &&
     current.industryPreset === targetPreset;
 

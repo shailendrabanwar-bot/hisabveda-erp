@@ -118,6 +118,7 @@ interface CustomerDashboardProps {
   canOpenAdminLicenseGenerator: boolean;
   onOpenWebErp: () => void;
   onOpenErpAdminPanel?: () => void;
+  onOpenQuickIndustryDemo?: () => void;
   onOpenAdminLicenseGenerator?: (prefill?: {
     hwid?: string;
     ownerName?: string;
@@ -208,6 +209,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   canOpenAdminLicenseGenerator,
   onOpenWebErp,
   onOpenErpAdminPanel,
+  onOpenQuickIndustryDemo,
   onOpenAdminLicenseGenerator,
   onOpenMarketingHome,
   onProfileSynced,
@@ -822,6 +824,22 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 <span className="flex items-center gap-2 truncate">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span className="truncate">ERP Admin Panel</span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
+            {onOpenQuickIndustryDemo && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onOpenQuickIndustryDemo();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition cursor-pointer shadow-sm"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Launch Industry Demo</span>
                 </span>
                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
               </button>

@@ -43,6 +43,7 @@ import {
   Monitor,
   Sun,
   Moon,
+  Rocket,
   FileText,
   Factory
 } from 'lucide-react';
@@ -128,6 +129,8 @@ interface CompanySettingsProps {
   onOpenFeaturesModal?: () => void;
   onOpenLicenseModal?: () => void;
   onOpenAdminLicenseGenerator?: () => void;
+  onOpenQuickIndustryDemo?: () => void;
+  onResetDemoCompany?: (company: CompanyDetails) => void;
   onOpenSoftwareUpdateModal?: () => void;
   onOpenMobileModal?: () => void;
   onOpenMasterPinModal?: () => void;
@@ -174,6 +177,8 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenFeaturesModal,
   onOpenLicenseModal,
   onOpenAdminLicenseGenerator,
+  onOpenQuickIndustryDemo,
+  onResetDemoCompany,
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
   permissions,
@@ -3347,6 +3352,49 @@ FOLDER CONTENTS:
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'लाइसेंस जनरेटर खोलें' : 'Open License Generator'}</span>
               </button>
+            </div>
+          )}
+
+          {isSuperAdmin && onOpenQuickIndustryDemo && (
+            <div className="hv-elevated border border-indigo-500/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-500">
+                  <Rocket className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-2">
+                    <span>{isHindi ? '1-क्लिक इंडस्ट्री डेमो कंपनी लॉन्चर' : 'Quick Industry Demo Launcher'}</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">
+                      SUPER ADMIN
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isHindi
+                      ? 'स्कूल, मेडिकल, रिटेल, इलेक्ट्रॉनिक्स, हाउसिंग सोसाइटी या CA प्रैक्टिस का 100% आइसोलेटेड [DEMO] सैंडबॉक्स 1-क्लिक में बनाएं।'
+                      : 'Launch isolated [DEMO] sandboxes for School, Medical, Retail, Electronics, Housing Society, or CA Practice with matching sidebar menus.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {data.company?.isDemoCompany && onResetDemoCompany && (
+                  <button
+                    type="button"
+                    onClick={() => onResetDemoCompany(data.company)}
+                    className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'रीसेट डेमो' : 'Reset Demo'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenQuickIndustryDemo}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow transition cursor-pointer"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'Launch Industry Demo' : 'Launch Industry Demo'}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

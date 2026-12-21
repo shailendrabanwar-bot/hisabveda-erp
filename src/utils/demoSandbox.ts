@@ -19,52 +19,114 @@ import {
 export const DEMO_SANDBOX_PREFIX = 'hv_demo_sandbox_';
 
 export type SellerDemoIndustry =
-  | 'GENERAL_RETAIL'
+  | 'SCHOOL_COACHING'
   | 'MEDICAL_PHARMACY'
+  | 'GENERAL_RETAIL'
+  | 'ELECTRONICS_MOBILE'
   | 'HOUSING_SOCIETY'
-  | 'SCHOOL_COACHING';
+  | 'SERVICE_AGENCY';
 
-export const SELLER_DEMO_INDUSTRY_OPTIONS: Array<{
+export interface SellerDemoIndustryOption {
   id: SellerDemoIndustry;
+  slug: string;
+  shortName: string;
   labelEn: string;
   labelHi: string;
   summaryEn: string;
   summaryHi: string;
-}> = [
+  activeModulesEn: string[];
+  sampleSummaryEn: string;
+  defaultTab: 'school' | 'society' | 'pos' | 'items' | 'dashboard';
+}
+
+export const SELLER_DEMO_INDUSTRY_OPTIONS: SellerDemoIndustryOption[] = [
   {
-    id: 'GENERAL_RETAIL',
-    labelEn: 'Retail / Supermarket / General Store',
-    labelHi: 'रिटेल / सुपरमार्केट / जनरल स्टोर',
-    summaryEn: 'Retail items, MRP billing, cash/UPI sales & customers',
-    summaryHi: 'रिटेल आइटम, MRP बिलिंग, कैश/UPI बिक्री व ग्राहक',
+    id: 'SCHOOL_COACHING',
+    slug: 'school',
+    shortName: 'School & Coaching',
+    labelEn: 'School, College & Coaching Institute',
+    labelHi: 'स्कूल, कॉलेज एवं कोचिंग संस्थान',
+    summaryEn: 'Classes, students, fee demands, dual-copy receipts, Payroll & Bonafide/TC',
+    summaryHi: 'कक्षाएँ, छात्र, फीस डिमांड, डुअल रसीद, पेरोल व TC/बोनाफाइड',
+    activeModulesEn: ['School / Institute ERP', 'Fees & Receipts', 'Payroll', 'Accounts & Reports'],
+    sampleSummaryEn: '4 classes, 5 students, 5 fee demands & 2 receipt vouchers',
+    defaultTab: 'school',
   },
   {
     id: 'MEDICAL_PHARMACY',
-    labelEn: 'Medical / Pharmacy & Chemist',
-    labelHi: 'मेडिकल / फार्मेसी एवं केमिस्ट',
-    summaryEn: 'Medicines with batch/expiry, HSN 3004 & patient bills',
-    summaryHi: 'बैच/एक्सपायरी सहित दवाइयाँ, HSN 3004 व मरीज़ बिल',
+    slug: 'medical',
+    shortName: 'Medical & Pharmacy',
+    labelEn: 'Medical Store & Pharmacy',
+    labelHi: 'मेडिकल स्टोर एवं फार्मेसी',
+    summaryEn: 'Medicines with Batch/Expiry tracking, HSN 3004, Doctor/Patient fields & Retail POS',
+    summaryHi: 'बैच/एक्सपायरी दवाइयाँ, HSN 3004, डॉक्टर/मरीज़ विवरण व रिटेल POS',
+    activeModulesEn: ['Batch & Expiry', 'Doctor/Patient Fields', 'POS & Billing', 'GST / Stock'],
+    sampleSummaryEn: '4 medicines, 2 batches, 2 parties & 2 sample vouchers',
+    defaultTab: 'items',
+  },
+  {
+    id: 'GENERAL_RETAIL',
+    slug: 'retail',
+    shortName: 'Retail & Kirana',
+    labelEn: 'Retail, Kirana & Supermarket',
+    labelHi: 'रिटेल, किराना एवं सुपरमार्केट',
+    summaryEn: 'Fast Barcode POS, MRP billing, cash/UPI sales & everyday grocery stock',
+    summaryHi: 'फास्ट बारकोड POS, MRP बिलिंग, कैश/UPI बिक्री व किराना स्टॉक',
+    activeModulesEn: ['Barcode POS', 'MRP & Discounts', 'Inventory & Parties', 'Accounts'],
+    sampleSummaryEn: '4 retail items, 2 parties & 2 sample vouchers',
+    defaultTab: 'pos',
+  },
+  {
+    id: 'ELECTRONICS_MOBILE',
+    slug: 'electronics',
+    shortName: 'Electronics & Wholesale',
+    labelEn: 'Electronics, Mobile & Wholesale Distributor',
+    labelHi: 'इलेक्ट्रॉनिक्स, मोबाइल एवं थोक डिस्ट्रीब्यूटर',
+    summaryEn: 'IMEI / Serial Number warranty tracking, wholesale rates & B2B E-Way Bill ready',
+    summaryHi: 'IMEI / सीरियल वारंटी ट्रैकिंग, थोक दरें व B2B ई-वे बिल तैयार',
+    activeModulesEn: ['Serial / IMEI Warranty', 'Wholesale Pricing', 'E-Way Bill Ready', 'POS & Stock'],
+    sampleSummaryEn: '4 electronics SKUs, 2 IMEI records, 2 parties & 2 vouchers',
+    defaultTab: 'items',
   },
   {
     id: 'HOUSING_SOCIETY',
-    labelEn: 'Housing Society & Apartment (RWA)',
-    labelHi: 'हाउसिंग सोसाइटी एवं अपार्टमेंट (RWA)',
-    summaryEn: 'Wings, flats, maintenance heads, bills & receipts',
-    summaryHi: 'विंग, फ्लैट, मेंटेनेंस हेड्स, बिल एवं रसीदें',
+    slug: 'society',
+    shortName: 'Housing Society',
+    labelEn: 'Housing Society & Apartment Management',
+    labelHi: 'हाउसिंग सोसाइटी एवं अपार्टमेंट प्रबंधन',
+    summaryEn: 'Wings, flats/units, maintenance heads, society bills, receipts & RWA accounts',
+    summaryHi: 'विंग, फ्लैट, मेंटेनेंस हेड्स, बिल, रसीदें व RWA खाते',
+    activeModulesEn: ['Society Management', 'Maintenance Bills & Receipts', 'Bank Rec', 'Accounts'],
+    sampleSummaryEn: '2 wings, 3 flats, 2 bills, 1 receipt & 2 vouchers',
+    defaultTab: 'society',
   },
   {
-    id: 'SCHOOL_COACHING',
-    labelEn: 'School, College & Coaching Institute',
-    labelHi: 'स्कूल, कॉलेज एवं कोचिंग संस्थान',
-    summaryEn: 'Classes, students, fee demands, dual receipts & TC/Bonafide',
-    summaryHi: 'कक्षाएँ, छात्र, फीस डिमांड, डुअल रसीद व TC/बोनाफाइड',
+    id: 'SERVICE_AGENCY',
+    slug: 'ca_practice',
+    shortName: 'CA & Tax Practice',
+    labelEn: 'CA, Accountant & Tax Practice',
+    labelHi: 'CA, अकाउंटेंट एवं टैक्स प्रैक्टिस',
+    summaryEn: 'Accounts-only SAC service billing, TDS/TCS automation, Bank Rec & Audit Trail',
+    summaryHi: 'बिना स्टॉक SAC सेवा बिलिंग, TDS/TCS, बैंक मिलान व ऑडिट ट्रेल',
+    activeModulesEn: ['Accounts-Only Mode', 'TDS / TCS & Tax', 'Bank Rec & Audit', 'Budgeting'],
+    sampleSummaryEn: '4 client/vendor parties & 3 accounting vouchers',
+    defaultTab: 'dashboard',
   },
 ];
+
+export function getSellerDemoIndustryOption(
+  preset?: string | null
+): SellerDemoIndustryOption {
+  return (
+    SELLER_DEMO_INDUSTRY_OPTIONS.find((opt) => opt.id === preset) ||
+    SELLER_DEMO_INDUSTRY_OPTIONS[2] // GENERAL_RETAIL fallback
+  );
+}
 
 export const DEFAULT_DEMO_COMPANY_DETAILS = {
   name: 'HisabVeda Infotech',
   tagline: 'Smart GST & Business Accounting Demo Sandbox',
-  address: 'A3/401 Fortune Soumya Heritage, 11 Mile Misrod, Huzur, Bhopal, Madhya Pradesh',
+  address: 'Bhopal, Madhya Pradesh, India',
   city: 'Bhopal',
   pincode: '462047',
   state: 'Madhya Pradesh',
@@ -75,17 +137,29 @@ export const DEFAULT_DEMO_COMPANY_DETAILS = {
   sampleMpPan: 'AABCH1234F',
 } as const;
 
-export function sanitizeDemoSandboxId(companyId: string): string {
+export function sanitizeDemoSandboxId(raw: string): string {
   return (
-    String(companyId || 'demo_1')
+    String(raw || 'demo_1')
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 128) || 'demo_1'
+      .slice(0, 140) || 'demo_1'
   );
 }
 
-export function getDemoSandboxStorageKey(companyId: string): string {
-  return `${DEMO_SANDBOX_PREFIX}${sanitizeDemoSandboxId(companyId)}`;
+export function getDemoSandboxStorageKey(
+  companyId: string,
+  industryPreset?: string | null,
+  explicitSandboxKey?: string | null
+): string {
+  if (explicitSandboxKey && String(explicitSandboxKey).trim().startsWith(DEMO_SANDBOX_PREFIX)) {
+    return String(explicitSandboxKey).trim();
+  }
+  const cleanId = sanitizeDemoSandboxId(companyId);
+  if (industryPreset) {
+    const slug = sanitizeDemoSandboxId(getSellerDemoIndustryOption(industryPreset).slug).toLowerCase();
+    return `${DEMO_SANDBOX_PREFIX}${slug}_${cleanId}`;
+  }
+  return `${DEMO_SANDBOX_PREFIX}${cleanId}`;
 }
 
 export function isDemoCompany(company?: Partial<CompanyDetails> | null): boolean {
@@ -98,14 +172,80 @@ export function formatDemoCompanyBadgeLabel(company?: Partial<CompanyDetails> | 
   return /\[\s*DEMO\s*\]/i.test(baseName) ? baseName : `${baseName} [DEMO]`;
 }
 
-export function saveDemoSandboxStore(companyId: string, snapshot: Partial<AppData>): void {
+export function buildDemoCompanyProfile(
+  industry: SellerDemoIndustry,
+  includeMpGstin = false
+): CompanyDetails {
+  const opt = getSellerDemoIndustryOption(industry);
+  const uniqueNum = `${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+  const companyId = `demo_${opt.slug}_${uniqueNum}`;
+  const sandboxKey = `${DEMO_SANDBOX_PREFIX}${opt.slug}_${uniqueNum}`;
+  const nowYear = new Date().getFullYear();
+  const fyStartYear = new Date().getMonth() >= 3 ? nowYear : nowYear - 1;
+  const fyStart = `${fyStartYear}-04-01`;
+
+  return {
+    id: companyId,
+    name: `${DEFAULT_DEMO_COMPANY_DETAILS.name} - ${opt.shortName} [DEMO]`,
+    tagline: opt.summaryEn,
+    country: 'India',
+    currency: 'INR',
+    numberFormat: 'INDIAN',
+    businessType: 'GENERAL',
+    industryPreset: industry,
+    industryType: industry,
+    isConfigured: true,
+    isDemoCompany: true,
+    demoIndustryPreset: industry,
+    demoSandboxKey: sandboxKey,
+    gstEnabled: includeMpGstin,
+    gstRegistrationType: includeMpGstin ? 'REGULAR' : 'UNREGISTERED',
+    compositionTaxRate: 1,
+    cessEnabled: false,
+    ewayBillEnabled: includeMpGstin && (industry === 'ELECTRONICS_MOBILE' || industry === 'MEDICAL_PHARMACY' || industry === 'GENERAL_RETAIL'),
+    tdsTcsEnabled: industry === 'SERVICE_AGENCY' || industry === 'SCHOOL_COACHING' || industry === 'HOUSING_SOCIETY',
+    batchGodownEnabled: industry === 'MEDICAL_PHARMACY',
+    ...(industry === 'HOUSING_SOCIETY' ? { societyGstApplicable: includeMpGstin } : {}),
+    gstin: includeMpGstin ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpGstin : '',
+    pan: includeMpGstin ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpPan : '',
+    email: DEFAULT_DEMO_COMPANY_DETAILS.email,
+    phone: DEFAULT_DEMO_COMPANY_DETAILS.phone,
+    alternatePhone: '',
+    whatsappNumber: DEFAULT_DEMO_COMPANY_DETAILS.phone,
+    website: 'https://hisabveda.com',
+    address: DEFAULT_DEMO_COMPANY_DETAILS.address,
+    city: DEFAULT_DEMO_COMPANY_DETAILS.city,
+    pincode: DEFAULT_DEMO_COMPANY_DETAILS.pincode,
+    state: DEFAULT_DEMO_COMPANY_DETAILS.state,
+    stateCode: DEFAULT_DEMO_COMPANY_DETAILS.stateCode,
+    bankName: 'HDFC Bank (Demo)',
+    accountNumber: '',
+    ifscCode: '',
+    branch: 'Misrod Branch, Bhopal',
+    upiId: 'hisabveda@upi',
+    terms: 'DEMO SANDBOX — For illustration and live software demonstration only.',
+    financialYearStart: fyStart,
+    booksBeginningFrom: fyStart,
+  };
+}
+
+export function saveDemoSandboxStore(
+  companyId: string,
+  snapshot: Partial<AppData>,
+  companyMeta?: Partial<Pick<CompanyDetails, 'demoIndustryPreset' | 'industryPreset' | 'demoSandboxKey'>>
+): void {
   if (!companyId || !snapshot) return;
   try {
     if (typeof localStorage === 'undefined') return;
     const cleanId = String(companyId).trim();
-    const key = getDemoSandboxStorageKey(cleanId);
+    const key = getDemoSandboxStorageKey(
+      cleanId,
+      companyMeta?.demoIndustryPreset || companyMeta?.industryPreset,
+      companyMeta?.demoSandboxKey
+    );
     const envelope = {
       companyId: cleanId,
+      sandboxKey: key,
       isDemoSandbox: true,
       savedAtMs: Date.now(),
       store: snapshot,
@@ -116,13 +256,23 @@ export function saveDemoSandboxStore(companyId: string, snapshot: Partial<AppDat
   }
 }
 
-export function loadDemoSandboxStore(companyId: string): Partial<AppData> | null {
+export function loadDemoSandboxStore(
+  companyId: string,
+  companyMeta?: Partial<Pick<CompanyDetails, 'demoIndustryPreset' | 'industryPreset' | 'demoSandboxKey'>>
+): Partial<AppData> | null {
   if (!companyId) return null;
   try {
     if (typeof localStorage === 'undefined') return null;
     const cleanId = String(companyId).trim();
-    const key = getDemoSandboxStorageKey(cleanId);
-    const raw = localStorage.getItem(key);
+    const primaryKey = getDemoSandboxStorageKey(
+      cleanId,
+      companyMeta?.demoIndustryPreset || companyMeta?.industryPreset,
+      companyMeta?.demoSandboxKey
+    );
+    const fallbackLegacyKey = getDemoSandboxStorageKey(cleanId);
+    const raw =
+      localStorage.getItem(primaryKey) ||
+      (primaryKey !== fallbackLegacyKey ? localStorage.getItem(fallbackLegacyKey) : null);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
@@ -140,11 +290,23 @@ export function loadDemoSandboxStore(companyId: string): Partial<AppData> | null
   return null;
 }
 
-export function removeDemoSandboxStore(companyId: string): void {
+export function removeDemoSandboxStore(
+  companyId: string,
+  companyMeta?: Partial<Pick<CompanyDetails, 'demoIndustryPreset' | 'industryPreset' | 'demoSandboxKey'>>
+): void {
   if (!companyId) return;
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.removeItem(getDemoSandboxStorageKey(companyId));
+    const primaryKey = getDemoSandboxStorageKey(
+      companyId,
+      companyMeta?.demoIndustryPreset || companyMeta?.industryPreset,
+      companyMeta?.demoSandboxKey
+    );
+    const fallbackLegacyKey = getDemoSandboxStorageKey(companyId);
+    localStorage.removeItem(primaryKey);
+    if (fallbackLegacyKey !== primaryKey) {
+      localStorage.removeItem(fallbackLegacyKey);
+    }
   } catch {
     // ignore storage access errors
   }
@@ -615,12 +777,82 @@ export function buildDemoIndustrySeedPatch(
   const isGst = Boolean(company.gstEnabled && company.gstRegistrationType !== 'UNREGISTERED');
   const rate = (pct: number) => (isGst ? pct : 0);
 
-  if (industry === 'SCHOOL_COACHING') {
-    const school = createDemoSchoolData(company.name || DEFAULT_DEMO_COMPANY_DETAILS.name);
+  const pickAccounts = () => {
     const cashAcc = baseAccounts.find((a) => a.category === 'ASSET' && /cash/i.test(a.name)) || baseAccounts[0];
     const bankAcc = baseAccounts.find((a) => a.category === 'ASSET' && /bank/i.test(a.name)) || cashAcc;
     const incomeAcc = baseAccounts.find((a) => a.category === 'REVENUE') || baseAccounts[0];
+    const expenseAcc = baseAccounts.find((a) => a.category === 'EXPENSE') || baseAccounts[0];
+    return { cashAcc, bankAcc, incomeAcc, expenseAcc };
+  };
 
+  const makeSimpleVoucher = (
+    id: string,
+    voucherNumber: string,
+    type: Voucher['type'],
+    amount: number,
+    drAcc: Account | undefined,
+    crAcc: Account | undefined,
+    narration: string,
+    paymentMode: Voucher['paymentMode'] = 'UPI'
+  ): Voucher => ({
+    id,
+    voucherNumber,
+    type,
+    date: today,
+    referenceNo: voucherNumber,
+    paymentMode,
+    bankAccountId: paymentMode === 'CASH' ? undefined : drAcc?.id,
+    entries: [
+      {
+        id: `${id}_dr`,
+        accountId: drAcc?.id || 'acc_cash',
+        accountName: drAcc?.name || 'Cash in Hand',
+        accountCode: drAcc?.code || '1001',
+        debit: amount,
+        credit: 0,
+        narration,
+      },
+      {
+        id: `${id}_cr`,
+        accountId: crAcc?.id || 'acc_sales',
+        accountName: crAcc?.name || 'General Income',
+        accountCode: crAcc?.code || '4001',
+        debit: 0,
+        credit: amount,
+        narration,
+      },
+    ],
+    totalAmount: amount,
+    narration,
+  });
+
+  const cleanOtherModules = {
+    items: [],
+    itemBatches: [],
+    serialNumbers: [],
+    parties: [],
+    invoices: [],
+    purchaseBills: [],
+    vouchers: [],
+    schoolSettings: undefined,
+    schoolClasses: [],
+    schoolStudents: [],
+    schoolFeeDemands: [],
+    schoolFeeReceipts: [],
+    schoolCertificates: [],
+    societySettings: undefined,
+    societyWings: [],
+    societyUnits: [],
+    societyMaintenanceHeads: [],
+    societyHeads: [],
+    societyBills: [],
+    societyReceipts: [],
+  };
+
+  const { cashAcc, bankAcc, incomeAcc, expenseAcc } = pickAccounts();
+
+  if (industry === 'SCHOOL_COACHING') {
+    const school = createDemoSchoolData(company.name || DEFAULT_DEMO_COMPANY_DETAILS.name);
     const linkedVouchers: Voucher[] = school.vouchers.map((v, idx) => {
       const drAcc = idx === 0 ? bankAcc : cashAcc;
       return {
@@ -645,6 +877,7 @@ export function buildDemoIndustrySeedPatch(
     });
 
     return {
+      ...cleanOtherModules,
       accounts: baseAccounts,
       schoolSettings: school.schoolSettings,
       schoolClasses: school.schoolClasses,
@@ -653,9 +886,6 @@ export function buildDemoIndustrySeedPatch(
       schoolFeeReceipts: school.schoolFeeReceipts,
       schoolCertificates: school.schoolCertificates,
       vouchers: linkedVouchers,
-      items: [],
-      parties: [],
-      invoices: [],
     };
   }
 
@@ -735,7 +965,11 @@ export function buildDemoIndustrySeedPatch(
       },
     ];
     const head0 = heads[0];
+    const socBank = socAccounts.find((a) => a.category === 'ASSET' && /bank/i.test(a.name)) || bankAcc;
+    const socInc = socAccounts.find((a) => a.category === 'REVENUE') || incomeAcc;
+    const socExp = socAccounts.find((a) => a.category === 'EXPENSE') || expenseAcc;
     return {
+      ...cleanOtherModules,
       accounts: socAccounts,
       societySettings: settings,
       societyWings: [wingA, wingB],
@@ -790,15 +1024,108 @@ export function buildDemoIndustrySeedPatch(
           lateFeeApplied: 0,
           lateFeePaid: 0,
           totalPayableWithArrears: 2500,
+          amountPaid: 2500,
+          status: 'PAID',
+          isDemoData: true,
+        },
+        {
+          id: 'demo_soc_bill_2',
+          billNumber: 'SOC-DEMO-002',
+          billingMonth: today.slice(0, 7),
+          billingPeriodLabel: periodLabel,
+          billDate: today,
+          dueDate: today,
+          unitId: units[1].id,
+          wingId: wingA.id,
+          wingName: units[1].wingName,
+          unitNumber: units[1].unitNumber,
+          memberName: units[1].memberName,
+          mobile: units[1].mobile,
+          ownershipType: units[1].ownershipType,
+          areaSqFt: units[1].areaSqFt,
+          parkingSlots: units[1].parkingSlots,
+          partyId: units[1].linkedPartyId,
+          lines: [
+            {
+              id: 'demo_soc_bill_line_2',
+              headId: head0.id,
+              headName: head0.name,
+              calculationType: head0.calculationType,
+              quantity: 1,
+              rate: 2200,
+              amount: 2200,
+              gstApplicable: false,
+              gstRate: 0,
+              cgstAmount: 0,
+              sgstAmount: 0,
+              totalTax: 0,
+              totalAmount: 2200,
+              linkedAccountId: head0.linkedAccountId,
+            },
+          ],
+          currentChargesTotal: 2200,
+          gstApplied: false,
+          gstRate: 0,
+          cgstAmount: 0,
+          sgstAmount: 0,
+          totalTax: 0,
+          roundOff: 0,
+          grandTotal: 2200,
+          previousArrears: 0,
+          lateFeeApplied: 0,
+          lateFeePaid: 0,
+          totalPayableWithArrears: 2200,
           amountPaid: 0,
           status: 'UNPAID',
           isDemoData: true,
         },
       ],
-      societyReceipts: [],
-      items: [],
-      parties: [],
-      invoices: [],
+      societyReceipts: [
+        {
+          id: 'demo_soc_rcpt_1',
+          receiptNumber: 'SR-DEMO-001',
+          date: today,
+          billId: 'demo_soc_bill_1',
+          billNumber: 'SOC-DEMO-001',
+          billingMonth: today.slice(0, 7),
+          billingPeriodLabel: periodLabel,
+          unitId: units[0].id,
+          wingName: units[0].wingName,
+          unitNumber: units[0].unitNumber,
+          memberName: units[0].memberName,
+          partyId: units[0].linkedPartyId,
+          amount: 2500,
+          lateFeeCollected: 0,
+          totalReceived: 2500,
+          paymentMode: 'UPI',
+          depositAccountId: socBank?.id || 'acc_bank',
+          depositAccountName: socBank?.name || 'HDFC Bank',
+          referenceNo: 'UPI-SOC-101',
+          isDemoData: true,
+        },
+      ],
+      vouchers: [
+        makeSimpleVoucher(
+          'demo_soc_vch_1',
+          'RCPT-SOC-001',
+          'RECEIPT',
+          2500,
+          socBank,
+          socInc,
+          `Maintenance Receipt SR-DEMO-001 — A-101 Mr. Rajesh Kulkarni (${periodLabel})`,
+          'UPI'
+        ),
+        makeSimpleVoucher(
+          'demo_soc_vch_2',
+          'PAY-SOC-001',
+          'PAYMENT',
+          1200,
+          socExp,
+          socBank,
+          `Common Area Electricity & Guard Expense (${periodLabel})`,
+          'BANK_TRANSFER'
+        ),
+      ],
     };
   }
 
@@ -808,7 +1135,7 @@ export function buildDemoIndustrySeedPatch(
         id: 'demo_med_1',
         name: 'Paracetamol 650mg Strip (15 Tabs)',
         code: 'MED-650',
-        description: 'Demo pharmacy tablet strip',
+        description: 'Antipyretic tablet strip',
         hsnSacCode: '3004',
         unit: 'STRIP',
         category: 'Tablets',
@@ -827,7 +1154,7 @@ export function buildDemoIndustrySeedPatch(
         id: 'demo_med_2',
         name: 'Amoxycillin 500mg Capsule (10 Caps)',
         code: 'MED-AMX',
-        description: 'Demo antibiotic capsule strip',
+        description: 'Antibiotic capsule strip',
         hsnSacCode: '3004',
         unit: 'STRIP',
         category: 'Antibiotics',
@@ -846,7 +1173,7 @@ export function buildDemoIndustrySeedPatch(
         id: 'demo_med_3',
         name: 'ORS Electrolyte Sachet 21.8g',
         code: 'MED-ORS',
-        description: 'Demo oral rehydration sachet',
+        description: 'Oral rehydration salts',
         hsnSacCode: '3004',
         unit: 'PCS',
         category: 'Wellness',
@@ -860,6 +1187,59 @@ export function buildDemoIndustrySeedPatch(
         currentStock: 150,
         minStockLevel: 30,
         trackBatchExpiry: true,
+      },
+      {
+        id: 'demo_med_4',
+        name: 'Cough Relief Syrup 100ml',
+        code: 'MED-SYR100',
+        description: 'Herbal cough relief syrup bottle',
+        hsnSacCode: '3004',
+        unit: 'BTL',
+        category: 'Syrups',
+        purchasePrice: 54,
+        salesPrice: 82,
+        sellingPrice: 82,
+        mrp: 90,
+        taxRate: rate(12),
+        gstRate: rate(12),
+        openingStock: 45,
+        currentStock: 45,
+        minStockLevel: 10,
+        trackBatchExpiry: true,
+      },
+    ];
+    const itemBatches = [
+      {
+        id: 'demo_batch_1',
+        itemId: 'demo_med_1',
+        itemName: 'Paracetamol 650mg Strip (15 Tabs)',
+        itemCode: 'MED-650',
+        godownId: 'main',
+        godownName: 'Main Pharmacy Rack',
+        batchNumber: 'BCH-2601',
+        expiryDate: '2028-04-30',
+        mrp: 35,
+        purchaseRate: 22,
+        salesRate: 34,
+        initialQty: 120,
+        availableQty: 120,
+        status: 'ACTIVE' as const,
+      },
+      {
+        id: 'demo_batch_2',
+        itemId: 'demo_med_2',
+        itemName: 'Amoxycillin 500mg Capsule (10 Caps)',
+        itemCode: 'MED-AMX',
+        godownId: 'main',
+        godownName: 'Main Pharmacy Rack',
+        batchNumber: 'AMX-2608',
+        expiryDate: '2027-11-30',
+        mrp: 98,
+        purchaseRate: 62,
+        salesRate: 92,
+        initialQty: 60,
+        availableQty: 60,
+        status: 'ACTIVE' as const,
       },
     ];
     const parties = [
@@ -883,7 +1263,7 @@ export function buildDemoIndustrySeedPatch(
       {
         id: 'demo_med_pty_2',
         code: 'PTY-MED-02',
-        name: 'City Care Clinic (Walk-in)',
+        name: 'City Care Clinic (Patient Billing)',
         type: 'CUSTOMER' as const,
         gstin: '',
         pan: '',
@@ -899,11 +1279,264 @@ export function buildDemoIndustrySeedPatch(
       },
     ];
     return {
+      ...cleanOtherModules,
       accounts: baseAccounts,
       items,
+      itemBatches,
       parties,
-      invoices: [],
-      vouchers: [],
+      vouchers: [
+        makeSimpleVoucher('demo_med_vch_1', 'RCPT-MED-001', 'RECEIPT', 1420, bankAcc, incomeAcc, 'Medicine Counter Collection — City Care Clinic', 'UPI'),
+        makeSimpleVoucher('demo_med_vch_2', 'PAY-MED-001', 'PAYMENT', 6500, expenseAcc, bankAcc, 'Medicine Stock Purchase — Apollo Pharma Distributors', 'BANK_TRANSFER'),
+      ],
+    };
+  }
+
+  if (industry === 'ELECTRONICS_MOBILE') {
+    const items = [
+      {
+        id: 'demo_elec_1',
+        name: 'Samsung Galaxy A55 5G (8GB/128GB)',
+        code: 'ELC-A55',
+        description: '5G Smartphone with 1-Year Brand Warranty',
+        hsnSacCode: '8517',
+        unit: 'PCS',
+        category: 'Smartphones',
+        purchasePrice: 31500,
+        salesPrice: 36999,
+        sellingPrice: 36999,
+        wholesalePrice: 34900,
+        mrp: 39999,
+        taxRate: rate(18),
+        gstRate: rate(18),
+        openingStock: 10,
+        currentStock: 10,
+        minStockLevel: 2,
+        trackSerialImei: true,
+        warrantyMonths: 12,
+      },
+      {
+        id: 'demo_elec_2',
+        name: 'HP 15s Core i5 Laptop (16GB/512GB SSD)',
+        code: 'ELC-HP15',
+        description: 'Business Laptop with Win 11',
+        hsnSacCode: '8471',
+        unit: 'PCS',
+        category: 'Laptops',
+        purchasePrice: 44500,
+        salesPrice: 51990,
+        sellingPrice: 51990,
+        wholesalePrice: 48900,
+        mrp: 56990,
+        taxRate: rate(18),
+        gstRate: rate(18),
+        openingStock: 6,
+        currentStock: 6,
+        minStockLevel: 2,
+        trackSerialImei: true,
+        warrantyMonths: 12,
+      },
+      {
+        id: 'demo_elec_3',
+        name: 'LG 43" 4K Smart LED TV',
+        code: 'ELC-LG43',
+        description: 'Ultra HD Smart Television',
+        hsnSacCode: '8528',
+        unit: 'PCS',
+        category: 'Televisions',
+        purchasePrice: 24500,
+        salesPrice: 29490,
+        sellingPrice: 29490,
+        wholesalePrice: 27800,
+        mrp: 34990,
+        taxRate: rate(28),
+        gstRate: rate(28),
+        openingStock: 5,
+        currentStock: 5,
+        minStockLevel: 1,
+        trackSerialImei: true,
+        warrantyMonths: 24,
+      },
+      {
+        id: 'demo_elec_4',
+        name: 'Fast Charger 65W GaN Adapter',
+        code: 'ELC-CHG65',
+        description: 'USB-C PD Fast Charger',
+        hsnSacCode: '8504',
+        unit: 'PCS',
+        category: 'Accessories',
+        purchasePrice: 950,
+        salesPrice: 1499,
+        sellingPrice: 1499,
+        wholesalePrice: 1250,
+        mrp: 1999,
+        taxRate: rate(18),
+        gstRate: rate(18),
+        openingStock: 35,
+        currentStock: 35,
+        minStockLevel: 8,
+      },
+    ];
+    const serialNumbers = [
+      {
+        id: 'demo_imei_1',
+        itemId: 'demo_elec_1',
+        itemName: 'Samsung Galaxy A55 5G (8GB/128GB)',
+        itemCode: 'ELC-A55',
+        imei1: '356938035643809',
+        imei2: '356938035643817',
+        godownId: 'main',
+        godownName: 'Main Showroom',
+        status: 'IN_STOCK' as const,
+        sourceType: 'OPENING_STOCK' as const,
+        purchaseRate: 31500,
+        warrantyMonths: 12,
+        isDemoData: true,
+      },
+      {
+        id: 'demo_imei_2',
+        itemId: 'demo_elec_2',
+        itemName: 'HP 15s Core i5 Laptop (16GB/512GB SSD)',
+        itemCode: 'ELC-HP15',
+        imei1: '5CD4219HVX',
+        serialNumber: '5CD4219HVX',
+        godownId: 'main',
+        godownName: 'Main Showroom',
+        status: 'IN_STOCK' as const,
+        sourceType: 'OPENING_STOCK' as const,
+        purchaseRate: 44500,
+        warrantyMonths: 12,
+        isDemoData: true,
+      },
+    ];
+    const parties = [
+      {
+        id: 'demo_elc_pty_1',
+        code: 'PTY-ELC-01',
+        name: 'Bhopal Tech Distributors Pvt Ltd',
+        type: 'VENDOR' as const,
+        gstin: isGst ? '23AABCB4567G1Z3' : '',
+        pan: isGst ? 'AABCB4567G' : '',
+        email: '',
+        phone: '9826030301',
+        address: 'Habibganj, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 250000,
+        openingBalance: 0,
+        balanceType: 'CR' as const,
+        gstCategory: isGst ? ('REGULAR' as const) : ('UNREGISTERED' as const),
+      },
+      {
+        id: 'demo_elc_pty_2',
+        code: 'PTY-ELC-02',
+        name: 'Prime Mobile Gallery (B2B Dealer)',
+        type: 'CUSTOMER' as const,
+        gstin: isGst ? '23AABCP7890K1Z8' : '',
+        pan: isGst ? 'AABCP7890K' : '',
+        email: '',
+        phone: '9826030302',
+        address: 'New Market, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 150000,
+        openingBalance: 0,
+        balanceType: 'DR' as const,
+        gstCategory: isGst ? ('REGULAR' as const) : ('UNREGISTERED' as const),
+      },
+    ];
+    return {
+      ...cleanOtherModules,
+      accounts: baseAccounts,
+      items,
+      serialNumbers,
+      parties,
+      vouchers: [
+        makeSimpleVoucher('demo_elc_vch_1', 'RCPT-ELC-001', 'RECEIPT', 36999, bankAcc, incomeAcc, 'Retail Sale Receipt — Samsung Galaxy A55 5G (UPI)', 'UPI'),
+        makeSimpleVoucher('demo_elc_vch_2', 'PAY-ELC-001', 'PAYMENT', 62000, expenseAcc, bankAcc, 'Dealer Settlement — Bhopal Tech Distributors', 'BANK_TRANSFER'),
+      ],
+    };
+  }
+
+  if (industry === 'SERVICE_AGENCY') {
+    const parties = [
+      {
+        id: 'demo_ca_pty_1',
+        code: 'CLI-001',
+        name: 'Narmada Infra Consultants LLP',
+        type: 'CUSTOMER' as const,
+        gstin: isGst ? '23AABCN3344H1Z1' : '',
+        pan: isGst ? 'AABCN3344H' : '',
+        email: 'accounts@narmadainfra.example',
+        phone: '9826040401',
+        address: 'Arera Colony, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 100000,
+        openingBalance: 0,
+        balanceType: 'DR' as const,
+        gstCategory: isGst ? ('REGULAR' as const) : ('UNREGISTERED' as const),
+      },
+      {
+        id: 'demo_ca_pty_2',
+        code: 'CLI-002',
+        name: 'Sharma Agro Exports',
+        type: 'CUSTOMER' as const,
+        gstin: isGst ? '23AABCS8877J1Z5' : '',
+        pan: isGst ? 'AABCS8877J' : '',
+        email: '',
+        phone: '9826040402',
+        address: 'Mandideep, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 75000,
+        openingBalance: 0,
+        balanceType: 'DR' as const,
+        gstCategory: isGst ? ('REGULAR' as const) : ('UNREGISTERED' as const),
+      },
+      {
+        id: 'demo_ca_pty_3',
+        code: 'CLI-003',
+        name: 'Dr. Kavita Mehta (ITR Client)',
+        type: 'CUSTOMER' as const,
+        gstin: '',
+        pan: '',
+        email: '',
+        phone: '9826040403',
+        address: 'Kolar Road, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 25000,
+        openingBalance: 0,
+        balanceType: 'DR' as const,
+        gstCategory: 'UNREGISTERED' as const,
+      },
+      {
+        id: 'demo_ca_pty_4',
+        code: 'VND-001',
+        name: 'Cloud Office Software Services',
+        type: 'VENDOR' as const,
+        gstin: isGst ? '23AABCC1122M1Z4' : '',
+        pan: isGst ? 'AABCC1122M' : '',
+        email: '',
+        phone: '9826040404',
+        address: 'MP Nagar Zone II, Bhopal, MP',
+        state: 'Madhya Pradesh',
+        stateCode: '23',
+        creditLimit: 50000,
+        openingBalance: 0,
+        balanceType: 'CR' as const,
+        gstCategory: isGst ? ('REGULAR' as const) : ('UNREGISTERED' as const),
+      },
+    ];
+    return {
+      ...cleanOtherModules,
+      accounts: baseAccounts,
+      parties,
+      vouchers: [
+        makeSimpleVoucher('demo_ca_vch_1', 'RCPT-CA-001', 'RECEIPT', 18000, bankAcc, incomeAcc, 'GST Return & Quarterly Accounting Retainer — Narmada Infra', 'BANK_TRANSFER'),
+        makeSimpleVoucher('demo_ca_vch_2', 'RCPT-CA-002', 'RECEIPT', 4500, bankAcc, incomeAcc, 'ITR-3 Filing & Tax Audit Consultation — Dr. Kavita Mehta', 'UPI'),
+        makeSimpleVoucher('demo_ca_vch_3', 'PAY-CA-001', 'PAYMENT', 3200, expenseAcc, bankAcc, 'Office Internet & Software Subscription — Cloud Office', 'BANK_TRANSFER'),
+      ],
     };
   }
 
@@ -913,7 +1546,7 @@ export function buildDemoIndustrySeedPatch(
       id: 'demo_ret_1',
       name: 'Basmati Rice Premium 5kg Bag',
       code: 'RET-RICE5',
-      description: 'Demo retail grocery item',
+      description: 'Premium aged basmati rice',
       hsnSacCode: '1006',
       unit: 'BAG',
       category: 'Grocery',
@@ -931,7 +1564,7 @@ export function buildDemoIndustrySeedPatch(
       id: 'demo_ret_2',
       name: 'Refined Sunflower Oil 1L Pouch',
       code: 'RET-OIL1',
-      description: 'Demo edible oil pouch',
+      description: 'Refined cooking oil pouch',
       hsnSacCode: '1512',
       unit: 'PCS',
       category: 'Edible Oils',
@@ -949,7 +1582,7 @@ export function buildDemoIndustrySeedPatch(
       id: 'demo_ret_3',
       name: 'Assam Gold Tea Pack 500g',
       code: 'RET-TEA500',
-      description: 'Demo beverage pack',
+      description: 'CTC Assam tea pack',
       hsnSacCode: '0902',
       unit: 'PKT',
       category: 'Beverages',
@@ -962,6 +1595,24 @@ export function buildDemoIndustrySeedPatch(
       openingStock: 60,
       currentStock: 60,
       minStockLevel: 10,
+    },
+    {
+      id: 'demo_ret_4',
+      name: 'Chakki Fresh Atta 10kg Bag',
+      code: 'RET-ATTA10',
+      description: 'Whole wheat flour bag',
+      hsnSacCode: '1101',
+      unit: 'BAG',
+      category: 'Grocery',
+      purchasePrice: 360,
+      salesPrice: 415,
+      sellingPrice: 415,
+      mrp: 450,
+      taxRate: rate(5),
+      gstRate: rate(5),
+      openingStock: 50,
+      currentStock: 50,
+      minStockLevel: 12,
     },
   ];
   const retailParties = [
@@ -1001,10 +1652,13 @@ export function buildDemoIndustrySeedPatch(
     },
   ];
   return {
+    ...cleanOtherModules,
     accounts: baseAccounts,
     items: retailItems,
     parties: retailParties,
-    invoices: [],
-    vouchers: [],
+    vouchers: [
+      makeSimpleVoucher('demo_ret_vch_1', 'RCPT-RET-001', 'RECEIPT', 2480, cashAcc, incomeAcc, 'Daily POS Counter Cash Sales Summary', 'CASH'),
+      makeSimpleVoucher('demo_ret_vch_2', 'PAY-RET-001', 'PAYMENT', 8500, expenseAcc, bankAcc, 'Kirana Restock Payment — Shree Ganesh Wholesale', 'UPI'),
+    ],
   };
 }

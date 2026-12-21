@@ -49,7 +49,8 @@ import {
   CheckCheck,
   Factory,
   BellRing,
-  ArrowRight as ArrowRightIcon
+  ArrowRight as ArrowRightIcon,
+  Rocket
 } from 'lucide-react';
 import { AppData, Currency, UserProfile, SalesInvoice, UserRole, CustomerNotificationItem } from '../types';
 import { getStatutoryDueDates, StatutoryReturnAlert } from '../utils/dueDates';
@@ -134,6 +135,8 @@ interface HeaderProps {
   editionEntitlements?: EditionEntitlements;
   lastMobileSyncedAtMs?: number | null;
   onOpenSwitchDemoModal?: () => void;
+  onOpenQuickIndustryDemo?: () => void;
+  onResetDemoCompany?: (company: AppData['company']) => void;
   isSuperAdmin?: boolean;
 }
 
@@ -195,6 +198,8 @@ export const Header: React.FC<HeaderProps> = ({
   editionEntitlements,
   lastMobileSyncedAtMs,
   onOpenSwitchDemoModal,
+  onOpenQuickIndustryDemo,
+  onResetDemoCompany,
   isSuperAdmin = false
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
@@ -2548,6 +2553,41 @@ export const Header: React.FC<HeaderProps> = ({
                         </span>
                         <span className="text-[10px] font-mono bg-black/15 px-1.5 py-0.5 rounded border border-current/25 shrink-0 max-w-full">
                           ADMIN
+                        </span>
+                      </button>
+                    )}
+
+                    {isSuperAdmin && onOpenQuickIndustryDemo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenQuickIndustryDemo();
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition cursor-pointer shadow-sm"
+                      >
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <Rocket className="w-4 h-4 shrink-0" />
+                          <span className="min-w-0 truncate text-left">{isHindi ? 'Launch Industry Demo (6 सैंडबॉक्स)' : 'Launch Industry Demo (6 Sandboxes)'}</span>
+                        </span>
+                        <span className="text-[10px] font-mono bg-black/15 px-1.5 py-0.5 rounded shrink-0">
+                          DEMO
+                        </span>
+                      </button>
+                    )}
+
+                    {isSuperAdmin && data.company?.isDemoCompany && onResetDemoCompany && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetDemoCompany(data.company);
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-xs font-bold transition cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <RefreshCw className="w-4 h-4 shrink-0" />
+                          <span className="min-w-0 truncate text-left">{isHindi ? 'सक्रिय [DEMO] डेटा रीसेट करें' : 'Reset Active [DEMO] Company'}</span>
                         </span>
                       </button>
                     )}

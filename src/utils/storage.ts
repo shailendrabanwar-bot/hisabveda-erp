@@ -153,7 +153,7 @@ function executeSaveToStorageNow(
   lastFlushedData = stampedData;
 
   // Keep the active company's isolated per-company localStorage store strictly in sync
-  if (!options?.skipCompanyStoreSync && stampedData.company?.id) {
+  if (!options?.skipCompanyStoreSync && stampedData.company?.id && !stampedData.company?.isDemoCompany) {
     const cleanCompanyId = String(stampedData.company.id).trim();
     if (cleanCompanyId) {
       const inferredUid =

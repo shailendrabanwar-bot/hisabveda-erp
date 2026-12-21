@@ -826,7 +826,8 @@ export interface CompanyDetails {
   industryType?: IndustryPreset | string; // Cloud-sync compatible industry type mirror of industryPreset
   societyGstApplicable?: boolean; // Cloud-sync mirror of societySettings.gstApplicable
   isDemoCompany?: boolean; // Super-Admin exclusive isolated [DEMO] sandbox company flag
-  demoIndustryPreset?: 'GENERAL_RETAIL' | 'MEDICAL_PHARMACY' | 'HOUSING_SOCIETY' | 'SCHOOL_COACHING';
+  demoIndustryPreset?: 'GENERAL_RETAIL' | 'MEDICAL_PHARMACY' | 'HOUSING_SOCIETY' | 'SCHOOL_COACHING' | 'ELECTRONICS_MOBILE' | 'SERVICE_AGENCY';
+  demoSandboxKey?: string; // Explicit isolated localStorage bucket key (hv_demo_sandbox_<industry>_<id>)
   isConfigured?: boolean; // Set true once company onboarding / setup or Tally XML import is completed
   gstEnabled?: boolean; // Enable/Disable GST across billing, POS, print
   gstRegistrationType?: CompanyGstRegistrationType; // REGULAR | COMPOSITION | UNREGISTERED | SEZ_EXPORT

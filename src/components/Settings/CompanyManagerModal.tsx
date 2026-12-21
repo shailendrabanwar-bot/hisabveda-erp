@@ -16,6 +16,8 @@ import {
   PenTool,
   Image as ImageIcon,
   AlertTriangle,
+  Rocket,
+  RefreshCw,
 } from 'lucide-react';
 import {
   BusinessType,
@@ -59,6 +61,8 @@ interface CompanyManagerModalProps {
   onCreateNewCompany: (newCompany: CompanyDetails) => void;
   onDeleteCompany?: (companyId: string) => void;
   onResetSoleCompany?: () => void;
+  onResetDemoCompany?: (company: CompanyDetails) => void;
+  onOpenQuickIndustryDemo?: () => void;
   onShiftFinancialYear?: (newFYStart: string) => void;
   allowMultiCompany?: boolean;
   maxCompanies?: number;
@@ -76,6 +80,8 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   onCreateNewCompany,
   onDeleteCompany,
   onResetSoleCompany,
+  onResetDemoCompany,
+  onOpenQuickIndustryDemo,
   onShiftFinancialYear,
   allowMultiCompany = true,
   maxCompanies = Infinity,
@@ -543,10 +549,26 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
         {/* TAB 1: Existing Companies */}
         {activeTab === 'LIST' && (
           <div className="space-y-3">
-            <div className="text-xs text-[var(--text-muted)]">
-              {isHindi
-                ? 'जिस कंपनी में कार्य करना चाहते हैं, उसे चुनें या पुरानी कंपनी हटाएं:'
-                : 'Select active company profile to work on or delete unused old profiles:'}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs text-[var(--text-muted)]">
+                {isHindi
+                  ? 'जिस कंपनी में कार्य करना चाहते हैं, उसे चुनें या पुरानी कंपनी हटाएं:'
+                  : 'Select active company profile to work on or delete unused old profiles:'}
+              </div>
+
+              {isSuperAdmin && onOpenQuickIndustryDemo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenQuickIndustryDemo();
+                  }}
+                  className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'Launch Industry Demo' : 'Launch Industry Demo'}</span>
+                </button>
+              )}
             </div>
 
             <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
@@ -621,7 +643,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {!isActive && (
                           <button
                             type="button"
@@ -636,6 +658,18 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                           </button>
                         )}
 
+                        {isSuperAdmin && cmp.isDemoCompany && onResetDemoCompany && !isConfirming && (
+                          <button
+                            type="button"
+                            onClick={() => onResetDemoCompany({ ...cmp, id: normalizedCmpId || cmpKey })}
+                            className="px-3 py-2 border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 rounded-xl transition text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            title={isHindi ? 'डेमो डेटा रीसेट करें' : 'Reset Demo Company to fresh sample data'}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>{isHindi ? 'रीसेट डेमो' : 'Reset Demo'}</span>
+                          </button>
+                        )}
+
                         {rbac.canManageCompanies && (onDeleteCompany || onResetSoleCompany) && !isConfirming && (
                           <button
                             type="button"
@@ -645,7 +679,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>
-                              {currentCompanies.length > 1
+                              {cmp.isDemoCompany
+                                ? (isHindi ? 'डिलीट डेमो' : 'Delete Demo')
+                                : currentCompanies.length > 1
                                 ? (isHindi ? 'कंपनी डिलीट' : 'Delete')
                                 : (isHindi ? 'डिलीट / साफ़ करें' : 'Delete / Clear')}
                             </span>
