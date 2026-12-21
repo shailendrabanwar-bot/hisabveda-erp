@@ -2,14 +2,20 @@ import React, { useState } from 'react';
 import {
   Briefcase,
   Building2,
+  ClipboardCheck,
+  Factory,
   GraduationCap,
   Pill,
   RefreshCw,
   Rocket,
   ShieldCheck,
+  Shirt,
   ShoppingCart,
   Smartphone,
+  Stethoscope,
   Trash2,
+  Truck,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { CompanyDetails } from '../../types';
@@ -41,6 +47,12 @@ const INDUSTRY_ICONS: Record<SellerDemoIndustry, React.ComponentType<{ className
   ELECTRONICS_MOBILE: Smartphone,
   HOUSING_SOCIETY: Building2,
   SERVICE_AGENCY: Briefcase,
+  RESTAURANT_CAFE: UtensilsCrossed,
+  HOSPITAL_CLINIC: Stethoscope,
+  GARMENTS_FOOTWEAR: Shirt,
+  WHOLESALE_DISTRIBUTOR: Truck,
+  CONTRACTOR_SERVICES: ClipboardCheck,
+  MANUFACTURING_PRODUCTION: Factory,
 };
 
 const INDUSTRY_ACCENTS: Record<SellerDemoIndustry, { ring: string; badge: string; iconBg: string; btn: string }> = {
@@ -79,6 +91,42 @@ const INDUSTRY_ACCENTS: Record<SellerDemoIndustry, { ring: string; badge: string
     badge: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
     iconBg: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
     btn: 'bg-purple-600 hover:bg-purple-500 text-white hv-keep-white',
+  },
+  RESTAURANT_CAFE: {
+    ring: 'hover:border-orange-500/70',
+    badge: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+    iconBg: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+    btn: 'bg-orange-600 hover:bg-orange-500 text-white hv-keep-white',
+  },
+  HOSPITAL_CLINIC: {
+    ring: 'hover:border-rose-500/70',
+    badge: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+    iconBg: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+    btn: 'bg-rose-600 hover:bg-rose-500 text-white hv-keep-white',
+  },
+  GARMENTS_FOOTWEAR: {
+    ring: 'hover:border-pink-500/70',
+    badge: 'bg-pink-500/15 text-pink-400 border-pink-500/30',
+    iconBg: 'bg-pink-500/15 text-pink-400 border-pink-500/30',
+    btn: 'bg-pink-600 hover:bg-pink-500 text-white hv-keep-white',
+  },
+  WHOLESALE_DISTRIBUTOR: {
+    ring: 'hover:border-cyan-500/70',
+    badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+    iconBg: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+    btn: 'bg-cyan-600 hover:bg-cyan-500 text-white hv-keep-white',
+  },
+  CONTRACTOR_SERVICES: {
+    ring: 'hover:border-violet-500/70',
+    badge: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+    iconBg: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+    btn: 'bg-violet-600 hover:bg-violet-500 text-white hv-keep-white',
+  },
+  MANUFACTURING_PRODUCTION: {
+    ring: 'hover:border-lime-500/70',
+    badge: 'bg-lime-500/15 text-lime-400 border-lime-500/30',
+    iconBg: 'bg-lime-500/15 text-lime-400 border-lime-500/30',
+    btn: 'bg-lime-600 hover:bg-lime-500 text-white hv-keep-white',
   },
 };
 
@@ -183,7 +231,7 @@ export const QuickIndustryDemoModal: React.FC<QuickIndustryDemoModalProps> = ({
           </label>
         </div>
 
-        {/* 6 Industry Presets Grid */}
+        {/* 12 Industry Presets Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {SELLER_DEMO_INDUSTRY_OPTIONS.map((opt, idx) => {
             const Icon = INDUSTRY_ICONS[opt.id];
