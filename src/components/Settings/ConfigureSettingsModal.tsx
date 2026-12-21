@@ -67,6 +67,7 @@ interface ConfigureSettingsModalProps {
   allowAllIndustryPresets?: boolean;
   onUpgradePlan?: () => void;
   onOpenSwitchDemoModal?: () => void;
+  isSuperAdmin?: boolean;
   companyIndustryPreset?: IndustryPreset | string;
   companyIndustryType?: IndustryPreset | string;
   onOpenAuditTrailViewer?: () => void;
@@ -81,6 +82,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   allowAllIndustryPresets = true,
   onUpgradePlan,
   onOpenSwitchDemoModal,
+  isSuperAdmin = false,
   companyIndustryPreset,
   companyIndustryType,
   onOpenAuditTrailViewer,
@@ -341,24 +343,24 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
           {/* SECTION 0: SOFTWARE MODULES & FEATURES ENABLE / DISABLE */}
           {activeSection === 'features' && (
             <div className="space-y-5">
-              {/* 1-Click Demo Data Engine Banner inside F12 Features */}
-              <div className="bg-gradient-to-r from-indigo-600/15 via-emerald-600/15 to-cyan-600/15 p-4 rounded-2xl border border-indigo-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md">
-                    <Sparkles className="w-5 h-5 text-amber-300" />
+              {/* 1-Click Demo Data Engine Banner inside F12 Features (Super Admin / Seller Exclusive) */}
+              {isSuperAdmin && onOpenSwitchDemoModal && (
+                <div className="bg-gradient-to-r from-indigo-600/15 via-emerald-600/15 to-cyan-600/15 p-4 rounded-2xl border border-indigo-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md">
+                      <Sparkles className="w-5 h-5 text-amber-300" />
+                    </div>
+                    <div>
+                      <h5 className="font-black text-sm text-[var(--text-primary)]">
+                        {isHindi ? '🎯 1-क्लिक ऑल-इंडस्ट्रीज डेमो डेटा इंजन' : '🎯 1-Click All-Industries Demo Data Engine'}
+                      </h5>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {isHindi
+                          ? 'किसी भी व्यापार (ज्वेलरी, मेडिकल, गारमेंट्स, मैन्युफैक्चरिंग आदि) का सटीक GST डेटा और F12 सेटिंग्स एक क्लिक में लोड करें।'
+                          : 'Instantly load complete Indian GST items, parties, and vouchers for any of the industry profiles.'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h5 className="font-black text-sm text-[var(--text-primary)]">
-                      {isHindi ? '🎯 1-क्लिक ऑल-इंडस्ट्रीज डेमो डेटा इंजन' : '🎯 1-Click All-Industries Demo Data Engine'}
-                    </h5>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {isHindi
-                        ? 'किसी भी व्यापार (ज्वेलरी, मेडिकल, गारमेंट्स, मैन्युफैक्चरिंग आदि) का सटीक GST डेटा और F12 सेटिंग्स एक क्लिक में लोड करें।'
-                        : 'Instantly load complete Indian GST items, parties, and vouchers for any of the 11 industry profiles.'}
-                    </p>
-                  </div>
-                </div>
-                {onOpenSwitchDemoModal && (
                   <button
                     type="button"
                     onClick={() => {
@@ -370,8 +372,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
                     <Sparkles className="w-4 h-4 text-amber-300" />
                     <span>{isHindi ? 'डेमो प्रोफाइल चुनें' : 'Open Demo Engine'}</span>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="border-b border-[var(--border-primary)] pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>

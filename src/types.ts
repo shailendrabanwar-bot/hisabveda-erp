@@ -825,6 +825,8 @@ export interface CompanyDetails {
   industryPreset?: IndustryPreset; // Selected Industry Profile for auto-configuring modules, units & F12 settings
   industryType?: IndustryPreset | string; // Cloud-sync compatible industry type mirror of industryPreset
   societyGstApplicable?: boolean; // Cloud-sync mirror of societySettings.gstApplicable
+  isDemoCompany?: boolean; // Super-Admin exclusive isolated [DEMO] sandbox company flag
+  demoIndustryPreset?: 'GENERAL_RETAIL' | 'MEDICAL_PHARMACY' | 'HOUSING_SOCIETY' | 'SCHOOL_COACHING';
   isConfigured?: boolean; // Set true once company onboarding / setup or Tally XML import is completed
   gstEnabled?: boolean; // Enable/Disable GST across billing, POS, print
   gstRegistrationType?: CompanyGstRegistrationType; // REGULAR | COMPOSITION | UNREGISTERED | SEZ_EXPORT
@@ -1601,6 +1603,136 @@ export interface AppData {
   societyReceipts?: SocietyReceipt[];
   societyNotices?: SocietyNotice[];
   societyComplaints?: SocietyComplaint[];
+  schoolSettings?: SchoolSettings;
+  schoolClasses?: SchoolClassSection[];
+  schoolStudents?: SchoolStudent[];
+  schoolFeeDemands?: SchoolFeeDemand[];
+  schoolFeeReceipts?: SchoolFeeReceipt[];
+  schoolCertificates?: SchoolCertificate[];
+}
+
+export interface SchoolSettings {
+  instituteName: string;
+  affiliationBoard?: string;
+  affiliationNumber?: string;
+  academicSession: string;
+  principalName?: string;
+  receiptPrefix: string;
+  bonafidePrefix: string;
+  tcPrefix: string;
+  feeDueDay: number;
+}
+
+export interface SchoolClassSection {
+  id: string;
+  className: string;
+  section: string;
+  academicSession: string;
+  monthlyTuitionFee: number;
+  admissionFee: number;
+  examFee: number;
+  transportFee?: number;
+  capacity?: number;
+  classTeacher?: string;
+  isDemoData?: boolean;
+}
+
+export type SchoolStudentStatus = 'ACTIVE' | 'ALUMNI' | 'TC_ISSUED';
+
+export interface SchoolStudent {
+  id: string;
+  admissionNo: string;
+  rollNo: string;
+  studentName: string;
+  parentName: string;
+  motherName?: string;
+  phone: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  dob?: string;
+  gender?: 'MALE' | 'FEMALE' | 'OTHER';
+  classId: string;
+  className: string;
+  section: string;
+  admissionDate: string;
+  monthlyFeeOverride?: number;
+  scholarshipDiscount?: number;
+  transportOpted?: boolean;
+  status: SchoolStudentStatus;
+  tcIssuedDate?: string;
+  tcNumber?: string;
+  isDemoData?: boolean;
+}
+
+export interface SchoolFeeDemand {
+  id: string;
+  demandNo: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  classId: string;
+  className: string;
+  section: string;
+  parentPhone: string;
+  periodLabel: string; // e.g., "December 2026"
+  issueDate: string;
+  dueDate: string;
+  tuitionFee: number;
+  admissionFee: number;
+  examFee: number;
+  transportFee: number;
+  discount: number;
+  lateFine: number;
+  totalAmount: number;
+  paidAmount: number;
+  status: 'UNPAID' | 'PARTIAL' | 'PAID';
+  isDemoData?: boolean;
+}
+
+export interface SchoolFeeReceipt {
+  id: string;
+  receiptNo: string;
+  demandId: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string;
+  section: string;
+  parentName: string;
+  periodLabel: string;
+  paymentDate: string;
+  amount: number;
+  paymentMode: 'CASH' | 'UPI' | 'BANK' | 'CHEQUE';
+  referenceNo?: string;
+  depositAccountId?: string;
+  depositAccountName?: string;
+  remarks?: string;
+  linkedVoucherId?: string;
+  isDemoData?: boolean;
+}
+
+export interface SchoolCertificate {
+  id: string;
+  certificateNo: string;
+  type: 'BONAFIDE' | 'TC';
+  studentId: string;
+  studentName: string;
+  parentName: string;
+  motherName?: string;
+  admissionNo: string;
+  className: string;
+  section: string;
+  dob?: string;
+  academicSession: string;
+  issueDate: string;
+  purpose?: string; // For Bonafide
+  conduct?: string; // For TC
+  reasonForLeaving?: string; // For TC
+  lastAttendanceDate?: string; // For TC
+  isPromoted?: boolean; // For TC
+  remarks?: string;
+  isDemoData?: boolean;
 }
 
 export interface MobileSummaryLowStockItem {

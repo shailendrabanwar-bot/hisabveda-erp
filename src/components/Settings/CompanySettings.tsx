@@ -133,6 +133,7 @@ interface CompanySettingsProps {
   onOpenMasterPinModal?: () => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
+  isSuperAdmin?: boolean;
   onRecordAuditLog?: (action: string, details: string) => void;
   appConfig?: AppConfiguration;
   onUpdateAppConfig?: (cfg: AppConfiguration) => void;
@@ -176,6 +177,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
   permissions,
+  isSuperAdmin = false,
   onRecordAuditLog,
   appConfig: appConfigProp,
   onUpdateAppConfig,
@@ -1774,6 +1776,55 @@ FOLDER CONTENTS:
               </div>
             </div>
 
+            {isSuperAdmin && (
+              <div className="p-4 rounded-xl border border-amber-500/45 bg-amber-500/10 space-y-2">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isDemoCompany)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setForm((prev) => ({
+                        ...prev,
+                        isDemoCompany: checked,
+                        ...(checked && !prev.name?.trim()
+                          ? {
+                              name: 'HisabVeda Infotech',
+                              address: 'A3/401 Fortune Soumya Heritage, 11 Mile Misrod, Huzur, Bhopal, Madhya Pradesh',
+                              city: 'Bhopal',
+                              pincode: '462047',
+                              state: 'Madhya Pradesh',
+                              stateCode: '23',
+                              gstEnabled: false,
+                              gstRegistrationType: 'UNREGISTERED',
+                              gstin: '',
+                            }
+                          : {}),
+                      }));
+                    }}
+                    className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                  />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-[var(--text-primary)]">
+                        {isHindi
+                          ? 'डेमो कंपनी के रूप में चिह्नित करें (Seller Demo Mode)'
+                          : 'Mark as Demo Company (Seller Demo Mode)'}
+                      </span>
+                      <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded">
+                        [DEMO]
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      {isHindi
+                        ? 'यह कंपनी अलग सैंडबॉक्स (hv_demo_sandbox_) में सेव होगी और असली ग्राहक खातों या क्लाउड से पूरी तरह अलग रहेगी।'
+                        : 'Keeps this company inside an isolated demo sandbox (hv_demo_sandbox_), completely separate from live production books and cloud sync.'}
+                    </p>
+                  </div>
+                </label>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
@@ -2176,8 +2227,8 @@ FOLDER CONTENTS:
             </div>
           )}
 
-          {/* Practice & Demo Data Sandbox Section */}
-          {rbac.canResetWorkspace && (onLoadSampleDemoData || onResetToCleanWorkspace) && (
+          {/* Practice & Demo Data Sandbox Section (Super Admin / Software Seller Exclusive) */}
+          {isSuperAdmin && rbac.canResetWorkspace && (onLoadSampleDemoData || onResetToCleanWorkspace) && (
             <div className="hv-surface border border-indigo-500/35 rounded-2xl p-5 shadow-xl space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">

@@ -134,6 +134,7 @@ interface HeaderProps {
   editionEntitlements?: EditionEntitlements;
   lastMobileSyncedAtMs?: number | null;
   onOpenSwitchDemoModal?: () => void;
+  isSuperAdmin?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -193,7 +194,8 @@ export const Header: React.FC<HeaderProps> = ({
   onNotificationAction,
   editionEntitlements,
   lastMobileSyncedAtMs,
-  onOpenSwitchDemoModal
+  onOpenSwitchDemoModal,
+  isSuperAdmin = false
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
   const posEnabled = isNavTabEnabled('pos', effectiveConfig);
@@ -848,6 +850,11 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Building2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
             <span className="truncate">{getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी' : 'Company')}</span>
+            {data.company?.isDemoCompany && (
+              <span className="shrink-0 px-1 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black tracking-wide leading-none">
+                [DEMO]
+              </span>
+            )}
           </button>
 
           <div className="relative shrink-0" ref={mobileFyMenuRef}>
@@ -1202,6 +1209,11 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="truncate max-w-[95px] md:max-w-[115px] lg:max-w-[130px] xl:max-w-[165px] 2xl:max-w-[215px]">
               {getSafeCompanyDisplayName(data.company, isHindi ? 'कंपनी सेटअप करें' : 'Setup Company')}
             </span>
+            {data.company?.isDemoCompany && (
+              <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black tracking-wider leading-none shadow-sm">
+                [DEMO]
+              </span>
+            )}
             {rbac.canManageCompanies && <Plus className="w-3.5 h-3.5 text-emerald-500 shrink-0 group-hover:scale-110 transition" />}
           </button>
 
@@ -1610,8 +1622,8 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* SWITCH DEMO INDUSTRY BUTTON */}
-          {onOpenSwitchDemoModal && (
+          {/* SWITCH DEMO INDUSTRY BUTTON (Super Admin / Seller Exclusive) */}
+          {isSuperAdmin && onOpenSwitchDemoModal && (
             <button
               type="button"
               onClick={onOpenSwitchDemoModal}
@@ -2602,7 +2614,7 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {onOpenSwitchDemoModal && (
+                  {isSuperAdmin && onOpenSwitchDemoModal && (
                     <button
                       type="button"
                       onClick={() => {

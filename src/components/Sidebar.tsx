@@ -29,7 +29,8 @@ import {
   PanelLeftOpen,
   MessageSquareHeart,
   Factory,
-  Building2
+  Building2,
+  GraduationCap
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -43,6 +44,7 @@ export type NavTab =
   | 'pos'
   | 'restaurant-pos'
   | 'society'
+  | 'school'
   | 'invoices'
   | 'purchases'
   | 'vouchers'
@@ -296,6 +298,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconColor: 'text-sky-400',
       shortcut: 'Alt+W'
     },
+    {
+      id: 'school',
+      label: isHindi ? 'स्कूल / कॉलेज / कोचिंग' : 'School & Coaching ERP',
+      category: 'core',
+      categoryLabelHindi: 'कोर लेखांकन (Core Accounting)',
+      categoryLabelEng: 'Core Accounting',
+      icon: GraduationCap,
+      iconColor: 'text-indigo-400',
+      shortcut: 'Alt+S'
+    },
 
     // 2. MASTERS & LEDGERS
     {
@@ -431,12 +443,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isSocietyCompany =
     industryType === 'HOUSING_SOCIETY' || industryPreset === 'HOUSING_SOCIETY';
+  const isSchoolCompany =
+    industryType === 'SCHOOL_COACHING' || industryPreset === 'SCHOOL_COACHING';
 
   // Enforce strict role-based navigation, customer-view restrictions, and industry/module visibility switches
   const menuItems = rawMenuItems.filter((item) => {
     if (!canAccessTab(normalizedRole, item.id, isCustomerView)) return false;
     if (item.id === 'society') {
       return isSocietyCompany || Boolean(effectiveConfig.enableHousingSociety);
+    }
+    if (item.id === 'school') {
+      return isSchoolCompany || Boolean(effectiveConfig.enableSchoolErp);
     }
     return isNavTabEnabled(item.id, effectiveConfig);
   });

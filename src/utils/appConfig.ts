@@ -118,6 +118,8 @@ export interface AppConfiguration {
   enableManufacturing: boolean;
   enableHousingSociety: boolean;
   societyModuleManualOverride?: boolean;
+  enableSchoolErp?: boolean;
+  schoolModuleManualOverride?: boolean;
 
   // Windows Desktop (.exe) Installer Distribution
   windowsExeDownloadUrl: string; // Google Drive, GitHub Releases, or direct HTTPS URL to .exe installer
@@ -394,6 +396,8 @@ export const DEFAULT_APP_CONFIG: AppConfiguration = {
   enableManufacturing: false,
   enableHousingSociety: false,
   societyModuleManualOverride: false,
+  enableSchoolErp: false,
+  schoolModuleManualOverride: false,
 
   windowsExeDownloadUrl: getEnvWindowsInstallerUrl(),
   windowsExeVersion: APP_VERSION,
@@ -408,6 +412,8 @@ export function applyIndustryPreset(
     ...current,
     industryPreset: preset,
     societyModuleManualOverride: false,
+    enableSchoolErp: false,
+    schoolModuleManualOverride: false,
     enablePurchases: true,
     enableBankReconciliation: true,
     enableTaxCompliance: true,
@@ -637,6 +643,7 @@ export function applyIndustryPreset(
         ...base,
         accountingWithoutInventory: false,
         enableHousingSociety: false,
+        enableSchoolErp: true,
         enableBarcodePos: false,
         enableBatchExpiry: false,
         enableSerialImei: false,
@@ -831,8 +838,12 @@ export function buildAppConfigForCompany(
   const tdsActive = typeof company.tdsTcsEnabled === 'boolean' ? company.tdsTcsEnabled : presetCfg.enableTdsTcsAutomation;
   const forceBatchGodown = !isSociety && company.batchGodownEnabled === true;
 
+  const isSchool = targetPreset === 'SCHOOL_COACHING';
   const preserveManualSociety =
     Boolean(current.societyModuleManualOverride) &&
+    current.industryPreset === targetPreset;
+  const preserveManualSchool =
+    Boolean(current.schoolModuleManualOverride) &&
     current.industryPreset === targetPreset;
 
   return {
@@ -843,6 +854,12 @@ export function buildAppConfigForCompany(
         ? Boolean(current.enableHousingSociety)
         : false,
     societyModuleManualOverride: preserveManualSociety ? current.societyModuleManualOverride : false,
+    enableSchoolErp: isSchool
+      ? true
+      : preserveManualSchool
+        ? Boolean(current.enableSchoolErp)
+        : false,
+    schoolModuleManualOverride: preserveManualSchool ? current.schoolModuleManualOverride : false,
     enableGstCompliance: gstActive,
     enableEwayBillEinvoice: ewayActive,
     enableTds: tdsActive,
@@ -889,6 +906,12 @@ export function loadAppConfig(): AppConfiguration {
         : DEFAULT_APP_CONFIG.itemCodeNextNumber;
     if (merged.industryPreset !== 'HOUSING_SOCIETY' && !parsed.societyModuleManualOverride) {
       merged.enableHousingSociety = false;
+    }
+    if (merged.industryPreset !== 'SCHOOL_COACHING' && !parsed.schoolModuleManualOverride) {
+      merged.enableSchoolErp = false;
+    }
+    if (merged.industryPreset === 'SCHOOL_COACHING') {
+      merged.enableSchoolErp = true;
     }
     return merged;
   } catch (e) {
@@ -1010,6 +1033,8 @@ export function isNavTabEnabled(tab: string, config: AppConfiguration): boolean 
       return Boolean(config.enableManufacturing);
     case 'society':
       return Boolean(config.enableHousingSociety);
+    case 'school':
+      return Boolean(config.enableSchoolErp);
     case 'purchases':
       return Boolean(config.enablePurchases);
     case 'reconciliation':

@@ -68,6 +68,14 @@ import {
   wasExplicitlyLoggedOut
 } from './utils/offlineAuth';
 import { isSuperAdminIdentity } from './utils/rbac';
+import {
+  buildDemoIndustrySeedPatch,
+  isDemoCompany,
+  loadDemoSandboxStore,
+  removeDemoSandboxStore,
+  saveDemoSandboxStore,
+  SellerDemoIndustry,
+} from './utils/demoSandbox';
 import { subscribeToLicenseKillSwitch } from './utils/cloudSync';
 import { clearLocalLicenseCachesForKillSwitch, getOrGenerateMachineId } from './utils/license';
 import {
@@ -325,6 +333,7 @@ const KeyboardShortcutsModal = lazyNamed(() => import('./components/Common/Keybo
 const UserManualModal = lazyNamed(() => import('./components/Help/UserManualModal'), 'UserManualModal');
 const CustomerDashboard = lazyNamed(() => import('./components/Portal/CustomerDashboard'), 'CustomerDashboard');
 const SwitchDemoIndustryModal = lazyNamed(() => import('./components/Settings/SwitchDemoIndustryModal'), 'SwitchDemoIndustryModal');
+const SchoolManagementModule = lazyNamed(() => import('./components/Education/SchoolManagementModule'), 'SchoolManagementModule');
 
 declare const __HISABVEDA_DESKTOP_BUILD__: boolean | undefined;
 const IS_DESKTOP_COMPILED_BUILD =
@@ -595,6 +604,7 @@ export default function App() {
 
   useEffect(() => {
     const isSociety = data.company?.industryType === 'HOUSING_SOCIETY' || data.company?.industryPreset === 'HOUSING_SOCIETY';
+    const isSchool = data.company?.industryType === 'SCHOOL_COACHING' || data.company?.industryPreset === 'SCHOOL_COACHING';
     if (isSociety && (!appConfig.enableHousingSociety || appConfig.industryPreset !== 'HOUSING_SOCIETY') && !appConfig.societyModuleManualOverride) {
       const nextConfig: AppConfiguration = {
         ...appConfig,
@@ -625,14 +635,44 @@ export default function App() {
       setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
       return;
     }
+    if (isSchool && (!appConfig.enableSchoolErp || appConfig.industryPreset !== 'SCHOOL_COACHING') && !appConfig.schoolModuleManualOverride) {
+      const nextConfig: AppConfiguration = {
+        ...appConfig,
+        industryPreset: 'SCHOOL_COACHING',
+        enableSchoolErp: true,
+      };
+      saveAppConfig(nextConfig);
+      const synced = loadAppConfig();
+      setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
+      return;
+    }
+    if (!isSchool && appConfig.enableSchoolErp && !appConfig.schoolModuleManualOverride) {
+      const nextConfig: AppConfiguration = {
+        ...appConfig,
+        enableSchoolErp: false,
+      };
+      saveAppConfig(nextConfig);
+      const synced = loadAppConfig();
+      setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
+      return;
+    }
     if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
       setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
     } else if (activeTab === 'society' && !isSociety && !isNavTabEnabled('society', appConfig)) {
+      setActiveTab('dashboard');
+    } else if (activeTab === 'school' && !isSchool && !isNavTabEnabled('school', appConfig)) {
       setActiveTab('dashboard');
     } else if ((activeTab === 'pos' || activeTab === 'items' || activeTab === 'restaurant-pos') && !isNavTabEnabled(activeTab, appConfig)) {
       setActiveTab('dashboard');
     }
   }, [activeTab, data.company?.industryType, data.company?.industryPreset, appConfig]);
+
+  // Keep isolated [DEMO] company sandbox synchronized solely inside hv_demo_sandbox_<companyId>
+  useEffect(() => {
+    if (data.company?.id && isDemoCompany(data.company)) {
+      saveDemoSandboxStore(data.company.id, extractCompanyStoreSnapshot(data));
+    }
+  }, [data]);
 
   // Active Financial Year Filter State (defaults to current running Indian FY, e.g. FY 2026-27)
   const currentFYStart = getCurrentFinancialYearStart();
@@ -1448,10 +1488,15 @@ export default function App() {
     const isSocietyCompany =
       data.company?.industryType === 'HOUSING_SOCIETY' ||
       data.company?.industryPreset === 'HOUSING_SOCIETY';
+    const isSchoolCompany =
+      data.company?.industryType === 'SCHOOL_COACHING' ||
+      data.company?.industryPreset === 'SCHOOL_COACHING';
     const isTabAllowed =
       tab === 'society'
         ? isSocietyCompany || isNavTabEnabled('society', appConfig)
-        : isNavTabEnabled(tab, appConfig);
+        : tab === 'school'
+          ? isSchoolCompany || isNavTabEnabled('school', appConfig)
+          : isNavTabEnabled(tab, appConfig);
     if (!isTabAllowed) {
       showErrorToast(
         isHindi
@@ -3376,13 +3421,21 @@ export default function App() {
       return;
     }
 
+    const outgoingIsDemo = isDemoCompany(data.company);
+    const targetIsDemo = isDemoCompany(cmp);
     const outgoingSnapshot = extractCompanyStoreSnapshot(data);
-    saveCompanyStoreToLocalStorage(outgoingCompanyId, outgoingSnapshot, uid);
+    if (outgoingIsDemo) {
+      saveDemoSandboxStore(outgoingCompanyId, outgoingSnapshot);
+    } else {
+      saveCompanyStoreToLocalStorage(outgoingCompanyId, outgoingSnapshot, uid);
+    }
 
-    const updatedStores: { [companyId: string]: Partial<AppData> } = {
-      ...(data.companiesStores || {}),
-      [outgoingCompanyId]: outgoingSnapshot,
-    };
+    const updatedStores: { [companyId: string]: Partial<AppData> } = outgoingIsDemo
+      ? { ...(data.companiesStores || {}) }
+      : {
+          ...(data.companiesStores || {}),
+          [outgoingCompanyId]: outgoingSnapshot,
+        };
 
     const outgoingFlushedData: AppData = {
       ...data,
@@ -3394,11 +3447,11 @@ export default function App() {
     saveAppData(outgoingFlushedData, uid, {
       immediate: true,
       suppressCloudEvent: true,
-      skipCompanyStoreSync: true,
+      skipCompanyStoreSync: outgoingIsDemo,
     });
 
-    // Ensure outgoing company's latest edits are flushed to its own Firestore path before switching
-    if (canCloudSync) {
+    // Ensure outgoing real company's latest edits are flushed to Firestore (never push [DEMO] sandbox!)
+    if (canCloudSync && !outgoingIsDemo) {
       pushAppDataToCloud(outgoingFlushedData).catch(() => {});
     }
 
@@ -3421,9 +3474,11 @@ export default function App() {
     setActiveCompanyId(targetCompanyId, uid);
     activeCompanyIdRef.current = targetCompanyId;
 
-    // 3. Immediately hydrate targetCompanyId from its strictly isolated per-company localStorage store
-    const localTargetStore = loadCompanyStoreFromLocalStorage(targetCompanyId, uid);
-    const fallbackTargetStore = updatedStores[targetCompanyId] || null;
+    // 3. Immediately hydrate targetCompanyId from isolated demo sandbox (hv_demo_sandbox_) or production per-company store
+    const localTargetStore = targetIsDemo
+      ? loadDemoSandboxStore(targetCompanyId)
+      : loadCompanyStoreFromLocalStorage(targetCompanyId, uid);
+    const fallbackTargetStore = targetIsDemo ? null : (updatedStores[targetCompanyId] || null);
     const chosenTargetStore = hasCompanyStoreData(localTargetStore)
       ? localTargetStore
       : hasCompanyStoreData(fallbackTargetStore)
@@ -3486,8 +3541,8 @@ export default function App() {
     setData(updated);
     saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true });
 
-    // 4. Immediately trigger Firestore Cloud Pull strictly for targetCompanyId when Cloud Sync is enabled
-    if (canCloudSync && firebaseUser) {
+    // 4. Immediately trigger Firestore Cloud Pull strictly for real production companies (never for [DEMO] sandbox)
+    if (canCloudSync && firebaseUser && !targetIsDemo) {
       setCloudSyncStatus('syncing');
       pullCompanyStoreFromCloud(targetCompanyId, firebaseUser.uid)
         .then((res) => {
@@ -3561,14 +3616,21 @@ export default function App() {
         !isFirestoreQuotaPaused()
     );
     flushPendingAppDataSave();
+    const outgoingIsDemo = isDemoCompany(data.company);
     const currentCmpId = String(data.company.id || (uid ? `cmp_${uid}` : 'cmp_1')).trim();
     const outgoingSnapshot = extractCompanyStoreSnapshot(data);
-    saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
+    if (outgoingIsDemo) {
+      saveDemoSandboxStore(currentCmpId, outgoingSnapshot);
+    } else {
+      saveCompanyStoreToLocalStorage(currentCmpId, outgoingSnapshot, uid);
+    }
 
-    const updatedStores: { [companyId: string]: Partial<AppData> } = {
-      ...(data.companiesStores || {}),
-      [currentCmpId]: outgoingSnapshot,
-    };
+    const updatedStores: { [companyId: string]: Partial<AppData> } = outgoingIsDemo
+      ? { ...(data.companiesStores || {}) }
+      : {
+          ...(data.companiesStores || {}),
+          [currentCmpId]: outgoingSnapshot,
+        };
 
     const outgoingFlushedData: AppData = {
       ...data,
@@ -3580,16 +3642,20 @@ export default function App() {
       suppressCloudEvent: true,
       skipCompanyStoreSync: true,
     });
-    if (canCloudSync) {
+    if (canCloudSync && !outgoingIsDemo) {
       pushAppDataToCloud(outgoingFlushedData).catch(() => {});
     }
 
     clearTransientCompanyViewState();
     const newCmpId = newCompany.id && String(newCompany.id).trim() ? String(newCompany.id).trim() : 'cmp_' + Date.now();
+    // Strict Super-Admin enforcement: non-super-admins can NEVER create [DEMO] sandbox companies
+    const creatingDemoSandbox = Boolean(isSuperAdmin && newCompany.isDemoCompany);
     const companyWithId: CompanyDetails = {
       ...newCompany,
       id: newCmpId,
       isConfigured: true,
+      isDemoCompany: creatingDemoSandbox ? true : undefined,
+      demoIndustryPreset: creatingDemoSandbox ? (newCompany.demoIndustryPreset || 'GENERAL_RETAIL') : undefined,
       ...(data.company?.mobileOtpVerified && isValidIndianMobile(data.company?.verifiedMobile || '')
         ? {
             mobileOtpVerified: true,
@@ -3615,7 +3681,8 @@ export default function App() {
     const list = data.companiesList || [{ ...data.company, id: currentCmpId }];
     const updatedList = [...list.filter(c => c.id !== newCmpId), companyWithId];
 
-    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for the NEW company
+    // Create 100% BLANK dataset with fresh system chart of accounts (0 opening balance) for real companies,
+    // or seed industry-specific sample data strictly inside hv_demo_sandbox_<companyId> for Super-Admin [DEMO] companies
     const isSocietyIndustry = (companyWithId.industryPreset || companyWithId.industryType) === 'HOUSING_SOCIETY';
     const baseAccounts = createDefaultChartOfAccounts();
     const freshAccounts = isSocietyIndustry ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
@@ -3631,10 +3698,18 @@ export default function App() {
       ...(cleanSocietySettings ? { societyGstApplicable: cleanSocietySettings.gstApplicable } : {}),
     };
 
+    const demoSeedPatch: Partial<AppData> | null = creatingDemoSandbox
+      ? buildDemoIndustrySeedPatch(
+          (companyWithId.demoIndustryPreset || 'GENERAL_RETAIL') as SellerDemoIndustry,
+          normalizedCompanyWithId,
+          freshAccounts
+        )
+      : null;
+
     const blankCompanyData = buildIsolatedCompanyAppData(
       data,
       normalizedCompanyWithId,
-      null,
+      demoSeedPatch,
       {
         companiesList: updatedList.map(c => c.id === normalizedCompanyWithId.id ? normalizedCompanyWithId : c),
         companiesStores: updatedStores,
@@ -3643,14 +3718,20 @@ export default function App() {
       }
     );
     const blankSnapshot = extractCompanyStoreSnapshot(blankCompanyData);
-    blankCompanyData.companiesStores = {
-      ...updatedStores,
-      [newCmpId]: blankSnapshot,
-    };
+    blankCompanyData.companiesStores = creatingDemoSandbox
+      ? { ...updatedStores }
+      : {
+          ...updatedStores,
+          [newCmpId]: blankSnapshot,
+        };
 
     setActiveCompanyId(newCmpId, uid);
     activeCompanyIdRef.current = newCmpId;
-    saveCompanyStoreToLocalStorage(newCmpId, blankSnapshot, uid);
+    if (creatingDemoSandbox) {
+      saveDemoSandboxStore(newCmpId, blankSnapshot);
+    } else {
+      saveCompanyStoreToLocalStorage(newCmpId, blankSnapshot, uid);
+    }
 
     const nextProfile = resolveCompanyTaxProfile(companyWithId);
     setActiveNumberFormat(nextProfile.numberFormat);
@@ -3664,12 +3745,14 @@ export default function App() {
     const indOpt = getIndustryProfileOption(companyWithId.industryPreset);
     const updated = logAuditAction(
       blankCompanyData,
-      'New Company Created',
-      `Created fresh blank dataset for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
+      creatingDemoSandbox ? 'Isolated [DEMO] Company Created' : 'New Company Created',
+      creatingDemoSandbox
+        ? `Created isolated [DEMO] sandbox (hv_demo_sandbox_${newCmpId}) for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''}`
+        : `Created fresh blank dataset for ${companyWithId.name}${indOpt ? ` (${indOpt.labelEn})` : ''} (FY Start: ${companyWithId.financialYearStart || '01-04-2026'}, Books Start: ${companyWithId.booksBeginningFrom || '01-04-2026'})`
     );
     setData(updated);
-    saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true });
-    if (canCloudSync) {
+    saveAppData(updated, uid, { immediate: true, suppressCloudEvent: true, skipCompanyStoreSync: creatingDemoSandbox });
+    if (canCloudSync && !creatingDemoSandbox) {
       pushAppDataToCloud(updated).catch(() => {});
     }
     setToastMessage(
@@ -3700,12 +3783,18 @@ export default function App() {
       return;
     }
 
+    const deletedTarget = list.find(c => c.id === companyId || c.name === companyId);
+    const deletedIsDemo = isDemoCompany(deletedTarget);
     const updatedList = list.filter(c => c.id !== companyId && c.name !== companyId);
     const stores = { ...(data.companiesStores || {}) };
     delete stores[companyId];
-    removeCompanyStoreFromLocalStorage(companyId, uid);
-    if (canCloudSync) {
-      deleteCompanyStoreFromCloud(companyId).catch(() => {});
+    if (deletedIsDemo) {
+      removeDemoSandboxStore(companyId);
+    } else {
+      removeCompanyStoreFromLocalStorage(companyId, uid);
+      if (canCloudSync) {
+        deleteCompanyStoreFromCloud(companyId).catch(() => {});
+      }
     }
 
     const deletingActive = data.company.id === companyId || data.company.name === companyId;
@@ -3715,7 +3804,9 @@ export default function App() {
       clearTransientCompanyViewState();
       const nextCmp = updatedList[0];
       const nextKey = nextCmp.id || 'cmp_1';
-      const nextStore = loadCompanyStoreFromLocalStorage(nextKey, uid) || stores[nextKey] || null;
+      const nextStore = isDemoCompany(nextCmp)
+        ? loadDemoSandboxStore(nextKey)
+        : (loadCompanyStoreFromLocalStorage(nextKey, uid) || stores[nextKey] || null);
       const isNextSociety = (nextCmp.industryPreset || nextCmp.industryType) === 'HOUSING_SOCIETY';
       const freshAccounts = isNextSociety
         ? ensureSocietyAccounts(createDefaultChartOfAccounts())
@@ -6849,8 +6940,9 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 5000);
   };
 
-  // Load Sample Demo Data on demand (inside Settings) for new users who want to practice
+  // Load Sample Demo Data on demand (strictly Super Admin / Software Seller only)
   const handleLoadSampleDemoData = () => {
+    if (!isSuperAdmin) return;
     if (!requirePermission(rbac.canResetWorkspace, 'सैंपल डेमो डेटा लोड करना', 'load sample demo data')) return;
     const companyId = sessionUser?.id ? `cmp_${sessionUser.id}` : data.company.id;
     const demoData = createSampleDemoData(companyId, data.license);
@@ -7925,7 +8017,8 @@ export default function App() {
         customerNotifications={customerNotifications}
         editionEntitlements={editionEntitlements}
         lastMobileSyncedAtMs={lastMobileSyncedAtMs}
-        onOpenSwitchDemoModal={() => setShowSwitchDemoModal(true)}
+        isSuperAdmin={isSuperAdmin}
+        onOpenSwitchDemoModal={isSuperAdmin ? () => setShowSwitchDemoModal(true) : undefined}
         onMarkNotificationRead={(id) => setCustomerNotifications(markCustomerNotificationRead(id))}
         onMarkAllNotificationsRead={() => setCustomerNotifications(markAllCustomerNotificationsRead())}
         onDismissNotification={(id) => setCustomerNotifications(dismissCustomerNotification(id))}
@@ -8524,6 +8617,32 @@ export default function App() {
             )
           )}
 
+          {activeTab === 'school' && (
+            <React.Suspense fallback={routeSuspenseFallback}>
+              <SchoolManagementModule
+                data={data}
+                isHindi={isHindi}
+                permissions={rbac}
+                onUpdateData={(nextData, auditSummary) => {
+                  const actorName = activeUser?.name || effectiveRole || 'Admin';
+                  const audited = logAuditAction(
+                    nextData,
+                    'School ERP Updated',
+                    auditSummary || 'Updated School / College / Coaching module data',
+                    actorName
+                  );
+                  setData(audited);
+                  if (isDemoCompany(audited.company) && audited.company.id) {
+                    saveDemoSandboxStore(audited.company.id, extractCompanyStoreSnapshot(audited));
+                  }
+                  saveAppData(audited, sessionUser?.id || firebaseUser?.uid || null, {
+                    skipCompanyStoreSync: isDemoCompany(audited.company),
+                  });
+                }}
+              />
+            </React.Suspense>
+          )}
+
           {activeTab === 'society' && (
             <SocietyManagement
               data={data}
@@ -8891,7 +9010,8 @@ export default function App() {
                 if (!requirePermission(rbac.canUseAdminBackup, 'सुरक्षा और बैकअप केंद्र खोलना', 'open Security & Backup center')) return;
                 setShowSecurityModal(true);
               }}
-              onLoadSampleDemoData={handleLoadSampleDemoData}
+              isSuperAdmin={isSuperAdmin}
+              onLoadSampleDemoData={isSuperAdmin ? handleLoadSampleDemoData : undefined}
               onResetToCleanWorkspace={handleResetSampleData}
               appConfig={appConfig}
               onUpdateAppConfig={(nextCfg) => {
@@ -9246,6 +9366,7 @@ export default function App() {
           onShiftFinancialYear={handleShiftFinancialYear}
           allowMultiCompany={editionEntitlements.allowMultiCompany}
           maxCompanies={editionEntitlements.maxCompanies}
+          isSuperAdmin={isSuperAdmin}
           onUpgradePlan={() => {
             setShowCompanyModal(false);
             setShowLicenseModal(true);
@@ -9379,12 +9500,13 @@ export default function App() {
               }
             }
           }}
-          onOpenSwitchDemoModal={() => setShowSwitchDemoModal(true)}
+          isSuperAdmin={isSuperAdmin}
+          onOpenSwitchDemoModal={isSuperAdmin ? () => setShowSwitchDemoModal(true) : undefined}
         />
       )}
 
-      {/* Switch Demo Industry & Profile Modal */}
-      {showSwitchDemoModal && (
+      {/* Switch Demo Industry & Profile Modal (Super Admin / Seller Exclusive) */}
+      {isSuperAdmin && showSwitchDemoModal && (
         <SwitchDemoIndustryModal
           isOpen={true}
           onClose={() => setShowSwitchDemoModal(false)}

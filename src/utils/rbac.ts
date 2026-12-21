@@ -1,6 +1,6 @@
 import { PlatformRole, UserProfile, UserRole } from '../types';
 
-export const SUPER_ADMIN_EMAILS = ['shailendrabanwar@gmail.com'] as const;
+export const SUPER_ADMIN_EMAILS = ['shailendrabanwar@gmail.com', 'hisabvedainfotech@gmail.com'] as const;
 export const SUPER_ADMIN_MOBILES = ['7489655303', '8109955303'] as const;
 
 export function normalizeAdminMobile10(raw?: string | null): string {
@@ -386,6 +386,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'pos',
     'restaurant-pos',
     'society',
+    'school',
     'invoices',
     'purchases',
     'vouchers',
@@ -409,6 +410,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'pos',
     'restaurant-pos',
     'society',
+    'school',
     'invoices',
     'purchases',
     'vouchers',
@@ -432,6 +434,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'pos',
     'restaurant-pos',
     'society',
+    'school',
     'invoices',
     'purchases',
     'vouchers',
@@ -450,10 +453,11 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'utilities',
     'settings'
   ]),
-  BILLING: new Set(['dashboard', 'pos', 'restaurant-pos', 'society', 'invoices', 'parties', 'items', 'manufacturing']),
+  BILLING: new Set(['dashboard', 'pos', 'restaurant-pos', 'society', 'school', 'invoices', 'parties', 'items', 'manufacturing']),
   AUDITOR: new Set([
     'dashboard',
     'society',
+    'school',
     'invoices',
     'purchases',
     'vouchers',
@@ -470,7 +474,7 @@ const ROLE_ALLOWED_TABS: Record<UserRole, Set<string>> = {
     'budgeting',
     'audit'
   ]),
-  VIEWER: new Set(['dashboard', 'society', 'invoices', 'parties', 'items', 'manufacturing', 'statements', 'mis-reports', 'ca-audit'])
+  VIEWER: new Set(['dashboard', 'society', 'school', 'invoices', 'parties', 'items', 'manufacturing', 'statements', 'mis-reports', 'ca-audit'])
 };
 
 export function canAccessTab(

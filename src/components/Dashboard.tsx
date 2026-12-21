@@ -245,8 +245,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </h3>
             <p className="text-xs text-[var(--text-secondary)] max-w-2xl leading-relaxed">
               {isHindi
-                ? 'डिफ़ॉल्ट लेजर (Cash, Bank, Sales, Purchase, CGST, SGST, IGST) 0 बैलेंस के साथ तैयार हैं। प्रैक्टिस करने के लिए आप Settings में "Load Sample Demo Data" भी चला सकते हैं।'
-                : 'Standard Chart of Accounts ledgers (Cash, Bank, Sales, Purchase, CGST, SGST, IGST) are pre-configured with 0 opening balance. Want to practice first? You can load sample demo data inside Settings.'}
+                ? 'डिफ़ॉल्ट लेजर (Cash, Bank, Sales, Purchase, CGST, SGST, IGST) 0 बैलेंस के साथ तैयार हैं। अपनी कंपनी विवरण सेट करें और सीधे बिलिंग शुरू करें।'
+                : 'Standard Chart of Accounts ledgers (Cash, Bank, Sales, Purchase, CGST, SGST, IGST) are pre-configured with 0 opening balance. Complete your company profile to start clean production accounting.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">

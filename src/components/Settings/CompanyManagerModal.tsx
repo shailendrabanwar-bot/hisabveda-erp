@@ -44,6 +44,11 @@ import {
   applyIndustryPreset,
   getIndustryProfileOption,
 } from '../../utils/appConfig';
+import {
+  DEFAULT_DEMO_COMPANY_DETAILS,
+  SELLER_DEMO_INDUSTRY_OPTIONS,
+  SellerDemoIndustry,
+} from '../../utils/demoSandbox';
 
 interface CompanyManagerModalProps {
   data: AppData;
@@ -57,6 +62,7 @@ interface CompanyManagerModalProps {
   onShiftFinancialYear?: (newFYStart: string) => void;
   allowMultiCompany?: boolean;
   maxCompanies?: number;
+  isSuperAdmin?: boolean;
   onUpgradePlan?: () => void;
   onClose: () => void;
 }
@@ -73,6 +79,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   onShiftFinancialYear,
   allowMultiCompany = true,
   maxCompanies = Infinity,
+  isSuperAdmin = false,
   onUpgradePlan,
   onClose,
 }) => {
@@ -112,6 +119,40 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const [ewayBillEnabled, setEwayBillEnabled] = useState<boolean>(true);
   const [tdsTcsEnabled, setTdsTcsEnabled] = useState<boolean>(true);
   const [batchGodownEnabled, setBatchGodownEnabled] = useState<boolean>(false);
+  const [isDemoCompany, setIsDemoCompany] = useState<boolean>(false);
+  const [demoWithGst, setDemoWithGst] = useState<boolean>(false);
+  const [demoIndustryPreset, setDemoIndustryPreset] = useState<SellerDemoIndustry>('GENERAL_RETAIL');
+
+  const applyDemoDefaults = (
+    enabled: boolean,
+    withGst: boolean,
+    preset: SellerDemoIndustry
+  ) => {
+    setIsDemoCompany(enabled);
+    setDemoWithGst(withGst);
+    setDemoIndustryPreset(preset);
+    if (!enabled) return;
+    setName(DEFAULT_DEMO_COMPANY_DETAILS.name);
+    setTagline(DEFAULT_DEMO_COMPANY_DETAILS.tagline);
+    setCountry('India');
+    setCurrency('INR');
+    setNumberFormat('INDIAN');
+    setBusinessType('GENERAL');
+    setIndustryPreset(preset);
+    setAddress(DEFAULT_DEMO_COMPANY_DETAILS.address);
+    setCity(DEFAULT_DEMO_COMPANY_DETAILS.city);
+    setPincode(DEFAULT_DEMO_COMPANY_DETAILS.pincode);
+    setState(DEFAULT_DEMO_COMPANY_DETAILS.state);
+    setStateCode(DEFAULT_DEMO_COMPANY_DETAILS.stateCode);
+    setPhone(DEFAULT_DEMO_COMPANY_DETAILS.phone);
+    setEmail(DEFAULT_DEMO_COMPANY_DETAILS.email);
+    setGstEnabled(withGst);
+    setGstRegistrationType(withGst ? 'REGULAR' : 'UNREGISTERED');
+    setGstin(withGst ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpGstin : '');
+    setPan(withGst ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpPan : '');
+    setEwayBillEnabled(withGst);
+    setBatchGodownEnabled(preset === 'MEDICAL_PHARMACY' || preset === 'GENERAL_RETAIL');
+  };
 
   const [financialYearStart, setFinancialYearStart] = useState('2026-04-01');
   const [booksBeginningFrom, setBooksBeginningFrom] = useState('2026-04-01');
@@ -288,6 +329,9 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setAuthorizedSignatory('');
     setUploadError(null);
     setCreateError(null);
+    setIsDemoCompany(false);
+    setDemoWithGst(false);
+    setDemoIndustryPreset('GENERAL_RETAIL');
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -361,6 +405,12 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
       terms: 'Thank you for your business.',
       financialYearStart,
       booksBeginningFrom,
+      ...(isSuperAdmin && isDemoCompany
+        ? {
+            isDemoCompany: true,
+            demoIndustryPreset,
+          }
+        : {}),
     };
 
     const validation = validateMandatoryCompanyProfile(candidateCompany, isHindi);
@@ -524,6 +574,11 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                           <h4 className="font-bold text-[var(--text-primary)] text-sm">
                             {getSafeCompanyDisplayName(cmp, isHindi ? 'नाम रहित कंपनी' : 'Unnamed Company')}
                           </h4>
+                          {cmp.isDemoCompany && (
+                            <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-md tracking-wide shadow-sm">
+                              [DEMO]
+                            </span>
+                          )}
                           {isActive && (
                             <span className="hv-pill-emerald border text-[11px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
@@ -685,6 +740,74 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                 <span>{createError}</span>
               </div>
             )}
+
+            {/* Super-Admin / Software Seller Exclusive Isolated [DEMO] Sandbox Toggle */}
+            {isSuperAdmin && (
+              <div className="p-4 rounded-xl border border-amber-500/45 bg-amber-500/10 space-y-3">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isDemoCompany}
+                    onChange={(e) => applyDemoDefaults(e.target.checked, demoWithGst, demoIndustryPreset)}
+                    className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-xs text-[var(--text-primary)]">
+                        {isHindi
+                          ? 'डेमो कंपनी के रूप में चिह्नित करें (Seller Demo Mode)'
+                          : 'Mark as Demo Company (Seller Demo Mode)'}
+                      </span>
+                      <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded">
+                        [DEMO]
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                      {isHindi
+                        ? 'डेटा 100% अलग सैंडबॉक्स (hv_demo_sandbox_) में सेव होगा। असली ग्राहक डेटा या क्लाउड में मिक्स नहीं होगा।'
+                        : 'Stores all data in an isolated sandbox (hv_demo_sandbox_) so real production books and cloud data are never touched.'}
+                    </p>
+                  </div>
+                </label>
+
+                {isDemoCompany && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-500/30">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[var(--text-secondary)] mb-1">
+                        {isHindi ? 'डेमो उद्योग डेटासेट चुनें' : 'Demo Industry Sample Data'}
+                      </label>
+                      <select
+                        value={demoIndustryPreset}
+                        onChange={(e) => applyDemoDefaults(true, demoWithGst, e.target.value as SellerDemoIndustry)}
+                        className="w-full hv-input border rounded-xl p-2 text-xs font-bold"
+                      >
+                        {SELLER_DEMO_INDUSTRY_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {isHindi ? opt.labelHi : opt.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <label className="w-full flex items-center gap-2 p-2.5 rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] cursor-pointer text-[11px] font-bold text-[var(--text-primary)]">
+                        <input
+                          type="checkbox"
+                          checked={demoWithGst}
+                          onChange={(e) => applyDemoDefaults(true, e.target.checked, demoIndustryPreset)}
+                          className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                        />
+                        <span>
+                          {isHindi
+                            ? 'MP (23) सैंपल GSTIN चालू करें'
+                            : 'Enable Sample MP (23) GSTIN'}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 1. Country, Currency & Number Formatting */}
             <div className="p-4 hv-pill-indigo border rounded-xl space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

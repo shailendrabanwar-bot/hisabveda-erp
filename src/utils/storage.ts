@@ -724,6 +724,12 @@ export function extractCompanyStoreSnapshot(data: AppData): Partial<AppData> {
     societyReceipts: Array.isArray(data.societyReceipts) ? data.societyReceipts : [],
     societyNotices: Array.isArray(data.societyNotices) ? data.societyNotices : [],
     societyComplaints: Array.isArray(data.societyComplaints) ? data.societyComplaints : [],
+    schoolSettings: data.schoolSettings,
+    schoolClasses: Array.isArray(data.schoolClasses) ? data.schoolClasses : [],
+    schoolStudents: Array.isArray(data.schoolStudents) ? data.schoolStudents : [],
+    schoolFeeDemands: Array.isArray(data.schoolFeeDemands) ? data.schoolFeeDemands : [],
+    schoolFeeReceipts: Array.isArray(data.schoolFeeReceipts) ? data.schoolFeeReceipts : [],
+    schoolCertificates: Array.isArray(data.schoolCertificates) ? data.schoolCertificates : [],
     gstPortalData: data.gstPortalData || {
       gstr2aEntries: [],
       gstr2bEntries: [],
@@ -769,6 +775,11 @@ export function hasCompanyStoreData(store?: Partial<AppData> | null): boolean {
       (Array.isArray(store.societyReceipts) && store.societyReceipts.length > 0) ||
       (Array.isArray(store.societyNotices) && store.societyNotices.length > 0) ||
       (Array.isArray(store.societyComplaints) && store.societyComplaints.length > 0) ||
+      (Array.isArray(store.schoolClasses) && store.schoolClasses.length > 0) ||
+      (Array.isArray(store.schoolStudents) && store.schoolStudents.length > 0) ||
+      (Array.isArray(store.schoolFeeDemands) && store.schoolFeeDemands.length > 0) ||
+      (Array.isArray(store.schoolFeeReceipts) && store.schoolFeeReceipts.length > 0) ||
+      (Array.isArray(store.schoolCertificates) && store.schoolCertificates.length > 0) ||
       (Array.isArray(store.auditLogs) && store.auditLogs.length > 0) ||
       (Array.isArray(store.auditTrail) && store.auditTrail.length > 0)
   );
@@ -1638,6 +1649,12 @@ export function loadAppData(userId?: string | null, userEmail?: string | null): 
       societyReceipts: Array.isArray(parsed.societyReceipts) ? parsed.societyReceipts : (baseline.societyReceipts || []),
       societyNotices: Array.isArray(parsed.societyNotices) ? parsed.societyNotices : (baseline.societyNotices || []),
       societyComplaints: Array.isArray(parsed.societyComplaints) ? parsed.societyComplaints : (baseline.societyComplaints || []),
+      schoolSettings: parsed.schoolSettings || baseline.schoolSettings,
+      schoolClasses: Array.isArray(parsed.schoolClasses) ? parsed.schoolClasses : (baseline.schoolClasses || []),
+      schoolStudents: Array.isArray(parsed.schoolStudents) ? parsed.schoolStudents : (baseline.schoolStudents || []),
+      schoolFeeDemands: Array.isArray(parsed.schoolFeeDemands) ? parsed.schoolFeeDemands : (baseline.schoolFeeDemands || []),
+      schoolFeeReceipts: Array.isArray(parsed.schoolFeeReceipts) ? parsed.schoolFeeReceipts : (baseline.schoolFeeReceipts || []),
+      schoolCertificates: Array.isArray(parsed.schoolCertificates) ? parsed.schoolCertificates : (baseline.schoolCertificates || []),
     });
 
     if (sourceIsDifferentCompany) {
