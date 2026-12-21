@@ -108,9 +108,176 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+// Ordered free-tier active multimodal models (never include retired models like 1.5/2.0/2.5).
+const DEFAULT_GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-helium',
+  'gemini-4-hydrogen',
+] as const;
+
+const KNOWN_RETIRED_GEMINI_MODELS = new Set<string>([
+  'gemini-pro',
+  'gemini-pro-vision',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash-thinking',
+  'gemini-2.0-pro',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.5-flash-lite',
+]);
+
+const GEMINI_MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+let cachedWorkingGeminiModel: { model: string; expiresAtMs: number } | null = null;
+const skippedGeminiModels = new Map<string, number>();
+
+function normalizeGeminiModelId(raw: string): string {
+  return String(raw || '').trim().replace(/^models\//i, '').toLowerCase();
+}
+
+function isModelRetiredOrUnavailableError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '');
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  return (
+    status === 404 ||
+    /not_found|no longer available|model.*not found|deprecated|retired|unsupported model|is not supported|does not exist/i.test(msg)
+  );
+}
+
+function isTransientModelError(err: unknown): boolean {
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  const msg = String((err as any)?.message || err || '');
+  return (
+    isQuotaError(err) ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /overloaded|temporarily unavailable|internal error|service unavailable/i.test(msg)
+  );
+}
+
+function isAuthKeyError(err: unknown): boolean {
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  const msg = String((err as any)?.message || err || '');
+  return (
+    status === 401 ||
+    status === 403 ||
+    /api_key_invalid|permission_denied|invalid api key|unauthorized/i.test(msg)
+  );
+}
+
+function extractSuggestedModelFromError(err: unknown): string | null {
+  const msg = String((err as any)?.message || err || '');
+  const match = msg.match(/(?:use|try|switch to|migrate to)\s+(?:models\/)?(gemini-[a-z0-9][a-z0-9._-]{2,60})/i);
+  if (!match?.[1]) return null;
+  const candidate = normalizeGeminiModelId(match[1].replace(/[.,;:!?)\]]+$/, ''));
+  if (!candidate || KNOWN_RETIRED_GEMINI_MODELS.has(candidate)) return null;
+  return candidate;
+}
+
+function getGeminiModelCandidates(): string[] {
+  const now = Date.now();
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+
+  const pushIfUsable = (raw: string) => {
+    const id = normalizeGeminiModelId(raw);
+    if (!id || seen.has(id) || KNOWN_RETIRED_GEMINI_MODELS.has(id)) return;
+    const skipUntil = skippedGeminiModels.get(id);
+    if (skipUntil && skipUntil > now) return;
+    seen.add(id);
+    ordered.push(id);
+  };
+
+  if (cachedWorkingGeminiModel && cachedWorkingGeminiModel.expiresAtMs > now) {
+    pushIfUsable(cachedWorkingGeminiModel.model);
+  }
+
+  const envPrimary = String(process.env.GEMINI_MODEL || '').trim();
+  if (envPrimary) {
+    pushIfUsable(envPrimary);
+  }
+
+  const envFallbacks = String(process.env.GEMINI_FALLBACK_MODELS || '').trim();
+  if (envFallbacks) {
+    for (const part of envFallbacks.split(',')) {
+      pushIfUsable(part);
+    }
+  }
+
+  for (const model of DEFAULT_GEMINI_MODELS) {
+    pushIfUsable(model);
+  }
+
+  return ordered.length > 0 ? ordered : [...DEFAULT_GEMINI_MODELS];
+}
+
 function getPrimaryGeminiModel(): string {
-  const configured = String(process.env.GEMINI_MODEL || '').trim();
-  return configured || 'gemini-4-hydrogen';
+  return getGeminiModelCandidates()[0];
+}
+
+async function runGeminiInteractionWithFallback(
+  ai: GoogleGenAI,
+  params: Record<string, any>
+): Promise<{ interaction: any; modelUsed: string }> {
+  const queue = getGeminiModelCandidates();
+  const attempted = new Set<string>();
+  const triedList: string[] = [];
+  let lastError: unknown = null;
+
+  while (queue.length > 0 && triedList.length < 6) {
+    const model = queue.shift()!;
+    if (attempted.has(model)) continue;
+    attempted.add(model);
+    triedList.push(model);
+
+    try {
+      const interaction = await ai.interactions.create({
+        ...params,
+        model,
+      } as any);
+      cachedWorkingGeminiModel = {
+        model,
+        expiresAtMs: Date.now() + GEMINI_MODEL_CACHE_TTL_MS,
+      };
+      skippedGeminiModels.delete(model);
+      return { interaction, modelUsed: model };
+    } catch (err: any) {
+      lastError = err;
+
+      if (isAuthKeyError(err)) {
+        throw err;
+      }
+
+      if (isModelRetiredOrUnavailableError(err)) {
+        skippedGeminiModels.set(model, Date.now() + GEMINI_MODEL_CACHE_TTL_MS);
+        if (cachedWorkingGeminiModel?.model === model) {
+          cachedWorkingGeminiModel = null;
+        }
+        const suggested = extractSuggestedModelFromError(err);
+        if (suggested && !attempted.has(suggested)) {
+          queue.unshift(suggested);
+        }
+        console.warn(`[Gemini] Model "${model}" unavailable (404/deprecated); trying fallback...`);
+        continue;
+      }
+
+      if (isTransientModelError(err)) {
+        console.warn(`[Gemini] Model "${model}" hit transient/quota error; trying fallback...`);
+        continue;
+      }
+
+      throw err;
+    }
+  }
+
+  const finalErr: any =
+    lastError instanceof Error ? lastError : new Error(String(lastError || 'All Gemini models failed.'));
+  finalErr.attemptedModels = triedList;
+  throw finalErr;
 }
 
 function stripJsonCodeFence(raw: string): string {
@@ -154,10 +321,16 @@ function classifyGeminiServerError(err: unknown): {
   status: number;
   errorCode: string;
   message: string;
+  attemptedModels?: string[];
 } {
   const rawMsg = String((err as any)?.message || err || '').trim();
   const explicitCode = String((err as any)?.errorCode || '').trim();
   const status = Number((err as any)?.status || (err as any)?.code || 0);
+  const attemptedModels = Array.isArray((err as any)?.attemptedModels)
+    ? (err as any).attemptedModels.map((m: unknown) => String(m))
+    : undefined;
+  const triedSuffix =
+    attemptedModels && attemptedModels.length > 0 ? ` (tried: ${attemptedModels.join(', ')})` : '';
 
   if (explicitCode === 'API_KEY_MISSING' || /api key missing|gemini_api_key is not configured/i.test(rawMsg)) {
     return {
@@ -170,21 +343,23 @@ function classifyGeminiServerError(err: unknown): {
     return {
       status: 429,
       errorCode: 'QUOTA_EXCEEDED',
-      message: 'Quota Exceeded (HTTP 429): The attached API key has hit its rate or billing limit. Try again shortly or upgrade quota in Settings > Secrets.',
+      message: `Quota Exceeded (HTTP 429): The attached API key has hit its rate or billing limit. Try again shortly or upgrade quota in Settings > Secrets.${triedSuffix}`,
+      attemptedModels,
     };
   }
-  if (status === 401 || status === 403 || /api_key_invalid|permission_denied|invalid api key|unauthorized/i.test(rawMsg)) {
+  if (isAuthKeyError(err)) {
     return {
       status: status === 401 ? 401 : 403,
       errorCode: 'API_KEY_INVALID',
       message: `API Key / Permission Error (HTTP ${status || 403}): ${rawMsg || 'Verify the attached API key in Settings > Secrets.'}`,
     };
   }
-  if (status === 404 || /not_found|model.*not found|unsupported model|is not supported/i.test(rawMsg)) {
+  if (isModelRetiredOrUnavailableError(err)) {
     return {
       status: 502,
       errorCode: 'MODEL_ERROR',
-      message: `Model Error (HTTP ${status || 404}): ${rawMsg || 'Requested vision model is unavailable for this API endpoint.'}`,
+      message: `Model Error (HTTP ${status || 404}): ${rawMsg || 'Requested vision model is unavailable for this API endpoint.'}${triedSuffix}`,
+      attemptedModels,
     };
   }
   if (status === 413 || /payload too large|request entity too large|exceeds.*size/i.test(rawMsg)) {
@@ -204,7 +379,8 @@ function classifyGeminiServerError(err: unknown): {
   return {
     status: status >= 400 && status < 600 ? status : 500,
     errorCode: 'SERVER_ERROR',
-    message: rawMsg || 'Failed to parse purchase bill on server.',
+    message: (rawMsg || 'Failed to parse purchase bill on server.') + triedSuffix,
+    attemptedModels,
   };
 }
 
@@ -727,8 +903,7 @@ function buildApp() {
 
     try {
       const ai = getGeminiClient();
-      const interaction = await ai.interactions.create({
-        model: getPrimaryGeminiModel(),
+      const { interaction } = await runGeminiInteractionWithFallback(ai, {
         input:
           `Look up the Indian GST taxpayer public registration record for GSTIN "${rawGstin}". ` +
           `Respond with ONLY a single JSON object (no markdown commentary) containing keys: ` +
@@ -1035,8 +1210,7 @@ function buildApp() {
 
       inputBlocks.push({ type: 'text', text: promptText });
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-2.5-flash',
+      const { interaction, modelUsed } = await runGeminiInteractionWithFallback(ai, {
         input: inputBlocks as any,
         store: false,
         response_format: {
@@ -1116,7 +1290,7 @@ function buildApp() {
       const reconciled = reconcilePurchaseBillPayload(rawParsed || {});
       return res.json({
         success: true,
-        model: 'gemini-2.5-flash',
+        model: modelUsed,
         data: reconciled,
       });
     } catch (err: any) {
@@ -1126,6 +1300,7 @@ function buildApp() {
         success: false,
         errorCode: classified.errorCode,
         error: classified.message,
+        ...(classified.attemptedModels ? { attemptedModels: classified.attemptedModels } : {}),
       });
     }
   });
@@ -1169,8 +1344,7 @@ function buildApp() {
           (combinedText.trim() ? `\n\nExtracted Statement Text:\n${combinedText.slice(0, 30000)}` : ''),
       });
 
-      const interaction = await ai.interactions.create({
-        model: getPrimaryGeminiModel(),
+      const { interaction, modelUsed } = await runGeminiInteractionWithFallback(ai, {
         input: inputBlocks as any,
         store: false,
         response_format: {
@@ -1205,6 +1379,7 @@ function buildApp() {
       const parsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{"transactions":[]}'));
       return res.json({
         success: true,
+        model: modelUsed,
         data: {
           transactions: Array.isArray(parsed?.transactions) ? parsed.transactions : [],
         },

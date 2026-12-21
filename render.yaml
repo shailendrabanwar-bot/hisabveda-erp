@@ -13,7 +13,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-helium,gemini-4-hydrogen
       - key: GST_API_KEY
         sync: false
       - key: OWNER_ADMIN_EMAIL
