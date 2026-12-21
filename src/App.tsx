@@ -59,6 +59,14 @@ import {
   isElectronDesktopRuntime,
   setStorageReadOnlyMode
 } from './utils/storage';
+import {
+  hasOfflineDesktopSessionData,
+  isOfflineSessionActive,
+  markExplicitLogout,
+  markOfflineSessionActive,
+  saveOfflineAuthProfile,
+  wasExplicitlyLoggedOut
+} from './utils/offlineAuth';
 import { isSuperAdminIdentity } from './utils/rbac';
 import { subscribeToLicenseKillSwitch } from './utils/cloudSync';
 import { clearLocalLicenseCachesForKillSwitch, getOrGenerateMachineId } from './utils/license';
@@ -540,7 +548,25 @@ export default function App() {
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [manufacturingJournalTrigger, setManufacturingJournalTrigger] = useState<number>(0);
-  const isAuthenticated = Boolean(!isCaAuditorMode && sessionUser && firebaseUser);
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
+  useEffect(() => {
+    const handleNetworkStatus = () => {
+      setIsBrowserOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    };
+    window.addEventListener('online', handleNetworkStatus);
+    window.addEventListener('offline', handleNetworkStatus);
+    return () => {
+      window.removeEventListener('online', handleNetworkStatus);
+      window.removeEventListener('offline', handleNetworkStatus);
+    };
+  }, []);
+  const canUseOfflineSession =
+    isElectronDesktopRuntime() || isOfflineSessionActive() || !isBrowserOnline;
+  const isAuthenticated = Boolean(
+    !isCaAuditorMode && sessionUser && (firebaseUser || canUseOfflineSession)
+  );
   const pwaUpdater = useAppUpdater(isAuthenticated);
 
   useEffect(() => {
@@ -551,12 +577,12 @@ export default function App() {
   }, [isCaAuditorMode]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !firebaseUser || !isBrowserOnline) {
       void disableFirestoreNetwork();
     } else {
       void enableFirestoreNetwork();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, firebaseUser, isBrowserOnline]);
 
   useEffect(() => {
     const syncAppConfig = () => {
@@ -914,9 +940,37 @@ export default function App() {
       }
 
       if (!fbUser) {
-        setActiveStorageUserId(null);
         setDeviceLockMismatch(null);
         setIsCheckingDeviceLock(false);
+
+        const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const allowOfflineKeep =
+          (isDesktopRuntime || isOfflineNow || isOfflineSessionActive()) && !wasExplicitlyLoggedOut();
+
+        if (allowOfflineKeep) {
+          const existingUser = sessionUserRef.current;
+          if (existingUser?.id) {
+            setActiveStorageUserId(existingUser.id);
+            markOfflineSessionActive(true);
+            return;
+          }
+          const candidate = hasOfflineDesktopSessionData();
+          if (candidate.available && candidate.user?.id) {
+            const restoredUser = candidate.user;
+            setActiveStorageUserId(restoredUser.id);
+            markOfflineSessionActive(true);
+            safeSetLocalStorage('sna_auth_session', JSON.stringify(restoredUser));
+            setSessionUser(restoredUser);
+            setActiveUser(restoredUser);
+            setIsDesktopOperatorUnlocked(true);
+            const userLoaded = loadAppData(restoredUser.id, restoredUser.email);
+            setData(userLoaded);
+            setIsUnlocked(!userLoaded.pinRequired || !userLoaded.securityPin);
+            return;
+          }
+        }
+
+        setActiveStorageUserId(null);
         if (sessionUserRef.current || safeGetLocalStorage('sna_auth_session')) {
           safeRemoveLocalStorage('sna_auth_session');
           setSessionUser(null);
@@ -925,6 +979,8 @@ export default function App() {
         return;
       }
 
+      markExplicitLogout(false);
+      markOfflineSessionActive(false);
       setActiveStorageUserId(fbUser.uid);
       setMobileVerifiedRecord(getVerifiedMobileState());
       const currentSession = sessionUserRef.current;
@@ -1003,6 +1059,7 @@ export default function App() {
           ...(remoteProfile?.gstin ? { gstin: remoteProfile.gstin } : {}),
         };
         safeSetLocalStorage('sna_auth_session', JSON.stringify(verifiedProfile));
+        void saveOfflineAuthProfile(verifiedProfile);
         setSessionUser(verifiedProfile);
         setActiveUser(prev =>
           prev && prev.id !== fbUser.uid && prev.companyId === verifiedProfile.companyId
@@ -1012,6 +1069,8 @@ export default function App() {
         const userLoaded = loadAppData(fbUser.uid, resolvedEmail);
         setData(userLoaded);
         setIsUnlocked(!userLoaded.pinRequired || !userLoaded.securityPin);
+      } else if (currentSession) {
+        void saveOfflineAuthProfile(currentSession);
       }
     };
 
@@ -2545,6 +2604,9 @@ export default function App() {
     setIsDesktopOperatorUnlocked(true);
     setIsUnlocked(!nextLoaded.pinRequired || !nextLoaded.securityPin);
     safeSetLocalStorage('sna_auth_session', JSON.stringify(plainUser));
+    markExplicitLogout(false);
+    markOfflineSessionActive(!activeFbUser);
+    void saveOfflineAuthProfile(plainUser);
   };
 
   const handleLogout = () => {
@@ -2555,6 +2617,8 @@ export default function App() {
       handleExitCaAuditorMode();
       return;
     }
+    markOfflineSessionActive(false);
+    markExplicitLogout(true);
     setActiveStorageUserId(null);
     activeCompanyIdRef.current = 'cmp_1';
     safeRemoveLocalStorage('sna_auth_session');
@@ -7240,7 +7304,7 @@ export default function App() {
     ) : null;
 
   // Public Website Page (Web Browser Only — renders immediately on first frame without waiting for Firebase Auth)
-  if ((!sessionUser || !firebaseUser) && !isCaAuditorMode && !isDesktopRuntime && !showWebAuthScreen) {
+  if (!isAuthenticated && !isCaAuditorMode && !isDesktopRuntime && !showWebAuthScreen) {
     return (
       <>
         <SalesPage
@@ -7258,7 +7322,7 @@ export default function App() {
             }
           }}
           onOpenCustomerPortal={openCustomerPortalView}
-          isSignedInPortal={Boolean(sessionUser && firebaseUser)}
+          isSignedInPortal={isAuthenticated}
           onToggleLanguage={() => setIsHindi((prev) => !prev)}
           onOpenCaAuditorMode={() => setShowCaAuditorFileModal(true)}
         />
@@ -7282,7 +7346,7 @@ export default function App() {
   }
 
   // Unauthenticated Guard Screen
-  if ((!sessionUser || !firebaseUser) && !isCaAuditorMode) {
+  if (!isAuthenticated && !isCaAuditorMode) {
     return (
       <>
         <React.Suspense fallback={routeSuspenseFallback}>
@@ -7306,7 +7370,7 @@ export default function App() {
   }
 
   // Logged-in User Viewing Official Product Website (without losing ERP session)
-  if (forceWebsiteView && Boolean(sessionUser && firebaseUser) && !isCaAuditorMode) {
+  if (forceWebsiteView && isAuthenticated && !isCaAuditorMode) {
     return (
       <>
         <SalesPage

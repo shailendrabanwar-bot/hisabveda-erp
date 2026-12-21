@@ -16,7 +16,9 @@ import {
   Smartphone,
   Building2,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  WifiOff,
+  HardDrive
 } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
@@ -55,6 +57,15 @@ import {
   saveVerifiedMobileState,
   verifyMobileOtpAndTrackLead,
 } from '../../utils/mobileVerification';
+import { isElectronDesktopRuntime } from '../../utils/storage';
+import {
+  hasOfflineDesktopSessionData,
+  isNetworkAuthError,
+  markExplicitLogout,
+  markOfflineSessionActive,
+  saveOfflineAuthProfile,
+  verifyOfflineCredentials,
+} from '../../utils/offlineAuth';
 
 interface AuthScreenProps {
   isHindi: boolean;
@@ -108,6 +119,79 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showForgot, setShowForgot] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
+  const isDesktopRuntime = isElectronDesktopRuntime();
+  const [offlineCandidate, setOfflineCandidate] = useState(() => hasOfflineDesktopSessionData());
+
+  useEffect(() => {
+    const syncOnlineState = () => {
+      setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+      setOfflineCandidate(hasOfflineDesktopSessionData());
+    };
+    window.addEventListener('online', syncOnlineState);
+    window.addEventListener('offline', syncOnlineState);
+    return () => {
+      window.removeEventListener('online', syncOnlineState);
+      window.removeEventListener('offline', syncOnlineState);
+    };
+  }, []);
+
+  const enterOfflineDesktopMode = (user: UserProfile) => {
+    markExplicitLogout(false);
+    markOfflineSessionActive(true);
+    onLoginSuccess(user);
+  };
+
+  const attemptOfflineCredentialLogin = async (): Promise<boolean> => {
+    const trimmedEmail = email.trim();
+    const res = await verifyOfflineCredentials(trimmedEmail, password);
+    if (res.ok && res.user) {
+      setSuccessMsg(
+        isHindi
+          ? 'ऑफ़लाइन डेस्कटॉप मोड में स्थानीय डेटा के साथ लॉगिन हो रहा है...'
+          : 'Signed in locally using cached Offline Desktop credentials.'
+      );
+      enterOfflineDesktopMode(res.user);
+      return true;
+    }
+
+    if (res.reason === 'NO_PASSWORD_HASH') {
+      setErrorMsg(
+        isHindi
+          ? 'इंटरनेट बंद है और यह अकाउंट पहले Google या OTP से लॉगिन हुआ था। कृपया नीचे "Continue in Offline Desktop Mode" बटन दबाएँ।'
+          : 'You are offline and this account previously signed in via Google or OTP. Click "Continue in Offline Desktop Mode" below to access your local data.'
+      );
+      return false;
+    }
+
+    if (res.reason === 'WRONG_PASSWORD') {
+      setErrorMsg(
+        isHindi
+          ? 'ऑफ़लाइन कैश्ड पासवर्ड मेल नहीं खा रहा है। सही पासवर्ड दर्ज करें या नीचे "Continue in Offline Desktop Mode" चुनें।'
+          : 'Incorrect password for the cached offline account. Please check your password or use "Continue in Offline Desktop Mode" below.'
+      );
+      return false;
+    }
+
+    const latestOffline = hasOfflineDesktopSessionData();
+    setOfflineCandidate(latestOffline);
+    if (latestOffline.available) {
+      setErrorMsg(
+        isHindi
+          ? 'इंटरनेट उपलब्ध नहीं है और इस ईमेल का ऑफ़लाइन लॉगिन कैश नहीं मिला। स्थानीय कंपनी डेटा खोलने के लिए नीचे "Continue in Offline Desktop Mode" बटन दबाएँ।'
+          : 'No internet connection and no offline login cache found for this email. Click "Continue in Offline Desktop Mode" below to open your local data.'
+      );
+    } else {
+      setErrorMsg(
+        isHindi
+          ? 'इंटरनेट कनेक्शन नहीं है। पहली बार लॉगिन करने के लिए कृपया इंटरनेट से कनेक्ट करें।'
+          : 'No internet connection detected. Please connect to the internet once for your initial sign-in on this device.'
+      );
+    }
+    return false;
+  };
 
   const clearAuthRecaptcha = () => {
     if (otpRecaptchaRef.current) {
@@ -248,11 +332,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         onRegisterUser(loggedInUser);
       }
 
+      await saveOfflineAuthProfile(loggedInUser);
+      markExplicitLogout(false);
+      markOfflineSessionActive(false);
       onLoginSuccess(loggedInUser);
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
       if (err?.code === 'auth/popup-closed-by-user') {
         setErrorMsg(isHindi ? 'Google लॉगिन विंडो बंद कर दी गई। कृपया पुनः प्रयास करें।' : 'Google Sign-In popup was closed. Please try again.');
+      } else if (isNetworkAuthError(err)) {
+        const latestOffline = hasOfflineDesktopSessionData();
+        setOfflineCandidate(latestOffline);
+        setErrorMsg(
+          latestOffline.available
+            ? (isHindi
+                ? 'इंटरनेट उपलब्ध नहीं है। Google लॉगिन के लिए इंटरनेट चाहिए — स्थानीय डेटा खोलने के लिए नीचे "Continue in Offline Desktop Mode" बटन दबाएँ।'
+                : 'No internet connection. Google Sign-In requires internet — click "Continue in Offline Desktop Mode" below to access your local data.')
+            : (isHindi
+                ? 'इंटरनेट कनेक्शन नहीं है। कृपया नेटवर्क जाँचें और पुनः प्रयास करें।'
+                : 'No internet connection. Please check your network and try again.')
+        );
       } else if (err?.code === 'auth/operation-not-allowed') {
         setErrorMsg(
           isHindi
@@ -289,6 +388,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     setIsLoading(true);
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await attemptOfflineCredentialLogin();
+        return;
+      }
+
       const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
       const fbUser = userCredential.user;
 
@@ -325,10 +429,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         onRegisterUser(loggedInUser);
       }
 
+      await saveOfflineAuthProfile(loggedInUser, password);
+      markExplicitLogout(false);
+      markOfflineSessionActive(false);
       onLoginSuccess(loggedInUser);
     } catch (err: any) {
       console.error('Login Error:', err);
-      if (err?.code === 'auth/operation-not-allowed') {
+      if (isNetworkAuthError(err)) {
+        await attemptOfflineCredentialLogin();
+      } else if (err?.code === 'auth/operation-not-allowed') {
         setProviderDisabledNotice('EMAIL');
         setErrorMsg(
           isHindi
@@ -409,6 +518,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         await sendEmailVerification(fbUser).catch(() => {});
       }
 
+      await saveOfflineAuthProfile(newUser, signupPassword);
+      markExplicitLogout(false);
+      markOfflineSessionActive(false);
       onRegisterUser(newUser);
       onLoginSuccess(newUser);
     } catch (err: any) {
@@ -665,6 +777,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (!userExists) {
         onRegisterUser(loggedInUser);
       }
+      await saveOfflineAuthProfile(loggedInUser);
+      markExplicitLogout(false);
+      markOfflineSessionActive(false);
       onLoginSuccess(loggedInUser);
     } catch (err: any) {
       setErrorMsg(formatFirebasePhoneAuthError(err, isHindi));
@@ -707,6 +822,49 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 : 'Secure Multi-Tenant Cloud Accounting Portal'}
           </p>
         </div>
+
+        {!isOnline && (
+          <div className="hv-pill-amber border p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+            <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-bold">
+                {isHindi ? 'ऑफ़लाइन मोड सक्रिय (इंटरनेट उपलब्ध नहीं)' : 'Offline Mode Detected (No Internet)'}
+              </p>
+              <p className="text-[11px] font-medium">
+                {offlineCandidate.available
+                  ? (isHindi
+                      ? 'आप बिना इंटरनेट के भी अपने स्थानीय कंपनी डेटा और लाइसेंस के साथ काम जारी रख सकते हैं।'
+                      : 'You can continue working with your local company data and active license without internet.')
+                  : (isHindi
+                      ? 'कृपया कैश्ड ईमेल पासवर्ड से साइन इन करें या एक बार इंटरनेट से जुड़ें।'
+                      : 'Sign in with a previously cached email password, or reconnect once to sync your account.')}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {(isDesktopRuntime || !isOnline) && offlineCandidate.available && offlineCandidate.user && (
+          <button
+            type="button"
+            onClick={() => enterOfflineDesktopMode(offlineCandidate.user!)}
+            disabled={isLoading || isGoogleLoading}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition text-sm cursor-pointer border border-emerald-400/40"
+          >
+            <HardDrive className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {isHindi
+                ? 'ऑफ़लाइन डेस्कटॉप मोड में जारी रखें'
+                : 'Continue in Offline Desktop Mode'}
+            </span>
+          </button>
+        )}
+        {(isDesktopRuntime || !isOnline) && offlineCandidate.available && offlineCandidate.companyLabel && (
+          <p className="text-[10px] text-center text-[var(--text-muted)] -mt-3 truncate">
+            {isHindi ? 'स्थानीय खाता: ' : 'Local account: '}
+            <span className="font-semibold text-[var(--text-secondary)]">{offlineCandidate.companyLabel}</span>
+            {offlineCandidate.hasLicense ? (isHindi ? ' · सक्रिय लाइसेंस' : ' · Licensed') : ''}
+          </p>
+        )}
 
         {/* One-Click Google Sign-In (Works directly with Firebase Auth) */}
         <button

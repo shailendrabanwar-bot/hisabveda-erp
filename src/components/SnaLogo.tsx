@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { getDisplayAppVersion, normalizeVersionTag } from '../utils/version';
 
-export const HISABVEDA_LOGO_PATH = '/assets/aistudio/HISAB_VEDA_ERP_accounting_logo_58b6a0fc.png';
+export const HISABVEDA_LOGO_PATH = './hv-app-192.png';
+const HISABVEDA_LOGO_SVG_FALLBACK = './icon.svg';
 
 interface HisabvedaLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -10,6 +11,75 @@ interface HisabvedaLogoProps {
   className?: string;
   softwareVersion?: string;
 }
+
+const InlineLogoCrest: React.FC<{ className?: string }> = ({ className = 'w-full h-full' }) => (
+  <svg
+    viewBox="0 0 64 64"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-label="HisabVeda ERP"
+    role="img"
+  >
+    <defs>
+      <linearGradient id="hvCrestBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#0f172a" />
+        <stop offset="100%" stopColor="#064e3b" />
+      </linearGradient>
+      <linearGradient id="hvCrestGold" x1="12" y1="16" x2="52" y2="48" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#fbbf24" />
+        <stop offset="100%" stopColor="#f59e0b" />
+      </linearGradient>
+      <linearGradient id="hvCrestEmerald" x1="20" y1="48" x2="52" y2="14" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#10b981" />
+        <stop offset="100%" stopColor="#34d399" />
+      </linearGradient>
+    </defs>
+    <rect width="64" height="64" rx="14" fill="url(#hvCrestBg)" />
+    <path
+      d="M12 22C12 19.8 13.8 18 16 18H29C30.7 18 32 19.3 32 21V46C32 44.3 30.7 43 29 43H16C13.8 43 12 41.2 12 39V22Z"
+      fill="url(#hvCrestGold)"
+      opacity="0.92"
+    />
+    <path
+      d="M52 22C52 19.8 50.2 18 48 18H35C33.3 18 32 19.3 32 21V46C32 44.3 33.3 43 35 43H48C50.2 43 52 41.2 52 39V22Z"
+      fill="#ecfdf5"
+      opacity="0.95"
+    />
+    <path
+      d="M18 33L28 43L48 19"
+      stroke="url(#hvCrestEmerald)"
+      strokeWidth="5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M40 19H48V27"
+      stroke="url(#hvCrestEmerald)"
+      strokeWidth="4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const LogoImage: React.FC<{ alt: string; className: string }> = ({ alt, className }) => {
+  const [fallbackStage, setFallbackStage] = useState<0 | 1 | 2>(0);
+
+  if (fallbackStage === 2) {
+    return <InlineLogoCrest className="w-full h-full select-none" />;
+  }
+
+  return (
+    <img
+      src={fallbackStage === 0 ? HISABVEDA_LOGO_PATH : HISABVEDA_LOGO_SVG_FALLBACK}
+      alt={alt}
+      className={className}
+      draggable={false}
+      onError={() => setFallbackStage((prev) => (prev === 0 ? 1 : 2))}
+    />
+  );
+};
 
 export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
   size = 'md',
@@ -42,11 +112,9 @@ export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
             <div className={`${dim.fullBox} rounded-[14px] bg-gradient-to-b from-white via-slate-50 to-emerald-50/40 p-1.5 flex items-center justify-center overflow-hidden relative`}>
               {/* Subtle Glass Highlight */}
               <div className="absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/70 to-transparent pointer-events-none" />
-              <img
-                src={HISABVEDA_LOGO_PATH}
+              <LogoImage
                 alt="HisabVeda ERP Accounting Solution Logo"
                 className="w-full h-full object-contain relative z-10 drop-shadow-sm select-none"
-                draggable={false}
               />
             </div>
           </div>
@@ -57,7 +125,7 @@ export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
 
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      {/* Attractive Illuminated Emblem Medallion using Official Uploaded Logo */}
+      {/* Attractive Illuminated Emblem Medallion using Bundled Local Logo */}
       <div
         className={`relative ${dim.box} rounded-2xl p-[1.5px] shadow-lg shadow-emerald-500/20 group hover:shadow-amber-400/35 transition-all duration-300 shrink-0`}
       >
@@ -67,11 +135,9 @@ export const HisabvedaLogo: React.FC<HisabvedaLogoProps> = ({
 
         {/* Inner White Pearl Medallion centered cleanly on the Book & Growth V Crest */}
         <div className="relative w-full h-full bg-white rounded-[14px] flex items-center justify-center overflow-hidden shadow-inner">
-          <img
-            src={HISABVEDA_LOGO_PATH}
+          <LogoImage
             alt="HisabVeda ERP"
-            className="w-full h-full object-cover object-[50%_17%] scale-[1.42] transition-transform duration-300 group-hover:scale-[1.48] select-none"
-            draggable={false}
+            className="w-full h-full object-contain p-0.5 transition-transform duration-300 group-hover:scale-105 select-none"
           />
         </div>
       </div>
