@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock, Info } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock, Info, Eye, EyeOff } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole, TempScanVaultRecord } from '../../types';
@@ -946,14 +946,46 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     }
   }
 
+  // 5b. Extract Freight / Cartage / Hamali / Packaging / Loading / Insurance extra charges
+  const additionalCharges: ReviewAdditionalCharge[] = [];
+  const seenChargeKeys = new Set<string>();
+  const extraChargeRegex =
+    /\b(Freight(?:\s*(?:&|and)\s*Forwarding)?|Cartage|Carriage(?:\s*Inward)?|Hamali|Loading(?:\s*(?:&|and)\s*Unloading)?|Unloading|Pack(?:ag)?ing(?:\s*(?:&|and)\s*Forwarding)?|Forwarding(?:\s*Charges?)?|Delivery\s*Charges?|Transport(?:ation)?(?:\s*Charges?)?|Handling\s*Charges?|Insurance(?:\s*Charges?)?)\b(?:\s*Charges?)?\s*(?:@\s*(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s*[:.\-]?\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi;
+  for (const m of pdfText.matchAll(extraChargeRegex)) {
+    const desc = m[1].replace(/\s+/g, ' ').trim();
+    const amt = parseFloat((m[3] || '').replace(/,/g, '')) || 0;
+    const inlineGst = m[2] ? sanitizeGstRate(parseFloat(m[2])) : (explicitTaxPct !== null ? explicitTaxPct : 18);
+    if (amt > 0 && amt < 500000 && !/total|taxable|gst/i.test(desc)) {
+      const key = `${desc.toLowerCase()}|${amt}`;
+      if (!seenChargeKeys.has(key)) {
+        seenChargeKeys.add(key);
+        additionalCharges.push({
+          id: `chg_${additionalCharges.length + 1}`,
+          description: desc,
+          amount: amt,
+          gstPercent: inlineGst,
+        });
+      }
+    }
+  }
+
   const noUnitWithHsnRegex =
     /^(\d{1,3})[.)]?\s+([A-Z0-9][A-Z0-9\s\(\)\-\/\.,&+]{1,90}?)\s+(\d{4,8})(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+(?:\.\d{1,2})?)(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s+([\d,]+(?:\.\d{1,2})?)(?:\s+(\d{1,2}(?:\.\d{1,2})?)\s*%)?$/i;
   const noHsnWithUnitRegex = new RegExp(
     `^(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9\\s\\(\\)\\-\\/\\.,&+]{1,90}?)\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?$`,
     'i'
   );
+  // No Sl.No rows: "ITEM DESCRIPTION  8471  2 NOS  500.00  1,000.00"
+  const noSlWithHsnRegex = new RegExp(
+    `^([A-Za-z][A-Za-z0-9\\s\\(\\)\\-\\/\\.,&+]{2,85}?)\\s+(\\d{4,8})\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?$`,
+    'i'
+  );
+  const noSlNoUnitWithHsnRegex =
+    /^([A-Za-z][A-Za-z0-9\s\(\)\-\/\.,&+]{2,85}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/i;
 
-  for (const line of normalizedLines) {
+  for (const rawLine of normalizedLines) {
+    // Strip currency markers so Indian ₹/Rs. prefixes don't break numeric column matching
+    const line = rawLine.replace(/(?:₹|Rs\.?|INR)\s*/gi, '').replace(/\s+/g, ' ').trim();
     if (isSectionOrFooterLine(line)) continue;
 
     let matchedOnLine = false;
@@ -1069,6 +1101,63 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
           discountPercent: 0,
           taxRate
         });
+        continue;
+      }
+    }
+
+    const mNoSl = line.match(noSlWithHsnRegex);
+    if (mNoSl) {
+      const rawDesc = mNoSl[1].trim();
+      const hsn = mNoSl[2];
+      const qty = parseFloat(mNoSl[3]) || 0;
+      const unit = (mNoSl[4] || 'PCS').toUpperCase();
+      const rate = parseFloat(mNoSl[5].replace(/,/g, '')) || 0;
+      const discPct = mNoSl[6] ? parseFloat(mNoSl[6]) || 0 : 0;
+      const taxableAmt = parseFloat(mNoSl[7].replace(/,/g, '')) || 0;
+      const inlinePct = mNoSl[8] ? parseFloat(mNoSl[8]) : null;
+      const factor = qty * (1 - discPct / 100);
+      if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(factor * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+        const hsnMatch = hsnSummaryMap.get(hsn);
+        const taxRate =
+          inlinePct !== null
+            ? sanitizeGstRate(inlinePct)
+            : hsnMatch
+              ? sanitizeGstRate(hsnMatch.gstRate)
+              : explicitTaxPct !== null
+                ? explicitTaxPct
+                : 18;
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit,
+          rate,
+          discountPercent: discPct,
+          taxRate
+        });
+        continue;
+      }
+    }
+
+    const mNoSlNoUnit = line.match(noSlNoUnitWithHsnRegex);
+    if (mNoSlNoUnit) {
+      const rawDesc = mNoSlNoUnit[1].trim();
+      const hsn = mNoSlNoUnit[2];
+      const qty = parseFloat(mNoSlNoUnit[3]) || 0;
+      const rate = parseFloat(mNoSlNoUnit[4].replace(/,/g, '')) || 0;
+      const taxableAmt = parseFloat(mNoSlNoUnit[5].replace(/,/g, '')) || 0;
+      if (!isNoiseItemName(rawDesc) && qty > 0 && rate > 0 && Math.abs(qty * rate - taxableAmt) <= Math.max(2, taxableAmt * 0.05)) {
+        const hsnMatch = hsnSummaryMap.get(hsn);
+        const taxRate = hsnMatch ? sanitizeGstRate(hsnMatch.gstRate) : (explicitTaxPct !== null ? explicitTaxPct : 18);
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit: 'PCS',
+          rate,
+          discountPercent: 0,
+          taxRate
+        });
       }
     }
   }
@@ -1083,9 +1172,11 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     invoiceDate,
     dueDate: invoiceDate,
     items: parsedItems,
-    additionalCharges: [],
+    additionalCharges,
     roundOff,
-    notes: 'Imported from Purchase Bill Document'
+    notes: grandTotal > 0
+      ? `Imported locally from PDF (Detected Grand Total: ₹${grandTotal.toLocaleString('en-IN')})`
+      : 'Imported locally from Purchase Bill PDF'
   };
 }
 
@@ -1147,6 +1238,45 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   // Verification & Edit State
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [parseSource, setParseSource] = useState<'LOCAL_PDF' | 'AI_VISION' | 'MANUAL_FALLBACK' | null>(null);
+  const [aiFallbackNotice, setAiFallbackNotice] = useState<string | null>(null);
+  const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(null);
+  const [attachedPreviewIsPdf, setAttachedPreviewIsPdf] = useState(false);
+  const [showBillPreview, setShowBillPreview] = useState(false);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const setNewPreviewFile = useCallback((file: File | null, isPdfFile: boolean) => {
+    if (previewUrlRef.current) {
+      try {
+        URL.revokeObjectURL(previewUrlRef.current);
+      } catch {
+        // ignore
+      }
+      previewUrlRef.current = null;
+    }
+    if (file && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const nextUrl = URL.createObjectURL(file);
+      previewUrlRef.current = nextUrl;
+      setAttachedPreviewUrl(nextUrl);
+      setAttachedPreviewIsPdf(isPdfFile);
+    } else {
+      setAttachedPreviewUrl(null);
+      setAttachedPreviewIsPdf(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        try {
+          URL.revokeObjectURL(previewUrlRef.current);
+        } catch {
+          // ignore
+        }
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
 
   // Buyer-Company Mismatch Guard & Admin / Preview Override State
   const isAdminUser = normalizeUserRole(activeUserRole) === 'ADMIN';
@@ -1184,18 +1314,25 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       })
     : null;
 
-  const processPurchaseFile = async (file: File) => {
+  const processPurchaseFile = async (file: File, options?: { forceAi?: boolean }) => {
+    const forceAi = Boolean(options?.forceAi);
     lastUploadedFileRef.current = file;
     setFileName(file.name);
     setLoading(true);
     setErrorMsg(null);
     setErrorMeta(null);
     setExtractionFailed(false);
-    setStatusMsg(isHindi ? 'फ़ाइल पढ़ी जा रही है... AI द्वारा विश्लेषण हो रहा है...' : 'Reading file... analyzing all pages with AI...');
+    setAiFallbackNotice(null);
+    setStatusMsg(
+      forceAi
+        ? (isHindi ? 'AI द्वारा सभी पेज पुनः स्कैन हो रहे हैं...' : 'Re-scanning all pages with AI Vision...')
+        : (isHindi ? 'फ़ाइल स्थानीय रूप से पढ़ी जा रही है (0 AI कोटा)...' : 'Extracting PDF text & table layout locally (0 AI quota)...')
+    );
 
     try {
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
       const mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+      setNewPreviewFile(file, isPdf);
 
       // Replace any previous unsaved scan so temporary PDFs never accumulate in browser storage
       await purgeCurrentPurchaseScan();
@@ -1312,25 +1449,38 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       let parsed: ReviewBillData | null = null;
+      let resolvedSource: 'LOCAL_PDF' | 'AI_VISION' | 'MANUAL_FALLBACK' = 'LOCAL_PDF';
       const primaryEndpointUrl = resolvePurchaseParseEndpoint();
       const localFallback = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
       let lastScanError: ScanDiagnosticError | null = null;
 
-      // 1. Server-side AI parse with 60-second timeout, 1 smart retry, and full real error capture
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        lastScanError = classifyScanFailure({ isOffline: true, isHindi });
-      } else {
-        let tries = 0;
-        const maxTries = 2;
-        let shouldFallbackToRender = false;
+      // 1. LOCAL-FIRST DETERMINISTIC PDF PARSE (ZERO Gemini API Calls & ZERO HTTP 429 on Digital PDFs!)
+      if (isPdf && !forceAi && localFallback && localFallback.items.length > 0) {
+        parsed = localFallback;
+        resolvedSource = 'LOCAL_PDF';
+        setStatusMsg(
+          isHindi
+            ? `लोकल PDF पार्सर से ${localFallback.items.length} आइटम तुरंत निकाले गए (0 AI कोटा खर्च)!`
+            : `Extracted ${localFallback.items.length} line item(s) locally — 0 AI quota used!`
+        );
+      }
 
-        while (tries < maxTries && !parsed) {
-          tries++;
-          setStatusMsg(
-            tries > 1
-              ? (isHindi ? 'AI एक्सट्रैक्शन पुनः प्रयास (Retry 2/2)...' : 'Retrying AI invoice extraction (Attempt 2/2)...')
-              : (isHindi ? 'AI द्वारा सभी आइटम और गणित सत्यापित हो रहे हैं...' : 'Extracting all line items & verifying math with AI...')
-          );
+      // 2. Call Server-Side AI Vision ONLY for raw JPG/PNG images, image-only scanned PDFs, or explicit "Re-scan with AI"
+      if (!parsed) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          lastScanError = classifyScanFailure({ isOffline: true, isHindi });
+        } else {
+          let tries = 0;
+          const maxTries = 2;
+          let shouldFallbackToRender = false;
+
+          while (tries < maxTries && !parsed) {
+            tries++;
+            setStatusMsg(
+              tries > 1
+                ? (isHindi ? 'AI एक्सट्रैक्शन पुनः प्रयास (Retry 2/2)...' : 'Retrying AI invoice extraction (Attempt 2/2)...')
+                : (isHindi ? 'AI द्वारा स्कैन छवि से आइटम और गणित सत्यापित हो रहे हैं...' : 'Extracting scanned bill items & verifying math with AI...')
+            );
 
           const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 60000);
@@ -1576,27 +1726,73 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             window.clearTimeout(timeoutId);
           }
         }
-      }
-
-      // 2. Local Multi-Page PDF Text Fallback only if real items exist in pdfText
-      if (!parsed && pdfText.trim().length > 0) {
-        setStatusMsg(isHindi ? 'लोकल मल्टी-पेज टेक्स्ट एक्सट्रैक्शन से पार्स किया जा रहा है...' : 'Parsing bill using local multi-page text engine...');
-        const localParsed = parseInvoiceTextLocally(pdfText, file.name);
-        if (localParsed.items.length > 0) {
-          parsed = localParsed;
+        }
+        if (parsed) {
+          resolvedSource = 'AI_VISION';
         }
       }
 
-      // 3. No fake dummy fallback -> Show REAL error reason + Retry & Manual Entry Fallback
+      // 3. Local Multi-Page PDF Text Fallback if AI failed and local text had items
+      if (!parsed && localFallback && localFallback.items.length > 0) {
+        parsed = localFallback;
+        resolvedSource = 'LOCAL_PDF';
+        if (lastScanError) {
+          setAiFallbackNotice(
+            isHindi
+              ? `AI उपलब्ध नहीं (${lastScanError.labelHi}) — लोकल PDF पार्सर से डेटा तैयार किया गया (0 कोटा खर्च)।`
+              : `AI unavailable (${lastScanError.label}) — switched automatically to local PDF extraction (0 quota used).`
+          );
+        }
+      }
+
+      // 4. GRACEFUL NON-BLOCKING FALLBACK (Never trap user on a dead-end red error for 429/Offline/Image-only PDF!)
       if (!parsed || parsed.items.length === 0) {
         const finalErr =
           lastScanError ||
           classifyScanFailure({ code: 'EMPTY_EXTRACTION', isHindi });
-        setReviewData(null);
-        setExtractionFailed(true);
-        setErrorMeta(finalErr);
-        setErrorMsg(finalErr.message);
+        const todayIso = new Date().toISOString().split('T')[0];
+        const starterBill: ReviewBillData = {
+          supplierName: localFallback?.supplierName || '',
+          supplierGstin: localFallback?.supplierGstin || '',
+          supplierAddress: localFallback?.supplierAddress || '',
+          buyerName: localFallback?.buyerName || '',
+          buyerGstin: localFallback?.buyerGstin || '',
+          supplierInvoiceNo: localFallback?.supplierInvoiceNo || `BILL-${Date.now().toString().slice(-6)}`,
+          invoiceDate: localFallback?.invoiceDate || todayIso,
+          dueDate: localFallback?.dueDate || todayIso,
+          items: [
+            {
+              id: 'item_manual_1',
+              itemName: '',
+              hsnSacCode: '',
+              quantity: 1,
+              unit: 'PCS',
+              rate: 0,
+              discountPercent: 0,
+              taxRate: 18,
+            },
+          ],
+          additionalCharges: localFallback?.additionalCharges || [],
+          roundOff: localFallback?.roundOff || 0,
+          notes: localFallback?.notes || 'Entered manually alongside attached bill preview',
+        };
+        setParseSource('MANUAL_FALLBACK');
+        setAiFallbackNotice(
+          isHindi
+            ? `${finalErr.labelHi}: ${finalErr.message} — नीचे संलग्न बिल देखकर तुरंत प्रविष्टि पूरी करें।`
+            : `${finalErr.label}: ${finalErr.message} — editable entry grid opened with your attached bill preview so you are never blocked.`
+        );
+        setShowBillPreview(true);
+        setErrorMeta(null);
+        setErrorMsg(null);
+        setExtractionFailed(false);
+        setReviewData(starterBill);
         return;
+      }
+
+      setParseSource(resolvedSource);
+      if (resolvedSource === 'LOCAL_PDF') {
+        setShowBillPreview(false);
       }
 
       // Normalize extracted dates & inspect Financial Year immediately
@@ -1675,7 +1871,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const handleRetryScan = async () => {
     if (loading) return;
     if (lastUploadedFileRef.current) {
-      await processPurchaseFile(lastUploadedFileRef.current);
+      await processPurchaseFile(lastUploadedFileRef.current, { forceAi: true });
     } else {
       fileInputRef.current?.click();
     }
@@ -2548,36 +2744,133 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
               )}
 
+              {/* Non-Blocking AI Fallback Banner (HTTP 429 / Offline / Scanned Image) */}
+              {aiFallbackNotice && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-amber-500/45 bg-amber-500/10 text-amber-900 dark:text-amber-100 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-extrabold">
+                        {parseSource === 'LOCAL_PDF'
+                          ? (isHindi ? 'लोकल PDF एक्सट्रैक्शन सक्रिय (0 AI कोटा खर्च)' : 'Local PDF Extraction Active (0 AI Quota Used)')
+                          : (isHindi ? 'AI अस्थायी रूप से अनुपलब्ध — संपादन योग्य बिल ग्रिड खुला है' : 'AI Unavailable — Editable Bill Grid Ready')}
+                      </p>
+                      <p className="text-[11px] opacity-90 leading-relaxed break-words">{aiFallbackNotice}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleRetryScan}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] shadow-sm transition cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span>{isHindi ? 'AI पुनः प्रयास' : 'Retry AI Scan'}</span>
+                  </button>
+                </div>
+              )}
+
               {/* Top Banner with File Info */}
-              <div className="flex items-center justify-between hv-pill-amber border rounded-2xl p-3.5 px-4 text-xs">
-                <div className="flex items-center gap-2.5 font-medium flex-wrap">
+              <div className="flex flex-wrap items-center justify-between gap-2 hv-pill-amber border rounded-2xl p-3.5 px-4 text-xs">
+                <div className="flex items-center gap-2 font-medium flex-wrap">
                   <FileText className="w-4 h-4 shrink-0" />
                   <span>{isHindi ? `फ़ाइल: ${fileName}` : `Parsed File: ${fileName}`}</span>
                   <span className="hv-elevated border border-[var(--border-subtle)] text-indigo-500 px-2 py-0.5 rounded-full text-[10px] font-bold">
                     {fyRange.label}
                   </span>
+                  {parseSource === 'LOCAL_PDF' && (
+                    <span className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                      {isHindi ? 'लोकल PDF • 0 AI कोटा' : 'Parsed Locally • 0 AI Quota'}
+                    </span>
+                  )}
+                  {parseSource === 'AI_VISION' && (
+                    <span className="bg-indigo-500/15 border border-indigo-500/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                      {isHindi ? 'AI विज़न से निकाला गया' : 'AI Vision Extracted'}
+                    </span>
+                  )}
                 </div>
-                <button
-                  onClick={() => {
-                    void purgeCurrentPurchaseScan();
-                    lastUploadedFileRef.current = null;
-                    setReviewData(null);
-                    setValidationError(null);
-                    setAdminOverrideRecord(null);
-                    setExtractionFailed(false);
-                    setFileName('');
-                    setErrorMeta(null);
-                    setErrorMsg(null);
-                    if (fileInputRef.current) {
-                      fileInputRef.current.value = '';
-                    }
-                  }}
-                  className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition underline underline-offset-2 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'दूसरी फ़ाइल चुनें' : 'Upload another file'}</span>
-                </button>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {attachedPreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBillPreview((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] hv-surface hover:bg-[var(--hover-surface)] text-[11px] font-bold text-[var(--text-primary)] transition cursor-pointer"
+                    >
+                      {showBillPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <span>{showBillPreview ? (isHindi ? 'बिल छिपाएँ' : 'Hide Bill') : (isHindi ? 'बिल देखें' : 'View Bill')}</span>
+                    </button>
+                  )}
+                  {parseSource === 'LOCAL_PDF' && lastUploadedFileRef.current && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => lastUploadedFileRef.current && void processPurchaseFile(lastUploadedFileRef.current, { forceAi: true })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{isHindi ? 'AI से री-स्कैन' : 'Re-scan with AI'}</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      void purgeCurrentPurchaseScan();
+                      lastUploadedFileRef.current = null;
+                      setNewPreviewFile(null, false);
+                      setParseSource(null);
+                      setAiFallbackNotice(null);
+                      setShowBillPreview(false);
+                      setReviewData(null);
+                      setValidationError(null);
+                      setAdminOverrideRecord(null);
+                      setExtractionFailed(false);
+                      setFileName('');
+                      setErrorMeta(null);
+                      setErrorMsg(null);
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = '';
+                      }
+                    }}
+                    className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition underline underline-offset-2 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'दूसरी फ़ाइल चुनें' : 'Upload another file'}</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Inline Attached Bill Preview (auto-shown on 429/offline/manual fallback) */}
+              {showBillPreview && attachedPreviewUrl && (
+                <div className="hv-surface border border-[var(--border-primary)] rounded-2xl overflow-hidden shadow-sm">
+                  <div className="px-3.5 py-2 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between text-[11px] font-bold text-[var(--text-secondary)]">
+                    <span>{isHindi ? `संलग्न बिल प्रीव्यू: ${fileName}` : `Attached Bill Preview: ${fileName}`}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowBillPreview(false)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {attachedPreviewIsPdf ? (
+                    <iframe
+                      src={attachedPreviewUrl}
+                      title="Attached Purchase Invoice PDF Preview"
+                      className="w-full h-72 bg-white"
+                    />
+                  ) : (
+                    <div className="p-2 bg-slate-950/60 flex justify-center max-h-80 overflow-auto">
+                      <img
+                        src={attachedPreviewUrl}
+                        alt="Attached Purchase Invoice Preview"
+                        className="max-h-72 object-contain rounded-lg"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Buyer (Billed To) Verification Strip */}
               {liveBuyerVerification && (
