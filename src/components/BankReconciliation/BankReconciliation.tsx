@@ -61,6 +61,8 @@ import {
   TEMP_SCAN_AUTO_DELETE_WARNING,
   TEMP_SCAN_AUTO_DELETE_WARNING_HI,
   listActiveTempScans,
+  deleteTempScanById,
+  clearAllTempScans,
   downloadTempScanCopy,
   formatRemainingTimeShort,
 } from '../../utils/tempScanVault';
@@ -1171,17 +1173,33 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
         </div>
       )}
 
-      {/* 24-HOUR TEMP BANK SCAN AUTO-DELETE NOTICE */}
+      {/* LOCAL-ONLY TEMP BANK SCAN VAULT BANNER + INSTANT CLEANUP */}
       {activeBankScans.length > 0 && (
         <div className="hv-pill-amber border rounded-xl p-2.5 text-xs space-y-1.5">
-          <div className="flex items-start gap-2">
-            <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-            <span className="font-bold text-[var(--text-primary)] leading-snug">
-              {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
-            </span>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2 flex-1 min-w-0">
+              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <span className="font-bold text-[var(--text-primary)] leading-snug">
+                {isHindi
+                  ? 'अस्थायी बैंक PDF केवल लोकल मेमोरी में हैं (शून्य क्लाउड अपलोड) और सेव करते ही तुरंत हट जाते हैं।'
+                  : 'Temporary bank PDFs stay 100% local (zero cloud upload) and auto-delete instantly on save.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await clearAllTempScans('BANK_STATEMENT');
+                setActiveBankScans([]);
+                onScanVaultUpdated?.();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-extrabold text-[10px] transition cursor-pointer shrink-0"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>{isHindi ? 'सभी टेम्प फ़ाइलें हटाएं' : 'Clear All Temp Files'}</span>
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-2 pl-6">
-            {activeBankScans.slice(0, 3).map((scan) => (
+            {activeBankScans.map((scan) => (
               <div
                 key={scan.id}
                 className="inline-flex items-center gap-2 bg-[var(--bg-surface)]/85 border border-[var(--border-primary)] rounded-lg px-2 py-1 text-[11px]"
@@ -1198,6 +1216,19 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                 >
                   <Download className="w-3 h-3" />
                   <span>{isHindi ? 'कॉपी सेव करें' : 'Save Copy'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteTempScanById(scan.id);
+                    setActiveBankScans(listActiveTempScans('BANK_STATEMENT'));
+                    onScanVaultUpdated?.();
+                  }}
+                  className="inline-flex items-center justify-center w-5 h-5 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 transition cursor-pointer"
+                  title={isHindi ? 'हटाएं' : 'Remove temp file'}
+                  aria-label={`Remove ${scan.fileName}`}
+                >
+                  <X className="w-3 h-3" />
                 </button>
               </div>
             ))}

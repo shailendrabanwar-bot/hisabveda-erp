@@ -281,6 +281,44 @@ export async function purgeTempScansBySource(
   return toDelete.length;
 }
 
+export async function clearAllTempScans(
+  source?: 'PURCHASE_SCAN' | 'BANK_STATEMENT'
+): Promise<number> {
+  if (source) {
+    return purgeTempScansBySource(source);
+  }
+  const existing = safeReadMetaStore();
+  safeWriteMetaStore([]);
+  memoryBlobVault.clear();
+  await Promise.all(existing.map((rec) => deleteBlobFromVault(rec.id)));
+
+  const idb = await openScanIdb();
+  if (idb) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = idb.transaction(IDB_STORE_NAME, 'readwrite');
+        tx.objectStore(IDB_STORE_NAME).clear();
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
+        try {
+          idb.close();
+        } catch {
+          // ignore
+        }
+        resolve();
+      }
+    });
+  }
+  return existing.length;
+}
+
 export async function downloadTempScanCopy(scanId: string): Promise<boolean> {
   const existing = safeReadMetaStore();
   const rec = existing.find((r) => r.id === scanId);

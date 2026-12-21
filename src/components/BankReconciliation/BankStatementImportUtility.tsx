@@ -62,7 +62,9 @@ import {
   TEMP_SCAN_AUTO_DELETE_WARNING,
   TEMP_SCAN_AUTO_DELETE_WARNING_HI,
   storeTempScanFile,
-  markTempScanSavedToLedger,
+  deleteTempScanById,
+  purgeTempScansBySource,
+  clearAllTempScans,
   listActiveTempScans,
   downloadTempScanCopy,
   formatRemainingTimeShort,
@@ -333,24 +335,26 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
 
     for (let pageNum = 1; pageNum <= numPages; pageNum++) {
       const page = await pdfDoc.getPage(pageNum);
-
-      // Render page to canvas image for multimodal AI Vision extraction
-      try {
-        const viewport = page.getViewport({ scale: 1.5 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          await (page as any).render({ canvasContext: ctx, canvas, viewport }).promise;
-          const imgData = canvas.toDataURL('image/jpeg', 0.85);
-          pageImages.push(imgData);
-        }
-      } catch (renderErr) {
-        console.warn(`[BankImport] Could not render page ${pageNum} to canvas:`, renderErr);
-      }
-
       const textContent = await page.getTextContent();
+      const hasPageText = Boolean(textContent && textContent.items && textContent.items.length > 5);
+
+      // Only render up to 8 pages to JPEG canvas when the PDF lacks selectable text (scanned image PDFs)
+      if (!hasPageText && pageImages.length < 8) {
+        try {
+          const viewport = page.getViewport({ scale: 1.5 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            await (page as any).render({ canvasContext: ctx, canvas, viewport }).promise;
+            const imgData = canvas.toDataURL('image/jpeg', 0.85);
+            pageImages.push(imgData);
+          }
+        } catch (renderErr) {
+          console.warn(`[BankImport] Could not render page ${pageNum} to canvas:`, renderErr);
+        }
+      }
       
       if (textContent && textContent.items && textContent.items.length > 0) {
         const items = (textContent.items as any[]).filter(it => it.str && it.str.trim().length > 0);
@@ -469,9 +473,16 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                 const x = it.transform ? it.transform[4] : 0;
                 const width = it.width || (str.length * 6);
                 const xMid = x + (width / 2);
-                const cleanNum = str.replace(/,/g, '');
+                const cleanNum = str
+                  .replace(/,/g, '')
+                  .replace(/\s*(CR|DR)$/i, '')
+                  .replace(/^\((.+)\)$/, '-$1');
                 const numVal = parseFloat(cleanNum);
+                const isBalanceSuffixDr = /DR$/i.test(str.trim());
+                const signedBalVal = isBalanceSuffixDr && numVal > 0 ? -numVal : numVal;
+                const isNumericToken = /^-?[\d,]+(?:\.\d{1,2})?(?:\s*(?:CR|DR))?$/i.test(str.trim());
                 const isNum = !isNaN(numVal) && numVal > 0 && /\d/.test(str);
+                const isBalanceNum = !isNaN(signedBalVal) && isNumericToken && /\d/.test(str);
                 const isPureRefInteger = !str.includes('.') && cleanNum.length >= 5 && cleanNum.length <= 9;
 
                 // Distances to column centroids
@@ -484,9 +495,9 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                 if (distDate < 45 && str.match(/\d/) && !str.includes('.') && (str.includes('/') || str.includes('-') || str.includes('.') || str.length <= 10)) {
                   // Date column
                   if (str.match(/\d{2}/)) rowDate = str;
-                } else if (isNum && colCenterBal >= 0 && distBal < distDr && distBal < distCr && distBal < 65) {
-                  // Balance Column
-                  rowBalance = numVal;
+                } else if (isBalanceNum && colCenterBal >= 0 && distBal < distDr && distBal < distCr && distBal < 65) {
+                  // Balance Column (supports 0.00, negative OD, and Dr/Cr suffixes)
+                  rowBalance = signedBalVal;
                 } else if (isPureRefInteger && distRef < distDr && distRef < distCr && distRef < 50) {
                   // Cheque / Reference Number column
                   rowRef = cleanNum;
@@ -626,30 +637,37 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
 
       console.log(`[BankImport] Local deterministic extractor found ${auditedTransactions.length} transactions across ${extracted.pages.length} pages.`);
 
-      // 3. AI vision + spatial server parser enhancement (Primary for accurate multi-column Debit/Credit discernment)
-      try {
-        const response = await fetch(resolveApiUrl('/api/parse-bank-statement'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: extracted.text,
-            pageTexts: extracted.pages,
-            pageImages: extracted.pageImages
-          })
-        });
+      // 3. AI vision fallback/enhancement (skip overwriting full multi-page deterministic parses like 89-page HDFC PDFs with truncated AI slices)
+      const needsAiParser =
+        auditedTransactions.length === 0 ||
+        (extracted.pages.length <= 8 && extracted.text.length <= 30000);
+      if (needsAiParser) {
+        try {
+          const response = await fetch(resolveApiUrl('/api/parse-bank-statement'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: extracted.text,
+              pageTexts: extracted.pages,
+              pageImages: extracted.pageImages
+            })
+          });
 
-        const json = await response.json();
-        if (json.success && json.data && Array.isArray(json.data.transactions) && json.data.transactions.length > 0) {
-          const aiAudited = normalizeAndAuditBankTransactions(json.data.transactions);
-          console.log(`[BankImport] AI parser returned ${aiAudited.length} transactions.`);
-          
-          // AI vision provides superior visual alignment of Debit vs Credit columns on Indian bank layouts
-          if (aiAudited.length > 0) {
-            auditedTransactions = aiAudited;
+          const json = await response.json();
+          if (json.success && json.data && Array.isArray(json.data.transactions) && json.data.transactions.length > 0) {
+            const aiAudited = normalizeAndAuditBankTransactions(json.data.transactions);
+            console.log(`[BankImport] AI parser returned ${aiAudited.length} transactions.`);
+
+            if (
+              auditedTransactions.length === 0 ||
+              aiAudited.length >= auditedTransactions.length * 0.95
+            ) {
+              auditedTransactions = aiAudited;
+            }
           }
+        } catch (aiErr) {
+          console.warn('Server AI parser fallback to local extractor:', aiErr);
         }
-      } catch (aiErr) {
-        console.warn('Server AI parser fallback to local extractor:', aiErr);
       }
 
       if (auditedTransactions.length === 0) {
@@ -825,6 +843,8 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     const fileName = file.name.toLowerCase();
     if (fileName.endsWith('.pdf')) {
       setActiveSourceTab('PDF');
+      // Immediately purge any previous abandoned bank scan so local temp memory stays lean
+      await purgeTempScansBySource('BANK_STATEMENT');
       const stored = await storeTempScanFile({
         fileName: file.name,
         mimeType: file.type || 'application/pdf',
@@ -907,6 +927,35 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     return null;
   };
 
+  // Immediately purge local temp PDF/scan files on save (zero bloat, zero 24h wait)
+  const purgeSavedBankScansImmediately = () => {
+    const idToDelete = activeScanId;
+    setActiveScanId(null);
+    setLocalBankScans([]);
+    void (async () => {
+      if (idToDelete) {
+        await deleteTempScanById(idToDelete);
+      }
+      await purgeTempScansBySource('BANK_STATEMENT');
+      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
+      onScanVaultUpdated?.();
+    })();
+  };
+
+  const handleDeleteSingleTempScan = async (scanId: string) => {
+    await deleteTempScanById(scanId);
+    if (activeScanId === scanId) setActiveScanId(null);
+    setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
+    onScanVaultUpdated?.();
+  };
+
+  const handleClearAllBankTempScans = async () => {
+    await clearAllTempScans('BANK_STATEMENT');
+    setActiveScanId(null);
+    setLocalBankScans([]);
+    onScanVaultUpdated?.();
+  };
+
   // Commit Options
   const handleCommitPostVouchers = () => {
     const linesToPost = parsedLines.filter(l => selectedLineIds.has(l.id));
@@ -921,11 +970,7 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     } else {
       onImportStatementLines(linesToPost);
     }
-    if (activeScanId) {
-      markTempScanSavedToLedger(activeScanId);
-      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
-      onScanVaultUpdated?.();
-    }
+    purgeSavedBankScansImmediately();
     onClose();
   };
 
@@ -938,11 +983,7 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     }
 
     onImportStatementLines(linesToImport);
-    if (activeScanId) {
-      markTempScanSavedToLedger(activeScanId);
-      setLocalBankScans(listActiveTempScans('BANK_STATEMENT'));
-      onScanVaultUpdated?.();
-    }
+    purgeSavedBankScansImmediately();
     onClose();
   };
 
@@ -1109,17 +1150,32 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
             </button>
           </div>
 
-          {/* 24-HOUR TEMP SCAN AUTO-DELETE NOTICE + LOCAL COPY DOWNLOAD */}
+          {/* LOCAL-ONLY TEMP SCAN VAULT NOTICE + INSTANT CLEANUP / CLEAR ALL */}
           <div className="hv-pill-amber border rounded-2xl p-3.5 text-xs space-y-2.5">
-            <div className="flex items-start gap-2.5">
-              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-              <p className="font-bold text-[var(--text-primary)] leading-relaxed">
-                {isHindi ? TEMP_SCAN_AUTO_DELETE_WARNING_HI : TEMP_SCAN_AUTO_DELETE_WARNING}
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                <p className="font-bold text-[var(--text-primary)] leading-relaxed">
+                  {isHindi
+                    ? 'सभी अस्थायी PDF/स्कैन केवल इस डिवाइस की लोकल मेमोरी में रहते हैं (शून्य क्लाउड अपलोड) और सेव/पोस्ट करते ही तुरंत हट जाते हैं।'
+                    : 'All temporary PDF/scan files stay 100% local in browser/desktop memory (zero cloud upload) and auto-delete instantly on save.'}
+                </p>
+              </div>
+              {localBankScans.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearAllBankTempScans()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-extrabold text-[10px] transition cursor-pointer shrink-0"
+                  title={isHindi ? 'सभी अस्थायी स्कैन फ़ाइलें तुरंत मिटाएं' : 'Delete all temporary local scan files immediately'}
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isHindi ? 'सभी टेम्प फ़ाइलें हटाएं' : 'Clear All Temp Files'}</span>
+                </button>
+              )}
             </div>
             {localBankScans.length > 0 && (
-              <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25">
-                {localBankScans.slice(0, 3).map((scan) => (
+              <div className="pl-6 space-y-1.5 pt-1 border-t border-amber-500/25 max-h-36 overflow-y-auto">
+                {localBankScans.map((scan) => (
                   <div
                     key={scan.id}
                     className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--bg-surface)]/80 border border-[var(--border-primary)] rounded-xl px-2.5 py-1.5"
@@ -1133,14 +1189,25 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                         {formatRemainingTimeShort(scan.expiresAtMs, Date.now(), isHindi)}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => downloadTempScanCopy(scan.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer shrink-0"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => downloadTempScanCopy(scan.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] transition cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>{isHindi ? 'लोकल कॉपी सेव करें' : 'Save Local Copy'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSingleTempScan(scan.id)}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-black text-xs transition cursor-pointer"
+                        title={isHindi ? 'यह अस्थायी फ़ाइल हटाएं' : 'Remove this temporary file'}
+                        aria-label={`Remove ${scan.fileName}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1421,6 +1488,11 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
                   <div className="text-base font-extrabold text-[var(--text-primary)] font-mono">
                     {statementSummary.totalTransactions} {isHindi ? 'सत्यापित' : 'Rows'}
                   </div>
+                  {typeof statementSummary.balanceCheckedCount === 'number' && statementSummary.balanceCheckedCount > 0 && (
+                    <div className="text-[10px] font-bold text-emerald-500 mt-0.5 font-mono">
+                      Δ {statementSummary.balanceVerifiedCount}/{statementSummary.balanceCheckedCount} {isHindi ? 'बैलेंस प्रमाणित' : 'exact match'}
+                    </div>
+                  )}
                 </div>
 
               </div>

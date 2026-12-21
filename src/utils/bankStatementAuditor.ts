@@ -137,11 +137,11 @@ export function normalizeAndAuditBankTransactions(
       ? Number(tx.runningBalance) 
       : undefined;
 
-    // Filter out obvious noise or spurious huge numbers
-    if (amt > 500000000 || (amt >= 10000000 && Number.isInteger(amt))) amt = 0;
-    if (dNum > 500000000 || (dNum >= 10000000 && Number.isInteger(dNum))) dNum = 0;
-    if (cNum > 500000000 || (cNum >= 10000000 && Number.isInteger(cNum))) cNum = 0;
-    if (rBal !== undefined && (rBal > 5000000000 || (rBal >= 100000000 && Number.isInteger(rBal)))) {
+    // Filter out obvious noise or astronomical corrupted values (keep legitimate crore transfers & negative OD balances)
+    if (amt > 5_000_000_000) amt = 0;
+    if (dNum > 5_000_000_000) dNum = 0;
+    if (cNum > 5_000_000_000) cNum = 0;
+    if (rBal !== undefined && Math.abs(rBal) > 50_000_000_000) {
       rBal = undefined;
     }
 
@@ -264,7 +264,7 @@ export function normalizeAndAuditBankTransactions(
   // Forward Chronological:  Balance_n = Balance_{n-1} + Credit_n - Debit_n
   // Reverse Chronological:  Balance_{n-1} = Balance_n + Credit_{n-1} - Debit_{n-1}
   
-  // Step 2a: Detect ordering direction
+  // Step 2a: Detect ordering direction using exact integer-paise running balance deltas
   let forwardBalanceMatches = 0;
   let reverseBalanceMatches = 0;
 
@@ -272,18 +272,26 @@ export function normalizeAndAuditBankTransactions(
     const prev = initialList[i - 1];
     const curr = initialList[i];
     if (prev.runningBalance !== undefined && curr.runningBalance !== undefined) {
-      const fwdDelta = Math.round((curr.runningBalance - prev.runningBalance) * 100) / 100;
-      if (Math.abs(Math.abs(fwdDelta) - curr.amount) < 0.05 || Math.abs(fwdDelta) > 0) {
-        if (Math.abs(Math.abs(fwdDelta) - curr.amount) < 0.05) forwardBalanceMatches++;
+      const prevPaise = Math.round(prev.runningBalance * 100);
+      const currPaise = Math.round(curr.runningBalance * 100);
+      const fwdDeltaPaise = Math.abs(currPaise - prevPaise);
+      if (Math.abs(fwdDeltaPaise - Math.round(curr.amount * 100)) <= 1) {
+        forwardBalanceMatches++;
       }
-      const revDelta = Math.round((prev.runningBalance - curr.runningBalance) * 100) / 100;
-      if (Math.abs(Math.abs(revDelta) - prev.amount) < 0.05) {
+      if (Math.abs(fwdDeltaPaise - Math.round(prev.amount * 100)) <= 1) {
         reverseBalanceMatches++;
       }
     }
   }
 
-  const isReverseChronological = reverseBalanceMatches > forwardBalanceMatches;
+  let isReverseChronological = reverseBalanceMatches > forwardBalanceMatches;
+  if (reverseBalanceMatches === forwardBalanceMatches && initialList.length >= 2) {
+    const firstTs = getDateTimestamp(initialList[0].date);
+    const lastTs = getDateTimestamp(initialList[initialList.length - 1].date);
+    if (firstTs > 0 && lastTs > 0 && firstTs > lastTs) {
+      isReverseChronological = true;
+    }
+  }
 
   // Step 2b: Track column swap statistics across mathematical proofs
   let col1MatchesDebit = 0;
@@ -291,62 +299,82 @@ export function normalizeAndAuditBankTransactions(
   let col2MatchesDebit = 0;
   let col2MatchesCredit = 0;
 
-  // Step 2c: Apply exact mathematical verification to each row
+  // Step 2c: Apply exact integer-paise mathematical verification to each row
+  // Forward: deltaPaise = currBalPaise - prevBalPaise (>0 CREDIT, <0 DEBIT)
+  // Reverse: deltaPaise = currBalPaise - nextBalPaise (>0 CREDIT, <0 DEBIT)
   for (let i = 0; i < initialList.length; i++) {
     const row = initialList[i];
 
-    let balanceDelta: number | null = null;
+    let deltaPaise: number | null = null;
 
     if (!isReverseChronological) {
-      // Forward chronological: compare with previous row (i - 1)
       if (i > 0 && initialList[i - 1].runningBalance !== undefined && row.runningBalance !== undefined) {
-        balanceDelta = Math.round((row.runningBalance - initialList[i - 1].runningBalance) * 100) / 100;
+        deltaPaise = Math.round(row.runningBalance * 100) - Math.round(initialList[i - 1].runningBalance! * 100);
       }
     } else {
-      // Reverse chronological: compare with next row (i + 1)
       if (i < initialList.length - 1 && initialList[i + 1].runningBalance !== undefined && row.runningBalance !== undefined) {
-        balanceDelta = Math.round((row.runningBalance - initialList[i + 1].runningBalance) * 100) / 100;
+        deltaPaise = Math.round(row.runningBalance * 100) - Math.round(initialList[i + 1].runningBalance! * 100);
       }
     }
 
-    if (balanceDelta !== null && Math.abs(balanceDelta) > 0.01) {
-      const expectedAmount = Math.abs(balanceDelta);
-      const isDeltaMatch = Math.abs(row.amount - expectedAmount) <= 0.05;
+    if (deltaPaise !== null && Math.abs(deltaPaise) >= 1) {
+      const expectedPaise = Math.abs(deltaPaise);
+      const rowAmtPaise = Math.round(row.amount * 100);
+      const isExactDeltaMatch = Math.abs(rowAmtPaise - expectedPaise) <= 1;
+      const isCloseDeltaMatch = Math.abs(rowAmtPaise - expectedPaise) <= 5;
 
-      if (isDeltaMatch) {
-        if (balanceDelta > 0) {
-          // Balance increased -> 100% MATHEMATICAL PROOF of CREDIT (Money In)
+      if (isExactDeltaMatch || isCloseDeltaMatch) {
+        const exactAmt = expectedPaise / 100;
+        if (deltaPaise > 0) {
+          // currentBalance > previousBalance -> EXACT CREDIT (Money In)
           if (row.auditTag === 'EXPLICIT_DEBIT_COL') col1MatchesCredit++;
           else if (row.auditTag === 'EXPLICIT_CREDIT_COL') col2MatchesCredit++;
-          
+
           row.type = 'CREDIT';
+          row.amount = isExactDeltaMatch ? row.amount : exactAmt;
           row.credit = row.amount;
           row.debit = 0;
           row.auditTag = 'MATH_PROVEN_EXACT_CREDIT';
         } else {
-          // Balance decreased -> 100% MATHEMATICAL PROOF of DEBIT (Money Out)
+          // currentBalance < previousBalance -> EXACT DEBIT (Money Out)
           if (row.auditTag === 'EXPLICIT_DEBIT_COL') col1MatchesDebit++;
           else if (row.auditTag === 'EXPLICIT_CREDIT_COL') col2MatchesDebit++;
 
           row.type = 'DEBIT';
+          row.amount = isExactDeltaMatch ? row.amount : exactAmt;
           row.debit = row.amount;
           row.credit = 0;
           row.auditTag = 'MATH_PROVEN_EXACT_DEBIT';
         }
-      } else if (expectedAmount > 0 && expectedAmount < 50000000) {
-        // If amount had a slight typo, column shift, or Cheque No misidentification:
-        if (row.amount === 0 || Math.abs(row.amount - expectedAmount) > 0.05) {
-          row.amount = Math.round(expectedAmount * 100) / 100;
-          if (balanceDelta > 0) {
+      } else if (rowAmtPaise === 0 && expectedPaise < 5_000_000_000) {
+        // Only fill missing amount from balance delta; never corrupt valid rows if a statement page broke continuity
+        const exactAmt = expectedPaise / 100;
+        row.amount = exactAmt;
+        if (deltaPaise > 0) {
+          row.type = 'CREDIT';
+          row.credit = exactAmt;
+          row.debit = 0;
+          row.auditTag = 'MATH_CORRECTED_CREDIT';
+        } else {
+          row.type = 'DEBIT';
+          row.debit = exactAmt;
+          row.credit = 0;
+          row.auditTag = 'MATH_CORRECTED_DEBIT';
+        }
+      } else {
+        // Direction can still follow verified running-balance sign if row didn't come from a validated explicit column
+        const isExplicit = row.auditTag === 'EXPLICIT_DEBIT_COL' || row.auditTag === 'EXPLICIT_CREDIT_COL';
+        if (!isExplicit) {
+          if (deltaPaise > 0) {
             row.type = 'CREDIT';
             row.credit = row.amount;
             row.debit = 0;
-            row.auditTag = 'MATH_CORRECTED_CREDIT';
+            row.auditTag = 'MATH_SIGN_CREDIT';
           } else {
             row.type = 'DEBIT';
             row.debit = row.amount;
             row.credit = 0;
-            row.auditTag = 'MATH_CORRECTED_DEBIT';
+            row.auditTag = 'MATH_SIGN_DEBIT';
           }
         }
       }
@@ -1004,22 +1032,26 @@ export interface BankStatementAuditSummary {
   dateRange: { start: string; end: string };
   openingBalance?: number;
   closingBalance?: number;
+  balanceVerifiedCount?: number;
+  balanceCheckedCount?: number;
 }
 
 export function calculateBankStatementSummary(transactions: AuditedBankTransaction[]): BankStatementAuditSummary {
-  let totalDebits = 0;
-  let totalCredits = 0;
+  // Use integer paise sums to guarantee zero floating-point drift on multi-page statements (e.g., 89-page HDFC PDFs)
+  let totalDebitsPaise = 0;
+  let totalCreditsPaise = 0;
   let debitCount = 0;
   let creditCount = 0;
   let minDate = '';
   let maxDate = '';
 
   for (const tx of transactions) {
+    const amtPaise = Math.round((Number(tx.amount) || 0) * 100);
     if (tx.type === 'DEBIT') {
-      totalDebits += tx.amount;
+      totalDebitsPaise += amtPaise;
       debitCount++;
     } else {
-      totalCredits += tx.amount;
+      totalCreditsPaise += amtPaise;
       creditCount++;
     }
 
@@ -1027,19 +1059,31 @@ export function calculateBankStatementSummary(transactions: AuditedBankTransacti
     if (!maxDate || tx.date > maxDate) maxDate = tx.date;
   }
 
+  let balanceVerifiedCount = 0;
+  let balanceCheckedCount = 0;
+  for (let i = 0; i < transactions.length; i++) {
+    const proof = getLineMathProof(i, transactions);
+    if (proof.hasProof) {
+      balanceCheckedCount++;
+      if (proof.isMatched) balanceVerifiedCount++;
+    }
+  }
+
   const openingBalance = transactions.length > 0 ? transactions[0].runningBalance : undefined;
   const closingBalance = transactions.length > 0 ? transactions[transactions.length - 1].runningBalance : undefined;
 
   return {
-    totalDebits: Math.round(totalDebits * 100) / 100,
-    totalCredits: Math.round(totalCredits * 100) / 100,
+    totalDebits: totalDebitsPaise / 100,
+    totalCredits: totalCreditsPaise / 100,
     debitCount,
     creditCount,
-    netMovement: Math.round((totalCredits - totalDebits) * 100) / 100,
+    netMovement: (totalCreditsPaise - totalDebitsPaise) / 100,
     totalTransactions: transactions.length,
     dateRange: { start: minDate, end: maxDate },
     openingBalance,
-    closingBalance
+    closingBalance,
+    balanceVerifiedCount,
+    balanceCheckedCount
   };
 }
 
@@ -1052,11 +1096,11 @@ export interface MathProofResult {
 }
 
 /**
- * Checks mathematical proof for a line based on adjacent running balances
+ * Checks exact integer-paise mathematical proof for a line based on adjacent running balances
  */
 export function getLineMathProof(
   index: number,
-  lines: Array<{ amount: number; type: 'DEBIT' | 'CREDIT'; runningBalance?: number }>
+  lines: Array<{ date?: string; amount: number; type: 'DEBIT' | 'CREDIT'; runningBalance?: number }>
 ): MathProofResult {
   if (index < 0 || index >= lines.length) {
     return { hasProof: false, expectedType: null, expectedAmount: null, isMatched: true, delta: null };
@@ -1067,50 +1111,52 @@ export function getLineMathProof(
     return { hasProof: false, expectedType: null, expectedAmount: null, isMatched: true, delta: null };
   }
 
-  // Detect if chronological forward (earlier dates first) or reverse (newest dates first)
   let forwardMatches = 0;
   let reverseMatches = 0;
   for (let i = 1; i < lines.length; i++) {
     const p = lines[i - 1];
     const c = lines[i];
     if (p.runningBalance !== undefined && c.runningBalance !== undefined) {
-      const fDelta = Math.round((c.runningBalance - p.runningBalance) * 100) / 100;
-      if (Math.abs(Math.abs(fDelta) - c.amount) < 0.05) forwardMatches++;
-      const rDelta = Math.round((p.runningBalance - c.runningBalance) * 100) / 100;
-      if (Math.abs(Math.abs(rDelta) - p.amount) < 0.05) reverseMatches++;
+      const fDeltaPaise = Math.abs(Math.round(c.runningBalance * 100) - Math.round(p.runningBalance * 100));
+      if (Math.abs(fDeltaPaise - Math.round(c.amount * 100)) <= 1) forwardMatches++;
+      if (Math.abs(fDeltaPaise - Math.round(p.amount * 100)) <= 1) reverseMatches++;
     }
   }
 
-  const isReverse = reverseMatches > forwardMatches;
-  let delta: number | null = null;
+  let isReverse = reverseMatches > forwardMatches;
+  if (reverseMatches === forwardMatches && lines.length >= 2 && lines[0].date && lines[lines.length - 1].date) {
+    const firstTs = getDateTimestamp(lines[0].date!);
+    const lastTs = getDateTimestamp(lines[lines.length - 1].date!);
+    if (firstTs > 0 && lastTs > 0 && firstTs > lastTs) isReverse = true;
+  }
 
+  let deltaPaise: number | null = null;
   if (!isReverse) {
-    // Forward chronological: delta = curr.balance - prev.balance
     if (index > 0 && lines[index - 1].runningBalance !== undefined) {
-      delta = Math.round(((curr.runningBalance || 0) - (lines[index - 1].runningBalance || 0)) * 100) / 100;
+      deltaPaise = Math.round(curr.runningBalance * 100) - Math.round(lines[index - 1].runningBalance! * 100);
     }
   } else {
-    // Reverse chronological: delta = curr.balance - next.balance
     if (index < lines.length - 1 && lines[index + 1].runningBalance !== undefined) {
-      delta = Math.round(((curr.runningBalance || 0) - (lines[index + 1].runningBalance || 0)) * 100) / 100;
+      deltaPaise = Math.round(curr.runningBalance * 100) - Math.round(lines[index + 1].runningBalance! * 100);
     }
   }
 
-  if (delta === null || Math.abs(delta) < 0.01) {
+  if (deltaPaise === null || Math.abs(deltaPaise) < 1) {
     return { hasProof: false, expectedType: null, expectedAmount: null, isMatched: true, delta: null };
   }
 
-  const expectedType: 'DEBIT' | 'CREDIT' = delta > 0 ? 'CREDIT' : 'DEBIT';
-  const expectedAmount = Math.round(Math.abs(delta) * 100) / 100;
+  const expectedType: 'DEBIT' | 'CREDIT' = deltaPaise > 0 ? 'CREDIT' : 'DEBIT';
+  const expectedPaise = Math.abs(deltaPaise);
+  const expectedAmount = expectedPaise / 100;
   const isTypeMatched = curr.type === expectedType;
-  const isAmountMatched = Math.abs(curr.amount - expectedAmount) <= 0.05;
+  const isAmountMatched = Math.abs(Math.round(curr.amount * 100) - expectedPaise) <= 1;
 
   return {
     hasProof: true,
     expectedType,
     expectedAmount,
     isMatched: isTypeMatched && isAmountMatched,
-    delta
+    delta: deltaPaise / 100
   };
 }
 
