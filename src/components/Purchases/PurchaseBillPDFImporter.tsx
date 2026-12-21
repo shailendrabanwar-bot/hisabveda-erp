@@ -223,7 +223,7 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
 const LIVE_RENDER_BACKEND_URL = 'https://hisabveda-api.onrender.com';
 
 export function resolvePurchaseParseEndpoint(): string {
-  const configured = resolveApiUrl('/api/parse-purchase-bill');
+  const configured = resolveApiUrl('/api/parse-invoice');
   const isElectronOrCapacitor =
     typeof window !== 'undefined' &&
     (() => {
@@ -255,7 +255,7 @@ export function resolvePurchaseParseEndpoint(): string {
     return configured;
   }
   if (isElectronOrCapacitor) {
-    return `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`;
+    return `${LIVE_RENDER_BACKEND_URL}/api/parse-invoice`;
   }
   return configured;
 }
@@ -585,7 +585,92 @@ export function normalizeOcrInvoiceText(rawOcrText: string): string {
     .join('\n');
 }
 
-// Preprocess a bill image/page for sharper Tesseract OCR (upscale small photos + grayscale contrast boost)
+// Preprocess a bill image/page for crisp Tesseract OCR on compressed WhatsApp photos & scanned PDFs:
+// 2.5x upscale (capped for memory safety) -> grayscale -> 3x3 sharpening -> adaptive high-contrast thresholding
+export function applyGrayscaleSharpenThreshold(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number
+): Uint8ClampedArray {
+  const total = width * height;
+  const gray = new Uint8Array(total);
+
+  // 1. Luminance grayscale conversion
+  for (let i = 0, p = 0; i < total; i++, p += 4) {
+    gray[i] = Math.min(255, Math.max(0, Math.round(rgba[p] * 0.299 + rgba[p + 1] * 0.587 + rgba[p + 2] * 0.114)));
+  }
+
+  // 2. 3x3 sharpening kernel ([0,-1,0,-1,5,-1,0,-1,0]) to sharpen compressed JPEG edges & thin decimals
+  const sharp = new Uint8Array(total);
+  sharp.set(gray);
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const idx = row + x;
+      const v =
+        gray[idx] * 5 -
+        gray[idx - 1] -
+        gray[idx + 1] -
+        gray[idx - width] -
+        gray[idx + width];
+      sharp[idx] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+
+  // 3. Fast O(W*H) integral-image adaptive thresholding (handles uneven shadows/creases on WhatsApp photos)
+  const stride = width + 1;
+  const integral = new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    const sharpRow = y * width;
+    const prevIntRow = y * stride;
+    const curIntRow = (y + 1) * stride;
+    for (let x = 0; x < width; x++) {
+      rowSum += sharp[sharpRow + x];
+      integral[curIntRow + x + 1] = integral[prevIntRow + x + 1] + rowSum;
+    }
+  }
+
+  const radius = Math.max(10, Math.min(28, Math.round(Math.min(width, height) / 48)));
+  const bias = 13; // pixels darker than local mean - bias snap to crisp black ink
+  const out = new Uint8ClampedArray(rgba.length);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(height - 1, y + radius);
+    const intY0 = y0 * stride;
+    const intY1 = (y1 + 1) * stride;
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(width - 1, x + radius);
+      const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        integral[intY1 + x1 + 1] -
+        integral[intY0 + x1 + 1] -
+        integral[intY1 + x0] +
+        integral[intY0 + x0];
+      const mean = sum / count;
+      const val = sharp[row + x];
+      // High-contrast threshold: sharp black text on clean white background with soft anti-alias guard
+      let outVal: number;
+      if (val < mean - bias) {
+        outVal = 0;
+      } else if (val > mean - bias * 0.35) {
+        outVal = 255;
+      } else {
+        // Gentle transition prevents jagged glyph breaks on small HSN/GSTIN digits
+        outVal = Math.round(((val - (mean - bias)) / (bias * 0.65)) * 255);
+      }
+      const p = (row + x) * 4;
+      out[p] = outVal;
+      out[p + 1] = outVal;
+      out[p + 2] = outVal;
+      out[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
 async function preprocessImageForOcr(dataUrl: string): Promise<string> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return dataUrl;
   return new Promise<string>((resolve) => {
@@ -594,25 +679,36 @@ async function preprocessImageForOcr(dataUrl: string): Promise<string> {
       try {
         const srcW = img.naturalWidth || img.width || 1200;
         const srcH = img.naturalHeight || img.height || 1600;
-        const targetMinW = 1600;
-        const targetMaxW = 2400;
-        let scale = 1;
-        if (srcW < targetMinW) scale = Math.min(2.5, targetMinW / Math.max(1, srcW));
-        else if (srcW > targetMaxW) scale = targetMaxW / srcW;
+        // Upscale compressed WhatsApp photos & scans by 2.5x, capped to avoid excessive canvas memory
+        const maxDimCap = 3000;
+        const scale = Math.max(1, Math.min(2.5, maxDimCap / Math.max(srcW, srcH)));
         const w = Math.max(1, Math.round(srcW * scale));
         const h = Math.max(1, Math.round(srcH * scale));
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
           resolve(dataUrl);
           return;
         }
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
-        ctx.filter = 'grayscale(1) contrast(1.35) brightness(1.05)';
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
+
+        try {
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const processed = applyGrayscaleSharpenThreshold(imgData.data, w, h);
+          imgData.data.set(processed);
+          ctx.putImageData(imgData, 0, 0);
+        } catch {
+          // Fallback to browser grayscale + high contrast filter if getImageData is restricted
+          ctx.filter = 'grayscale(1) contrast(1.6) brightness(1.05)';
+          ctx.drawImage(img, 0, 0, w, h);
+        }
+
         resolve(canvas.toDataURL('image/png'));
       } catch {
         resolve(dataUrl);

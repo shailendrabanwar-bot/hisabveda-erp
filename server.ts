@@ -1129,7 +1129,7 @@ function buildApp() {
     };
   };
 
-  app.post('/api/parse-purchase-bill', async (req: Request, res: Response) => {
+  app.post(['/api/parse-invoice', '/api/parse-purchase-bill'], async (req: Request, res: Response) => {
     try {
       const { fileBase64, mimeType, text, pageTexts, pageImages } = req.body || {};
       const cleanBase64 = typeof fileBase64 === 'string' ? fileBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
