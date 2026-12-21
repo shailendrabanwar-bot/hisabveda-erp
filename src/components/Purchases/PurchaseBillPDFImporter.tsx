@@ -260,6 +260,223 @@ export function resolvePurchaseParseEndpoint(): string {
   return configured;
 }
 
+interface ScanDiagnosticError {
+  code: string;
+  label: string;
+  labelHi: string;
+  message: string;
+  status?: number;
+  retryable: boolean;
+}
+
+function classifyScanFailure(params: {
+  code?: string;
+  status?: number;
+  rawMessage?: string;
+  isOffline?: boolean;
+  isTimeout?: boolean;
+  endpoint?: string;
+  isHindi: boolean;
+}): ScanDiagnosticError {
+  const code = String(params.code || '').toUpperCase();
+  const msg = String(params.rawMessage || '').trim();
+  const lower = msg.toLowerCase();
+  const status = Number(params.status || 0);
+
+  if (params.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return {
+      code: 'OFFLINE',
+      label: 'Network / Offline',
+      labelHi: 'नेटवर्क / ऑफ़लाइन',
+      message: params.isHindi
+        ? 'इंटरनेट कनेक्शन उपलब्ध नहीं है। AI बिल स्कैनिंग के लिए इंटरनेट से जुड़ें या मैन्युअल परचेज एंट्री जारी रखें।'
+        : 'No internet connection detected. Connect to the internet for AI bill scanning or continue manually.',
+      retryable: true,
+    };
+  }
+  if (params.isTimeout) {
+    return {
+      code: 'TIMEOUT',
+      label: 'Request Timeout',
+      labelHi: 'अनुरोध टाइमआउट',
+      message: params.isHindi
+        ? 'AI स्कैनर सर्वर ने 60 सेकंड में जवाब नहीं दिया। कृपया पुनः स्कैन करें या मैन्युअल परचेज एंट्री जारी रखें।'
+        : 'AI scanner server timed out after 60 seconds. Please retry scan or continue with manual purchase entry.',
+      retryable: true,
+    };
+  }
+  if (code === 'API_KEY_MISSING' || /api key missing|gemini_api_key is not configured/i.test(msg)) {
+    return {
+      code: 'API_KEY_MISSING',
+      label: 'API Key Missing',
+      labelHi: 'API कुंजी उपलब्ध नहीं',
+      message: params.isHindi
+        ? 'सर्वर पर AI स्कैनर API कुंजी सेट नहीं है। वेब/क्लाउड सेटिंग्स (Settings > Secrets) में कुंजी जाँचें या मैन्युअल एंट्री जारी रखें।'
+        : msg || 'API Key Missing: The server AI key is not configured. Check Settings > Secrets or continue manually.',
+      status: status || 500,
+      retryable: false,
+    };
+  }
+  if (code === 'API_KEY_INVALID' || status === 401 || status === 403 || /api_key_invalid|permission_denied|unauthorized/i.test(lower)) {
+    return {
+      code: 'API_KEY_INVALID',
+      label: 'API Key / Auth Error',
+      labelHi: 'API कुंजी / अनुमति त्रुटि',
+      message: msg || `API Key or permission rejected by server (HTTP ${status || 403}). Verify Settings > Secrets or continue manually.`,
+      status: status || 403,
+      retryable: false,
+    };
+  }
+  if (code === 'QUOTA_EXCEEDED' || status === 429 || /quota|resource_exhausted|rate limit/i.test(lower)) {
+    return {
+      code: 'QUOTA_EXCEEDED',
+      label: 'Quota Exceeded',
+      labelHi: 'कोटा समाप्त (HTTP 429)',
+      message: msg || 'API quota or rate limit reached (HTTP 429). Wait a moment and retry, or continue manually.',
+      status: 429,
+      retryable: true,
+    };
+  }
+  if (code === 'MODEL_ERROR' || /model.*not found|not_found|unsupported model/i.test(lower)) {
+    return {
+      code: 'MODEL_ERROR',
+      label: 'Model Error',
+      labelHi: 'AI मॉडल त्रुटि',
+      message: msg || 'AI vision model returned an error or is unavailable on the server. Continue manually or retry later.',
+      status: status || 502,
+      retryable: false,
+    };
+  }
+  if (code === 'PAYLOAD_TOO_LARGE' || status === 413 || /payload too large|entity too large/i.test(lower)) {
+    return {
+      code: 'PAYLOAD_TOO_LARGE',
+      label: 'File Too Large',
+      labelHi: 'फ़ाइल बहुत बड़ी है',
+      message: msg || 'Uploaded invoice is too large (HTTP 413). Compress the PDF/image or continue manually.',
+      status: 413,
+      retryable: false,
+    };
+  }
+  if (code === 'INVALID_RESPONSE' || /malformed json|invalid response|empty response|unexpected token/i.test(lower)) {
+    return {
+      code: 'INVALID_RESPONSE',
+      label: 'Invalid Response',
+      labelHi: 'अमान्य सर्वर प्रतिक्रिया',
+      message: msg || 'The scanner returned an unreadable response. Try a clearer image/PDF or continue manually.',
+      status: status || 502,
+      retryable: true,
+    };
+  }
+  if (status === 404) {
+    return {
+      code: 'ENDPOINT_NOT_FOUND',
+      label: 'Scanner Service Unavailable',
+      labelHi: 'स्कैनर एंडपॉइंट उपलब्ध नहीं',
+      message: msg || 'AI scanner endpoint was not found (HTTP 404). Please retry or continue with manual entry.',
+      status: 404,
+      retryable: true,
+    };
+  }
+  if (
+    code === 'NETWORK_ERROR' ||
+    /failed to fetch|networkerror|load failed|err_connection|econnrefused|enotfound/i.test(lower)
+  ) {
+    const endpointHint = params.endpoint ? ` (${params.endpoint.replace(/^https?:\/\//i, '').split('/')[0]})` : '';
+    return {
+      code: 'NETWORK_ERROR',
+      label: 'Network / Connection Error',
+      labelHi: 'नेटवर्क / कनेक्शन त्रुटि',
+      message: params.isHindi
+        ? `AI स्कैनर सर्वर${endpointHint} से संपर्क नहीं हो सका। इंटरनेट, फ़ायरवॉल या सर्वर स्थिति जाँचें या मैन्युअल एंट्री जारी रखें।`
+        : `Unable to reach the AI scanner server${endpointHint}. Check your internet/firewall or continue with manual purchase entry.`,
+      retryable: true,
+    };
+  }
+  if (code === 'EMPTY_EXTRACTION') {
+    return {
+      code: 'EMPTY_EXTRACTION',
+      label: 'No Line Items Found',
+      labelHi: 'कोई आइटम नहीं मिला',
+      message: params.isHindi
+        ? 'स्कैन पूरा हुआ, लेकिन इस बिल से कोई मान्य आइटम लाइन नहीं पढ़ी जा सकी (0 आइटम)। साफ़ फोटो/PDF से पुनः प्रयास करें या मैन्युअल एंट्री करें।'
+        : 'Scan completed, but 0 valid line items were detected on this invoice. Try a clearer photo/PDF or continue manually.',
+      retryable: true,
+    };
+  }
+  return {
+    code: code || 'SERVER_ERROR',
+    label: status ? `Server Error (HTTP ${status})` : 'Extraction Error',
+    labelHi: status ? `सर्वर त्रुटि (HTTP ${status})` : 'एक्सट्रैक्शन त्रुटि',
+    message: msg || (params.isHindi ? 'बिल स्कैन नहीं हो सका। कृपया पुनः प्रयास करें या मैन्युअल एंट्री करें।' : 'Unable to parse purchase bill. Please retry or continue manually.'),
+    status: status || undefined,
+    retryable: true,
+  };
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return window.btoa(binary);
+}
+
+async function compressImageDataUrlIfLarge(
+  file: File,
+  fallbackBase64: string,
+  fallbackMime: string
+): Promise<{ base64: string; mimeType: string; dataUrl: string }> {
+  const defaultResult = {
+    base64: fallbackBase64,
+    mimeType: fallbackMime,
+    dataUrl: `data:${fallbackMime};base64,${fallbackBase64}`,
+  };
+  if (typeof document === 'undefined' || file.size <= 2.2 * 1024 * 1024) {
+    return defaultResult;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = (e) => reject(e);
+        el.src = objectUrl;
+      });
+      const maxDim = 2200;
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return defaultResult;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      const compressedUrl = canvas.toDataURL('image/jpeg', 0.88);
+      const commaIdx = compressedUrl.indexOf(',');
+      if (commaIdx < 0) return defaultResult;
+      const compressedBase64 = compressedUrl.slice(commaIdx + 1);
+      if (compressedBase64.length < fallbackBase64.length) {
+        return { base64: compressedBase64, mimeType: 'image/jpeg', dataUrl: compressedUrl };
+      }
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    // keep original image if canvas compression is unavailable
+  }
+  return defaultResult;
+}
+
 function extractPdfPageTextWithLines(items: any[]): string {
   const tokens: Array<{ str: string; x: number; y: number }> = [];
   let hasCoords = true;
@@ -890,6 +1107,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const lastUploadedFileRef = useRef<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMeta, setErrorMeta] = useState<ScanDiagnosticError | null>(null);
   const [extractionFailed, setExtractionFailed] = useState(false);
   const [fileName, setFileName] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -971,6 +1189,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     setFileName(file.name);
     setLoading(true);
     setErrorMsg(null);
+    setErrorMeta(null);
     setExtractionFailed(false);
     setStatusMsg(isHindi ? 'फ़ाइल पढ़ी जा रही है... AI द्वारा विश्लेषण हो रहा है...' : 'Reading file... analyzing all pages with AI...');
 
@@ -996,13 +1215,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
       const arrayBuffer = await file.arrayBuffer();
 
-      // Convert arrayBuffer to Base64
-      let binary = '';
-      const bytes = new Uint8Array(arrayBuffer);
-      for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const base64 = window.btoa(binary);
+      // Convert arrayBuffer to Base64 safely in chunks
+      const base64 = uint8ToBase64(new Uint8Array(arrayBuffer));
 
       let pdfText = '';
       const pageTexts: string[] = [];
@@ -1010,10 +1224,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       let sendBase64 = base64;
       let sendMimeType = mimeType;
 
-      // Extract raw text across ALL pages and render up to 4 pages at 2.0x JPEG
+      // Extract raw text across ALL pages; only render page JPEG fallbacks when PDF exceeds direct upload threshold
       if (isPdf) {
         sendMimeType = 'application/pdf';
-        sendBase64 = base64;
+        const sendRawPdf = base64.length <= 14_000_000;
+        sendBase64 = sendRawPdf ? base64 : '';
 
         try {
           const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
@@ -1027,64 +1242,62 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             pdfText += pageText + '\n';
           }
 
-          const isLowTextScan = pdfText.trim().length < 80;
-          const maxRenderPages = Math.min(pdfDoc.numPages, 20);
-          const renderScale = pdfDoc.numPages > 6 ? 1.5 : 2.0;
-          const jpegQuality = pdfDoc.numPages > 6 ? 0.8 : 0.88;
+          if (!sendRawPdf) {
+            const isLowTextScan = pdfText.trim().length < 80;
+            const maxRenderPages = Math.min(pdfDoc.numPages, 8);
+            const renderScale = pdfDoc.numPages > 4 ? 1.4 : 1.75;
+            const jpegQuality = 0.82;
 
-          if (maxRenderPages > 0) {
-            setStatusMsg(
-              isHindi
-                ? `${maxRenderPages} पेज का हाई-रेज़ोल्यूशन स्कैन तैयार हो रहा है...`
-                : `Rendering ${maxRenderPages} PDF page(s) at ${renderScale.toFixed(1)}x resolution...`
-            );
-          }
+            if (maxRenderPages > 0) {
+              setStatusMsg(
+                isHindi
+                  ? `${maxRenderPages} पेज का हाई-रेज़ोल्यूशन स्कैन तैयार हो रहा है...`
+                  : `Rendering ${maxRenderPages} PDF page(s) for AI extraction...`
+              );
+            }
 
-          for (let p = 1; p <= maxRenderPages; p++) {
-            try {
-              const page = await pdfDoc.getPage(p);
-              const viewport = page.getViewport({ scale: renderScale });
-              const rawCanvas = document.createElement('canvas');
-              const rawCtx = rawCanvas.getContext('2d');
-              if (!rawCtx) continue;
+            for (let p = 1; p <= maxRenderPages; p++) {
+              try {
+                const page = await pdfDoc.getPage(p);
+                const viewport = page.getViewport({ scale: renderScale });
+                const rawCanvas = document.createElement('canvas');
+                const rawCtx = rawCanvas.getContext('2d');
+                if (!rawCtx) continue;
 
-              rawCanvas.width = viewport.width;
-              rawCanvas.height = viewport.height;
-              rawCtx.fillStyle = '#ffffff';
-              rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+                rawCanvas.width = viewport.width;
+                rawCanvas.height = viewport.height;
+                rawCtx.fillStyle = '#ffffff';
+                rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
 
-              await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
+                await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
 
-              let targetCanvas: HTMLCanvasElement = rawCanvas;
-              if (isLowTextScan) {
-                const enhancedCanvas = document.createElement('canvas');
-                enhancedCanvas.width = rawCanvas.width;
-                enhancedCanvas.height = rawCanvas.height;
-                const enhancedCtx = enhancedCanvas.getContext('2d');
-                if (enhancedCtx) {
-                  enhancedCtx.fillStyle = '#ffffff';
-                  enhancedCtx.fillRect(0, 0, enhancedCanvas.width, enhancedCanvas.height);
-                  enhancedCtx.filter = 'contrast(1.25) grayscale(1)';
-                  enhancedCtx.drawImage(rawCanvas, 0, 0);
-                  targetCanvas = enhancedCanvas;
+                let targetCanvas: HTMLCanvasElement = rawCanvas;
+                if (isLowTextScan) {
+                  const enhancedCanvas = document.createElement('canvas');
+                  enhancedCanvas.width = rawCanvas.width;
+                  enhancedCanvas.height = rawCanvas.height;
+                  const enhancedCtx = enhancedCanvas.getContext('2d');
+                  if (enhancedCtx) {
+                    enhancedCtx.fillStyle = '#ffffff';
+                    enhancedCtx.fillRect(0, 0, enhancedCanvas.width, enhancedCanvas.height);
+                    enhancedCtx.filter = 'contrast(1.25) grayscale(1)';
+                    enhancedCtx.drawImage(rawCanvas, 0, 0);
+                    targetCanvas = enhancedCanvas;
+                  }
                 }
-              }
 
-              const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', jpegQuality);
-              if (renderedDataUrl && renderedDataUrl.includes(',')) {
-                pageImages.push(renderedDataUrl);
+                const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', jpegQuality);
+                if (renderedDataUrl && renderedDataUrl.includes(',')) {
+                  pageImages.push(renderedDataUrl);
+                }
+              } catch (renderErr) {
+                console.warn(`PDF page ${p} canvas rendering warning:`, renderErr);
               }
-            } catch (renderErr) {
-              console.warn(`PDF page ${p} canvas rendering warning:`, renderErr);
             }
           }
         } catch (pdfErr) {
           console.warn('PDF text/canvas extraction warning:', pdfErr);
         }
-
-        // Always transmit full multi-page PDF along with ALL rendered pageImages and extracted text
-        sendBase64 = base64;
-        sendMimeType = 'application/pdf';
       } else {
         const lowName = file.name.toLowerCase();
         if (lowName.endsWith('.jpg') || lowName.endsWith('.jpeg')) sendMimeType = 'image/jpeg';
@@ -1092,54 +1305,107 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         else if (lowName.endsWith('.webp')) sendMimeType = 'image/webp';
         else if (lowName.endsWith('.heic') || lowName.endsWith('.heif')) sendMimeType = 'image/jpeg';
         else sendMimeType = mimeType || 'image/jpeg';
-        pageImages.push(`data:${sendMimeType};base64,${base64}`);
+        const optimized = await compressImageDataUrlIfLarge(file, base64, sendMimeType);
+        sendBase64 = optimized.base64;
+        sendMimeType = optimized.mimeType;
+        pageImages.push(optimized.dataUrl);
       }
 
       let parsed: ReviewBillData | null = null;
       const primaryEndpointUrl = resolvePurchaseParseEndpoint();
       const localFallback = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
+      let lastScanError: ScanDiagnosticError | null = null;
 
-      // 1. Server-side AI parse with 45-second timeout and 1 automatic retry
-      let tries = 0;
-      const maxTries = 2;
-      let shouldFallbackToRender = false;
+      // 1. Server-side AI parse with 60-second timeout, 1 smart retry, and full real error capture
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        lastScanError = classifyScanFailure({ isOffline: true, isHindi });
+      } else {
+        let tries = 0;
+        const maxTries = 2;
+        let shouldFallbackToRender = false;
 
-      while (tries < maxTries && !parsed) {
-        tries++;
-        setStatusMsg(
-          tries > 1
-            ? (isHindi ? 'AI एक्सट्रैक्शन पुनः प्रयास (Retry 2/2)...' : 'Retrying AI invoice extraction (Attempt 2/2)...')
-            : (isHindi ? 'Gemini AI द्वारा सभी आइटम और गणित सत्यापित हो रहे हैं...' : 'Extracting all line items & verifying math with AI...')
-        );
+        while (tries < maxTries && !parsed) {
+          tries++;
+          setStatusMsg(
+            tries > 1
+              ? (isHindi ? 'AI एक्सट्रैक्शन पुनः प्रयास (Retry 2/2)...' : 'Retrying AI invoice extraction (Attempt 2/2)...')
+              : (isHindi ? 'AI द्वारा सभी आइटम और गणित सत्यापित हो रहे हैं...' : 'Extracting all line items & verifying math with AI...')
+          );
 
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 45000);
-
-        try {
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 60000);
           const targetEndpoint =
             tries === 2 && shouldFallbackToRender && primaryEndpointUrl.startsWith('/')
               ? `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
               : primaryEndpointUrl;
 
-          const apiRes = await fetch(targetEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              fileBase64: sendBase64,
-              mimeType: sendMimeType,
-              pageImages,
-              text: pdfText,
-              pageTexts
-            })
-          });
+          try {
+            const apiRes = await fetch(targetEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                fileBase64: sendBase64,
+                mimeType: sendMimeType,
+                pageImages,
+                text: pdfText,
+                pageTexts
+              })
+            });
 
-          if (!apiRes.ok && (apiRes.status === 404 || apiRes.status === 405 || apiRes.status >= 502)) {
-            shouldFallbackToRender = true;
-          }
+            if (!apiRes.ok) {
+              let errJson: any = null;
+              let errText = '';
+              try {
+                errText = await apiRes.text();
+                errJson = errText ? JSON.parse(errText) : null;
+              } catch {
+                // non-JSON proxy/server error body
+              }
 
-          if (apiRes.ok) {
-            const apiJson = await apiRes.json();
+              lastScanError = classifyScanFailure({
+                code: errJson?.errorCode,
+                status: apiRes.status,
+                rawMessage: errJson?.error || errJson?.message || (errText && errText.length < 220 && !errText.trim().startsWith('<') ? errText.trim() : `HTTP ${apiRes.status} ${apiRes.statusText}`),
+                endpoint: targetEndpoint,
+                isHindi,
+              });
+
+              if (apiRes.status === 404 || apiRes.status === 405 || apiRes.status >= 502) {
+                shouldFallbackToRender = true;
+              }
+              if (!lastScanError.retryable && !(shouldFallbackToRender && primaryEndpointUrl.startsWith('/'))) {
+                break;
+              }
+              continue;
+            }
+
+            let apiJson: any = null;
+            try {
+              apiJson = await apiRes.json();
+            } catch {
+              lastScanError = classifyScanFailure({
+                code: 'INVALID_RESPONSE',
+                status: apiRes.status,
+                rawMessage: 'Invalid Response: Server returned non-JSON data.',
+                endpoint: targetEndpoint,
+                isHindi,
+              });
+              continue;
+            }
+
+            if (!apiJson?.success || !apiJson?.data) {
+              lastScanError = classifyScanFailure({
+                code: apiJson?.errorCode || 'INVALID_RESPONSE',
+                status: apiRes.status,
+                rawMessage: apiJson?.error || 'Server returned an unsuccessful extraction response.',
+                endpoint: targetEndpoint,
+                isHindi,
+              });
+              if (!lastScanError.retryable) break;
+              continue;
+            }
+
             if (apiJson.success && apiJson.data) {
               const serverData = apiJson.data;
               const textEntities = pdfText.trim()
@@ -1288,14 +1554,27 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   roundOff: extractedRoundOff,
                   notes: 'Extracted from Invoice via HisabVeda Intelligent OCR Engine'
                 };
+              } else {
+                lastScanError = classifyScanFailure({
+                  code: 'EMPTY_EXTRACTION',
+                  isHindi,
+                });
               }
             }
+          } catch (srvErr: any) {
+            shouldFallbackToRender = true;
+            const isAbort = srvErr?.name === 'AbortError';
+            lastScanError = classifyScanFailure({
+              code: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
+              isTimeout: isAbort,
+              rawMessage: srvErr?.message || String(srvErr || ''),
+              endpoint: targetEndpoint,
+              isHindi,
+            });
+            console.warn(`Server side purchase bill parse try ${tries} warning:`, srvErr);
+          } finally {
+            window.clearTimeout(timeoutId);
           }
-        } catch (srvErr) {
-          shouldFallbackToRender = true;
-          console.warn(`Server side purchase bill parse try ${tries} warning:`, srvErr);
-        } finally {
-          window.clearTimeout(timeoutId);
         }
       }
 
@@ -1308,15 +1587,15 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         }
       }
 
-      // 3. No fake dummy fallback when 0 items found -> Clear Retry Scan banner
+      // 3. No fake dummy fallback -> Show REAL error reason + Retry & Manual Entry Fallback
       if (!parsed || parsed.items.length === 0) {
+        const finalErr =
+          lastScanError ||
+          classifyScanFailure({ code: 'EMPTY_EXTRACTION', isHindi });
         setReviewData(null);
         setExtractionFailed(true);
-        setErrorMsg(
-          isHindi
-            ? 'AI एक्सट्रैक्शन विफल — पुनः स्कैन करें (इनवॉइस से कोई मान्य आइटम नहीं निकाला जा सका)।'
-            : 'AI Extraction Failed — Retry Scan (0 line items extracted from this invoice).'
-        );
+        setErrorMeta(finalErr);
+        setErrorMsg(finalErr.message);
         return;
       }
 
@@ -1366,16 +1645,22 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
     } catch (err: any) {
       console.error('Purchase Bill AI Import Error:', err);
+      const classified = classifyScanFailure({
+        code: err?.errorCode,
+        status: err?.status,
+        isTimeout: err?.name === 'AbortError',
+        rawMessage:
+          err instanceof Error && err.message
+            ? err.message
+            : sanitizeUserErrorMessage(
+                err,
+                isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया पुनः स्कैन करें या मैन्युअल एंट्री करें।' : 'Unable to parse purchase bill. Please retry scan or enter manually.'
+              ),
+        isHindi,
+      });
       setExtractionFailed(true);
-      const safeErr = sanitizeUserErrorMessage(
-        err,
-        isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया पुनः स्कैन करें।' : 'Unable to parse purchase bill. Please retry scan.'
-      );
-      setErrorMsg(
-        isHindi
-          ? `AI एक्सट्रैक्शन विफल — पुनः स्कैन करें (${safeErr})`
-          : `AI Extraction Failed — Retry Scan (${safeErr})`
-      );
+      setErrorMeta(classified);
+      setErrorMsg(classified.message);
     } finally {
       setLoading(false);
     }
@@ -1409,6 +1694,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
+    setErrorMeta(null);
     setErrorMsg(
       isHindi
         ? 'सुरक्षा गार्ड: खरीदार-कंपनी असंगति के कारण यह परचेज PDF इम्पोर्ट रद्द कर दिया गया है।'
@@ -2175,19 +2461,39 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               </div>
 
               {(extractionFailed || errorMsg) && (
-                <div className="p-4 hv-pill-rose border rounded-2xl text-xs space-y-2.5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-start gap-2.5 font-bold">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div>
+                <div className="p-4 hv-pill-rose border rounded-2xl text-xs space-y-3 shadow-sm">
+                  <div className="flex items-start gap-2.5 font-bold">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-extrabold">
-                          {isHindi ? 'AI एक्सट्रैक्शन विफल — पुनः स्कैन करें' : 'AI Extraction Failed — Retry Scan'}
+                          {isHindi ? 'AI एक्सट्रैक्शन विफल' : 'AI Extraction Failed'}
                         </p>
-                        {errorMsg && (
-                          <p className="text-[11px] font-medium opacity-90 mt-0.5">{errorMsg}</p>
+                        {errorMeta && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600/15 border border-rose-500/40 text-rose-700 dark:text-rose-200 uppercase tracking-wide">
+                            {isHindi ? errorMeta.labelHi : errorMeta.label}
+                          </span>
                         )}
                       </div>
+                      {errorMsg && (
+                        <p className="text-[11px] font-medium opacity-95 leading-relaxed break-words">{errorMsg}</p>
+                      )}
                     </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void purgeCurrentPurchaseScan();
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold text-xs shadow-sm transition cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>
+                        {isHindi ? 'मैन्युअल परचेज एंट्री जारी रखें' : 'Continue to Purchase Entry Manually'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       disabled={loading}
@@ -2200,6 +2506,19 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   </div>
                 </div>
               )}
+
+              <div className="flex items-center justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void purgeCurrentPurchaseScan();
+                    onClose();
+                  }}
+                  className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 transition cursor-pointer"
+                >
+                  {isHindi ? 'या बिना स्कैन के मैन्युअल परचेज एंट्री जारी रखें →' : 'Or skip scanning and continue to Purchase Entry manually →'}
+                </button>
+              </div>
             </>
           )}
 
@@ -2247,6 +2566,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                     setAdminOverrideRecord(null);
                     setExtractionFailed(false);
                     setFileName('');
+                    setErrorMeta(null);
                     setErrorMsg(null);
                     if (fileInputRef.current) {
                       fileInputRef.current.value = '';

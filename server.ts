@@ -95,9 +95,12 @@ function isVerifiedSuperAdminToken(decoded: DecodedIdToken | null): boolean {
 // ---------------------------------------------------------------------------
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
   if (!apiKey || /^MY_GEMINI_API_KEY$/i.test(apiKey)) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
+    const missingErr: any = new Error('API Key Missing: Server GEMINI_API_KEY is not configured. Add it in Settings > Secrets.');
+    missingErr.errorCode = 'API_KEY_MISSING';
+    missingErr.status = 500;
+    throw missingErr;
   }
   return new GoogleGenAI({
     apiKey,
@@ -122,10 +125,87 @@ function stripJsonCodeFence(raw: string): string {
   return trimmed;
 }
 
+function extractInteractionText(interaction: any): string {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text;
+  }
+  const parts: string[] = [];
+  if (Array.isArray(interaction?.steps)) {
+    for (const step of interaction.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step?.content)) {
+        for (const block of step.content) {
+          if (block?.type === 'text' && typeof block?.text === 'string') {
+            parts.push(block.text);
+          }
+        }
+      }
+    }
+  }
+  return parts.join('\n').trim();
+}
+
 function isQuotaError(err: unknown): boolean {
   const msg = String((err as any)?.message || err || '');
   const status = Number((err as any)?.status || (err as any)?.code || 0);
   return status === 429 || /resource_exhausted|quota|rate limit/i.test(msg);
+}
+
+function classifyGeminiServerError(err: unknown): {
+  status: number;
+  errorCode: string;
+  message: string;
+} {
+  const rawMsg = String((err as any)?.message || err || '').trim();
+  const explicitCode = String((err as any)?.errorCode || '').trim();
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+
+  if (explicitCode === 'API_KEY_MISSING' || /api key missing|gemini_api_key is not configured/i.test(rawMsg)) {
+    return {
+      status: 500,
+      errorCode: 'API_KEY_MISSING',
+      message: rawMsg || 'API Key Missing: Server GEMINI_API_KEY is not configured. Check Settings > Secrets.',
+    };
+  }
+  if (isQuotaError(err)) {
+    return {
+      status: 429,
+      errorCode: 'QUOTA_EXCEEDED',
+      message: 'Quota Exceeded (HTTP 429): The attached API key has hit its rate or billing limit. Try again shortly or upgrade quota in Settings > Secrets.',
+    };
+  }
+  if (status === 401 || status === 403 || /api_key_invalid|permission_denied|invalid api key|unauthorized/i.test(rawMsg)) {
+    return {
+      status: status === 401 ? 401 : 403,
+      errorCode: 'API_KEY_INVALID',
+      message: `API Key / Permission Error (HTTP ${status || 403}): ${rawMsg || 'Verify the attached API key in Settings > Secrets.'}`,
+    };
+  }
+  if (status === 404 || /not_found|model.*not found|unsupported model|is not supported/i.test(rawMsg)) {
+    return {
+      status: 502,
+      errorCode: 'MODEL_ERROR',
+      message: `Model Error (HTTP ${status || 404}): ${rawMsg || 'Requested vision model is unavailable for this API endpoint.'}`,
+    };
+  }
+  if (status === 413 || /payload too large|request entity too large|exceeds.*size/i.test(rawMsg)) {
+    return {
+      status: 413,
+      errorCode: 'PAYLOAD_TOO_LARGE',
+      message: 'File Too Large: Reduce image resolution or split multi-page PDF and retry.',
+    };
+  }
+  if (/econnrefused|enotfound|etimedout|fetch failed|network/i.test(rawMsg)) {
+    return {
+      status: 503,
+      errorCode: 'NETWORK_ERROR',
+      message: `Network Error: Unable to reach the AI vision service (${rawMsg || 'connection failed'}).`,
+    };
+  }
+  return {
+    status: status >= 400 && status < 600 ? status : 500,
+    errorCode: 'SERVER_ERROR',
+    message: rawMsg || 'Failed to parse purchase bill on server.',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -737,7 +817,7 @@ function buildApp() {
 
     for (const item of rawItems) {
       if (!item || typeof item !== 'object') continue;
-      const desc = String(item.description || item.itemName || '').trim();
+      const desc = String(item.description || item.name || item.itemName || '').trim();
       if (
         !desc ||
         /^(?:total|sub\s*total|grand\s*total|taxable\s*value|cgst|sgst|igst|round\s*off|r\/o)$/i.test(desc)
@@ -745,10 +825,10 @@ function buildApp() {
         continue;
       }
 
-      let qty = Number(item.quantity);
+      let qty = Number(item.quantity ?? item.qty);
       let rate = Number(item.rate);
-      const disc = Math.min(99.9, Math.max(0, Number(item.discountPercent) || 0));
-      let taxableAmount = Number(item.taxableAmount);
+      const disc = Math.min(99.9, Math.max(0, Number(item.discountPercent ?? item.discount) || 0));
+      let taxableAmount = Number(item.taxableAmount ?? item.amount);
       let taxAmount = Number(item.taxAmount);
 
       if (!Number.isFinite(qty) || qty <= 0) qty = 1;
@@ -775,9 +855,10 @@ function buildApp() {
 
       const verifiedTaxable = Math.round(qty * rate * (1 - disc / 100) * 100) / 100;
 
+      const rawGstField = item.gstPercent ?? item.gstRate ?? item.taxRate;
       let gstPct: number;
-      if (item.gstPercent !== undefined && item.gstPercent !== null && String(item.gstPercent).trim() !== '') {
-        gstPct = snapGstSlab(item.gstPercent, 18);
+      if (rawGstField !== undefined && rawGstField !== null && String(rawGstField).trim() !== '') {
+        gstPct = snapGstSlab(rawGstField, 18);
       } else if (Number.isFinite(taxAmount) && taxAmount >= 0 && verifiedTaxable > 0) {
         gstPct = snapGstSlab((taxAmount / verifiedTaxable) * 100, 18);
       } else {
@@ -882,13 +963,14 @@ function buildApp() {
         Array.isArray(pageTexts) && pageTexts.length > 0
           ? pageTexts.map((t: unknown) => String(t || '')).join('\n--- PAGE BREAK ---\n').trim()
           : String(text || '').trim();
-      const rawImages = Array.isArray(pageImages) ? pageImages.slice(0, 20) : [];
+      const rawImages = Array.isArray(pageImages) ? pageImages.slice(0, 12) : [];
 
       const ai = getGeminiClient();
       const inputBlocks: Array<Record<string, any>> = [];
       let attachedImageCount = 0;
 
-      if (cleanBase64 && cleanMime === 'application/pdf') {
+      const pdfAttached = Boolean(cleanBase64 && cleanMime === 'application/pdf' && cleanBase64.length <= 16_000_000);
+      if (pdfAttached) {
         inputBlocks.push({
           type: 'document',
           mime_type: 'application/pdf',
@@ -896,26 +978,29 @@ function buildApp() {
         });
       }
 
-      for (const img of rawImages) {
-        const rawStr = String(img || '').trim();
-        if (!rawStr) continue;
-        const match = rawStr.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
-        const imgMime = match
-          ? match[1].toLowerCase() === 'image/jpg'
-            ? 'image/jpeg'
-            : match[1].toLowerCase()
-          : 'image/jpeg';
-        const imgData = (match ? match[2] : rawStr.replace(/^data:[^;]+;base64,/, '')).trim();
-        if (!imgData) continue;
-        inputBlocks.push({
-          type: 'image',
-          mime_type: imgMime,
-          data: imgData,
-        });
-        attachedImageCount++;
+      // Attach page images when scanning images or when the raw PDF was omitted due to size
+      if (!pdfAttached) {
+        for (const img of rawImages) {
+          const rawStr = String(img || '').trim();
+          if (!rawStr) continue;
+          const match = rawStr.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+          const imgMime = match
+            ? match[1].toLowerCase() === 'image/jpg'
+              ? 'image/jpeg'
+              : match[1].toLowerCase()
+            : 'image/jpeg';
+          const imgData = (match ? match[2] : rawStr.replace(/^data:[^;]+;base64,/, '')).trim();
+          if (!imgData) continue;
+          inputBlocks.push({
+            type: 'image',
+            mime_type: imgMime,
+            data: imgData,
+          });
+          attachedImageCount++;
+        }
       }
 
-      if (attachedImageCount === 0 && cleanBase64 && cleanMime !== 'application/pdf') {
+      if (!pdfAttached && attachedImageCount === 0 && cleanBase64 && cleanMime !== 'application/pdf') {
         const allowedImgMime = /^image\/(jpeg|jpg|png|webp)$/.test(cleanMime)
           ? cleanMime === 'image/jpg'
             ? 'image/jpeg'
@@ -929,7 +1014,11 @@ function buildApp() {
       }
 
       if (inputBlocks.length === 0 && !combinedText) {
-        return res.status(400).json({ success: false, error: 'Either fileBase64, pageImages, or text is required.' });
+        return res.status(400).json({
+          success: false,
+          errorCode: 'INVALID_REQUEST',
+          error: 'Either fileBase64, pageImages, or extracted PDF text is required.',
+        });
       }
 
       const totalPagesHint = Math.max(attachedImageCount, Array.isArray(pageTexts) ? pageTexts.length : 0, 1);
@@ -1004,14 +1093,39 @@ function buildApp() {
         },
       });
 
-      const rawParsed = JSON.parse(stripJsonCodeFence(interaction.output_text || '{}'));
+      const rawOutputText = extractInteractionText(interaction);
+      if (!rawOutputText) {
+        return res.status(502).json({
+          success: false,
+          errorCode: 'INVALID_RESPONSE',
+          error: 'Invalid Response: The AI vision model returned an empty response. Please retry with a clearer scan or PDF.',
+        });
+      }
+
+      let rawParsed: Record<string, any>;
+      try {
+        rawParsed = JSON.parse(stripJsonCodeFence(rawOutputText));
+      } catch {
+        return res.status(502).json({
+          success: false,
+          errorCode: 'INVALID_RESPONSE',
+          error: 'Invalid Response: The AI vision model returned malformed JSON. Please retry scan or enter manually.',
+        });
+      }
+
       const reconciled = reconcilePurchaseBillPayload(rawParsed || {});
-      return res.json({ success: true, data: reconciled });
+      return res.json({
+        success: true,
+        model: 'gemini-2.5-flash',
+        data: reconciled,
+      });
     } catch (err: any) {
-      const quota = isQuotaError(err);
-      return res.status(quota ? 429 : 500).json({
+      const classified = classifyGeminiServerError(err);
+      console.error('[/api/parse-purchase-bill] Error:', classified.errorCode, err?.message || err);
+      return res.status(classified.status).json({
         success: false,
-        error: err?.message || 'Failed to parse purchase bill.',
+        errorCode: classified.errorCode,
+        error: classified.message,
       });
     }
   });
@@ -1385,10 +1499,21 @@ function buildApp() {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // JSON error handler for malformed request bodies
+  // JSON error handler for oversized or malformed request bodies
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+      return res.status(413).json({
+        success: false,
+        errorCode: 'PAYLOAD_TOO_LARGE',
+        error: 'File Too Large: Uploaded invoice exceeds the 50MB request limit. Compress the file or upload clearer JPG images.',
+      });
+    }
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
-      return res.status(400).json({ error: 'Malformed JSON request body.' });
+      return res.status(400).json({
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error: 'Malformed JSON request body.',
+      });
     }
     return next(err);
   });
