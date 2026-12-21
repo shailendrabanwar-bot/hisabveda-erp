@@ -210,6 +210,11 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
   if (/^(?:vendor|supplier|traders|company|limited|pvt|ltd|enterprises|corporation|india)$/i.test(clean)) {
     return true;
   }
+  // Reject address prefixes (e.g. "H.O.:6/334/7,NAVEEN", "B.O.:", "Plot", "Sector", "Shop") and comma-joined address fragments
+  if (clean.includes(',')) return true;
+  if (/^(?:H\.?O\.?|B\.?O\.?|R\.?O\.?|C\/O|S\/O|W\/O|P\.?O\.?|REGD|HEAD|BRANCH|PLOT|SHOP|FLAT|ROOM|BLOCK|BLK|SECTOR|SEC|FLOOR|GALI|ROAD|RD|MARG|NEAR|OPP|DIST|PIN|TEL|PH|MOB|FAX|EMAIL|WWW|HTTP)/i.test(clean)) {
+    return true;
+  }
   if (supplierName && clean.toLowerCase() === supplierName.toLowerCase()) return true;
   // Reject 24+ char hex IRN hashes & 15-char GSTINs & pure date strings
   if (/^[0-9a-f]{24,}$/i.test(clean)) return true;
@@ -815,6 +820,9 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     return nonTwelveDigit || valid[0];
   };
 
+  const isAddressHeaderLine = (l: string) =>
+    /^(?:H\.?O\.?|B\.?O\.?|R\.?O\.?|Regd\.?\s*Off|Head\s*Off|Branch\s*Off|Factory|Works|Address|Plot\s*No|Shop\s*No)\b/i.test(l.trim());
+
   for (let i = 0; i < headerLines.length; i++) {
     const line = headerLines[i];
     if (/^(?:sl\.?\s*no|s\.?\s*no|description\s*of\s*goods|particulars|hsn\s*\/?\s*sac)\b/i.test(line)) break;
@@ -830,6 +838,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
       for (let look = 1; look <= 2 && i + look < headerLines.length; look++) {
         const nextLine = headerLines[i + look];
         if (/^(?:buyer|consignee|gstin|state\s*name|sl\.?\s*no|description\s*of\s*goods)\b/i.test(nextLine)) break;
+        if (isAddressHeaderLine(nextLine)) continue;
         const nextTok = pickBestInvoiceTokenFromText(nextLine);
         if (nextTok) {
           supplierInvoiceNo = nextTok;
@@ -1095,9 +1104,9 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   // 6. Parse Multi-Page Tally / GST Line Items across ALL pages:
   //    Never drops Item #1 (Sl No. 1) when attached to or immediately below table headers;
   //    supports single-line, 2-line wrapped rows, with/without HSN or unit tokens.
-  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)';
+  const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)\\.?';
   const lineItemRegex = new RegExp(
-    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+:#]{1,95}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
+    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+:#]{1,95}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s*(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
     'gi'
   );
 
@@ -1249,7 +1258,21 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   const noSlNoUnitWithHsnRegex =
     /^([A-Za-z][A-Za-z0-9\s\(\)\-\/\.,&+]{2,85}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/i;
 
-  for (const rawLine of normalizedLines) {
+  const isContinuationDescLine = (s: string) =>
+    Boolean(s) &&
+    s.length <= 72 &&
+    /[A-Za-z]{2,}/.test(s) &&
+    !isSectionOrFooterLine(s) &&
+    !isChargeRowLabel(s) &&
+    !isMetricsOnlyLine(s) &&
+    !isNoiseItemName(s) &&
+    !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(s) &&
+    !/^\d{4,8}\b/.test(s) &&
+    !/[\d,]+\.\d{2}\s*$/.test(s) &&
+    !/^(?:less|add|output|input|total|sub|net|gross|hsn|sac|gst|tax|round|page|continued)\b/i.test(s.trim());
+
+  for (let lineIdx = 0; lineIdx < normalizedLines.length; lineIdx++) {
+    const rawLine = normalizedLines[lineIdx];
     // Strip currency markers so Indian ₹/Rs. prefixes don't break numeric column matching
     const line = rawLine.replace(/(?:₹|Rs\.?|INR)\s*/gi, '').replace(/\s+/g, ' ').trim();
     if (isSectionOrFooterLine(line) || isChargeRowLabel(line)) continue;
@@ -1264,7 +1287,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
       const hsn = m[3];
       const inlinePct = m[4] ? parseFloat(m[4]) : null;
       const qty = parseFloat(m[5]) || 1;
-      const unit = (m[6] || 'PCS').toUpperCase();
+      const unit = (m[6] || 'PCS').replace(/\.$/, '').toUpperCase();
       let rate = parseFloat((m[7] || '').replace(/,/g, '')) || 0;
       const discPct = m[8] ? parseFloat(m[8]) || 0 : 0;
       const lineAmt = m[9] ? parseFloat(m[9].replace(/,/g, '')) || 0 : 0;
@@ -1306,7 +1329,21 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
       }
     }
 
-    if (matchedOnLine) continue;
+    if (matchedOnLine) {
+      // Append wrapped Tally continuation description lines (e.g. "LITE COUPLING 1.8 KG)" or "ARMOR") below the matched row
+      const targetItem = parsedItems[parsedItems.length - 1];
+      let look = 1;
+      while (targetItem && look <= 2 && lineIdx + look < normalizedLines.length) {
+        const nextLine = normalizedLines[lineIdx + look];
+        if (!isContinuationDescLine(nextLine)) break;
+        targetItem.itemName = `${targetItem.itemName} ${nextLine.replace(/\s+/g, ' ').trim()}`.trim();
+        look++;
+      }
+      if (look > 1) {
+        lineIdx += look - 1;
+      }
+      continue;
+    }
 
     const mHsn = line.match(noUnitWithHsnRegex);
     if (mHsn) {
@@ -1347,7 +1384,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     if (mNoHsn) {
       const rawDesc = mNoHsn[2].trim();
       const qty = parseFloat(mNoHsn[3]) || 0;
-      const unit = (mNoHsn[4] || 'PCS').toUpperCase();
+      const unit = (mNoHsn[4] || 'PCS').replace(/\.$/, '').toUpperCase();
       const rate = parseFloat(mNoHsn[5].replace(/,/g, '')) || 0;
       const taxableAmt = parseFloat(mNoHsn[6].replace(/,/g, '')) || 0;
       const inlinePct = mNoHsn[7] ? parseFloat(mNoHsn[7]) : null;
@@ -1376,7 +1413,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
       const rawDesc = mNoSl[1].trim();
       const hsn = mNoSl[2];
       const qty = parseFloat(mNoSl[3]) || 0;
-      const unit = (mNoSl[4] || 'PCS').toUpperCase();
+      const unit = (mNoSl[4] || 'PCS').replace(/\.$/, '').toUpperCase();
       const rate = parseFloat(mNoSl[5].replace(/,/g, '')) || 0;
       const discPct = mNoSl[6] ? parseFloat(mNoSl[6]) || 0 : 0;
       const taxableAmt = parseFloat(mNoSl[7].replace(/,/g, '')) || 0;
