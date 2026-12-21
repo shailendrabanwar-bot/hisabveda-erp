@@ -10,7 +10,7 @@ import {
   isOptionalGstinValid,
   normalizeDateISO
 } from '../../utils/fiscalYear';
-import { resolveApiUrl } from '../../utils/apiBase';
+import { DEFAULT_LIVE_BACKEND_URL, resolveApiUrl } from '../../utils/apiBase';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { normalizeUserRole } from '../../utils/rbac';
 import { auth } from '../../lib/firebase';
@@ -220,44 +220,41 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
   return false;
 }
 
-const LIVE_RENDER_BACKEND_URL = 'https://hisabveda-api.onrender.com';
+const LIVE_RENDER_BACKEND_URL = DEFAULT_LIVE_BACKEND_URL;
 
 export function resolvePurchaseParseEndpoint(): string {
   const configured = resolveApiUrl('/api/parse-invoice');
-  const isElectronOrCapacitor =
-    typeof window !== 'undefined' &&
-    (() => {
-      const proto = String(window.location?.protocol || '').toLowerCase();
-      const host = String(window.location?.hostname || '').toLowerCase();
-      const port = String(window.location?.port || '');
-      const ua = String(navigator?.userAgent || '');
-      const winAny = window as any;
-      const isElectron =
-        proto === 'file:' ||
-        proto === 'app:' ||
-        Boolean(winAny.hisabvedaDesktop || winAny.electronAPI || winAny.process?.versions?.electron) ||
-        /Electron/i.test(ua);
-      const isCapacitor =
-        proto === 'capacitor:' ||
-        Boolean(winAny.Capacitor?.isNativePlatform?.() || winAny.Capacitor) ||
-        (host === 'localhost' && !port && /Android|iPhone|iPad|Mobile/i.test(ua));
-      const isStaticFirebaseHosting =
-        host === 'hisabveda.com' ||
-        host.endsWith('.hisabveda.com') ||
-        host === 'hisabveda.in' ||
-        host.endsWith('.hisabveda.in') ||
-        host.endsWith('.web.app') ||
-        host.endsWith('.firebaseapp.com');
-      return isElectron || isCapacitor || isStaticFirebaseHosting;
-    })();
-
   if (/^https?:\/\//i.test(configured)) {
     return configured;
   }
-  if (isElectronOrCapacitor) {
-    return `${LIVE_RENDER_BACKEND_URL}/api/parse-invoice`;
+  return configured.startsWith('/') ? configured : `${LIVE_RENDER_BACKEND_URL}/api/parse-invoice`;
+}
+
+// Auto-detect IGST (inter-state) vs CGST+SGST (intra-state) from 2-digit GST state codes
+export function detectPurchaseGstSupplyType(
+  supplierGstin: string,
+  buyerGstin: string,
+  activeCompanyGstin: string = ''
+): { isInterState: boolean; supplierStateCode: string; buyerStateCode: string; label: string } {
+  const supClean = String(supplierGstin || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const buyClean = String(buyerGstin || activeCompanyGstin || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const supState = /^\d{2}/.test(supClean) ? supClean.slice(0, 2) : '';
+  const buyState = /^\d{2}/.test(buyClean) ? buyClean.slice(0, 2) : '';
+  if (supState && buyState) {
+    const isInterState = supState !== buyState;
+    return {
+      isInterState,
+      supplierStateCode: supState,
+      buyerStateCode: buyState,
+      label: isInterState ? `IGST (${supState} → ${buyState})` : `CGST + SGST (${supState} → ${buyState})`,
+    };
   }
-  return configured;
+  return {
+    isInterState: false,
+    supplierStateCode: supState,
+    buyerStateCode: buyState,
+    label: 'CGST + SGST',
+  };
 }
 
 interface ScanDiagnosticError {
@@ -1100,7 +1097,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   //    supports single-line, 2-line wrapped rows, with/without HSN or unit tokens.
   const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)';
   const lineItemRegex = new RegExp(
-    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+]{1,90}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
+    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+:#]{1,95}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s+(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
     'gi'
   );
 
@@ -1155,44 +1152,74 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     preprocessedLines.push(cur);
   }
 
-  // Combine wrapped 2-line Tally rows where line i begins with "SlNo Text" and line i+1 carries HSN/Qty/Rate/Amount
+  // Combine wrapped 2-line & 3-line Tally/Busy rows where line i begins with "SlNo ItemDesc"
+  // and line i+1 or i+2 carries HSN + Qty + Unit + Rate + [Unit] + Amount
   const isSectionOrFooterLine = (s: string) =>
-    /^(?:total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst|tax\s*amount|amount\s*chargeable|buyer|consignee|gstin|state\s*name|invoice\s*no|dated|e-?way|bank\s*details|declaration|authorized)/i.test(s) ||
+    /^(?:total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst|tax\s*amount|amount\s*chargeable|buyer|consignee|gstin|state\s*name|invoice\s*no|dated|e-?way|bank\s*details|declaration|authorized|continued\s*to|page\s+\d)/i.test(s) ||
     (s.match(tableHeaderTermsRegex) || []).length >= 3;
+  const isChargeRowLabel = (s: string) =>
+    /^(?:\d{1,3}[.)]?\s+)?(?:freight|cartage|carriage|hamali|loading|unloading|pack(?:ag)?ing|forwarding|delivery\s*charges?|transport(?:ation)?|handling\s*charges?|insurance)\b/i.test(s.trim());
+  const isMetricsOnlyLine = (s: string) =>
+    Boolean(s) &&
+    !isSectionOrFooterLine(s) &&
+    !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(s) &&
+    (/^(?:HSN\s*[:.\-]?\s*)?\d{4,8}\s+\d/i.test(s) ||
+      new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+(?:\\.\\d{1,2})?`, 'i').test(s) ||
+      /^\d+(?:\.\d{1,3})?\s+[\d,]+\.\d{2}\s+[\d,]+\.\d{2}/.test(s));
 
   const normalizedLines: string[] = [];
   for (let i = 0; i < preprocessedLines.length; i++) {
     const cur = preprocessedLines[i];
     const next = preprocessedLines[i + 1] || '';
+    const next2 = preprocessedLines[i + 2] || '';
     const isLoneSlNo = /^\d{1,3}[.)]?$/.test(cur);
-    const startsWithSlOnlyDesc = /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) && !isSectionOrFooterLine(cur) && !/[\d,]+\.\d{2}\s*$/.test(cur);
-    const nextStartsWithMetrics =
-      Boolean(next) &&
-      !isSectionOrFooterLine(next) &&
-      !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(next) &&
-      (/^\d{4,8}\s+\d/.test(next) ||
-        new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+(?:\\.\\d{1,2})?`, 'i').test(next) ||
-        /^\d+(?:\.\d{1,3})?\s+[\d,]+\.\d{2}\s+[\d,]+\.\d{2}/.test(next));
+    const startsWithSlOnlyDesc =
+      /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) &&
+      !isSectionOrFooterLine(cur) &&
+      !isChargeRowLabel(cur) &&
+      !/[\d,]+\.\d{2}\s*$/.test(cur);
 
     if (isLoneSlNo && next && !isSectionOrFooterLine(next) && /^[A-Za-z0-9]/.test(next)) {
-      normalizedLines.push(`${cur} ${next}`);
+      if (next2 && isMetricsOnlyLine(next2) && !/[\d,]+\.\d{2}\s*$/.test(next)) {
+        normalizedLines.push(`${cur} ${next} ${next2.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
+        i += 2;
+      } else {
+        normalizedLines.push(`${cur} ${next}`);
+        i++;
+      }
+    } else if (startsWithSlOnlyDesc && isMetricsOnlyLine(next)) {
+      normalizedLines.push(`${cur} ${next.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
       i++;
-    } else if (startsWithSlOnlyDesc && nextStartsWithMetrics) {
-      normalizedLines.push(`${cur} ${next}`);
-      i++;
+    } else if (
+      startsWithSlOnlyDesc &&
+      next &&
+      !isSectionOrFooterLine(next) &&
+      !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(next) &&
+      !isChargeRowLabel(next) &&
+      !/[\d,]+\.\d{2}\s*$/.test(next) &&
+      next2 &&
+      isMetricsOnlyLine(next2)
+    ) {
+      // 3-line Tally item: Line 1 = "1 ITEM TITLE", Line 2 = "MODEL / SPEC", Line 3 = "HSN QTY UNIT RATE UNIT AMT"
+      normalizedLines.push(`${cur} ${next} ${next2.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
+      i += 2;
     } else {
       normalizedLines.push(cur);
     }
   }
 
   // 5b. Extract Freight / Cartage / Hamali / Packaging / Loading / Insurance extra charges
+  //     Supports Tally/Busy rows like: "FREIGHT @18% INTERSTATE 996511 400.00" or "CARTAGE CHARGES 996511 250.00"
   const additionalCharges: ReviewAdditionalCharge[] = [];
   const seenChargeKeys = new Set<string>();
-  const extraChargeRegex =
-    /\b(Freight(?:\s*(?:&|and)\s*Forwarding)?|Cartage|Carriage(?:\s*Inward)?|Hamali|Loading(?:\s*(?:&|and)\s*Unloading)?|Unloading|Pack(?:ag)?ing(?:\s*(?:&|and)\s*Forwarding)?|Forwarding(?:\s*Charges?)?|Delivery\s*Charges?|Transport(?:ation)?(?:\s*Charges?)?|Handling\s*Charges?|Insurance(?:\s*Charges?)?)\b(?:\s*Charges?)?\s*(?:@\s*(\d{1,2}(?:\.\d{1,2})?)\s*%)?\s*[:.\-]?\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi;
-  for (const m of pdfText.matchAll(extraChargeRegex)) {
+  const extraChargeLineRegex =
+    /\b(Freight(?:\s*(?:&|and)\s*Forwarding)?|Cartage|Carriage(?:\s*Inward)?|Hamali|Loading(?:\s*(?:&|and)\s*Unloading)?|Unloading|Pack(?:ag)?ing(?:\s*(?:&|and)\s*Forwarding)?|Forwarding(?:\s*Charges?)?|Delivery\s*Charges?|Transport(?:ation)?(?:\s*Charges?)?|Handling\s*Charges?|Insurance(?:\s*Charges?)?)\b(?:\s*Charges?)?(?:\s*@\s*(\d{1,2}(?:\.\d{1,2})?)\s*%)?(?:\s*(?:INTERSTATE|INTRASTATE|LOCAL|IGST|CGST\/?SGST|OUTWARD|INWARD|GST|CHARGES?))*\s*(?:\b(?:99\d{2,6}|\d{4,8})\b\s+)?(?:[:.\-]\s*)?(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d{1,2})?)(?!\s*%)/gi;
+  for (const m of pdfText.matchAll(extraChargeLineRegex)) {
     const desc = m[1].replace(/\s+/g, ' ').trim();
-    const amt = parseFloat((m[3] || '').replace(/,/g, '')) || 0;
+    const rawAmtStr = (m[3] || '').replace(/,/g, '');
+    const amt = parseFloat(rawAmtStr) || 0;
+    // Skip accidental 4-8 digit HSN/SAC codes captured without decimal (e.g. 996511)
+    if (/^99\d{2,6}$/.test(rawAmtStr) && !rawAmtStr.includes('.')) continue;
     const inlineGst = m[2] ? sanitizeGstRate(parseFloat(m[2])) : (explicitTaxPct !== null ? explicitTaxPct : 18);
     if (amt > 0 && amt < 500000 && !/total|taxable|gst/i.test(desc)) {
       const key = `${desc.toLowerCase()}|${amt}`;
@@ -1225,7 +1252,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   for (const rawLine of normalizedLines) {
     // Strip currency markers so Indian ₹/Rs. prefixes don't break numeric column matching
     const line = rawLine.replace(/(?:₹|Rs\.?|INR)\s*/gi, '').replace(/\s+/g, ' ').trim();
-    if (isSectionOrFooterLine(line)) continue;
+    if (isSectionOrFooterLine(line) || isChargeRowLabel(line)) continue;
 
     let matchedOnLine = false;
     lineItemRegex.lastIndex = 0;
@@ -1804,8 +1831,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 60000);
           const targetEndpoint =
-            tries === 2 && shouldFallbackToRender && primaryEndpointUrl.startsWith('/')
-              ? `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
+            tries === 2 && shouldFallbackToRender
+              ? primaryEndpointUrl.includes('/api/parse-invoice')
+                ? primaryEndpointUrl.replace('/api/parse-invoice', '/api/parse-purchase-bill')
+                : `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
               : primaryEndpointUrl;
 
           try {
@@ -1843,7 +1872,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               if (apiRes.status === 404 || apiRes.status === 405 || apiRes.status >= 502) {
                 shouldFallbackToRender = true;
               }
-              if (!lastScanError.retryable && !(shouldFallbackToRender && primaryEndpointUrl.startsWith('/'))) {
+              if (!lastScanError.retryable && !shouldFallbackToRender) {
                 break;
               }
               continue;
@@ -2650,6 +2679,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       void purgeCurrentPurchaseScan();
     }
 
+    const gstSupplyNote = reviewData
+      ? detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || '').label
+      : '';
+
     onImportComplete({
       partyId: selectedPartyId,
       supplierInvoiceNo: reviewData.supplierInvoiceNo || `INV-${Date.now().toString().slice(-5)}`,
@@ -2657,7 +2690,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       dueDate: reviewData.dueDate || new Date().toISOString().split('T')[0],
       items: mappedItems,
       roundOff: reviewData.roundOff || 0,
-      notes: `${reviewData.notes || 'Imported from Purchase Bill Document via AI'}${overrideSuffix}`,
+      notes: `${reviewData.notes || 'Imported from Purchase Bill Document'}${gstSupplyNote ? ` [${gstSupplyNote}]` : ''}${overrideSuffix}`,
       createdVendorName,
       createdItemsCount,
       newParty: matchedVendor,
@@ -2668,6 +2701,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const totals = reviewData 
     ? calculateTotals(reviewData.items, reviewData.additionalCharges, reviewData.roundOff || 0) 
     : { itemsSubtotal: 0, chargesSubtotal: 0, totalTaxable: 0, totalTax: 0, computedTotal: 0, roundOff: 0, grandTotal: 0 };
+  const gstSupplyInfo = reviewData
+    ? detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || '')
+    : { isInterState: false, supplierStateCode: '', buyerStateCode: '', label: 'CGST + SGST' };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 md:p-6 animate-fadeIn overflow-y-auto">
@@ -3777,8 +3813,19 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                     <span className="font-semibold text-amber-500">₹{totals.chargesSubtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                   </div>
                   <div>
-                    <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'कुल जीएसटी कर' : 'Total GST Tax'}</span>
-                    <span className="font-semibold text-emerald-500">₹{totals.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    <span className="text-[var(--text-muted)] block text-[10px]">
+                      {gstSupplyInfo.isInterState
+                        ? (isHindi ? `IGST कर (${gstSupplyInfo.supplierStateCode} → ${gstSupplyInfo.buyerStateCode})` : `IGST Tax (${gstSupplyInfo.supplierStateCode} → ${gstSupplyInfo.buyerStateCode})`)
+                        : (isHindi ? 'CGST + SGST कर' : 'CGST + SGST Tax')}
+                    </span>
+                    <span className="font-semibold text-emerald-500">
+                      ₹{totals.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                    <span className="block text-[9px] text-[var(--text-muted)] font-mono">
+                      {gstSupplyInfo.isInterState
+                        ? `IGST: ₹${totals.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : `CGST ₹${(totals.totalTax / 2).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} + SGST ₹${(totals.totalTax / 2).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    </span>
                   </div>
                   <div>
                     <span className="text-[var(--text-muted)] block text-[10px]">{isHindi ? 'कुल कर योग्य राशि' : 'Total Taxable Value'}</span>
