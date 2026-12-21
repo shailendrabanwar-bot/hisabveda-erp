@@ -541,6 +541,149 @@ function extractPdfPageTextWithLines(items: any[]): string {
   return lines.join('\n');
 }
 
+// Normalize common Tesseract OCR artifacts on Indian GST tax invoices while preserving table column alignment
+export function normalizeOcrInvoiceText(rawOcrText: string): string {
+  if (!rawOcrText) return '';
+  let text = rawOcrText
+    .replace(/\r\n/g, '\n')
+    // Replace vertical table border pipes/brackets often emitted by Tesseract with spaces
+    .replace(/[|¦│┃]/g, ' ')
+    // Normalize repeated decorative table divider lines
+    .replace(/^[\s_\-=~*·.]{4,}$/gm, '')
+    // Common OCR misreads for rupee symbol and labels
+    .replace(/[€¥£](?=\s*[\d,]{2,})/g, '₹')
+    .replace(/\bGST[1lI]N\b/gi, 'GSTIN')
+    .replace(/\bT[aA][xX]\s*[1lI]NV(?:O[1lI]CE)?\b/gi, 'Tax Invoice')
+    .replace(/\b[1l]NV(?:O[1lI]CE)?\b/gi, (m) => (m.length <= 3 ? 'INV' : 'INVOICE'))
+    .replace(/\bN0S\b/g, 'NOS')
+    .replace(/\bPC5\b/g, 'PCS')
+    .replace(/\bK6\b/g, 'KG');
+
+  // Fix common O->0 / I,l->1 swaps inside labeled 15-character Indian GSTIN tokens
+  text = text.replace(
+    /(GSTIN\s*(?:\/\s*UIN)?\s*[:.\-]?\s*)([0-9A-Za-z]{15})\b/gi,
+    (_full, prefix: string, rawCode: string) => {
+      const upper = rawCode.toUpperCase();
+      // GSTIN structure: DD LLLLL DDDD L D Z D (positions 0,1,7,8,9,10,12,14 are digits/alnum)
+      const chars = upper.split('');
+      const toDigitPos = [0, 1, 7, 8, 9, 10];
+      for (const idx of toDigitPos) {
+        if (chars[idx] === 'O' || chars[idx] === 'Q' || chars[idx] === 'D') chars[idx] = '0';
+        else if (chars[idx] === 'I' || chars[idx] === 'L') chars[idx] = '1';
+        else if (chars[idx] === 'S') chars[idx] = '5';
+        else if (chars[idx] === 'Z') chars[idx] = '2';
+      }
+      return `${prefix}${chars.join('')}`;
+    }
+  );
+
+  // Trim trailing spaces per line while preserving internal column spacing
+  return text
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, '').trimStart())
+    .filter((line) => line.length > 0)
+    .join('\n');
+}
+
+// Preprocess a bill image/page for sharper Tesseract OCR (upscale small photos + grayscale contrast boost)
+async function preprocessImageForOcr(dataUrl: string): Promise<string> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return dataUrl;
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const srcW = img.naturalWidth || img.width || 1200;
+        const srcH = img.naturalHeight || img.height || 1600;
+        const targetMinW = 1600;
+        const targetMaxW = 2400;
+        let scale = 1;
+        if (srcW < targetMinW) scale = Math.min(2.5, targetMinW / Math.max(1, srcW));
+        else if (srcW > targetMaxW) scale = targetMaxW / srcW;
+        const w = Math.max(1, Math.round(srcW * scale));
+        const h = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.filter = 'grayscale(1) contrast(1.35) brightness(1.05)';
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+// 100% offline browser/desktop OCR via tesseract.js (lazy-loaded; zero Gemini quota required)
+async function runLocalOfflineOcr(
+  images: string[],
+  onProgress?: (pageIdx: number, totalPages: number, pct: number) => void
+): Promise<{ text: string; ok: boolean; error?: string }> {
+  const usable = images.filter((u) => typeof u === 'string' && u.startsWith('data:image/')).slice(0, 4);
+  if (usable.length === 0) {
+    return { text: '', ok: false, error: 'No image pages available for offline OCR.' };
+  }
+  let worker: any = null;
+  let activePageIdx = 0;
+  try {
+    const tesseractMod = await import('tesseract.js');
+    const createWorker =
+      tesseractMod.createWorker || (tesseractMod as any).default?.createWorker;
+    if (typeof createWorker !== 'function') {
+      return { text: '', ok: false, error: 'Offline OCR worker unavailable in this environment.' };
+    }
+    worker = await createWorker('eng', 1, {
+      logger: (msg: any) => {
+        if (msg?.status === 'recognizing text' && typeof msg.progress === 'number') {
+          onProgress?.(activePageIdx, usable.length, Math.round(msg.progress * 100));
+        }
+      }
+    });
+    if (typeof worker.setParameters === 'function') {
+      try {
+        await worker.setParameters({
+          preserve_interword_spaces: '1',
+        });
+      } catch {
+        // Optional parameter; ignore if unsupported by worker build
+      }
+    }
+    const pageTexts: string[] = [];
+    for (let i = 0; i < usable.length; i++) {
+      activePageIdx = i;
+      onProgress?.(i, usable.length, 0);
+      const prepared = await preprocessImageForOcr(usable[i]);
+      const result = await worker.recognize(prepared);
+      const raw = String(result?.data?.text || '').trim();
+      if (raw) pageTexts.push(normalizeOcrInvoiceText(raw));
+    }
+    return { text: pageTexts.join('\n'), ok: true };
+  } catch (err: any) {
+    return {
+      text: '',
+      ok: false,
+      error: err?.message || 'Offline OCR could not initialize (first run needs cached English language pack).'
+    };
+  } finally {
+    if (worker && typeof worker.terminate === 'function') {
+      try {
+        await worker.terminate();
+      } catch {
+        // ignore termination error
+      }
+    }
+  }
+}
+
 // Local smart regex fallback parser for multi-page PDF text (Tally / e-Invoice / GST Invoice aware; never creates dummy items)
 export function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBillData {
   const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
@@ -1238,8 +1381,10 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   // Verification & Edit State
   const [reviewData, setReviewData] = useState<ReviewBillData | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [parseSource, setParseSource] = useState<'LOCAL_PDF' | 'AI_VISION' | 'MANUAL_FALLBACK' | null>(null);
+  const [parseSource, setParseSource] = useState<'LOCAL_PDF' | 'LOCAL_OCR' | 'AI_VISION' | 'MANUAL_FALLBACK' | null>(null);
   const [aiFallbackNotice, setAiFallbackNotice] = useState<string | null>(null);
+  const [ocrRawText, setOcrRawText] = useState<string>('');
+  const [showOcrText, setShowOcrText] = useState(false);
   const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(null);
   const [attachedPreviewIsPdf, setAttachedPreviewIsPdf] = useState(false);
   const [showBillPreview, setShowBillPreview] = useState(false);
@@ -1314,8 +1459,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       })
     : null;
 
-  const processPurchaseFile = async (file: File, options?: { forceAi?: boolean }) => {
+  const processPurchaseFile = async (file: File, options?: { forceAi?: boolean; forceOcr?: boolean }) => {
     const forceAi = Boolean(options?.forceAi);
+    const forceOcr = Boolean(options?.forceOcr);
+    const previousReview = reviewData;
+    const previousSource = parseSource;
     lastUploadedFileRef.current = file;
     setFileName(file.name);
     setLoading(true);
@@ -1323,10 +1471,16 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     setErrorMeta(null);
     setExtractionFailed(false);
     setAiFallbackNotice(null);
+    if (!forceAi) {
+      setOcrRawText('');
+      setShowOcrText(false);
+    }
     setStatusMsg(
       forceAi
-        ? (isHindi ? 'AI द्वारा सभी पेज पुनः स्कैन हो रहे हैं...' : 'Re-scanning all pages with AI Vision...')
-        : (isHindi ? 'फ़ाइल स्थानीय रूप से पढ़ी जा रही है (0 AI कोटा)...' : 'Extracting PDF text & table layout locally (0 AI quota)...')
+        ? (isHindi ? 'वैकल्पिक AI एन्हांसमेंट चल रहा है...' : 'Enhancing bill fields with optional server AI...')
+        : forceOcr
+          ? (isHindi ? 'ऑफ़लाइन OCR (tesseract.js) से बिल पढ़ा जा रहा है...' : 'Running 100% offline OCR (tesseract.js)...')
+          : (isHindi ? 'फ़ाइल स्थानीय रूप से पढ़ी जा रही है (0 AI कोटा)...' : 'Extracting PDF text & table layout locally (0 AI quota)...')
     );
 
     try {
@@ -1360,8 +1514,44 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const pageImages: string[] = [];
       let sendBase64 = base64;
       let sendMimeType = mimeType;
+      let localPdfDoc: any = null;
 
-      // Extract raw text across ALL pages; only render page JPEG fallbacks when PDF exceeds direct upload threshold
+      // Helper to render PDF pages on demand for offline OCR or large-file AI scan
+      const ensurePdfPagesRendered = async (maxPages: number, scaleOverride?: number) => {
+        if (!localPdfDoc || pageImages.length > 0) return;
+        const count = Math.min(localPdfDoc.numPages || 0, maxPages);
+        const renderScale = scaleOverride ?? (count > 2 ? 1.6 : 2.0);
+        const jpegQuality = 0.86;
+        if (count > 0) {
+          setStatusMsg(
+            isHindi
+              ? `${count} स्कैन पेज तैयार हो रहे हैं...`
+              : `Rendering ${count} scanned PDF page(s) locally...`
+          );
+        }
+        for (let p = 1; p <= count; p++) {
+          try {
+            const page = await localPdfDoc.getPage(p);
+            const viewport = page.getViewport({ scale: renderScale });
+            const rawCanvas = document.createElement('canvas');
+            const rawCtx = rawCanvas.getContext('2d');
+            if (!rawCtx) continue;
+            rawCanvas.width = viewport.width;
+            rawCanvas.height = viewport.height;
+            rawCtx.fillStyle = '#ffffff';
+            rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+            await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
+            const renderedDataUrl = rawCanvas.toDataURL('image/jpeg', jpegQuality);
+            if (renderedDataUrl && renderedDataUrl.includes(',')) {
+              pageImages.push(renderedDataUrl);
+            }
+          } catch (renderErr) {
+            console.warn(`PDF page ${p} canvas rendering warning:`, renderErr);
+          }
+        }
+      };
+
+      // Extract raw text with X/Y layout across ALL pages locally first (pdfjs-dist)
       if (isPdf) {
         sendMimeType = 'application/pdf';
         const sendRawPdf = base64.length <= 14_000_000;
@@ -1370,6 +1560,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         try {
           const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
           const pdfDoc = await loadingTask.promise;
+          localPdfDoc = pdfDoc;
 
           for (let p = 1; p <= pdfDoc.numPages; p++) {
             const page = await pdfDoc.getPage(p);
@@ -1377,60 +1568,6 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             const pageText = extractPdfPageTextWithLines(textContent.items as any[]);
             pageTexts.push(pageText);
             pdfText += pageText + '\n';
-          }
-
-          if (!sendRawPdf) {
-            const isLowTextScan = pdfText.trim().length < 80;
-            const maxRenderPages = Math.min(pdfDoc.numPages, 8);
-            const renderScale = pdfDoc.numPages > 4 ? 1.4 : 1.75;
-            const jpegQuality = 0.82;
-
-            if (maxRenderPages > 0) {
-              setStatusMsg(
-                isHindi
-                  ? `${maxRenderPages} पेज का हाई-रेज़ोल्यूशन स्कैन तैयार हो रहा है...`
-                  : `Rendering ${maxRenderPages} PDF page(s) for AI extraction...`
-              );
-            }
-
-            for (let p = 1; p <= maxRenderPages; p++) {
-              try {
-                const page = await pdfDoc.getPage(p);
-                const viewport = page.getViewport({ scale: renderScale });
-                const rawCanvas = document.createElement('canvas');
-                const rawCtx = rawCanvas.getContext('2d');
-                if (!rawCtx) continue;
-
-                rawCanvas.width = viewport.width;
-                rawCanvas.height = viewport.height;
-                rawCtx.fillStyle = '#ffffff';
-                rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
-
-                await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
-
-                let targetCanvas: HTMLCanvasElement = rawCanvas;
-                if (isLowTextScan) {
-                  const enhancedCanvas = document.createElement('canvas');
-                  enhancedCanvas.width = rawCanvas.width;
-                  enhancedCanvas.height = rawCanvas.height;
-                  const enhancedCtx = enhancedCanvas.getContext('2d');
-                  if (enhancedCtx) {
-                    enhancedCtx.fillStyle = '#ffffff';
-                    enhancedCtx.fillRect(0, 0, enhancedCanvas.width, enhancedCanvas.height);
-                    enhancedCtx.filter = 'contrast(1.25) grayscale(1)';
-                    enhancedCtx.drawImage(rawCanvas, 0, 0);
-                    targetCanvas = enhancedCanvas;
-                  }
-                }
-
-                const renderedDataUrl = targetCanvas.toDataURL('image/jpeg', jpegQuality);
-                if (renderedDataUrl && renderedDataUrl.includes(',')) {
-                  pageImages.push(renderedDataUrl);
-                }
-              } catch (renderErr) {
-                console.warn(`PDF page ${p} canvas rendering warning:`, renderErr);
-              }
-            }
           }
         } catch (pdfErr) {
           console.warn('PDF text/canvas extraction warning:', pdfErr);
@@ -1449,24 +1586,94 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       let parsed: ReviewBillData | null = null;
-      let resolvedSource: 'LOCAL_PDF' | 'AI_VISION' | 'MANUAL_FALLBACK' = 'LOCAL_PDF';
+      let resolvedSource: 'LOCAL_PDF' | 'LOCAL_OCR' | 'AI_VISION' | 'MANUAL_FALLBACK' = 'LOCAL_PDF';
       const primaryEndpointUrl = resolvePurchaseParseEndpoint();
-      const localFallback = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
+      const localPdfParsed = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
+      let localFallback: ReviewBillData | null = localPdfParsed;
       let lastScanError: ScanDiagnosticError | null = null;
+      let ocrNoticeNote = '';
 
       // 1. LOCAL-FIRST DETERMINISTIC PDF PARSE (ZERO Gemini API Calls & ZERO HTTP 429 on Digital PDFs!)
-      if (isPdf && !forceAi && localFallback && localFallback.items.length > 0) {
-        parsed = localFallback;
+      if (isPdf && !forceAi && !forceOcr && localPdfParsed && localPdfParsed.items.length > 0) {
+        parsed = localPdfParsed;
         resolvedSource = 'LOCAL_PDF';
         setStatusMsg(
           isHindi
-            ? `लोकल PDF पार्सर से ${localFallback.items.length} आइटम तुरंत निकाले गए (0 AI कोटा खर्च)!`
-            : `Extracted ${localFallback.items.length} line item(s) locally — 0 AI quota used!`
+            ? `लोकल PDF पार्सर से ${localPdfParsed.items.length} आइटम तुरंत निकाले गए (0 AI कोटा खर्च)!`
+            : `Extracted ${localPdfParsed.items.length} line item(s) locally — 0 AI quota used!`
         );
       }
 
-      // 2. Call Server-Side AI Vision ONLY for raw JPG/PNG images, image-only scanned PDFs, or explicit "Re-scan with AI"
-      if (!parsed) {
+      // 2. 100% OFFLINE LOCAL OCR (tesseract.js) FOR JPG/PNG/WEBP & SCANNED/IMAGE-ONLY PDFs
+      if (!parsed && !forceAi) {
+        if (isPdf && pageImages.length === 0) {
+          await ensurePdfPagesRendered(4);
+        }
+        if (pageImages.length > 0) {
+          setStatusMsg(
+            isHindi
+              ? 'ऑफ़लाइन OCR (tesseract.js) शुरू हो रहा है — कोई API कोटा नहीं लगेगा...'
+              : 'Starting 100% offline OCR (tesseract.js) — zero API quota used...'
+          );
+          const ocrResult = await runLocalOfflineOcr(pageImages, (pIdx, total, pct) => {
+            setStatusMsg(
+              isHindi
+                ? `ऑफ़लाइन OCR (पेज ${pIdx + 1}/${total} — ${pct}%) • 0 AI कोटा`
+                : `Offline OCR reading page ${pIdx + 1}/${total} (${pct}%) • 0 AI quota`
+            );
+          });
+          if (ocrResult.ok && ocrResult.text.trim()) {
+            setOcrRawText(ocrResult.text);
+            const ocrParsed = parseInvoiceTextLocally(ocrResult.text, file.name);
+            // Merge any PDF header metadata if OCR missed it on hybrid scanned PDFs
+            const mergedDraft: ReviewBillData = {
+              ...ocrParsed,
+              supplierName: ocrParsed.supplierName || localPdfParsed?.supplierName || '',
+              supplierGstin: ocrParsed.supplierGstin || localPdfParsed?.supplierGstin || '',
+              buyerName: ocrParsed.buyerName || localPdfParsed?.buyerName || '',
+              buyerGstin: ocrParsed.buyerGstin || localPdfParsed?.buyerGstin || '',
+              supplierInvoiceNo:
+                ocrParsed.supplierInvoiceNo && !ocrParsed.supplierInvoiceNo.startsWith('BILL-')
+                  ? ocrParsed.supplierInvoiceNo
+                  : (localPdfParsed?.supplierInvoiceNo || ocrParsed.supplierInvoiceNo),
+              invoiceDate: ocrParsed.invoiceDate || localPdfParsed?.invoiceDate || '',
+              dueDate: ocrParsed.dueDate || localPdfParsed?.dueDate || '',
+              additionalCharges:
+                ocrParsed.additionalCharges.length > 0
+                  ? ocrParsed.additionalCharges
+                  : (localPdfParsed?.additionalCharges || []),
+              roundOff: ocrParsed.roundOff || localPdfParsed?.roundOff || 0,
+              notes: ocrParsed.notes
+                ? ocrParsed.notes.replace('Imported locally from PDF', 'Extracted via Offline OCR')
+                : 'Extracted locally via Offline OCR (tesseract.js)',
+            };
+            localFallback = mergedDraft;
+            if (mergedDraft.items.length > 0) {
+              parsed = mergedDraft;
+              resolvedSource = 'LOCAL_OCR';
+              setStatusMsg(
+                isHindi
+                  ? `ऑफ़लाइन OCR से ${mergedDraft.items.length} आइटम निकाले गए (0 AI कोटा खर्च)!`
+                  : `Offline OCR extracted ${mergedDraft.items.length} item(s) — 0 AI quota used!`
+              );
+            } else {
+              ocrNoticeNote = isHindi
+                ? 'ऑफ़लाइन OCR ने टेक्स्ट पढ़ लिया पर तालिका पंक्तियाँ स्पष्ट नहीं मिलीं — कृपया नीचे बिल प्रीव्यू और OCR टेक्स्ट देखकर आइटम जोड़ें।'
+                : 'Offline OCR read the bill text (see "View OCR Text"), though table rows were unclear — review pre-filled headers alongside the attached image.';
+            }
+          } else if (!ocrResult.ok && ocrResult.error) {
+            ocrNoticeNote = ocrResult.error;
+          }
+        }
+      }
+
+      // 3. OPTIONAL Server-Side AI Enhancement ONLY when explicitly clicked ("Enhance with AI")
+      //    OR as a silent bonus rescue when OCR/PDF extracted 0 items and device is online
+      const shouldCallServerAi = !parsed && (forceAi || (!forceOcr && typeof navigator !== 'undefined' && navigator.onLine !== false));
+      if (shouldCallServerAi) {
+        if (isPdf && !sendBase64 && pageImages.length === 0) {
+          await ensurePdfPagesRendered(8, localPdfDoc?.numPages > 4 ? 1.4 : 1.75);
+        }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           lastScanError = classifyScanFailure({ isOffline: true, isHindi });
         } else {
@@ -1732,20 +1939,35 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         }
       }
 
-      // 3. Local Multi-Page PDF Text Fallback if AI failed and local text had items
+      // 4. Non-destructive restore if user clicked "Enhance with AI" and AI returned HTTP 429 / offline
+      if (!parsed && forceAi && previousReview && previousReview.items.length > 0) {
+        const errHint = lastScanError ? ` (${lastScanError.label})` : '';
+        setParseSource(previousSource || 'LOCAL_PDF');
+        setAiFallbackNotice(
+          isHindi
+            ? `AI एन्हांसमेंट अस्थायी रूप से उपलब्ध नहीं${errHint} — आपका ऑफ़लाइन निकाला गया बिल डेटा पूरी तरह सुरक्षित है।`
+            : `AI enhancement unavailable${errHint} — your offline-extracted bill fields are kept intact.`
+        );
+        setErrorMeta(null);
+        setErrorMsg(null);
+        setExtractionFailed(false);
+        return;
+      }
+
+      // 5. Local Multi-Page PDF Text Fallback if AI failed and local text had items
       if (!parsed && localFallback && localFallback.items.length > 0) {
         parsed = localFallback;
-        resolvedSource = 'LOCAL_PDF';
+        resolvedSource = isPdf && localPdfParsed && localPdfParsed.items.length > 0 ? 'LOCAL_PDF' : 'LOCAL_OCR';
         if (lastScanError) {
           setAiFallbackNotice(
             isHindi
-              ? `AI उपलब्ध नहीं (${lastScanError.labelHi}) — लोकल PDF पार्सर से डेटा तैयार किया गया (0 कोटा खर्च)।`
-              : `AI unavailable (${lastScanError.label}) — switched automatically to local PDF extraction (0 quota used).`
+              ? `AI उपलब्ध नहीं (${lastScanError.labelHi}) — ऑफ़लाइन लोकल पार्सर से डेटा तैयार किया गया (0 कोटा खर्च)।`
+              : `AI unavailable (${lastScanError.label}) — offline local extraction kept (0 quota used).`
           );
         }
       }
 
-      // 4. GRACEFUL NON-BLOCKING FALLBACK (Never trap user on a dead-end red error for 429/Offline/Image-only PDF!)
+      // 6. GRACEFUL NON-BLOCKING FALLBACK (Never trap user on a dead-end red error for 429/Offline/Image-only PDF!)
       if (!parsed || parsed.items.length === 0) {
         const finalErr =
           lastScanError ||
@@ -1778,9 +2000,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         };
         setParseSource('MANUAL_FALLBACK');
         setAiFallbackNotice(
-          isHindi
-            ? `${finalErr.labelHi}: ${finalErr.message} — नीचे संलग्न बिल देखकर तुरंत प्रविष्टि पूरी करें।`
-            : `${finalErr.label}: ${finalErr.message} — editable entry grid opened with your attached bill preview so you are never blocked.`
+          ocrNoticeNote
+            ? `${ocrNoticeNote}${lastScanError ? ` (${lastScanError.label})` : ''}`
+            : isHindi
+              ? `${finalErr.labelHi}: ${finalErr.message} — नीचे संलग्न बिल देखकर तुरंत प्रविष्टि पूरी करें।`
+              : `${finalErr.label}: ${finalErr.message} — editable entry grid opened with your attached bill preview so you are never blocked.`
         );
         setShowBillPreview(true);
         setErrorMeta(null);
@@ -1793,6 +2017,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       setParseSource(resolvedSource);
       if (resolvedSource === 'LOCAL_PDF') {
         setShowBillPreview(false);
+      } else if (resolvedSource === 'LOCAL_OCR') {
+        // Show original photo/scan preview so user can quickly double-check OCR digits
+        setShowBillPreview(true);
       }
 
       // Normalize extracted dates & inspect Financial Year immediately
@@ -2644,6 +2871,14 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               <div className="space-y-2 hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] text-xs">
                 <div className="flex items-center gap-2 text-[var(--text-secondary)]">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? '100% ऑफ़लाइन PDF एवं लोकल OCR (tesseract.js) — बिना AI कोटा या इंटरनेट के JPG/PNG और स्कैन बिल पढ़ें'
+                      : '100% Offline PDF & Local OCR (tesseract.js) — extracts PDF, JPG & PNG bills with zero HTTP 429 quota'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span>{isHindi ? 'सप्लायर/वेन्डर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण (Auto-Create)' : 'Vendor Ledger & Stock Items auto-created if missing'}</span>
                 </div>
                 <div className="flex items-center gap-2 text-[var(--text-secondary)]">
@@ -2756,7 +2991,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       <p className="font-extrabold">
                         {parseSource === 'LOCAL_PDF'
                           ? (isHindi ? 'लोकल PDF एक्सट्रैक्शन सक्रिय (0 AI कोटा खर्च)' : 'Local PDF Extraction Active (0 AI Quota Used)')
-                          : (isHindi ? 'AI अस्थायी रूप से अनुपलब्ध — संपादन योग्य बिल ग्रिड खुला है' : 'AI Unavailable — Editable Bill Grid Ready')}
+                          : parseSource === 'LOCAL_OCR'
+                            ? (isHindi ? 'ऑफ़लाइन OCR एक्सट्रैक्शन सक्रिय (0 AI कोटा खर्च)' : 'Offline OCR Extraction Active (0 AI Quota Used)')
+                            : (isHindi ? 'AI अस्थायी रूप से अनुपलब्ध — संपादन योग्य बिल ग्रिड खुला है' : 'AI Unavailable — Editable Bill Grid Ready')}
                       </p>
                       <p className="text-[11px] opacity-90 leading-relaxed break-words">{aiFallbackNotice}</p>
                     </div>
@@ -2786,6 +3023,11 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       {isHindi ? 'लोकल PDF • 0 AI कोटा' : 'Parsed Locally • 0 AI Quota'}
                     </span>
                   )}
+                  {parseSource === 'LOCAL_OCR' && (
+                    <span className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                      {isHindi ? 'ऑफ़लाइन OCR • 0 AI कोटा' : 'Offline OCR • 0 AI Quota'}
+                    </span>
+                  )}
                   {parseSource === 'AI_VISION' && (
                     <span className="bg-indigo-500/15 border border-indigo-500/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                       {isHindi ? 'AI विज़न से निकाला गया' : 'AI Vision Extracted'}
@@ -2803,15 +3045,25 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       <span>{showBillPreview ? (isHindi ? 'बिल छिपाएँ' : 'Hide Bill') : (isHindi ? 'बिल देखें' : 'View Bill')}</span>
                     </button>
                   )}
-                  {parseSource === 'LOCAL_PDF' && lastUploadedFileRef.current && (
+                  {ocrRawText && (
+                    <button
+                      type="button"
+                      onClick={() => setShowOcrText((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 transition cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>{showOcrText ? (isHindi ? 'OCR टेक्स्ट छिपाएँ' : 'Hide OCR Text') : (isHindi ? 'OCR टेक्स्ट देखें' : 'View OCR Text')}</span>
+                    </button>
+                  )}
+                  {(parseSource === 'LOCAL_PDF' || parseSource === 'LOCAL_OCR') && lastUploadedFileRef.current && (
                     <button
                       type="button"
                       disabled={loading}
                       onClick={() => lastUploadedFileRef.current && void processPurchaseFile(lastUploadedFileRef.current, { forceAi: true })}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition cursor-pointer disabled:opacity-50"
                     >
-                      <Sparkles className="w-3 h-3" />
-                      <span>{isHindi ? 'AI से री-स्कैन' : 'Re-scan with AI'}</span>
+                      <Sparkles className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                      <span>{isHindi ? 'AI से बेहतर करें' : 'Enhance with AI'}</span>
                     </button>
                   )}
                   <button
@@ -2821,6 +3073,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       setNewPreviewFile(null, false);
                       setParseSource(null);
                       setAiFallbackNotice(null);
+                      setOcrRawText('');
+                      setShowOcrText(false);
                       setShowBillPreview(false);
                       setReviewData(null);
                       setValidationError(null);
@@ -2841,7 +3095,26 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
               </div>
 
-              {/* Inline Attached Bill Preview (auto-shown on 429/offline/manual fallback) */}
+              {/* Optional Collapsible Raw OCR Text Panel */}
+              {showOcrText && ocrRawText && (
+                <div className="hv-surface border border-emerald-500/35 rounded-2xl overflow-hidden shadow-sm">
+                  <div className="px-3.5 py-2 hv-elevated border-b border-emerald-500/25 flex items-center justify-between text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                    <span>{isHindi ? 'ऑफ़लाइन OCR द्वारा निकाला गया टेक्स्ट (tesseract.js)' : 'Raw Text Extracted by Offline OCR (tesseract.js)'}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowOcrText(false)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <pre className="p-3 text-[11px] font-mono whitespace-pre-wrap break-words max-h-56 overflow-auto text-[var(--text-primary)] bg-[var(--bg-surface)]">
+                    {ocrRawText}
+                  </pre>
+                </div>
+              )}
+
+              {/* Inline Attached Bill Preview (auto-shown on 429/offline/OCR fallback) */}
               {showBillPreview && attachedPreviewUrl && (
                 <div className="hv-surface border border-[var(--border-primary)] rounded-2xl overflow-hidden shadow-sm">
                   <div className="px-3.5 py-2 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between text-[11px] font-bold text-[var(--text-secondary)]">
