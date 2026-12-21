@@ -32,7 +32,7 @@ import {
   formatRemainingTimeShort,
 } from '../../utils/tempScanVault';
 
-// Set worker for pdfjs reliably for Vite
+// Configure PDF.js worker reliably for Vite and offline/online environments (matches BankStatementImportUtility)
 if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 }
@@ -1558,8 +1558,21 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         sendBase64 = sendRawPdf ? base64 : '';
 
         try {
-          const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
-          const pdfDoc = await loadingTask.promise;
+          if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions.workerSrc !== pdfjsWorker) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+          }
+          let pdfDoc: any;
+          try {
+            const loadingTask = pdfjsLib.getDocument({
+              data: arrayBuffer.slice(0),
+              standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/'
+            });
+            pdfDoc = await loadingTask.promise;
+          } catch {
+            // Safe offline fallback if standardFontDataUrl cannot be fetched
+            const fallbackTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
+            pdfDoc = await fallbackTask.promise;
+          }
           localPdfDoc = pdfDoc;
 
           for (let p = 1; p <= pdfDoc.numPages; p++) {
@@ -1588,13 +1601,14 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       let parsed: ReviewBillData | null = null;
       let resolvedSource: 'LOCAL_PDF' | 'LOCAL_OCR' | 'AI_VISION' | 'MANUAL_FALLBACK' = 'LOCAL_PDF';
       const primaryEndpointUrl = resolvePurchaseParseEndpoint();
+      const hasSelectablePdfText = isPdf && pdfText.trim().length > 40;
       const localPdfParsed = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
       let localFallback: ReviewBillData | null = localPdfParsed;
       let lastScanError: ScanDiagnosticError | null = null;
       let ocrNoticeNote = '';
 
       // 1. LOCAL-FIRST DETERMINISTIC PDF PARSE (ZERO Gemini API Calls & ZERO HTTP 429 on Digital PDFs!)
-      if (isPdf && !forceAi && !forceOcr && localPdfParsed && localPdfParsed.items.length > 0) {
+      if (hasSelectablePdfText && !forceAi && !forceOcr && localPdfParsed && localPdfParsed.items.length > 0) {
         parsed = localPdfParsed;
         resolvedSource = 'LOCAL_PDF';
         setStatusMsg(
@@ -1605,7 +1619,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       // 2. 100% OFFLINE LOCAL OCR (tesseract.js) FOR JPG/PNG/WEBP & SCANNED/IMAGE-ONLY PDFs
-      if (!parsed && !forceAi) {
+      //    Skip slow OCR only when a digital PDF already has rich selectable text (>180 chars)
+      const shouldRunOfflineOcr = !parsed && !forceAi && (!isPdf || forceOcr || pdfText.trim().length <= 180);
+      if (shouldRunOfflineOcr) {
         if (isPdf && pageImages.length === 0) {
           await ensurePdfPagesRendered(4);
         }

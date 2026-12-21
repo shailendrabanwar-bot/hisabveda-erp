@@ -223,6 +223,7 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
