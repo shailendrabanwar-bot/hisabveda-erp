@@ -131,6 +131,7 @@ interface CompanySettingsProps {
   onOpenAdminLicenseGenerator?: () => void;
   onOpenQuickIndustryDemo?: () => void;
   onResetDemoCompany?: (company: CompanyDetails) => void;
+  onResetAllDemoAndReinitClean?: () => void;
   onOpenSoftwareUpdateModal?: () => void;
   onOpenMobileModal?: () => void;
   onOpenMasterPinModal?: () => void;
@@ -179,6 +180,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
   onOpenAdminLicenseGenerator,
   onOpenQuickIndustryDemo,
   onResetDemoCompany,
+  onResetAllDemoAndReinitClean,
   onOpenSoftwareUpdateModal,
   activeUserRole = 'ADMIN',
   permissions,
@@ -212,6 +214,7 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
     tone: 'emerald' | 'sky' | 'amber';
   } | null>(null);
   const [confirmLoadDemo, setConfirmLoadDemo] = useState(false);
+  const [confirmResetAllDemos, setConfirmResetAllDemos] = useState(false);
   const [confirmDeleteCompanyId, setConfirmDeleteCompanyId] = useState<string | null>(null);
   const [showQuickCreateCompany, setShowQuickCreateCompany] = useState(false);
   const [newCmpName, setNewCmpName] = useState('');
@@ -3355,46 +3358,94 @@ FOLDER CONTENTS:
             </div>
           )}
 
-          {isSuperAdmin && onOpenQuickIndustryDemo && (
-            <div className="hv-elevated border border-indigo-500/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-500">
-                  <Rocket className="w-4 h-4" />
+          {isSuperAdmin && (onOpenQuickIndustryDemo || onResetAllDemoAndReinitClean) && (
+            <div className="hv-elevated border border-indigo-500/40 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-500">
+                    <Rocket className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-2">
+                      <span>{isHindi ? '1-क्लिक इंडस्ट्री डेमो कंपनी लॉन्चर' : 'Quick Industry Demo Launcher'}</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">
+                        SUPER ADMIN
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'स्कूल, मेडिकल, रिटेल, इलेक्ट्रॉनिक्स, हाउसिंग सोसाइटी या CA प्रैक्टिस का 100% आइसोलेटेड [DEMO] सैंडबॉक्स 1-क्लिक में बनाएं।'
+                        : 'Launch isolated [DEMO] sandboxes for School, Medical, Retail, Electronics, Housing Society, or CA Practice with matching sidebar menus.'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="text-xs font-extrabold text-[var(--text-primary)] flex items-center gap-2">
-                    <span>{isHindi ? '1-क्लिक इंडस्ट्री डेमो कंपनी लॉन्चर' : 'Quick Industry Demo Launcher'}</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">
-                      SUPER ADMIN
-                    </span>
-                  </h4>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    {isHindi
-                      ? 'स्कूल, मेडिकल, रिटेल, इलेक्ट्रॉनिक्स, हाउसिंग सोसाइटी या CA प्रैक्टिस का 100% आइसोलेटेड [DEMO] सैंडबॉक्स 1-क्लिक में बनाएं।'
-                      : 'Launch isolated [DEMO] sandboxes for School, Medical, Retail, Electronics, Housing Society, or CA Practice with matching sidebar menus.'}
-                  </p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {data.company?.isDemoCompany && onResetDemoCompany && (
+                    <button
+                      type="button"
+                      onClick={() => onResetDemoCompany(data.company)}
+                      className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'रीसेट डेमो' : 'Reset Demo'}</span>
+                    </button>
+                  )}
+                  {onOpenQuickIndustryDemo && (
+                    <button
+                      type="button"
+                      onClick={onOpenQuickIndustryDemo}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow transition cursor-pointer"
+                    >
+                      <Rocket className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'Launch Industry Demo' : 'Launch Industry Demo'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {data.company?.isDemoCompany && onResetDemoCompany && (
-                  <button
-                    type="button"
-                    onClick={() => onResetDemoCompany(data.company)}
-                    className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'रीसेट डेमो' : 'Reset Demo'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onOpenQuickIndustryDemo}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow transition cursor-pointer"
-                >
-                  <Rocket className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'Launch Industry Demo' : 'Launch Industry Demo'}</span>
-                </button>
-              </div>
+
+              {onResetAllDemoAndReinitClean && (
+                <div className="pt-3 border-t border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isHindi
+                        ? 'सभी [DEMO] सैंडबॉक्स साफ़ करें और HisabVeda Infotech (भोपाल, मध्य प्रदेश - 23, Unregistered) को 100% खाली मूल स्थिति में रीसेट करें।'
+                        : 'Clear all [DEMO] sandboxes and restore the clean HisabVeda Infotech (Bhopal, Madhya Pradesh - 23, Unregistered) baseline with zero items.'}
+                    </p>
+                  </div>
+                  {confirmResetAllDemos ? (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetAllDemoAndReinitClean();
+                          setConfirmResetAllDemos(false);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'हाँ, सभी डेमो हटाएं व रीसेट करें' : 'Confirm Reset & Re-initialize'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetAllDemos(false)}
+                        className="px-3 py-2 rounded-xl border border-[var(--border-primary)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] font-bold text-xs transition cursor-pointer"
+                      >
+                        {isHindi ? 'रद्द करें' : 'Cancel'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetAllDemos(true)}
+                      className="px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'Reset & Re-initialize Clean MP Company' : 'Reset & Re-initialize Clean MP Company'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

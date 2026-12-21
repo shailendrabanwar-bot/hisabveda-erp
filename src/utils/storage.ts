@@ -1176,10 +1176,19 @@ export function mergeStandardChartOfAccounts(appData: AppData): AppData {
 }
 
 export function createBlankCompanyDetails(companyId?: string, companyName?: string, email?: string): CompanyDetails {
+  const nowYear = new Date().getFullYear();
+  const fyStartYear = new Date().getMonth() >= 3 ? nowYear : nowYear - 1;
+  const fyStart = `${fyStartYear}-04-01`;
   return {
     ...(companyId ? { id: companyId } : {}),
-    name: companyName || '',
+    name: companyName || OFFICIAL_OWNER_COMPANY_NAME,
     tagline: '',
+    country: 'India',
+    numberFormat: 'INDIAN',
+    businessType: 'GENERAL',
+    gstEnabled: false,
+    gstRegistrationType: 'UNREGISTERED',
+    ewayBillEnabled: false,
     gstin: '',
     pan: '',
     email: email || '',
@@ -1187,11 +1196,11 @@ export function createBlankCompanyDetails(companyId?: string, companyName?: stri
     alternatePhone: '',
     whatsappNumber: '',
     website: '',
-    address: '',
-    city: '',
-    pincode: '',
-    state: '',
-    stateCode: '',
+    address: 'Bhopal, Madhya Pradesh, India',
+    city: 'Bhopal',
+    pincode: '462047',
+    state: 'Madhya Pradesh',
+    stateCode: '23',
     bankName: '',
     accountNumber: '',
     ifscCode: '',
@@ -1199,8 +1208,8 @@ export function createBlankCompanyDetails(companyId?: string, companyName?: stri
     upiId: '',
     terms: '',
     currency: 'INR',
-    financialYearStart: '2026-04-01',
-    booksBeginningFrom: '2026-04-01'
+    financialYearStart: fyStart,
+    booksBeginningFrom: fyStart
   };
 }
 
@@ -1211,6 +1220,16 @@ export function createSampleDemoData(companyId?: string, existingLicense?: Licen
     items: ensureUniqueItemBarcodes(cloned.items || []),
     company: {
       ...cloned.company,
+      name: OFFICIAL_OWNER_COMPANY_NAME,
+      address: 'Bhopal, Madhya Pradesh, India',
+      city: 'Bhopal',
+      pincode: '462047',
+      state: 'Madhya Pradesh',
+      stateCode: '23',
+      gstEnabled: true,
+      gstRegistrationType: 'REGULAR',
+      gstin: '23AABCH1234F1Z5',
+      pan: 'AABCH1234F',
       ...(companyId ? { id: companyId } : {}),
     },
     license: resolveAuthoritativeLicense(
@@ -1241,40 +1260,23 @@ export function createFreshAppData(
   userEmail?: string | null,
   options?: { forceBlank?: boolean }
 ): AppData {
-  // Software owner gets full demonstration dataset on initial first-time setup,
-  // unless an explicit Reset to Clean Workspace (forceBlank: true) was requested.
-  if (!options?.forceBlank && isOwnerEmail(userEmail)) {
-    const ownerData = createSampleDemoData(companyId);
-    return {
-      ...ownerData,
-      company: {
-        ...ownerData.company,
-        name: companyName || OFFICIAL_OWNER_COMPANY_NAME,
-        address: OFFICIAL_OWNER_ADDRESS,
-        phone: OFFICIAL_OWNER_PHONE,
-        email: userEmail || 'support@hisabveda.com',
-        state: 'Madhya Pradesh',
-        stateCode: '23',
-        upiId: '',
-        ...(companyId ? { id: companyId } : {}),
-      },
-      license: {
-        ...ownerData.license,
-        registeredOwner: sanitizeLegacyBrandName(ownerData.license?.registeredOwner) || OFFICIAL_OWNER_COMPANY_NAME,
-      },
-    };
-  }
-
+  // Always initialize a 100% clean HisabVeda Infotech (Bhopal, Madhya Pradesh - 23, Unregistered)
+  // workspace with standard statutory groups & ledgers (0 balances, 0 items, 0 parties, 0 invoices).
+  // Sample demo data is ONLY created when the Super Admin explicitly clicks "Launch Industry Demo".
   const nowIso = new Date().toISOString();
   const initLog = {
     id: 'log_init_' + Date.now(),
     timestamp: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' }),
     action: options?.forceBlank ? 'Workspace Reset to Clean Empty State' : 'Workspace Initialized',
-    details: 'Initialized 100% clean accounting workspace with standard Chart of Accounts (0 balances, 0 invoices, 0 parties, 0 items).',
+    details: 'Initialized 100% clean HisabVeda Infotech (Bhopal, Madhya Pradesh - 23, Unregistered) baseline with standard statutory groups & ledgers (0 balances, 0 invoices, 0 parties, 0 items).',
     user: 'System'
   };
 
-  const blankCompany = createBlankCompanyDetails(companyId || 'cmp_1', companyName || 'My Business', userEmail || '');
+  const blankCompany = createBlankCompanyDetails(
+    companyId || 'cmp_1',
+    companyName || OFFICIAL_OWNER_COMPANY_NAME,
+    userEmail || ''
+  );
 
   return {
     company: blankCompany,

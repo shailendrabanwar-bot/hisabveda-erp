@@ -71,6 +71,7 @@ import { isSuperAdminIdentity } from './utils/rbac';
 import {
   buildDemoCompanyProfile,
   buildDemoIndustrySeedPatch,
+  clearAllDemoSandboxStores,
   getDemoSandboxStorageKey,
   getSellerDemoIndustryOption,
   isDemoCompany,
@@ -92,7 +93,7 @@ import {
   normalizeVoucherWithRoundOff,
   validateVoucherAccountingRules
 } from './utils/accounting';
-import { AppConfiguration, buildAppConfigForCompany, getIndustryProfileOption, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
+import { AppConfiguration, buildAppConfigForCompany, DEFAULT_APP_CONFIG, getIndustryProfileOption, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
 import { ensureSocietyAccounts, normalizeSocietySettings } from './utils/societyManagement';
 import { resolveCompanyTaxProfile, getSafeCompanyDisplayName } from './utils/companyProfile';
 import { initialSampleData } from './data/sampleData';
@@ -7019,6 +7020,65 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 5000);
   };
 
+  // Super Admin 1-click: wipe all [DEMO] sandboxes & re-initialize clean HisabVeda Infotech (MP - 23, Unregistered)
+  const handleResetAllDemoAndReinitClean = () => {
+    if (!isSuperAdmin) return;
+    if (!requirePermission(rbac.canResetWorkspace, 'सभी डेमो रीसेट करना', 'reset all demo data')) return;
+
+    const removedDemoCount = clearAllDemoSandboxStores();
+    flushPendingAppDataSave();
+    clearUserLocalData(sessionUser?.id);
+    try {
+      localStorage.removeItem(tallyBatchStorageKey);
+      localStorage.removeItem(externalBatchStorageKey);
+      localStorage.removeItem(`hv_company_initialized_${sessionUser?.id || 'default'}`);
+    } catch {
+      // ignore
+    }
+    clearPreImportSnapshot(sessionUser?.id);
+    setPreImportSnapshot(null);
+    setLastTallyImportBatch(null);
+    setLastExternalImportBatch(null);
+
+    const userEmail = sessionUser?.email || firebaseUser?.email || null;
+    const cleanCompanyId = sessionUser ? `cmp_${sessionUser.id}` : 'cmp_1';
+    const cleanWorkspace = createFreshAppData(
+      cleanCompanyId,
+      OFFICIAL_OWNER_COMPANY_NAME,
+      userEmail,
+      { forceBlank: true }
+    );
+
+    const preservedCleanData: AppData = {
+      ...cleanWorkspace,
+      license: data.license || cleanWorkspace.license,
+      userProfiles: data.userProfiles || cleanWorkspace.userProfiles,
+      activeUser: data.activeUser || cleanWorkspace.activeUser,
+      securityPin: data.securityPin ?? null,
+      pinRequired: Boolean(data.pinRequired),
+    };
+
+    const cleanAppConfig = buildAppConfigForCompany(DEFAULT_APP_CONFIG, preservedCleanData.company);
+    saveAppConfig(cleanAppConfig);
+    setAppConfig(cleanAppConfig);
+
+    setActiveCompanyId(cleanCompanyId, sessionUser?.id);
+    activeCompanyIdRef.current = cleanCompanyId;
+    clearTransientCompanyViewState();
+    setActiveTab('dashboard');
+    setData(preservedCleanData);
+    saveAppData(preservedCleanData, sessionUser?.id, { immediate: true, suppressCloudEvent: true });
+    setIsUnlocked(true);
+    setShowResetModal(false);
+
+    setToastMessage(
+      isHindi
+        ? `✅ ${removedDemoCount} [DEMO] सैंडबॉक्स साफ़ हुए और ${OFFICIAL_OWNER_COMPANY_NAME} (भोपाल, मध्य प्रदेश - 23, Unregistered) 100% खाली मूल स्थिति में रीसेट हो गया!`
+        : `✅ Cleared ${removedDemoCount} [DEMO] sandbox${removedDemoCount === 1 ? '' : 'es'} and restored clean ${OFFICIAL_OWNER_COMPANY_NAME} (Bhopal, MP - 23, Unregistered) baseline!`
+    );
+    setTimeout(() => setToastMessage(null), 6000);
+  };
+
   // Load Sample Demo Data on demand (strictly Super Admin / Software Seller only)
   const handleLoadSampleDemoData = () => {
     if (!isSuperAdmin) return;
@@ -9102,6 +9162,9 @@ export default function App() {
               }
               onResetDemoCompany={
                 isSuperAdmin ? handleResetDemoCompany : undefined
+              }
+              onResetAllDemoAndReinitClean={
+                isSuperAdmin ? handleResetAllDemoAndReinitClean : undefined
               }
               onOpenSoftwareUpdateModal={() => setShowSoftwareUpdateModal(true)}
               onOpenMobileModal={() => setShowMobileModal(true)}

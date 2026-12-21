@@ -312,6 +312,27 @@ export function removeDemoSandboxStore(
   }
 }
 
+export function clearAllDemoSandboxStores(): number {
+  let removedCount = 0;
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(DEMO_SANDBOX_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+      removedCount += 1;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return removedCount;
+}
+
 function getTodayIso(): string {
   const d = new Date();
   const y = d.getFullYear();
