@@ -225,14 +225,44 @@ function isInvalidInvoiceNoToken(token: string, supplierName: string): boolean {
   return false;
 }
 
-const LIVE_RENDER_BACKEND_URL = DEFAULT_LIVE_BACKEND_URL;
+const LIVE_RENDER_BACKEND_URL = DEFAULT_LIVE_BACKEND_URL || 'https://hisabveda-api.onrender.com';
 
 export function resolvePurchaseParseEndpoint(): string {
-  const configured = resolveApiUrl('/api/parse-invoice');
-  if (/^https?:\/\//i.test(configured)) {
-    return configured;
+  const configured = resolveApiUrl('/api/parse-purchase-bill').replace(
+    /\/api\/parse-invoice(?=\?|$)/,
+    '/api/parse-purchase-bill'
+  );
+  const isElectronOrCapacitorOrStaticHost =
+    typeof window !== 'undefined' &&
+    (() => {
+      const proto = String(window.location?.protocol || '').toLowerCase();
+      const host = String(window.location?.hostname || '').toLowerCase();
+      const port = String(window.location?.port || '');
+      const ua = String(navigator?.userAgent || '');
+      const winAny = window as any;
+      const isElectron =
+        proto === 'file:' ||
+        proto === 'app:' ||
+        Boolean(winAny.hisabvedaDesktop || winAny.electronAPI || winAny.process?.versions?.electron) ||
+        /Electron/i.test(ua);
+      const isCapacitor =
+        proto === 'capacitor:' ||
+        Boolean(winAny.Capacitor?.isNativePlatform?.() || winAny.Capacitor) ||
+        (host === 'localhost' && !port && /Android|iPhone|iPad|Mobile/i.test(ua));
+      const isStaticFirebaseHosting =
+        host === 'hisabveda.com' ||
+        host.endsWith('.hisabveda.com') ||
+        host === 'hisabveda.in' ||
+        host.endsWith('.hisabveda.in') ||
+        host.endsWith('.web.app') ||
+        host.endsWith('.firebaseapp.com');
+      return isElectron || isCapacitor || isStaticFirebaseHosting;
+    })();
+
+  if (isElectronOrCapacitorOrStaticHost || !/^https?:\/\//i.test(configured)) {
+    return `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`;
   }
-  return configured.startsWith('/') ? configured : `${LIVE_RENDER_BACKEND_URL}/api/parse-invoice`;
+  return configured;
 }
 
 // Auto-detect IGST (inter-state) vs CGST+SGST (intra-state) from 2-digit GST state codes
@@ -1211,7 +1241,7 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
   //    supports single-line, 2-line wrapped rows, with/without HSN or unit tokens.
   const UNIT_PATTERN = '(?:PCS|NOS|NO|BOX|BOXES|KG|KGS|GM|GMS|LTR|LTRS|MTR|MTRS|SET|SETS|PKT|PKTS|BAG|BAGS|BTL|BTLS|QTL|SQFT|SQM|UNIT|UNITS|EA|PAIR|PAIRS|DOZ|ROLL|ROLLS|BOTTLE|PACK|STRIP|TUBE|JAR|CAN|CYL|CYLINDER)\\.?';
   const lineItemRegex = new RegExp(
-    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+:#]{1,95}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?\\s+(\\d+(?:\\.\\d{1,3})?)\\s*(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?`,
+    `(?:^|\\s)(\\d{1,3})[.)]?\\s+([A-Z0-9][A-Z0-9 \\t\\(\\)\\-\\/\\.,&+:#'"*%]{1,110}?)\\s+(\\d{4,8})(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+\\d+(?:\\.\\d{1,3})?\\s*${UNIT_PATTERN})??\\s+(\\d+(?:\\.\\d{1,3})?)\\s*(${UNIT_PATTERN})\\s+([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*(?:\\/|per)?\\s*${UNIT_PATTERN})?(?:\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%)?(?:\\s+([\\d,]+(?:\\.\\d{1,2})?))?\\s*$`,
     'gi'
   );
 
@@ -1266,8 +1296,8 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     preprocessedLines.push(cur);
   }
 
-  // Combine wrapped 2-line & 3-line Tally/Busy rows where line i begins with "SlNo ItemDesc"
-  // and line i+1 or i+2 carries HSN + Qty + Unit + Rate + [Unit] + Amount
+  // Combine multi-line wrapped Tally/Busy rows (2-line, 3-line & 4-line):
+  // e.g. Line 1: "1" or "1 HYDRANT VALVE (ARMOR)", Line 2: "(extra spec)", Line 3: "84818020 15.00 NOS 2,440.00 NOS 36,600.00"
   const isSectionOrFooterLine = (s: string) =>
     /^(?:total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst|tax\s*amount|amount\s*chargeable|buyer|consignee|gstin|state\s*name|invoice\s*no|dated|e-?way|bank\s*details|declaration|authorized|continued\s*to|page\s+\d)/i.test(s) ||
     (s.match(tableHeaderTermsRegex) || []).length >= 3;
@@ -1277,15 +1307,16 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     Boolean(s) &&
     !isSectionOrFooterLine(s) &&
     !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(s) &&
-    (/^(?:HSN\s*[:.\-]?\s*)?\d{4,8}\s+\d/i.test(s) ||
-      new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s+${UNIT_PATTERN}\\s+[\\d,]+(?:\\.\\d{1,2})?`, 'i').test(s) ||
+    (/^(?:HSN\s*[:.\-]?\s*)?\d{4,8}\s+(?:\d{1,2}(?:\.\d{1,2})?%\s+)?\d/i.test(s) ||
+      new RegExp(`^\\d+(?:\\.\\d{1,3})?\\s*${UNIT_PATTERN}\\s+[\\d,]+(?:\\.\\d{1,2})?`, 'i').test(s) ||
       /^\d+(?:\.\d{1,3})?\s+[\d,]+\.\d{2}\s+[\d,]+\.\d{2}/.test(s));
+  const slWithMetricsOnlyMatch = (s: string) =>
+    s.match(new RegExp(`^(\\d{1,3})[.)]?\\s+((?:HSN\\s*[:.\\-]?\\s*)?\\d{4,8}\\s+.*)$`, 'i'));
 
   const normalizedLines: string[] = [];
   for (let i = 0; i < preprocessedLines.length; i++) {
     const cur = preprocessedLines[i];
     const next = preprocessedLines[i + 1] || '';
-    const next2 = preprocessedLines[i + 2] || '';
     const isLoneSlNo = /^\d{1,3}[.)]?$/.test(cur);
     const startsWithSlOnlyDesc =
       /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cur) &&
@@ -1293,33 +1324,69 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
       !isChargeRowLabel(cur) &&
       !/[\d,]+\.\d{2}\s*$/.test(cur);
 
-    if (isLoneSlNo && next && !isSectionOrFooterLine(next) && /^[A-Za-z0-9]/.test(next)) {
-      if (next2 && isMetricsOnlyLine(next2) && !/[\d,]+\.\d{2}\s*$/.test(next)) {
-        normalizedLines.push(`${cur} ${next} ${next2.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
-        i += 2;
-      } else {
+    // Look ahead up to 3 continuation description lines until a metrics-only row is reached
+    if (isLoneSlNo || startsWithSlOnlyDesc) {
+      let combinedDesc = cur;
+      let mergedMetrics = false;
+      let consumed = 0;
+      for (let ahead = 1; ahead <= 3 && i + ahead < preprocessedLines.length; ahead++) {
+        const cand = preprocessedLines[i + ahead];
+        if (!cand || isSectionOrFooterLine(cand) || isChargeRowLabel(cand)) break;
+        if (ahead > 1 && (/^\d{1,3}[.)]?$/.test(cand) || /^\d{1,3}[.)]?\s+[A-Za-z]/.test(cand))) break;
+        if (isMetricsOnlyLine(cand)) {
+          normalizedLines.push(`${combinedDesc} ${cand.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
+          consumed = ahead;
+          mergedMetrics = true;
+          break;
+        }
+        // Only buffer intermediate text line if it doesn't already finish with a currency amount
+        if (/[\d,]+\.\d{2}\s*$/.test(cand) || !/[A-Za-z0-9]/.test(cand)) break;
+        combinedDesc = `${combinedDesc} ${cand}`;
+        consumed = ahead;
+      }
+      if (mergedMetrics) {
+        i += consumed;
+        continue;
+      }
+      // Fallback: lone SlNo + single description line (without metrics on next line)
+      if (isLoneSlNo && next && !isSectionOrFooterLine(next) && /^[A-Za-z0-9]/.test(next)) {
         normalizedLines.push(`${cur} ${next}`);
         i++;
+        continue;
       }
-    } else if (startsWithSlOnlyDesc && isMetricsOnlyLine(next)) {
-      normalizedLines.push(`${cur} ${next.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
-      i++;
-    } else if (
-      startsWithSlOnlyDesc &&
-      next &&
-      !isSectionOrFooterLine(next) &&
-      !/^\d{1,3}[.)]?\s+[A-Za-z]/.test(next) &&
-      !isChargeRowLabel(next) &&
-      !/[\d,]+\.\d{2}\s*$/.test(next) &&
-      next2 &&
-      isMetricsOnlyLine(next2)
-    ) {
-      // 3-line Tally item: Line 1 = "1 ITEM TITLE", Line 2 = "MODEL / SPEC", Line 3 = "HSN QTY UNIT RATE UNIT AMT"
-      normalizedLines.push(`${cur} ${next} ${next2.replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
-      i += 2;
-    } else {
-      normalizedLines.push(cur);
     }
+
+    // Handle Tally row where SlNo + Metrics are on one line (e.g. "1 84818020 15.00 NOS 2,440.00 NOS 36,600.00")
+    // and the item description sits immediately before or after
+    const mSlMetrics = slWithMetricsOnlyMatch(cur);
+    if (mSlMetrics && !isSectionOrFooterLine(cur)) {
+      const prevNorm = normalizedLines.length > 0 ? normalizedLines[normalizedLines.length - 1] : '';
+      const prevIsPlainDesc =
+        Boolean(prevNorm) &&
+        /^[A-Za-z]/.test(prevNorm) &&
+        !isSectionOrFooterLine(prevNorm) &&
+        !isChargeRowLabel(prevNorm) &&
+        !isMetricsOnlyLine(prevNorm) &&
+        !/[\d,]+\.\d{2}\s*$/.test(prevNorm);
+      if (prevIsPlainDesc) {
+        normalizedLines[normalizedLines.length - 1] = `${mSlMetrics[1]} ${prevNorm} ${mSlMetrics[2].replace(/^HSN\s*[:.\-]?\s*/i, '')}`;
+        continue;
+      }
+      const nextIsPlainDesc =
+        Boolean(next) &&
+        /^[A-Za-z]/.test(next) &&
+        !isSectionOrFooterLine(next) &&
+        !isChargeRowLabel(next) &&
+        !isMetricsOnlyLine(next) &&
+        !/[\d,]+\.\d{2}\s*$/.test(next);
+      if (nextIsPlainDesc) {
+        normalizedLines.push(`${mSlMetrics[1]} ${next} ${mSlMetrics[2].replace(/^HSN\s*[:.\-]?\s*/i, '')}`);
+        i++;
+        continue;
+      }
+    }
+
+    normalizedLines.push(cur);
   }
 
   // 5b. Extract Freight / Cartage / Hamali / Packaging / Loading / Insurance extra charges
@@ -2082,9 +2149,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           const timeoutId = window.setTimeout(() => controller.abort(), 60000);
           const targetEndpoint =
             tries === 2 && shouldFallbackToRender
-              ? primaryEndpointUrl.includes('/api/parse-invoice')
-                ? primaryEndpointUrl.replace('/api/parse-invoice', '/api/parse-purchase-bill')
-                : `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
+              ? `${LIVE_RENDER_BACKEND_URL}/api/parse-purchase-bill`
               : primaryEndpointUrl;
 
           try {
