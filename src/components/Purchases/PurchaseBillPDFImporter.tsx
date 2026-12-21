@@ -673,7 +673,78 @@ export function applyGrayscaleSharpenThreshold(
   return out;
 }
 
-async function preprocessImageForOcr(dataUrl: string): Promise<string> {
+// Soft grayscale + 3x3 sharpening + percentile autocontrast (preferred by Tesseract 5 LSTM on WhatsApp JPEG photos)
+function applyGrayscaleSharpenSoft(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number
+): Uint8ClampedArray {
+  const total = width * height;
+  const gray = new Uint8Array(total);
+  const hist = new Uint32Array(256);
+
+  for (let i = 0, p = 0; i < total; i++, p += 4) {
+    const g = Math.min(255, Math.max(0, Math.round(rgba[p] * 0.299 + rgba[p + 1] * 0.587 + rgba[p + 2] * 0.114)));
+    gray[i] = g;
+    hist[g]++;
+  }
+
+  // Percentile stretch (2% low, 96% high) so white paper brightens and dark ink deepens without breaking thin strokes
+  let low = 0;
+  let high = 255;
+  let acc = 0;
+  const lowCut = Math.floor(total * 0.02);
+  const highCut = Math.floor(total * 0.96);
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= lowCut) {
+      low = i;
+      break;
+    }
+  }
+  acc = 0;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= highCut) {
+      high = Math.max(low + 40, i);
+      break;
+    }
+  }
+  const span = Math.max(1, high - low);
+  const stretched = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const v = Math.round(((gray[i] - low) / span) * 255);
+    stretched[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+
+  // Mild unsharp kernel ([0,-0.5,0,-0.5,3,-0.5,0,-0.5,0]) keeps small 1.00 / 84241000 glyphs sharp
+  const out = new Uint8ClampedArray(rgba.length);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      let v = stretched[idx];
+      if (y > 0 && y < height - 1 && x > 0 && x < width - 1) {
+        v = Math.round(
+          stretched[idx] * 3 -
+            (stretched[idx - 1] + stretched[idx + 1] + stretched[idx - width] + stretched[idx + width]) * 0.5
+        );
+      }
+      const c = v < 0 ? 0 : v > 255 ? 255 : v;
+      const p = idx * 4;
+      out[p] = c;
+      out[p + 1] = c;
+      out[p + 2] = c;
+      out[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
+async function preprocessImageForOcr(
+  dataUrl: string,
+  mode: 'grayscale' | 'threshold' = 'grayscale'
+): Promise<string> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return dataUrl;
   return new Promise<string>((resolve) => {
     const img = new Image();
@@ -702,12 +773,14 @@ async function preprocessImageForOcr(dataUrl: string): Promise<string> {
 
         try {
           const imgData = ctx.getImageData(0, 0, w, h);
-          const processed = applyGrayscaleSharpenThreshold(imgData.data, w, h);
+          const processed =
+            mode === 'threshold'
+              ? applyGrayscaleSharpenThreshold(imgData.data, w, h)
+              : applyGrayscaleSharpenSoft(imgData.data, w, h);
           imgData.data.set(processed);
           ctx.putImageData(imgData, 0, 0);
         } catch {
-          // Fallback to browser grayscale + high contrast filter if getImageData is restricted
-          ctx.filter = 'grayscale(1) contrast(1.6) brightness(1.05)';
+          ctx.filter = mode === 'threshold' ? 'grayscale(1) contrast(1.8) brightness(1.05)' : 'grayscale(1) contrast(1.35) brightness(1.05)';
           ctx.drawImage(img, 0, 0, w, h);
         }
 
@@ -721,10 +794,11 @@ async function preprocessImageForOcr(dataUrl: string): Promise<string> {
   });
 }
 
-// 100% offline browser/desktop OCR via tesseract.js (lazy-loaded; zero Gemini quota required)
+// 100% offline browser/desktop OCR via tesseract.js (lazy-loaded; dual-pass grayscale + threshold; zero Gemini quota required)
 async function runLocalOfflineOcr(
   images: string[],
-  onProgress?: (pageIdx: number, totalPages: number, pct: number) => void
+  onProgress?: (pageIdx: number, totalPages: number, pct: number, mode?: string) => void,
+  mode: 'grayscale' | 'threshold' = 'grayscale'
 ): Promise<{ text: string; ok: boolean; error?: string }> {
   const usable = images.filter((u) => typeof u === 'string' && u.startsWith('data:image/')).slice(0, 4);
   if (usable.length === 0) {
@@ -742,7 +816,7 @@ async function runLocalOfflineOcr(
     worker = await createWorker('eng', 1, {
       logger: (msg: any) => {
         if (msg?.status === 'recognizing text' && typeof msg.progress === 'number') {
-          onProgress?.(activePageIdx, usable.length, Math.round(msg.progress * 100));
+          onProgress?.(activePageIdx, usable.length, Math.round(msg.progress * 100), mode);
         }
       }
     });
@@ -758,8 +832,8 @@ async function runLocalOfflineOcr(
     const pageTexts: string[] = [];
     for (let i = 0; i < usable.length; i++) {
       activePageIdx = i;
-      onProgress?.(i, usable.length, 0);
-      const prepared = await preprocessImageForOcr(usable[i]);
+      onProgress?.(i, usable.length, 0, mode);
+      const prepared = await preprocessImageForOcr(usable[i], mode);
       const result = await worker.recognize(prepared);
       const raw = String(result?.data?.text || '').trim();
       if (raw) pageTexts.push(normalizeOcrInvoiceText(raw));
@@ -785,8 +859,31 @@ async function runLocalOfflineOcr(
 // Local smart regex fallback parser for multi-page PDF text (Tally / e-Invoice / GST Invoice aware; never creates dummy items)
 export function parseInvoiceTextLocally(pdfText: string, _fileName: string): ReviewBillData {
   const entities = extractSupplierAndBuyerFromInvoiceText(pdfText);
-  const supplierName = entities.supplierName || '';
+  let supplierName = (entities.supplierName || '').replace(/\b(\w+)\s+\1\b/gi, '$1').trim();
   const supplierGstin = entities.supplierGstin || '';
+
+  // Clean noisy address-line supplier names (e.g. "Centre Point Building, Jinsi SYSTEM SYSTEM")
+  const addressNoiseRegex = /\b(?:building|chamber|complex|floor|market|jinsi|colony|nagar|road|street|lane|marg|plot|shop\s*no|sector|block|near|opp|pin|bhopal|indore|mumbai|delhi)\b/i;
+  if (!supplierName || addressNoiseRegex.test(supplierName) || supplierName.includes(',')) {
+    const topLines = pdfText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 18);
+    const businessKeyword = /\b(?:sales|service|services|agency|agencies|enterprises|traders|trading|store|stores|systems?|solutions?|industries|hardware|medical|pharma|company|pvt|ltd|llp|motors|electronics|corporation|distributors?|suppliers?)\b/i;
+    const betterName = topLines.find(
+      (l) =>
+        l.length >= 4 &&
+        l.length <= 55 &&
+        businessKeyword.test(l) &&
+        !addressNoiseRegex.test(l) &&
+        !/\b(?:tax\s*invoice|original\s*for|recipient|bill\s*to|ship\s*to|buyer|consignee|gstin|phone|email|place\s*of\s*supply|invoice\s*no)\b/i.test(l) &&
+        !l.includes('@')
+    );
+    if (betterName) {
+      supplierName = betterName.replace(/\b(\w+)\s+\1\b/gi, '$1').trim();
+    }
+  }
 
   // Strip IRN hash & Ack No. blocks before searching for Invoice No.
   const sanitizedHeaderText = pdfText
@@ -882,6 +979,14 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     const codeMatch = headerSlice.match(/\b([A-Z]{1,6}\/\d{2}(?:-\d{2})?\/\d{1,7}|(?:INV|BILL|TI|TAX|GST)[\/\-][A-Z0-9\/\-]*\d[A-Z0-9\/\-]*)\b/i);
     if (codeMatch && !isInvalidInvoiceNoToken(codeMatch[1], supplierName)) {
       supplierInvoiceNo = codeMatch[1].trim();
+    }
+  }
+
+  // WhatsApp / Vyapar / myBillBook format without "No." label: e.g. "INVOICE 2431" or "TAX INVOICE #2431"
+  if (!supplierInvoiceNo) {
+    const bareInvMatch = sanitizedHeaderText.slice(0, 1400).match(/\b(?:TAX\s+)?INVOICE\s*[:.\-#]?\s*(\d{1,10}(?:[\/\-][A-Z0-9]+)*)\b/i);
+    if (bareInvMatch && bareInvMatch[1] && !isInvalidInvoiceNoToken(bareInvMatch[1], supplierName)) {
+      supplierInvoiceNo = bareInvMatch[1].trim();
     }
   }
 
@@ -1461,6 +1566,75 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
           discountPercent: 0,
           taxRate
         });
+        continue;
+      }
+    }
+
+    // Vyapar / Metro / myBillBook / Zoho tax-amount column rows (NO unit column):
+    // (a) SlNo  Desc  HSN  Qty  Rate  CGST_Amt  SGST_Amt  TotalAmt  (e.g. 1 Fire Hose Reel 84241000 1.00 7,900.00 711.00 711.00 9,322.00)
+    // (b) SlNo  Desc  HSN  Qty  Rate  IGST_Amt  TotalAmt
+    const dualTaxRowMatch = line.match(
+      /^(\d{1,3})?[.)]?\s*([A-Za-z][A-Za-z0-9\s\(\)\-\/\.,&+:#]{2,90}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+(?:\.\d{1,2})?)\s+([\d,]+(?:\.\d{1,2})?)\s+([\d,]+(?:\.\d{1,2})?)\s+([\d,]+(?:\.\d{1,2})?)$/i
+    );
+    if (dualTaxRowMatch) {
+      const rawDesc = dualTaxRowMatch[2].trim();
+      const hsn = dualTaxRowMatch[3];
+      const qty = parseFloat(dualTaxRowMatch[4]) || 0;
+      const rate = parseFloat(dualTaxRowMatch[5].replace(/,/g, '')) || 0;
+      const cgstAmt = parseFloat(dualTaxRowMatch[6].replace(/,/g, '')) || 0;
+      const sgstAmt = parseFloat(dualTaxRowMatch[7].replace(/,/g, '')) || 0;
+      const totalAmt = parseFloat(dualTaxRowMatch[8].replace(/,/g, '')) || 0;
+      const taxable = qty * rate;
+      if (
+        !isNoiseItemName(rawDesc) &&
+        qty > 0 &&
+        rate > 0 &&
+        totalAmt > taxable * 0.95 &&
+        Math.abs(taxable + cgstAmt + sgstAmt - totalAmt) <= Math.max(5, totalAmt * 0.03)
+      ) {
+        const inferredGst = taxable > 0 ? sanitizeGstRate(((cgstAmt + sgstAmt) / taxable) * 100) : 18;
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit: 'PCS',
+          rate,
+          discountPercent: 0,
+          taxRate: inferredGst,
+        });
+        continue;
+      }
+    }
+
+    const singleTaxRowMatch = line.match(
+      /^(\d{1,3})?[.)]?\s*([A-Za-z][A-Za-z0-9\s\(\)\-\/\.,&+:#]{2,90}?)\s+(\d{4,8})\s+(\d+(?:\.\d{1,3})?)\s+([\d,]+(?:\.\d{1,2})?)\s+([\d,]+(?:\.\d{1,2})?)\s+([\d,]+(?:\.\d{1,2})?)$/i
+    );
+    if (singleTaxRowMatch) {
+      const rawDesc = singleTaxRowMatch[2].trim();
+      const hsn = singleTaxRowMatch[3];
+      const qty = parseFloat(singleTaxRowMatch[4]) || 0;
+      const rate = parseFloat(singleTaxRowMatch[5].replace(/,/g, '')) || 0;
+      const taxAmt = parseFloat(singleTaxRowMatch[6].replace(/,/g, '')) || 0;
+      const totalAmt = parseFloat(singleTaxRowMatch[7].replace(/,/g, '')) || 0;
+      const taxable = qty * rate;
+      if (
+        !isNoiseItemName(rawDesc) &&
+        qty > 0 &&
+        rate > 0 &&
+        totalAmt > taxable * 0.95 &&
+        Math.abs(taxable + taxAmt - totalAmt) <= Math.max(5, totalAmt * 0.03)
+      ) {
+        const inferredGst = taxable > 0 && taxAmt > 0 ? sanitizeGstRate((taxAmt / taxable) * 100) : (explicitTaxPct ?? 18);
+        pushUniqueParsedItem({
+          itemName: rawDesc,
+          hsnSacCode: hsn,
+          quantity: qty,
+          unit: 'PCS',
+          rate,
+          discountPercent: 0,
+          taxRate: inferredGst,
+        });
+        continue;
       }
     }
   }
@@ -1779,7 +1953,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       // 2. 100% OFFLINE LOCAL OCR (tesseract.js) FOR JPG/PNG/WEBP & SCANNED/IMAGE-ONLY PDFs
-      //    Skip slow OCR only when a digital PDF already has rich selectable text (>180 chars)
+      //    Dual-pass: Pass 1 soft grayscale autocontrast (best for WhatsApp JPEGs), Pass 2 adaptive threshold (best for faded scans)
       const shouldRunOfflineOcr = !parsed && !forceAi && (!isPdf || forceOcr || pdfText.trim().length <= 180);
       if (shouldRunOfflineOcr) {
         if (isPdf && pageImages.length === 0) {
@@ -1791,18 +1965,9 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               ? 'ऑफ़लाइन OCR (tesseract.js) शुरू हो रहा है — कोई API कोटा नहीं लगेगा...'
               : 'Starting 100% offline OCR (tesseract.js) — zero API quota used...'
           );
-          const ocrResult = await runLocalOfflineOcr(pageImages, (pIdx, total, pct) => {
-            setStatusMsg(
-              isHindi
-                ? `ऑफ़लाइन OCR (पेज ${pIdx + 1}/${total} — ${pct}%) • 0 AI कोटा`
-                : `Offline OCR reading page ${pIdx + 1}/${total} (${pct}%) • 0 AI quota`
-            );
-          });
-          if (ocrResult.ok && ocrResult.text.trim()) {
-            setOcrRawText(ocrResult.text);
-            const ocrParsed = parseInvoiceTextLocally(ocrResult.text, file.name);
-            // Merge any PDF header metadata if OCR missed it on hybrid scanned PDFs
-            const mergedDraft: ReviewBillData = {
+          const buildMergedDraft = (ocrText: string): ReviewBillData => {
+            const ocrParsed = parseInvoiceTextLocally(ocrText, file.name);
+            return {
               ...ocrParsed,
               supplierName: ocrParsed.supplierName || localPdfParsed?.supplierName || '',
               supplierGstin: ocrParsed.supplierGstin || localPdfParsed?.supplierGstin || '',
@@ -1823,22 +1988,70 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 ? ocrParsed.notes.replace('Imported locally from PDF', 'Extracted via Offline OCR')
                 : 'Extracted locally via Offline OCR (tesseract.js)',
             };
-            localFallback = mergedDraft;
-            if (mergedDraft.items.length > 0) {
-              parsed = mergedDraft;
+          };
+
+          const ocrPass1 = await runLocalOfflineOcr(
+            pageImages,
+            (pIdx, total, pct) => {
+              setStatusMsg(
+                isHindi
+                  ? `ऑफ़लाइन OCR पास 1/2 (पेज ${pIdx + 1}/${total} — ${pct}%) • 0 AI कोटा`
+                  : `Offline OCR pass 1/2 (page ${pIdx + 1}/${total} — ${pct}%) • 0 AI quota`
+              );
+            },
+            'grayscale'
+          );
+
+          let bestOcrResult = ocrPass1;
+          let bestDraft: ReviewBillData | null =
+            ocrPass1.ok && ocrPass1.text.trim() ? buildMergedDraft(ocrPass1.text) : null;
+
+          // Automatically retry with high-contrast adaptive threshold if pass 1 missed line items
+          if (!bestDraft || bestDraft.items.length === 0) {
+            const ocrPass2 = await runLocalOfflineOcr(
+              pageImages,
+              (pIdx, total, pct) => {
+                setStatusMsg(
+                  isHindi
+                    ? `ऑफ़लाइन OCR पास 2/2 (हाई-कंट्रास्ट, पेज ${pIdx + 1}/${total} — ${pct}%)`
+                    : `Offline OCR pass 2/2 (high-contrast, page ${pIdx + 1}/${total} — ${pct}%)`
+                );
+              },
+              'threshold'
+            );
+            if (ocrPass2.ok && ocrPass2.text.trim()) {
+              const draft2 = buildMergedDraft(ocrPass2.text);
+              if (
+                !bestDraft ||
+                draft2.items.length > bestDraft.items.length ||
+                (draft2.items.length === bestDraft.items.length &&
+                  (draft2.supplierGstin && !bestDraft.supplierGstin ||
+                    (draft2.supplierInvoiceNo && !draft2.supplierInvoiceNo.startsWith('BILL-') && bestDraft.supplierInvoiceNo.startsWith('BILL-'))))
+              ) {
+                bestOcrResult = ocrPass2;
+                bestDraft = draft2;
+              }
+            }
+          }
+
+          if (bestOcrResult.ok && bestOcrResult.text.trim() && bestDraft) {
+            setOcrRawText(bestOcrResult.text);
+            localFallback = bestDraft;
+            if (bestDraft.items.length > 0) {
+              parsed = bestDraft;
               resolvedSource = 'LOCAL_OCR';
               setStatusMsg(
                 isHindi
-                  ? `ऑफ़लाइन OCR से ${mergedDraft.items.length} आइटम निकाले गए (0 AI कोटा खर्च)!`
-                  : `Offline OCR extracted ${mergedDraft.items.length} item(s) — 0 AI quota used!`
+                  ? `ऑफ़लाइन OCR से ${bestDraft.items.length} आइटम निकाले गए (0 AI कोटा खर्च)!`
+                  : `Offline OCR extracted ${bestDraft.items.length} item(s) — 0 AI quota used!`
               );
             } else {
               ocrNoticeNote = isHindi
-                ? 'ऑफ़लाइन OCR ने टेक्स्ट पढ़ लिया पर तालिका पंक्तियाँ स्पष्ट नहीं मिलीं — कृपया नीचे बिल प्रीव्यू और OCR टेक्स्ट देखकर आइटम जोड़ें।'
-                : 'Offline OCR read the bill text (see "View OCR Text"), though table rows were unclear — review pre-filled headers alongside the attached image.';
+                ? 'ऑफ़लाइन OCR ने टेक्स्ट पढ़ लिया (ऊपर "OCR टेक्स्ट देखें" पर क्लिक करें), पर साफ़ आइटम पंक्तियाँ नहीं मिलीं — कृपया संलग्न बिल देखकर आइटम जोड़ें।'
+                : 'Offline OCR read the bill text (click "View OCR Text" above), though table rows were unclear on this photo — review pre-filled headers alongside the attached image.';
             }
-          } else if (!ocrResult.ok && ocrResult.error) {
-            ocrNoticeNote = ocrResult.error;
+          } else if (!bestOcrResult.ok && bestOcrResult.error) {
+            ocrNoticeNote = bestOcrResult.error;
           }
         }
       }
