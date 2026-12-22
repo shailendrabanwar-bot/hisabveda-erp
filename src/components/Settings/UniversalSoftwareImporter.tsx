@@ -44,9 +44,68 @@ import {
 import { PreImportSnapshot } from '../../utils/storage';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import {
+  detectVyaparBinaryFormat,
   parseVyaparBackupFile,
   VyaparParsedBackup,
+  VyaparProgressInfo,
 } from '../../utils/vyaparBackupImporter';
+
+const MAX_IMPORT_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
+const READ_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks for mobile-safe ArrayBuffer reads
+
+async function readFileAsArrayBufferChunked(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<ArrayBuffer> {
+  const total = file.size;
+  if (total === 0) return new ArrayBuffer(0);
+
+  if (typeof file.slice === 'function') {
+    try {
+      // Single small file fast path (<= 2 MB)
+      if (total <= READ_CHUNK_BYTES) {
+        const buf = await file.slice(0, total).arrayBuffer();
+        onProgress?.(100);
+        return buf;
+      }
+
+      const combined = new Uint8Array(total);
+      let offset = 0;
+      while (offset < total) {
+        const end = Math.min(total, offset + READ_CHUNK_BYTES);
+        const chunkBuf = await file.slice(offset, end).arrayBuffer();
+        combined.set(new Uint8Array(chunkBuf), offset);
+        offset = end;
+        onProgress?.(Math.min(100, Math.round((offset / total) * 100)));
+        // Yield to UI thread on mobile devices so progress bar repaints smoothly
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      return combined.buffer;
+    } catch {
+      // Fallback below if mobile WebView lacks Blob.arrayBuffer()
+    }
+  }
+
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        onProgress?.(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+    reader.onload = (evt) => {
+      const res = evt.target?.result;
+      if (res instanceof ArrayBuffer) {
+        onProgress?.(100);
+        resolve(res);
+      } else {
+        reject(new Error('Unable to read file buffer.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('File read failed.'));
+    reader.readAsArrayBuffer(file);
+  });
+}
 
 interface UniversalSoftwareImporterProps {
   data: AppData;
@@ -106,6 +165,7 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
   const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<boolean>(false);
   const [vyaparBackup, setVyaparBackup] = useState<VyaparParsedBackup | null>(null);
   const [vyaparLoading, setVyaparLoading] = useState<boolean>(false);
+  const [vyaparProgress, setVyaparProgress] = useState<{ percent: number; label: string } | null>(null);
   const [vyaparPreviewTab, setVyaparPreviewTab] = useState<'PARTIES' | 'ITEMS' | 'SALES' | 'PURCHASES' | 'PAYMENTS'>('PARTIES');
 
   const existingExtCounts = useMemo(() => countExternalImportedRecords(data), [data]);
@@ -161,7 +221,30 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const formatVyaparProgress = (info: VyaparProgressInfo) => {
+    if (info.stage === 'OPENING_ZIP') {
+      return {
+        percent: Math.max(30, Math.min(95, Math.round(30 + info.percent * 0.65))),
+        label: isHindi ? 'ZIP बैकअप खोला जा रहा है...' : 'Opening ZIP backup archive...',
+      };
+    }
+    if (info.stage === 'UNZIPPING') {
+      return {
+        percent: Math.max(35, Math.min(90, Math.round(30 + info.percent * 0.6))),
+        label: isHindi
+          ? `Vyapar डेटा अनज़िप हो रहा है (${info.percent}%)...`
+          : `Unzipping Vyapar backup (${info.percent}%)...`,
+      };
+    }
+    return {
+      percent: Math.max(90, info.percent),
+      label: isHindi
+        ? 'SQLite डेटाबेस स्कैन हो रहा है...'
+        : 'Scanning Vyapar SQLite tables...',
+    };
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setParseError(null);
@@ -169,81 +252,118 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     setOverrideConfirmed(false);
     setOverrideReason('');
     setVyaparBackup(null);
+    setVyaparProgress(null);
 
-    const lowerName = file.name.toLowerCase();
-    const isVyaparArchive =
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setParseError(
+        isHindi
+          ? 'फ़ाइल का आकार 200 MB की सीमा से अधिक है।'
+          : 'Selected file exceeds the 200 MB browser safety limit.'
+      );
+      return;
+    }
+
+    const lowerName = (file.name || '').toLowerCase();
+    const isExplicitSpreadsheet =
+      lowerName.endsWith('.xlsx') ||
+      lowerName.endsWith('.xlsm') ||
+      lowerName.endsWith('.xls') ||
+      lowerName.endsWith('.csv') ||
+      lowerName.endsWith('.json');
+    const isExplicitVyaparExt =
       lowerName.endsWith('.vyp') ||
       lowerName.endsWith('.zip') ||
       lowerName.endsWith('.sqlite') ||
       lowerName.endsWith('.db');
 
-    if (isVyaparArchive) {
+    // Inspect magic bytes (PK\x03\x04 or SQLite format 3) instead of relying on mobile MIME types
+    let headerFormat: ReturnType<typeof detectVyaparBinaryFormat> = 'UNKNOWN';
+    try {
+      const headSlice = await file.slice(0, 16).arrayBuffer();
+      headerFormat = detectVyaparBinaryFormat(new Uint8Array(headSlice));
+    } catch {
+      headerFormat = 'UNKNOWN';
+    }
+
+    const shouldTryVyaparFirst =
+      headerFormat === 'SQLITE' ||
+      isExplicitVyaparExt ||
+      (headerFormat === 'ZIP' && !isExplicitSpreadsheet);
+
+    if (shouldTryVyaparFirst) {
       setWorkbook(null);
       setSelectedSheet('');
       setSoftware('VYAPAR');
       setVyaparLoading(true);
-      const reader = new FileReader();
-      reader.onload = async (evt) => {
-        try {
-          const result = evt.target?.result;
-          if (!(result instanceof ArrayBuffer)) {
-            setParseError(isHindi ? 'फ़ाइल पढ़ने में त्रुटि।' : 'Unable to read uploaded backup buffer.');
-            return;
-          }
-          const parsed = await parseVyaparBackupFile(result, file.name, data);
-          if (!parsed.success) {
+      setVyaparProgress({
+        percent: 5,
+        label: isHindi ? 'फ़ाइल पढ़ी जा रही है...' : 'Reading backup file...',
+      });
+      try {
+        const buffer = await readFileAsArrayBufferChunked(file, (readPct) => {
+          setVyaparProgress({
+            percent: Math.max(5, Math.round(readPct * 0.3)),
+            label: isHindi
+              ? `फ़ाइल लोड हो रही है (${readPct}%)...`
+              : `Loading file chunks (${readPct}%)...`,
+          });
+        });
+
+        const parsed = await parseVyaparBackupFile(buffer, file.name || 'vyapar-backup.vyp', data, (info) => {
+          setVyaparProgress(formatVyaparProgress(info));
+        });
+
+        if (!parsed.success) {
+          // If an extensionless ZIP turned out to be an .xlsx Excel workbook, auto-route to spreadsheet parser
+          if (parsed.isExcelSpreadsheetZip) {
             setVyaparBackup(null);
-            setParseError(parsed.error || (isHindi ? 'अमान्य Vyapar .vyp बैकअप फ़ाइल।' : 'Invalid Vyapar .vyp backup file.'));
+            setSoftware('AUTO');
+            const parsedWb = parseExternalSpreadsheetBuffer(buffer, file.name);
+            const firstSheet = parsedWb.sheetNames[0];
+            setWorkbook(parsedWb);
+            setSelectedSheet(firstSheet);
+            setMapping(autoSuggestColumnMapping(parsedWb.sheets[firstSheet].headers, entityType));
             return;
           }
-          setVyaparBackup(parsed);
-          if (parsed.counts.partiesNew > 0 || parsed.counts.partiesTotal > 0) setVyaparPreviewTab('PARTIES');
-          else if (parsed.counts.itemsTotal > 0) setVyaparPreviewTab('ITEMS');
-          else if (parsed.counts.salesTotal > 0) setVyaparPreviewTab('SALES');
-          else if (parsed.counts.purchasesTotal > 0) setVyaparPreviewTab('PURCHASES');
-          else setVyaparPreviewTab('PAYMENTS');
-        } catch (err: any) {
           setVyaparBackup(null);
-          setParseError(
-            sanitizeUserErrorMessage(
-              err,
-              isHindi ? 'Vyapar .vyp SQLite बैकअप पढ़ने में त्रुटि।' : 'Failed to parse Vyapar .vyp SQLite backup.'
-            )
-          );
-        } finally {
-          setVyaparLoading(false);
+          setParseError(parsed.error || (isHindi ? 'अमान्य Vyapar .vyp बैकअप फ़ाइल।' : 'Invalid Vyapar .vyp backup file.'));
+          return;
         }
-      };
-      reader.onerror = () => {
+        setVyaparBackup(parsed);
+        if (parsed.counts.partiesNew > 0 || parsed.counts.partiesTotal > 0) setVyaparPreviewTab('PARTIES');
+        else if (parsed.counts.itemsTotal > 0) setVyaparPreviewTab('ITEMS');
+        else if (parsed.counts.salesTotal > 0) setVyaparPreviewTab('SALES');
+        else if (parsed.counts.purchasesTotal > 0) setVyaparPreviewTab('PURCHASES');
+        else setVyaparPreviewTab('PAYMENTS');
+      } catch (err: any) {
+        setVyaparBackup(null);
+        setParseError(
+          sanitizeUserErrorMessage(
+            err,
+            isHindi ? 'Vyapar .vyp SQLite बैकअप पढ़ने में त्रुटि।' : 'Failed to parse Vyapar .vyp SQLite backup.'
+          )
+        );
+      } finally {
         setVyaparLoading(false);
-        setParseError(isHindi ? 'फ़ाइल पढ़ने में त्रुटि।' : 'Unable to read uploaded backup file.');
-      };
-      reader.readAsArrayBuffer(file);
+        setVyaparProgress(null);
+      }
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const result = evt.target?.result;
-        if (!(result instanceof ArrayBuffer)) {
-          setParseError(isHindi ? 'फ़ाइल पढ़ने में त्रुटि।' : 'Unable to read uploaded file buffer.');
-          return;
-        }
-        const parsedWb = parseExternalSpreadsheetBuffer(result, file.name);
-        const firstSheet = parsedWb.sheetNames[0];
-        setWorkbook(parsedWb);
-        setSelectedSheet(firstSheet);
-        setMapping(autoSuggestColumnMapping(parsedWb.sheets[firstSheet].headers, entityType));
-      } catch (err: any) {
-        setWorkbook(null);
-        setSelectedSheet('');
-        setParseError(
-          sanitizeUserErrorMessage(err, isHindi ? 'अमान्य Excel/CSV फ़ाइल।' : 'Invalid Excel/CSV/JSON file.')
-        );
-      }
-    };
-    reader.readAsArrayBuffer(file);
+    try {
+      const buffer = await readFileAsArrayBufferChunked(file);
+      const parsedWb = parseExternalSpreadsheetBuffer(buffer, file.name);
+      const firstSheet = parsedWb.sheetNames[0];
+      setWorkbook(parsedWb);
+      setSelectedSheet(firstSheet);
+      setMapping(autoSuggestColumnMapping(parsedWb.sheets[firstSheet].headers, entityType));
+    } catch (err: any) {
+      setWorkbook(null);
+      setSelectedSheet('');
+      setParseError(
+        sanitizeUserErrorMessage(err, isHindi ? 'अमान्य Excel/CSV फ़ाइल।' : 'Invalid Excel/CSV/JSON file.')
+      );
+    }
   };
 
   const handleClearFile = () => {
@@ -252,6 +372,7 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
     setMapping({});
     setVyaparBackup(null);
     setVyaparLoading(false);
+    setVyaparProgress(null);
     setParseError(null);
     setSuccessMsg(null);
     setOverrideConfirmed(false);
@@ -689,7 +810,7 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".xlsx,.xls,.csv,.json,.vyp,.zip"
+          accept="*/*"
           onChange={handleFileUpload}
           id="universal-software-upload-input"
           className="hidden"
@@ -710,9 +831,10 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
           <p className="text-xs font-bold text-[var(--text-primary)]">
             {vyaparLoading ? (
               <span className="text-indigo-500">
-                {isHindi
-                  ? 'Vyapar .vyp SQLite बैकअप पढ़ा जा रहा है...'
-                  : 'Extracting & scanning Vyapar .vyp SQLite backup in browser...'}
+                {vyaparProgress?.label ||
+                  (isHindi
+                    ? 'Vyapar .vyp SQLite बैकअप पढ़ा जा रहा है...'
+                    : 'Extracting & scanning Vyapar .vyp SQLite backup in browser...')}
               </span>
             ) : vyaparBackup ? (
               <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1.5">
@@ -739,6 +861,19 @@ export const UniversalSoftwareImporter: React.FC<UniversalSoftwareImporterProps>
               'Click to upload Vyapar (.vyp / .zip), Excel (.xlsx, .xls), CSV, or JSON file'
             )}
           </p>
+          {vyaparLoading && vyaparProgress && (
+            <div className="w-full max-w-xs mx-auto pt-1 space-y-1">
+              <div className="w-full h-2 rounded-full bg-[var(--bg-surface)] border border-[var(--border-primary)] overflow-hidden">
+                <div
+                  className="h-full bg-indigo-500 transition-all duration-150"
+                  style={{ width: `${Math.max(4, Math.min(100, vyaparProgress.percent))}%` }}
+                />
+              </div>
+              <p className="text-[10px] font-bold text-indigo-400 tabular-nums">
+                {vyaparProgress.percent}%
+              </p>
+            </div>
+          )}
           <p className="text-[11px] text-[var(--text-muted)]">
             {software === 'VYAPAR'
               ? isHindi

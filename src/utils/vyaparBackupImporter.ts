@@ -18,6 +18,14 @@ import { normalizeDateISO } from './fiscalYear';
 const MAX_VYP_BYTES = 200 * 1024 * 1024; // 200 MB safety guard
 const SQLITE_MAGIC = 'SQLite format 3\0';
 
+export type VyaparBinaryFormat = 'ZIP' | 'SQLITE' | 'ARCHIVE_RAR_7Z' | 'UNKNOWN';
+
+export interface VyaparProgressInfo {
+  stage: 'OPENING_ZIP' | 'UNZIPPING' | 'PARSING_SQLITE';
+  percent: number;
+  detail?: string;
+}
+
 export interface VyaparCompanyProfile {
   name?: string;
   gstin?: string;
@@ -34,6 +42,7 @@ export interface VyaparParsedBackup {
   extractedVypName?: string;
   error?: string;
   tallyArchiveDetected?: boolean;
+  isExcelSpreadsheetZip?: boolean;
   warnings: string[];
   companyProfile: VyaparCompanyProfile;
   tablesFound: string[];
@@ -74,12 +83,64 @@ function getSqlModule() {
   return cachedSqlModulePromise;
 }
 
-function isSqliteBuffer(bytes: Uint8Array): boolean {
+/**
+ * Inspect first 4 bytes for standard PKZIP signatures:
+ * - PK\x03\x04 (0x50 0x4B 0x03 0x04) Local file header
+ * - PK\x05\x06 (0x50 0x4B 0x05 0x06) Empty archive EOCD
+ * - PK\x07\x08 (0x50 0x4B 0x07 0x08) Spanned archive
+ */
+export function isZipMagicBytes(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 4) return false;
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08))
+  );
+}
+
+export function isSqliteBuffer(bytes: Uint8Array): boolean {
   if (bytes.byteLength < SQLITE_MAGIC.length) return false;
   for (let i = 0; i < SQLITE_MAGIC.length; i++) {
     if (bytes[i] !== SQLITE_MAGIC.charCodeAt(i)) return false;
   }
   return true;
+}
+
+export function isRarOr7zMagicBytes(bytes: Uint8Array): boolean {
+  // RAR4/5: "Rar!\x1A\x07"
+  if (
+    bytes.byteLength >= 6 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x61 &&
+    bytes[2] === 0x72 &&
+    bytes[3] === 0x21 &&
+    bytes[4] === 0x1a &&
+    bytes[5] === 0x07
+  ) {
+    return true;
+  }
+  // 7z: 37 7A BC AF 27 1C
+  if (
+    bytes.byteLength >= 6 &&
+    bytes[0] === 0x37 &&
+    bytes[1] === 0x7a &&
+    bytes[2] === 0xbc &&
+    bytes[3] === 0xaf &&
+    bytes[4] === 0x27 &&
+    bytes[5] === 0x1c
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function detectVyaparBinaryFormat(bytes: Uint8Array): VyaparBinaryFormat {
+  if (isSqliteBuffer(bytes)) return 'SQLITE';
+  if (isZipMagicBytes(bytes)) return 'ZIP';
+  if (isRarOr7zMagicBytes(bytes)) return 'ARCHIVE_RAR_7Z';
+  return 'UNKNOWN';
 }
 
 function normKey(value: string | undefined | null): string {
@@ -217,12 +278,18 @@ function makeShortId(prefix: string, seed: string | number, idx: number): string
   return `${prefix}_${cleanSeed}_${idx}_${Date.now().toString(36).slice(-4)}`;
 }
 
-function emptyFailure(sourceFileName: string, error: string, tallyArchiveDetected = false): VyaparParsedBackup {
+function emptyFailure(
+  sourceFileName: string,
+  error: string,
+  tallyArchiveDetected = false,
+  isExcelSpreadsheetZip = false
+): VyaparParsedBackup {
   return {
     success: false,
     sourceFileName,
     error,
     tallyArchiveDetected,
+    isExcelSpreadsheetZip,
     warnings: [],
     companyProfile: {},
     tablesFound: [],
@@ -253,26 +320,45 @@ function emptyFailure(sourceFileName: string, error: string, tallyArchiveDetecte
 
 export async function extractVyaparSqliteBytes(
   fileBuffer: ArrayBuffer,
-  fileName: string
+  fileName: string,
+  onProgress?: (info: VyaparProgressInfo) => void,
+  depth = 0
 ): Promise<{
   bytes?: Uint8Array;
   extractedVypName?: string;
   error?: string;
   tallyArchiveDetected?: boolean;
+  isExcelSpreadsheetZip?: boolean;
 }> {
-  const lowerName = fileName.toLowerCase();
+  const lowerName = (fileName || '').toLowerCase();
 
   if (fileBuffer.byteLength > MAX_VYP_BYTES) {
     return { error: 'Backup file exceeds the 200 MB in-browser safety limit.' };
   }
 
-  // Handle .zip containing a .vyp file
-  if (lowerName.endsWith('.zip')) {
+  const rawBytes = new Uint8Array(fileBuffer);
+
+  // 1. Direct uncompressed SQLite check FIRST (works even if extensionless on Android/iOS)
+  if (isSqliteBuffer(rawBytes)) {
+    return { bytes: rawBytes, extractedVypName: fileName || 'vyapar-backup.vyp' };
+  }
+
+  // 2. Magic-byte ZIP detection (PK\x03\x04 / PK\x05\x06 / PK\x07\x08) OR .zip extension
+  // Crucial for Android/mobile file pickers where .vyp files are ZIP-compressed or sent as
+  // application/octet-stream / blank MIME / content:// URI without a .zip extension.
+  const isZipArchive = isZipMagicBytes(rawBytes) || lowerName.endsWith('.zip');
+  if (isZipArchive) {
+    onProgress?.({
+      stage: 'OPENING_ZIP',
+      percent: 15,
+      detail: 'Inspecting ZIP archive structure...',
+    });
+
     let zip: JSZip;
     try {
       zip = await JSZip.loadAsync(fileBuffer);
     } catch {
-      return { error: 'Could not open ZIP archive. Please ensure it is a valid Vyapar backup ZIP file.' };
+      return { error: 'Could not open ZIP archive. Please ensure it is a valid Vyapar backup ZIP or .vyp file.' };
     }
 
     const entries = Object.values(zip.files).filter(
@@ -280,6 +366,10 @@ export async function extractVyaparSqliteBytes(
     );
 
     const hasTallyBinary = entries.some((f) => /\.(1800|900|tbk)$/i.test(f.name));
+    const looksLikeExcelXlsx =
+      entries.some((f) => f.name === '[Content_Types].xml') &&
+      entries.some((f) => /^xl\/(workbook\.xml|worksheets\/)/i.test(f.name));
+
     const vypCandidates = entries
       .filter((f) => /\.vyp$/i.test(f.name) || /\.(sqlite|db)$/i.test(f.name))
       .sort((a, b) => {
@@ -288,65 +378,123 @@ export async function extractVyaparSqliteBytes(
         return bIsVyp - aIsVyp;
       });
 
-    if (vypCandidates.length === 0) {
-      if (hasTallyBinary) {
+    if (vypCandidates.length > 0) {
+      const chosen = vypCandidates[0];
+      onProgress?.({
+        stage: 'UNZIPPING',
+        percent: 25,
+        detail: `Unzipping ${chosen.name}...`,
+      });
+      const extractedBytes = await chosen.async('uint8array', (meta) => {
+        const pct = Math.min(82, 25 + Math.round((meta.percent || 0) * 0.55));
+        onProgress?.({
+          stage: 'UNZIPPING',
+          percent: pct,
+          detail: `Unzipping ${chosen.name} (${Math.round(meta.percent || 0)}%)...`,
+        });
+      });
+      if (extractedBytes.byteLength > MAX_VYP_BYTES) {
+        return { error: 'Extracted .vyp file exceeds the 200 MB in-browser safety limit.' };
+      }
+      if (isSqliteBuffer(extractedBytes)) {
         return {
-          tallyArchiveDetected: true,
-          error:
-            "This ZIP contains Tally binary files (.1800 / .900 / .TBK), not a Vyapar .vyp backup. Please use the Tally XML Importer tab and export Masters & Day Book in XML format.",
+          bytes: extractedBytes,
+          extractedVypName: chosen.name,
         };
       }
-      return {
-        error: 'No .vyp SQLite backup file was found inside this ZIP archive.',
-      };
-    }
-
-    const chosen = vypCandidates[0];
-    const extractedBytes = await chosen.async('uint8array');
-    if (extractedBytes.byteLength > MAX_VYP_BYTES) {
-      return { error: 'Extracted .vyp file exceeds the 200 MB in-browser safety limit.' };
-    }
-    if (!isSqliteBuffer(extractedBytes)) {
+      // Handle rare case where an inner .vyp file inside a .zip is itself ZIP-compressed
+      if (isZipMagicBytes(extractedBytes) && depth < 1) {
+        const nestedBuffer = extractedBytes.buffer.slice(
+          extractedBytes.byteOffset,
+          extractedBytes.byteOffset + extractedBytes.byteLength
+        ) as ArrayBuffer;
+        return extractVyaparSqliteBytes(nestedBuffer, chosen.name, onProgress, depth + 1);
+      }
       return {
         error: `Extracted file "${chosen.name}" is not a valid unencrypted SQLite database.`,
       };
     }
-    return {
-      bytes: extractedBytes,
-      extractedVypName: chosen.name,
-    };
-  }
 
-  // Handle direct .vyp / .db / .sqlite file
-  const rawBytes = new Uint8Array(fileBuffer);
-  if (!isSqliteBuffer(rawBytes)) {
-    if (/\.(1800|900|tbk|rar)$/i.test(lowerName)) {
+    if (looksLikeExcelXlsx) {
+      return {
+        isExcelSpreadsheetZip: true,
+        error: 'This ZIP archive is an Excel (.xlsx) workbook rather than a Vyapar SQLite backup.',
+      };
+    }
+
+    // Fallback magic-byte probe inside ZIP: Android backups sometimes store extensionless SQLite files
+    const probeCandidates = entries
+      .filter((f) => !/\.(xml|json|txt|csv|html|rels|png|jpe?g|gif|pdf|webp|svg|css|js)$/i.test(f.name))
+      .slice(0, 15);
+
+    for (let i = 0; i < probeCandidates.length; i++) {
+      const entry = probeCandidates[i];
+      onProgress?.({
+        stage: 'UNZIPPING',
+        percent: 30 + Math.round(((i + 1) / Math.max(1, probeCandidates.length)) * 45),
+        detail: `Scanning archive entry ${entry.name}...`,
+      });
+      try {
+        const entryBytes = await entry.async('uint8array');
+        if (entryBytes.byteLength > MAX_VYP_BYTES) continue;
+        if (isSqliteBuffer(entryBytes)) {
+          return {
+            bytes: entryBytes,
+            extractedVypName: entry.name,
+          };
+        }
+        if (isZipMagicBytes(entryBytes) && depth < 1) {
+          const nestedBuffer = entryBytes.buffer.slice(
+            entryBytes.byteOffset,
+            entryBytes.byteOffset + entryBytes.byteLength
+          ) as ArrayBuffer;
+          const nestedResult = await extractVyaparSqliteBytes(nestedBuffer, entry.name, onProgress, depth + 1);
+          if (nestedResult.bytes) return nestedResult;
+        }
+      } catch {
+        // Ignore unreadable entry and continue scanning
+      }
+    }
+
+    if (hasTallyBinary) {
       return {
         tallyArchiveDetected: true,
         error:
-          "This looks like a Tally binary archive (.1800 / .900 / .TBK / .rar). Please use the Tally XML Importer tab after exporting XML from Tally Prime (Alt+E).",
+          "This ZIP contains Tally binary files (.1800 / .900 / .TBK), not a Vyapar .vyp backup. Please use the Tally XML Importer tab and export Masters & Day Book in XML format.",
       };
     }
     return {
-      error:
-        'This file is not a valid Vyapar SQLite (.vyp) backup. Please upload a .vyp file or a .zip backup containing a .vyp file.',
+      error: 'No valid Vyapar SQLite (.vyp) database was found inside this ZIP archive.',
     };
   }
 
-  return { bytes: rawBytes, extractedVypName: fileName };
+  if (isRarOr7zMagicBytes(rawBytes) || /\.(1800|900|tbk|rar|7z)$/i.test(lowerName)) {
+    return {
+      tallyArchiveDetected: true,
+      error:
+        "This looks like a Tally binary or RAR/7z archive (.1800 / .900 / .TBK / .rar). Please upload a Vyapar .vyp / .zip backup, or use the Tally XML Importer tab.",
+    };
+  }
+
+  return {
+    error:
+      'This file is not a valid Vyapar SQLite (.vyp) or ZIP backup. Please upload a .vyp file or a .zip backup containing a .vyp file.',
+  };
 }
 
 export async function parseVyaparBackupFile(
   fileBuffer: ArrayBuffer,
   fileName: string,
-  activeData: AppData
+  activeData: AppData,
+  onProgress?: (info: VyaparProgressInfo) => void
 ): Promise<VyaparParsedBackup> {
-  const extracted = await extractVyaparSqliteBytes(fileBuffer, fileName);
+  const extracted = await extractVyaparSqliteBytes(fileBuffer, fileName, onProgress);
   if (!extracted.bytes) {
     return emptyFailure(
       fileName,
       extracted.error || 'Unable to read Vyapar backup.',
-      Boolean(extracted.tallyArchiveDetected)
+      Boolean(extracted.tallyArchiveDetected),
+      Boolean(extracted.isExcelSpreadsheetZip)
     );
   }
 
@@ -354,6 +502,11 @@ export async function parseVyaparBackupFile(
   const warnings: string[] = [];
 
   try {
+    onProgress?.({
+      stage: 'PARSING_SQLITE',
+      percent: 88,
+      detail: 'Reading Vyapar SQLite tables...',
+    });
     const SQL = await getSqlModule();
     db = new SQL.Database(extracted.bytes);
 
