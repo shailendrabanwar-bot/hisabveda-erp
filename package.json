@@ -87,6 +87,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.11",
+    "esbuild": "^0.25.0",
     "express": "^4.21.2",
     "firebase": "^13.2.0",
     "firebase-admin": "^14.5.1",
@@ -104,9 +105,11 @@
     "react-is": "^19.3.1",
     "recharts": "^3.10.0",
     "sql.js": "^1.17.0",
+    "tailwindcss": "^4.1.14",
     "tesseract.js": "^7.0.0",
     "tweetnacl": "^1.0.3",
     "vite": "^6.2.3",
+    "vite-plugin-pwa": "^2.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
@@ -116,11 +119,8 @@
     "autoprefixer": "^10.4.21",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.25.0",
     "eslint": "^10.14.0",
-    "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
-    "typescript": "~5.8.2",
-    "vite-plugin-pwa": "^2.0.0"
+    "typescript": "~5.8.2"
   }
 }

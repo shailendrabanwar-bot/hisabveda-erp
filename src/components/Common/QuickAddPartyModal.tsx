@@ -3,6 +3,7 @@ import { X, UserPlus, Building2, MapPin, Hash, Phone, Mail, Sparkles, Loader2, C
 import { PartyMaster } from '../../types';
 import { INDIAN_STATE_CODES, fetchGSTINDetailsAsync, parseGstPortalText, saveGSTINToCache, validateGSTIN, FetchedGSTINDetails } from '../../utils/gstin';
 import { extractGstinMetadata } from '../../utils/erpSmartHelpers';
+import { DEFAULT_LIVE_BACKEND_URL, resolveApiUrl } from '../../utils/apiBase';
 
 interface QuickAddPartyModalProps {
   isHindi: boolean;
@@ -190,6 +191,75 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
     }
 
     try {
+      // 1. Try live gstinapi.in backend proxy (/api/gst/lookup/:gstin) for 15-char GSTIN
+      if (cleanGstin.length === 15) {
+        const lookupPath = `/api/gst/lookup/${encodeURIComponent(cleanGstin)}`;
+        const primaryUrl = resolveApiUrl(lookupPath);
+        const fallbackUrl = `${DEFAULT_LIVE_BACKEND_URL}${lookupPath}`;
+        let liveJson: any = null;
+
+        try {
+          let resp = await fetch(primaryUrl, { method: 'GET' });
+          if (resp.status === 404 && primaryUrl !== fallbackUrl) {
+            resp = await fetch(fallbackUrl, { method: 'GET' });
+          }
+          if (resp.ok) {
+            liveJson = await resp.json();
+          }
+        } catch {
+          liveJson = null;
+        }
+
+        const livePayload = liveJson?.data || liveJson;
+        const liveTradeName = String(livePayload?.tradeName || livePayload?.legalName || '').trim();
+        const liveLegalName = String(livePayload?.legalName || liveTradeName).trim();
+        if (liveJson?.success && liveTradeName) {
+          const liveStateCode = String(livePayload?.stateCode || scPrefix).slice(0, 2);
+          const liveStateName = INDIAN_STATE_CODES[liveStateCode] || derivedState || '';
+          const liveAddr = String(livePayload?.address || '').trim();
+          const livePin = String(
+            livePayload?.pincode || (liveAddr.match(/\b([1-9][0-9]{5})\b/)?.[1] || '')
+          ).trim();
+          const rawStatus = String(livePayload?.status || 'Active');
+          const normStatus: 'Active' | 'Cancelled' | 'Suspended' = /cancel/i.test(rawStatus)
+            ? 'Cancelled'
+            : /suspend/i.test(rawStatus)
+            ? 'Suspended'
+            : 'Active';
+          const rawTaxpayerType = String(livePayload?.taxpayerType || 'Regular');
+          const normTaxpayerType: FetchedGSTINDetails['taxpayerType'] = /comp/i.test(rawTaxpayerType)
+            ? 'Composition'
+            : /sez/i.test(rawTaxpayerType)
+            ? 'SEZ Unit'
+            : 'Regular';
+
+          const liveDetails: FetchedGSTINDetails = {
+            gstin: cleanGstin,
+            legalName: liveLegalName,
+            tradeName: liveTradeName,
+            pan: cleanGstin.substring(2, 12),
+            stateCode: liveStateCode,
+            stateName: liveStateName,
+            taxpayerType: normTaxpayerType,
+            status: normStatus,
+            registrationDate: String(livePayload?.registrationDate || '').trim(),
+            principalAddress: liveAddr,
+            city: liveStateName,
+            pincode: livePin,
+            constitutionOfBusiness: livePayload?.constitutionOfBusiness,
+            einvoiceStatus: 'Enabled',
+            isLivePortalData: true,
+            checksumValid: true,
+            source: liveJson?.cached ? 'GSTN Live Record (24h Cache)' : 'GSTN Live API (gstinapi.in)',
+          };
+
+          applyFetchedDetails(liveDetails, liveDetails.source);
+          saveGSTINToCache(liveDetails);
+          return;
+        }
+      }
+
+      // 2. Graceful offline / unconfigured fallback (cache, /api/verify-gstin, or deterministic state/PAN derivation)
       const clientRes = await fetchGSTINDetailsAsync(cleanGstin);
       if (clientRes.success && clientRes.details) {
         const d = clientRes.details;
@@ -199,16 +269,18 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
         } else {
           setGstInfoMeta({
             isVerified: false,
-            constitution: d.constitutionOfBusiness
+            status: d.status || 'Active',
+            constitution: d.constitutionOfBusiness,
+            source: 'Offline Checksum & State Match',
           });
           setGstVerificationResult(
             clientRes.quotaExceeded
               ? (isHindi
-                  ? `GSTIN सही है (${d.stateName} - ${d.stateCode}, PAN: ${d.pan})। सर्च कोटा सीमित होने से नाम अभी नहीं मिला — 'Govt Search' से कॉपी कर 'Paste' करें।`
-                  : `Valid GSTIN (${d.stateName}, PAN: ${d.pan}). Live search quota reached — copy from Govt Search & Paste below.`)
+                  ? `GSTIN सत्यापित (${d.stateName} - ${d.stateCode}, PAN: ${d.pan})। लाइव सर्च सीमित — नाम मैन्युअल भरें या 'Paste' करें।`
+                  : `Valid GSTIN (${d.stateCode} - ${d.stateName}, PAN: ${d.pan}). Live quota limited — enter name or Paste from Govt Search.`)
               : (isHindi
-                  ? `GSTIN सही है (${d.stateName} - ${d.stateCode}, PAN: ${d.pan})। यह फ़र्म पब्लिक वेब सर्च में इंडेक्स्ड नहीं है (कोई फ़र्ज़ी डेटा नहीं भरा गया) — 'Govt Search' से कॉपी कर 'Paste' करें।`
-                  : `Valid GSTIN (${d.stateName}, PAN: ${d.pan}). Not indexed on public search (no fake data injected) — copy from Govt Search & Paste.`)
+                  ? `GSTIN ऑफ़लाइन सत्यापित (${d.stateCode} - ${d.stateName}, PAN: ${d.pan})। लाइव API कुंजी सेट न होने पर राज्य व प्रकार स्वतः भर दिए गए हैं।`
+                  : `Offline verified (${d.stateCode} - ${d.stateName}, PAN: ${d.pan}). State & registration type auto-filled; enter party name or Paste from Govt Search.`)
           );
         }
       } else {
@@ -393,7 +465,7 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
                     ) : (
                       <>
                         <Sparkles className="w-3 h-3" />
-                        <span>{isHindi ? 'GST विवरण भरें' : 'Fetch GST'}</span>
+                        <span>{isHindi ? 'GST विवरण लाएं' : 'Fetch GST Details'}</span>
                       </>
                     )}
                   </button>
@@ -431,6 +503,7 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
                       const meta = extractGstinMetadata(e.target.value);
                       setGstin(meta.cleanGstin);
                       if (!meta.cleanGstin) setGstCategory('UNREGISTERED');
+                      if (!meta.isComplete) lastAutoFetchedRef.current = '';
                       setGstVerificationResult(null);
                       setGstInfoMeta(null);
 

@@ -969,6 +969,482 @@ function buildApp() {
     }
   });
 
+  // 6b. Live GSTIN Lookup (24h Cached) & GSTR-2A/2B Fetch via https://www.gstinapi.in
+  interface NormalizedGstinLookup {
+    gstin: string;
+    legalName: string;
+    tradeName: string;
+    address: string;
+    pincode: string;
+    stateCode: string;
+    status: string;
+    taxpayerType: string;
+    constitutionOfBusiness?: string;
+    registrationDate?: string;
+  }
+
+  const GSTIN_LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+  const gstinLookupCache = new Map<string, { value: NormalizedGstinLookup; expiresAtMs: number }>();
+
+  const getGstinApiKey = (): string =>
+    String(process.env.GST_API_KEY || process.env.GSTIN_API_KEY || '').trim();
+
+  const formatGstinApiAddress = (rawObj: any): { address: string; pincode: string } => {
+    if (!rawObj || typeof rawObj !== 'object') {
+      return { address: '', pincode: '' };
+    }
+    const addrObj = rawObj.pradr?.addr || rawObj.principalAddress?.addr || rawObj.addr || rawObj;
+    const parts = [
+      addrObj.bno,
+      addrObj.flno,
+      addrObj.bnm,
+      addrObj.st,
+      addrObj.loc,
+      addrObj.dst || addrObj.city,
+      addrObj.stcd || addrObj.state,
+      addrObj.pncd || addrObj.pincode,
+    ]
+      .map((s: any) => String(s || '').trim())
+      .filter(Boolean);
+
+    const rawAddress = String(
+      rawObj.address ||
+        rawObj.principalAddress ||
+        rawObj.pradr?.adr ||
+        (parts.length > 0 ? parts.join(', ') : '')
+    ).trim();
+
+    let pincode = String(
+      rawObj.pincode || rawObj.pncd || addrObj.pncd || addrObj.pincode || ''
+    )
+      .replace(/\D+/g, '')
+      .slice(0, 6);
+
+    if (!pincode && rawAddress) {
+      const pinMatch = rawAddress.match(/\b([1-9][0-9]{5})\b/);
+      if (pinMatch) pincode = pinMatch[1];
+    }
+
+    return { address: rawAddress, pincode };
+  };
+
+  const normalizeGstinApiStatus = (raw: unknown): string => {
+    const s = String(raw || '').trim();
+    if (/cancel/i.test(s)) return 'Cancelled';
+    if (/suspend/i.test(s)) return 'Suspended';
+    if (/active/i.test(s)) return 'Active';
+    return s || 'Active';
+  };
+
+  app.get('/api/gst/lookup/:gstin', async (req: Request, res: Response) => {
+    const gstin = String(req.params?.gstin || '')
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '');
+
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$/.test(gstin)) {
+      return res.status(400).json({
+        success: false,
+        errorCode: 'INVALID_GSTIN',
+        error: 'Invalid 15-character GSTIN format.',
+      });
+    }
+
+    // Serve 24-hour cached result to save gstinapi.in credits
+    const nowMs = Date.now();
+    const cached = gstinLookupCache.get(gstin);
+    if (cached && cached.expiresAtMs > nowMs) {
+      return res.json({
+        success: true,
+        cached: true,
+        source: 'gstinapi.in',
+        ...cached.value,
+        data: cached.value,
+      });
+    }
+    if (cached) {
+      gstinLookupCache.delete(gstin);
+    }
+
+    const apiKey = getGstinApiKey();
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        configured: false,
+        errorCode: 'NOT_CONFIGURED',
+        error: 'GST_API_KEY is not configured on the server.',
+      });
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const apiResp = await fetch(
+        `https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
+        {
+          method: 'GET',
+          headers: {
+            'x-api-key': apiKey,
+            Accept: 'application/json',
+          },
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+
+      const rawText = await apiResp.text();
+      let payload: any = {};
+      try {
+        payload = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        payload = {};
+      }
+
+      if (!apiResp.ok || payload?.success === false || payload?.status === false) {
+        const msg = String(
+          payload?.message || payload?.error || `GSTIN API returned HTTP ${apiResp.status}`
+        ).trim();
+        const code =
+          apiResp.status === 401 || apiResp.status === 403
+            ? 'API_KEY_INVALID'
+            : apiResp.status === 404
+            ? 'NOT_FOUND'
+            : apiResp.status === 429
+            ? 'RATE_LIMITED'
+            : 'UPSTREAM_ERROR';
+        return res.status(apiResp.status >= 400 && apiResp.status < 600 ? apiResp.status : 502).json({
+          success: false,
+          errorCode: code,
+          error: msg,
+        });
+      }
+
+      const d = payload?.data || payload?.result || payload;
+      const legalName = String(d?.legalName || d?.legal_name || d?.lgnm || '').trim();
+      const tradeName = String(d?.tradeName || d?.trade_name || d?.tradeNam || legalName).trim();
+      const { address, pincode } = formatGstinApiAddress(d);
+      const stateCode = String(d?.stateCode || d?.state_code || gstin.slice(0, 2)).slice(0, 2);
+      const status = normalizeGstinApiStatus(d?.status || d?.sts);
+      const taxpayerType = String(
+        d?.taxpayerType ||
+          d?.taxpayer_type ||
+          d?.dty ||
+          (gstin.charAt(13) !== 'Z' && gstin.charAt(13) !== '0' ? 'Composition' : 'Regular')
+      ).trim();
+
+      const normalized: NormalizedGstinLookup = {
+        gstin,
+        legalName,
+        tradeName,
+        address,
+        pincode,
+        stateCode,
+        status,
+        taxpayerType,
+        constitutionOfBusiness: String(d?.constitutionOfBusiness || d?.ctb || '').trim() || undefined,
+        registrationDate: String(d?.registrationDate || d?.rgdt || '').trim() || undefined,
+      };
+
+      if (legalName || tradeName) {
+        if (gstinLookupCache.size >= 2000) {
+          const oldestKey = gstinLookupCache.keys().next().value;
+          if (oldestKey) gstinLookupCache.delete(oldestKey);
+        }
+        gstinLookupCache.set(gstin, {
+          value: normalized,
+          expiresAtMs: nowMs + GSTIN_LOOKUP_CACHE_TTL_MS,
+        });
+      }
+
+      return res.json({
+        success: Boolean(legalName || tradeName),
+        cached: false,
+        source: 'gstinapi.in',
+        ...normalized,
+        data: normalized,
+      });
+    } catch (err: any) {
+      clearTimeout(timer);
+      const isTimeout = err?.name === 'AbortError';
+      return res.status(isTimeout ? 504 : 502).json({
+        success: false,
+        errorCode: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+        error: isTimeout
+          ? 'GSTIN lookup request timed out.'
+          : err?.message || 'Unable to reach gstinapi.in service.',
+      });
+    }
+  });
+
+  const normalizeGstrFetchPeriod = (rawPeriod: unknown): string => {
+    const clean = String(rawPeriod || '').trim();
+    if (/^(0[1-9]|1[0-2])\d{4}$/.test(clean)) return clean;
+    const ym = clean.match(/^(\d{4})[-/](\d{1,2})$/);
+    if (ym) {
+      const m = Number(ym[2]);
+      if (m >= 1 && m <= 12) return `${String(m).padStart(2, '0')}${ym[1]}`;
+    }
+    return '';
+  };
+
+  const formatGstrPortalDateIso = (raw: unknown): string => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    const months: Record<string, string> = {
+      jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+      jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+    };
+    const mon = s.match(/^(\d{1,2})[-\s/]([a-zA-Z]{3})[-\s/](\d{2,4})$/);
+    if (mon) {
+      const mm = months[mon[2].toLowerCase()];
+      const yyyy = mon[3].length === 2 ? `20${mon[3]}` : mon[3];
+      if (mm) return `${yyyy}-${mm}-${mon[1].padStart(2, '0')}`;
+    }
+    return s;
+  };
+
+  const parseB2bInvoicesFromGstinApi = (
+    payload: any,
+    source: 'GSTR2A' | 'GSTR2B',
+    retPeriod: string
+  ) => {
+    const mm = retPeriod.slice(0, 2);
+    const yyyy = retPeriod.slice(2, 6);
+    const monthKey = `${yyyy}-${mm}`;
+    const root = payload?.data?.docdata || payload?.docdata || payload?.data || payload || {};
+    const b2bList = Array.isArray(root?.b2b)
+      ? root.b2b
+      : Array.isArray(root?.invoices)
+      ? root.invoices
+      : Array.isArray(payload?.b2b)
+      ? payload.b2b
+      : [];
+
+    const entries: Array<Record<string, any>> = [];
+    const safeFloat = (v: any): number => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    b2bList.forEach((supplierBlock: any, sIdx: number) => {
+      if (supplierBlock && supplierBlock.invoiceNumber && !supplierBlock.inv) {
+        const igst = safeFloat(supplierBlock.igst);
+        const cgst = safeFloat(supplierBlock.cgst);
+        const sgst = safeFloat(supplierBlock.sgst);
+        entries.push({
+          id: supplierBlock.id || `${source.toLowerCase()}_live_${sIdx}_${Date.now()}`,
+          source,
+          returnPeriod: supplierBlock.returnPeriod || monthKey,
+          vendorGstin: String(supplierBlock.vendorGstin || '').toUpperCase(),
+          vendorName: String(supplierBlock.vendorName || supplierBlock.vendorGstin || 'Portal Supplier').trim(),
+          invoiceNumber: String(supplierBlock.invoiceNumber).trim(),
+          invoiceDate: formatGstrPortalDateIso(supplierBlock.invoiceDate),
+          invoiceType: supplierBlock.invoiceType || 'Regular',
+          taxableValue: Number(safeFloat(supplierBlock.taxableValue).toFixed(2)),
+          igst: Number(igst.toFixed(2)),
+          cgst: Number(cgst.toFixed(2)),
+          sgst: Number(sgst.toFixed(2)),
+          cess: Number(safeFloat(supplierBlock.cess).toFixed(2)),
+          totalTax: Number((safeFloat(supplierBlock.totalTax) || igst + cgst + sgst).toFixed(2)),
+          itcEligibility: supplierBlock.itcEligibility || 'ELIGIBLE',
+          gstr1FilingStatus: supplierBlock.gstr1FilingStatus || 'Filed',
+          gstr1FilingDate: supplierBlock.gstr1FilingDate || '',
+          reverseCharge: Boolean(supplierBlock.reverseCharge),
+        });
+        return;
+      }
+
+      const vendorGstin = String(supplierBlock?.ctin || supplierBlock?.gstin || '')
+        .toUpperCase()
+        .replace(/[^0-9A-Z]/g, '');
+      const vendorName = String(
+        supplierBlock?.trdnm || supplierBlock?.cname || supplierBlock?.lgnm || vendorGstin || 'Portal Supplier'
+      ).trim();
+      const invList = Array.isArray(supplierBlock?.inv) ? supplierBlock.inv : [];
+      const blockFilingStatus = String(supplierBlock?.cfs || supplierBlock?.cfs3b || 'Filed');
+      const blockFilingDate = String(supplierBlock?.supfildt || '');
+
+      invList.forEach((inv: any, iIdx: number) => {
+        const invNo = String(inv?.inum || inv?.inv_no || '').trim();
+        if (!invNo) return;
+        let txval = safeFloat(inv?.txval);
+        let igst = safeFloat(inv?.igst ?? inv?.iamt);
+        let cgst = safeFloat(inv?.cgst ?? inv?.camt);
+        let sgst = safeFloat(inv?.sgst ?? inv?.samt);
+        let cess = safeFloat(inv?.cess ?? inv?.csamt);
+
+        const itemArrays = Array.isArray(inv?.items) ? inv.items : Array.isArray(inv?.itms) ? inv.itms : [];
+        if (itemArrays.length > 0 && txval === 0 && igst === 0 && cgst === 0 && sgst === 0) {
+          itemArrays.forEach((line: any) => {
+            const det = line?.itm_det || line;
+            txval += safeFloat(det?.txval);
+            igst += safeFloat(det?.igst ?? det?.iamt);
+            cgst += safeFloat(det?.cgst ?? det?.camt);
+            sgst += safeFloat(det?.sgst ?? det?.samt);
+            cess += safeFloat(det?.cess ?? det?.csamt);
+          });
+        }
+        if (txval === 0 && safeFloat(inv?.val) > 0) {
+          txval = Math.max(0, safeFloat(inv.val) - igst - cgst - sgst - cess);
+        }
+
+        const itcFlag = String(inv?.itcavl || 'Y').toUpperCase();
+        const invTypeRaw = String(inv?.typ || inv?.inv_typ || 'R').toUpperCase();
+        entries.push({
+          id: `${source.toLowerCase()}_live_${vendorGstin}_${invNo}_${sIdx}_${iIdx}`,
+          source,
+          returnPeriod: monthKey,
+          vendorGstin,
+          vendorName,
+          invoiceNumber: invNo,
+          invoiceDate: formatGstrPortalDateIso(inv?.dt || inv?.idt),
+          invoiceType: invTypeRaw.includes('SEZ') ? 'SEZ' : invTypeRaw.includes('DE') ? 'Deemed Export' : 'Regular',
+          taxableValue: Number(txval.toFixed(2)),
+          igst: Number(igst.toFixed(2)),
+          cgst: Number(cgst.toFixed(2)),
+          sgst: Number(sgst.toFixed(2)),
+          cess: Number(cess.toFixed(2)),
+          totalTax: Number((igst + cgst + sgst).toFixed(2)),
+          itcEligibility: itcFlag === 'N' ? 'INELIGIBLE' : 'ELIGIBLE',
+          gstr1FilingStatus: String(inv?.supfildt || blockFilingStatus || 'Filed'),
+          gstr1FilingDate: String(inv?.supfildt || blockFilingDate || ''),
+          reverseCharge: String(inv?.rev || inv?.rchrg || 'N').toUpperCase() === 'Y',
+        });
+      });
+    });
+
+    return entries;
+  };
+
+  app.post('/api/gst/gstr2/fetch', async (req: Request, res: Response) => {
+    const rawGstin = String(req.body?.gstin || '')
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '');
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$/.test(rawGstin)) {
+      return res.status(400).json({
+        success: false,
+        status: 'INVALID_GSTIN',
+        error: 'Valid 15-character company GSTIN is required.',
+      });
+    }
+
+    const retPeriod = normalizeGstrFetchPeriod(req.body?.ret_period ?? req.body?.retPeriod);
+    if (!retPeriod) {
+      return res.status(400).json({
+        success: false,
+        status: 'INVALID_PERIOD',
+        error: 'Valid return period in MMYYYY format (e.g., 112026) is required.',
+      });
+    }
+
+    const rawReturnType = String(req.body?.returnType || req.body?.source || 'GSTR2B')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    const source: 'GSTR2A' | 'GSTR2B' = rawReturnType === 'GSTR2A' ? 'GSTR2A' : 'GSTR2B';
+    const table = String(req.body?.table || 'b2b').trim().toLowerCase() || 'b2b';
+    const otp = String(req.body?.otp || '').trim();
+
+    const apiKey = getGstinApiKey();
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        status: 'NOT_CONFIGURED',
+        error: 'GST_API_KEY is not configured on the server.',
+      });
+    }
+
+    const upstreamUrl =
+      source === 'GSTR2A'
+        ? 'https://www.gstinapi.in/v1/gstr2a/fetch'
+        : 'https://www.gstinapi.in/v1/gstr2b/fetch';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const apiResp = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          gstin: rawGstin,
+          ret_period: retPeriod,
+          table,
+          ...(otp ? { otp } : {}),
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const rawText = await apiResp.text();
+      let payload: any = {};
+      try {
+        payload = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        payload = {};
+      }
+
+      const upstreamMsg = String(payload?.message || payload?.error || payload?.error_msg || '').trim();
+      const upstreamCode = String(payload?.errorCode || payload?.error_cd || payload?.status || '').trim();
+      const isPortalOtpRequired =
+        apiResp.status === 412 ||
+        apiResp.status === 428 ||
+        /not[_\s-]?connected|otp|portal.*auth|session.*expir|taxpayer.*consent|invalid.*token|login.*required/i.test(
+          `${upstreamCode} ${upstreamMsg}`
+        );
+
+      if (isPortalOtpRequired) {
+        return res.json({
+          success: false,
+          status: 'NOT_CONNECTED',
+          requiresOtp: true,
+          source,
+          gstin: rawGstin,
+          ret_period: retPeriod,
+          message:
+            upstreamMsg ||
+            `GST Portal OTP session is not connected for ${rawGstin}. Authenticate with GST Portal OTP to pull live ${source} invoices.`,
+        });
+      }
+
+      if (!apiResp.ok || payload?.success === false) {
+        return res.status(apiResp.status >= 400 && apiResp.status < 600 ? apiResp.status : 502).json({
+          success: false,
+          status: apiResp.status === 401 || apiResp.status === 403 ? 'API_KEY_INVALID' : 'UPSTREAM_ERROR',
+          error: upstreamMsg || `gstinapi.in ${source} endpoint returned HTTP ${apiResp.status}.`,
+        });
+      }
+
+      const entries = parseB2bInvoicesFromGstinApi(payload, source, retPeriod);
+      return res.json({
+        success: true,
+        status: 'OK',
+        source,
+        gstin: rawGstin,
+        ret_period: retPeriod,
+        table,
+        count: entries.length,
+        entries,
+      });
+    } catch (err: any) {
+      clearTimeout(timer);
+      const isTimeout = err?.name === 'AbortError';
+      return res.status(isTimeout ? 504 : 502).json({
+        success: false,
+        status: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+        error: isTimeout
+          ? `Live ${source} fetch timed out.`
+          : err?.message || `Unable to reach gstinapi.in ${source} service.`,
+      });
+    }
+  });
+
   // 7. AI Purchase Bill PDF / Image Parser (Multi-Page + Mathematical Verification)
   const snapGstSlab = (rawPct: unknown, fallbackPct = 18): number => {
     const slabs = [0, 5, 12, 18, 28];

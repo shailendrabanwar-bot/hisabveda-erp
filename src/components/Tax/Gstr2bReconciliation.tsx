@@ -8,8 +8,11 @@ import {
   Download,
   FileSpreadsheet,
   Info,
+  KeyRound,
+  Loader2,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -17,6 +20,7 @@ import {
 import * as XLSX from 'xlsx';
 import { AppData, GstPortalData, GstrPortalPurchaseEntry } from '../../types';
 import { formatCurrency } from '../../utils/storage';
+import { DEFAULT_LIVE_BACKEND_URL, resolveApiUrl } from '../../utils/apiBase';
 import {
   Gstr2ReconcileMode,
   parseGstr2PortalJson,
@@ -24,6 +28,14 @@ import {
   reconcileGstr2Entries,
   resolveTransactionGstDetails,
 } from '../../utils/gstAuditEngine';
+
+function getDefaultGstrReturnPeriod(): string {
+  const now = new Date();
+  now.setMonth(now.getMonth() - 1);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(now.getFullYear());
+  return `${mm}${yyyy}`;
+}
 
 interface Gstr2bReconciliationProps {
   data: AppData;
@@ -47,6 +59,16 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [showManualModal, setShowManualModal] = useState(false);
+  const [liveFetchSource, setLiveFetchSource] = useState<'GSTR2B' | 'GSTR2A'>('GSTR2B');
+  const [liveReturnPeriod, setLiveReturnPeriod] = useState<string>(() => getDefaultGstrReturnPeriod());
+  const [isFetchingLivePortal, setIsFetchingLivePortal] = useState(false);
+  const [portalOtpPrompt, setPortalOtpPrompt] = useState<{
+    source: 'GSTR2A' | 'GSTR2B';
+    gstin: string;
+    retPeriod: string;
+    message: string;
+  } | null>(null);
+  const [portalOtpCode, setPortalOtpCode] = useState('');
 
   const [manualForm, setManualForm] = useState({
     source: 'GSTR2B' as 'GSTR2A' | 'GSTR2B',
@@ -187,6 +209,149 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
         type: 'error',
         text: `Import failed: ${err?.message || 'Unknown error'}`,
       });
+    }
+  };
+
+  const handleFetchLiveGstr2 = async (overrideOtp?: string) => {
+    const companyGstin = String(data.company?.gstin || '')
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '');
+
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$/.test(companyGstin)) {
+      setStatusNotice({
+        type: 'error',
+        text: isHindi
+          ? 'लाइव GSTR-2A/2B फेच के लिए पहले कंपनी सेटिंग्स में वैध 15-अंकीय GSTIN दर्ज करें।'
+          : 'Configure a valid 15-character Company GSTIN in Company Settings before fetching live GSTR-2A / 2B.',
+      });
+      return;
+    }
+
+    const cleanPeriod = liveReturnPeriod.replace(/\D+/g, '');
+    if (!/^(0[1-9]|1[0-2])20\d{2}$/.test(cleanPeriod)) {
+      setStatusNotice({
+        type: 'error',
+        text: isHindi
+          ? 'कृपया वैध रिटर्न अवधि MMYYYY फॉर्मेट में दर्ज करें (जैसे 112026)।'
+          : 'Enter a valid return period in MMYYYY format (e.g. 112026).',
+      });
+      return;
+    }
+
+    setIsFetchingLivePortal(true);
+    setStatusNotice(null);
+
+    try {
+      const apiPath = '/api/gst/gstr2/fetch';
+      const primaryUrl = resolveApiUrl(apiPath);
+      const fallbackUrl = `${DEFAULT_LIVE_BACKEND_URL}${apiPath}`;
+      const bodyPayload = JSON.stringify({
+        gstin: companyGstin,
+        ret_period: cleanPeriod,
+        returnType: liveFetchSource,
+        table: 'b2b',
+        ...(overrideOtp?.trim() ? { otp: overrideOtp.trim() } : {}),
+      });
+
+      let resp = await fetch(primaryUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyPayload,
+      });
+      if (resp.status === 404 && primaryUrl !== fallbackUrl) {
+        resp = await fetch(fallbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyPayload,
+        });
+      }
+
+      const json: any = await resp.json().catch(() => ({}));
+
+      if (json?.status === 'NOT_CONNECTED' || json?.requiresOtp) {
+        setPortalOtpPrompt({
+          source: liveFetchSource,
+          gstin: companyGstin,
+          retPeriod: cleanPeriod,
+          message:
+            json?.message ||
+            (isHindi
+              ? 'GST पोर्टल OTP सेशन जुड़ा नहीं है। पोर्टल OTP डालकर पुनः प्रयास करें।'
+              : 'GST Portal OTP session is not connected. Enter your GST Portal OTP to connect and pull live B2B invoices.'),
+        });
+        setStatusNotice({
+          type: 'info',
+          text:
+            json?.message ||
+            (isHindi
+              ? `${liveFetchSource} (${cleanPeriod}) के लिए GST पोर्टल OTP कनेक्शन आवश्यक है।`
+              : `GST Portal OTP authentication is required to fetch ${liveFetchSource} for ${cleanPeriod}.`),
+        });
+        return;
+      }
+
+      if (!resp.ok || !json?.success) {
+        setStatusNotice({
+          type: 'error',
+          text:
+            json?.error ||
+            (isHindi
+              ? `${liveFetchSource} लाइव डेटा प्राप्त नहीं हो सका। आप JSON/Excel अपलोड का उपयोग कर सकते हैं।`
+              : `Unable to fetch live ${liveFetchSource}. Please verify GST_API_KEY on server or upload JSON/Excel.`),
+        });
+        return;
+      }
+
+      const rawEntries: any[] = Array.isArray(json.entries) ? json.entries : [];
+      const incomingEntries: GstrPortalPurchaseEntry[] = rawEntries.map((item, idx) => ({
+        id: String(item.id || `${liveFetchSource.toLowerCase()}_live_${cleanPeriod}_${idx}`),
+        source: liveFetchSource,
+        returnPeriod: String(item.returnPeriod || `${cleanPeriod.slice(2, 6)}-${cleanPeriod.slice(0, 2)}`),
+        vendorGstin: String(item.vendorGstin || '').toUpperCase(),
+        vendorName: String(item.vendorName || item.vendorGstin || 'Portal Supplier'),
+        invoiceNumber: String(item.invoiceNumber || ''),
+        invoiceDate: String(item.invoiceDate || ''),
+        invoiceType: item.invoiceType || 'Regular',
+        taxableValue: Number(item.taxableValue) || 0,
+        igst: Number(item.igst) || 0,
+        cgst: Number(item.cgst) || 0,
+        sgst: Number(item.sgst) || 0,
+        cess: Number(item.cess) || 0,
+        totalTax: Number(item.totalTax) || (Number(item.igst) || 0) + (Number(item.cgst) || 0) + (Number(item.sgst) || 0),
+        itcEligibility: item.itcEligibility === 'INELIGIBLE' ? 'INELIGIBLE' : 'ELIGIBLE',
+        gstr1FilingStatus: String(item.gstr1FilingStatus || 'Filed'),
+        gstr1FilingDate: String(item.gstr1FilingDate || ''),
+        reverseCharge: Boolean(item.reverseCharge),
+      }));
+
+      setPortalOtpPrompt(null);
+      setPortalOtpCode('');
+
+      if (incomingEntries.length === 0) {
+        setStatusNotice({
+          type: 'info',
+          text: isHindi
+            ? `${liveFetchSource} अवधि ${cleanPeriod} के लिए कोई नया B2B सप्लायर बिल पोर्टल पर नहीं मिला।`
+            : `No B2B supplier invoices returned on GST Portal for ${liveFetchSource} (${cleanPeriod}).`,
+        });
+        return;
+      }
+
+      savePortalEntries(liveFetchSource, incomingEntries, false);
+      setMode(liveFetchSource === 'GSTR2A' ? '2A_VS_BOOKS' : '2B_VS_BOOKS');
+      setStatusNotice({
+        type: 'success',
+        text: isHindi
+          ? `लाइव ${liveFetchSource} (${cleanPeriod}) से ${incomingEntries.length} B2B इनवॉइस सीधे मिलान तालिका में लोड किए गए।`
+          : `Fetched ${incomingEntries.length} live ${liveFetchSource} B2B invoice(s) for period ${cleanPeriod} into reconciliation table.`,
+      });
+    } catch (err: any) {
+      setStatusNotice({
+        type: 'error',
+        text: `Live ${liveFetchSource} fetch failed: ${err?.message || 'Network error'}`,
+      });
+    } finally {
+      setIsFetchingLivePortal(false);
     }
   };
 
@@ -436,6 +601,41 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Live gstinapi.in GSTR-2A / 2B Fetch Controls */}
+            <div className="flex items-center gap-1.5 hv-elevated border border-[var(--border-primary)] rounded-xl p-1">
+              <select
+                value={liveFetchSource}
+                onChange={(e) => setLiveFetchSource(e.target.value as 'GSTR2A' | 'GSTR2B')}
+                aria-label="Live GST Return Type"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-bold outline-none"
+              >
+                <option value="GSTR2B">GSTR-2B</option>
+                <option value="GSTR2A">GSTR-2A</option>
+              </select>
+              <input
+                type="text"
+                value={liveReturnPeriod}
+                onChange={(e) => setLiveReturnPeriod(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                maxLength={6}
+                placeholder="MMYYYY"
+                title={isHindi ? 'रिटर्न अवधि (MMYYYY)' : 'Return Period (MMYYYY e.g. 112026)'}
+                className="w-20 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-mono font-bold text-center outline-none focus:border-amber-500"
+              />
+              <button
+                type="button"
+                onClick={() => handleFetchLiveGstr2()}
+                disabled={isFetchingLivePortal}
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs rounded-lg flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                {isFetchingLivePortal ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{isHindi ? 'लाइव 2A/2B फेच' : 'Fetch Live GSTR-2A / 2B'}</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => gstr2bInputRef.current?.click()}
@@ -611,6 +811,51 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {/* GST Portal OTP Prompt Card (shown when server returns NOT_CONNECTED) */}
+      {portalOtpPrompt && (
+        <div className="hv-surface border border-amber-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <KeyRound className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-[var(--text-primary)]">
+                {isHindi
+                  ? `GST पोर्टल OTP सत्यापन आवश्यक (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`
+                  : `GST Portal OTP Required (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`}
+              </p>
+              <p className="text-[var(--text-muted)] mt-0.5">{portalOtpPrompt.message}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              value={portalOtpCode}
+              onChange={(e) => setPortalOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+              maxLength={6}
+              placeholder="6-digit OTP"
+              className="w-28 hv-input border border-amber-500/50 rounded-xl px-3 py-2 font-mono text-xs text-center outline-none"
+            />
+            <button
+              type="button"
+              disabled={isFetchingLivePortal || portalOtpCode.length < 4}
+              onClick={() => handleFetchLiveGstr2(portalOtpCode)}
+              className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold rounded-xl cursor-pointer whitespace-nowrap"
+            >
+              {isHindi ? 'OTP से फेच करें' : 'Connect & Fetch'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPortalOtpPrompt(null);
+                setPortalOtpCode('');
+              }}
+              className="px-2 py-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 

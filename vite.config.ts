@@ -1,13 +1,24 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
   const isElectronBuild = process.env.VITE_ELECTRON_BUILD === 'true';
   const isProd = mode === 'production' || command === 'build';
+
+  let VitePWAPlugin: ((options?: any) => any) | null = null;
+  if (!isElectronBuild) {
+    try {
+      const pwaModule = await import('vite-plugin-pwa');
+      VitePWAPlugin = typeof pwaModule?.VitePWA === 'function' ? pwaModule.VitePWA : null;
+    } catch {
+      console.warn('[vite.config] vite-plugin-pwa not found; continuing production build without PWA plugin.');
+      VitePWAPlugin = null;
+    }
+  }
+
   let pkgVersion = '2.5.0';
   try {
     const pkgRaw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
@@ -83,9 +94,9 @@ export default defineConfig(({ mode, command }) => {
       },
       react(), 
       tailwindcss(),
-      ...(!isElectronBuild
+      ...(VitePWAPlugin
         ? [
-            VitePWA({
+            VitePWAPlugin({
               injectRegister: 'auto',
               registerType: 'autoUpdate',
               manifestFilename: 'manifest.json',
