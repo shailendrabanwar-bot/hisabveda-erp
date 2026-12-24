@@ -994,26 +994,18 @@ function buildApp() {
       return { address: '', pincode: '' };
     }
     const addrObj = rawObj.pradr?.addr || rawObj.principalAddress?.addr || rawObj.addr || rawObj;
-    const parts = [
-      addrObj.bno,
-      addrObj.flno,
-      addrObj.bnm,
-      addrObj.st,
-      addrObj.loc,
-      addrObj.dst || addrObj.city,
-      addrObj.stcd || addrObj.state,
-      addrObj.pncd || addrObj.pincode,
-    ]
-      .map((s: any) => String(s || '').trim())
-      .filter(Boolean);
 
-    const assembledFromParts = parts.join(', ');
-    const rawAddress = String(
-      assembledFromParts ||
-        rawObj.pradr?.adr ||
-        rawObj.address ||
-        rawObj.principalAddress ||
-        ''
+    const cleanSegment = (val: unknown): string => {
+      const s = String(val ?? '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^[,\s-]+|[,\s-]+$/g, '');
+      if (!s || /^(na|n\/a|null|undefined|-+)$/i.test(s)) return '';
+      return s;
+    };
+
+    const rawAdrFallback = String(
+      rawObj.pradr?.adr || rawObj.address || rawObj.principalAddress || ''
     ).trim();
 
     let pincode = String(
@@ -1022,12 +1014,48 @@ function buildApp() {
       .replace(/\D+/g, '')
       .slice(0, 6);
 
-    if (!pincode && rawAddress) {
-      const pinMatch = rawAddress.match(/\b([1-9][0-9]{5})\b/);
+    if (!pincode && rawAdrFallback) {
+      const pinMatch = rawAdrFallback.match(/\b([1-9][0-9]{5})\b/);
       if (pinMatch) pincode = pinMatch[1];
     }
 
-    return { address: rawAddress, pincode };
+    const orderedCandidates = [
+      addrObj.flno,
+      addrObj.bno,
+      addrObj.bnm,
+      addrObj.st,
+      addrObj.landMark || addrObj.landmark,
+      addrObj.loc,
+      addrObj.locality,
+      addrObj.dst || addrObj.city,
+      addrObj.stcd || addrObj.state,
+    ];
+
+    const seen = new Set<string>();
+    const uniqueParts: string[] = [];
+    for (const candidate of orderedCandidates) {
+      const seg = cleanSegment(candidate);
+      if (!seg) continue;
+      // Exclude pure pincode strings if mistakenly placed in another field
+      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) continue;
+      const key = seg.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniqueParts.push(seg);
+    }
+
+    let address = uniqueParts.join(', ');
+    if (!address && rawAdrFallback) {
+      address = rawAdrFallback;
+    }
+
+    // Strip any trailing ", 482001" or " - 482001" or standalone 6-digit PIN from address
+    address = address
+      .replace(/(?:\s*[-,]\s*|\s+)\b[1-9][0-9]{5}\b\s*$/g, '')
+      .replace(/[,\s-]+$/g, '')
+      .trim();
+
+    return { address, pincode };
   };
 
   const normalizeGstinApiStatus = (raw: unknown): string => {
