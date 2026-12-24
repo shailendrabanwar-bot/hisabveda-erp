@@ -2636,6 +2636,59 @@ function registerDistProtocol() {
   });
 }
 
+async function runDesktopUpdateCheck() {
+  if (!app.isPackaged || isBinaryDownloadActive) return;
+
+  // Check silently (autoDownload = false) — notify renderer ONLY, never download automatically
+  let emittedFromAutoUpdater = false;
+  try {
+    const res = await autoUpdater.checkForUpdates();
+    if (res && res.updateInfo && compareSemverSimple(res.updateInfo.version, app.getVersion()) > 0) {
+      emittedFromAutoUpdater = true;
+    }
+  } catch {
+    emittedFromAutoUpdater = false;
+  }
+
+  try {
+    const latest = await fetchLatestGithubReleaseExe();
+    const currentVersion = app.getVersion();
+    if (
+      !emittedFromAutoUpdater &&
+      latest &&
+      isStrictlyNewerReleaseAsset(latest, currentVersion) &&
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.webContents
+    ) {
+      const attemptedVer = hasUpdateAlreadyBeenAttempted(latest.version, currentVersion);
+      const fallbackUrl = latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL;
+      if (attemptedVer) {
+        mainWindow.webContents.send('update:available', {
+          version: latest.version,
+          releaseNotes: latest.releaseNotes,
+          downloadUrl: latest.downloadUrl,
+          assetName: latest.assetName,
+          fallbackUrl,
+          updateFailed: true,
+          lastAttemptedUpdateVersion: attemptedVer,
+          message: `Update to v${attemptedVer} was previously attempted, but the app is still running v${currentVersion}.`,
+        });
+        return;
+      }
+      mainWindow.webContents.send('update:available', {
+        version: latest.version,
+        releaseNotes: latest.releaseNotes,
+        downloadUrl: latest.downloadUrl,
+        assetName: latest.assetName,
+        fallbackUrl,
+      });
+    }
+  } catch {
+    // non-fatal check error
+  }
+}
+
 app.whenReady().then(() => {
   registerDistProtocol();
   registerNativeDownloadManager();
@@ -2646,55 +2699,13 @@ app.whenReady().then(() => {
   createWindow();
 
   if (app.isPackaged) {
-    setTimeout(async () => {
-      // Check silently (autoDownload = false) — notify renderer ONLY, never download automatically
-      let emittedFromAutoUpdater = false;
-      try {
-        const res = await autoUpdater.checkForUpdates();
-        if (res && res.updateInfo && compareSemverSimple(res.updateInfo.version, app.getVersion()) > 0) {
-          emittedFromAutoUpdater = true;
-        }
-      } catch {
-        emittedFromAutoUpdater = false;
-      }
+    setTimeout(() => {
+      void runDesktopUpdateCheck();
+    }, 10000);
 
-      fetchLatestGithubReleaseExe()
-        .then((latest) => {
-          const currentVersion = app.getVersion();
-          if (
-            !emittedFromAutoUpdater &&
-            latest &&
-            isStrictlyNewerReleaseAsset(latest, currentVersion) &&
-            mainWindow &&
-            !mainWindow.isDestroyed() &&
-            mainWindow.webContents
-          ) {
-            const attemptedVer = hasUpdateAlreadyBeenAttempted(latest.version, currentVersion);
-            const fallbackUrl = latest.downloadUrl || latest.releasePageUrl || GITHUB_RELEASES_FALLBACK_URL;
-            if (attemptedVer) {
-              mainWindow.webContents.send('update:available', {
-                version: latest.version,
-                releaseNotes: latest.releaseNotes,
-                downloadUrl: latest.downloadUrl,
-                assetName: latest.assetName,
-                fallbackUrl,
-                updateFailed: true,
-                lastAttemptedUpdateVersion: attemptedVer,
-                message: `Update to v${attemptedVer} was previously attempted, but the app is still running v${currentVersion}.`,
-              });
-              return;
-            }
-            mainWindow.webContents.send('update:available', {
-              version: latest.version,
-              releaseNotes: latest.releaseNotes,
-              downloadUrl: latest.downloadUrl,
-              assetName: latest.assetName,
-              fallbackUrl,
-            });
-          }
-        })
-        .catch(() => {});
-    }, 4000);
+    setInterval(() => {
+      void runDesktopUpdateCheck();
+    }, 30 * 60 * 1000);
   }
 });
 

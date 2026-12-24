@@ -983,7 +983,7 @@ function buildApp() {
     registrationDate?: string;
   }
 
-  const GSTIN_LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+  const GSTIN_LOOKUP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
   const gstinLookupCache = new Map<string, { value: NormalizedGstinLookup; expiresAtMs: number }>();
 
   const getGstinApiKey = (): string =>
@@ -993,12 +993,6 @@ function buildApp() {
     if (!rawObj || typeof rawObj !== 'object') {
       return { address: '', pincode: '' };
     }
-    const addrObj =
-      rawObj.pradr?.addr ||
-      rawObj.principalAddress?.addr ||
-      rawObj.addr ||
-      (rawObj.address && typeof rawObj.address === 'object' ? rawObj.address : null) ||
-      rawObj;
 
     const cleanSegment = (val: unknown): string => {
       const s = String(val ?? '')
@@ -1009,78 +1003,79 @@ function buildApp() {
       return s;
     };
 
-    const rawAdrFallback = String(
-      rawObj.pradr?.adr ||
-        (typeof rawObj.address === 'string' ? rawObj.address : '') ||
-        (typeof rawObj.principalAddress === 'string' ? rawObj.principalAddress : '') ||
-        ''
+    // Merge nested address sources in priority order so no field is missed across gstinapi.in shapes
+    const addrSources = [
+      rawObj.pradr?.addr,
+      typeof rawObj.pradr === 'object' ? rawObj.pradr : null,
+      rawObj.principalAddress?.addr,
+      typeof rawObj.principalAddress === 'object' ? rawObj.principalAddress : null,
+      typeof rawObj.address === 'object' ? rawObj.address : null,
+      typeof rawObj.addr === 'object' ? rawObj.addr : null,
+      rawObj,
+    ].filter((obj): obj is Record<string, any> => Boolean(obj && typeof obj === 'object'));
+
+    const pickFirstAddrField = (...keys: string[]): string => {
+      for (const src of addrSources) {
+        for (const k of keys) {
+          if (src[k] !== undefined && src[k] !== null && typeof src[k] !== 'object') {
+            const cleaned = cleanSegment(src[k]);
+            if (cleaned) return cleaned;
+          }
+        }
+      }
+      return '';
+    };
+
+    // a) Check pre-joined full address strings first
+    const preJoinedCandidates = [
+      rawObj.pradr?.adr,
+      rawObj.adr,
+      rawObj.fullAddress,
+      rawObj.full_address,
+      typeof rawObj.address === 'string' ? rawObj.address : '',
+      typeof rawObj.pradr === 'string' ? rawObj.pradr : '',
+      typeof rawObj.principalAddress === 'string' ? rawObj.principalAddress : '',
+    ];
+    const rawAdrString = String(
+      preJoinedCandidates.find((c) => typeof c === 'string' && c.trim().length > 0) || ''
     ).trim();
 
     let pincode = String(
-      addrObj.pncd || addrObj.pincode || rawObj.pincode || rawObj.pncd || ''
+      pickFirstAddrField('pncd', 'pincode', 'pinCode', 'pin_code', 'postalCode') || ''
     )
       .replace(/\D+/g, '')
       .slice(0, 6);
 
-    if (!pincode && rawAdrFallback) {
-      const pinMatch = rawAdrFallback.match(/\b([1-9][0-9]{5})\b/);
-      if (pinMatch) pincode = pinMatch[1];
+    if (!pincode && rawAdrString) {
+      const pinMatches = rawAdrString.match(/\b([1-9][0-9]{5})\b/g);
+      if (pinMatches && pinMatches.length > 0) {
+        pincode = pinMatches[pinMatches.length - 1];
+      }
     }
 
-    const stateName = cleanSegment(addrObj.stcd || addrObj.state || rawObj.state);
+    const stateName = pickFirstAddrField('stcd', 'state', 'stateName', 'state_name');
 
-    const seenLine = new Set<string>();
-    const pushUniqueLine = (lines: string[], rawVal: string) => {
-      const seg = cleanSegment(rawVal);
-      if (!seg) return;
-      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) return;
-      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) return;
-      const key = seg.toLowerCase();
-      if (seenLine.has(key)) return;
-      seenLine.add(key);
-      lines.push(seg);
+    const normalizeAndDedupeLines = (rawParts: string[]): string => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const rawPart of rawParts) {
+        const seg = cleanSegment(rawPart);
+        if (!seg) continue;
+        if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) continue;
+        if (stateName && seg.toLowerCase() === stateName.toLowerCase()) continue;
+        const key = seg.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(seg);
+      }
+      return out.join('\n');
     };
 
-    // Line 1: Building / Shop No. (bno)
-    // Line 2: Floor / Wing (flno)
-    // Line 3: Premises / Building Name (bnm)
-    // Line 4: Road / Street (st)
-    // Line 5: Area & Landmark ([loc, locality, landMark])
-    // Line 6: District / City (dst / district)
-    const lines: string[] = [];
-    pushUniqueLine(lines, cleanSegment(addrObj.bno));
-    pushUniqueLine(lines, cleanSegment(addrObj.flno));
-    pushUniqueLine(lines, cleanSegment(addrObj.bnm));
-    pushUniqueLine(lines, cleanSegment(addrObj.st));
-
-    const areaParts: string[] = [];
-    const seenArea = new Set<string>();
-    for (const partCandidate of [
-      addrObj.loc,
-      addrObj.locality,
-      addrObj.landMark || addrObj.landmark,
-    ]) {
-      const seg = cleanSegment(partCandidate);
-      if (!seg) continue;
-      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) continue;
-      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) continue;
-      const k = seg.toLowerCase();
-      if (seenArea.has(k) || seenLine.has(k)) continue;
-      seenArea.add(k);
-      areaParts.push(seg);
-    }
-    if (areaParts.length > 0) {
-      const combinedAreaLine = areaParts.join(', ');
-      seenLine.add(combinedAreaLine.toLowerCase());
-      lines.push(combinedAreaLine);
-    }
-
-    pushUniqueLine(lines, cleanSegment(addrObj.dst || addrObj.district || addrObj.city));
-
-    // Fallback: if addr object had no structured parts and only flat d.pradr?.adr string is returned
-    if (lines.length === 0 && rawAdrFallback) {
-      let flat = rawAdrFallback
-        .replace(/(?:\s*[-,]\s*|\s+)\b[1-9][0-9]{5}\b\s*$/g, '')
+    // Format (a): pre-joined string with trailing state/6-digit pincode stripped -> multi-line (\n)
+    let preJoinedFormatted = '';
+    if (rawAdrString) {
+      let flat = rawAdrString
+        .replace(/(?:\s*[-,]\s*|\s+)(?:pin\s*[:\-]?\s*)?\b[1-9][0-9]{5}\b\s*$/gi, '')
         .replace(/[,\s-]+$/g, '')
         .trim();
 
@@ -1088,17 +1083,76 @@ function buildApp() {
         const escapedState = stateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         flat = flat
           .replace(new RegExp(`(?:\\s*[-,]\\s*|\\s+)${escapedState}\\s*$`, 'i'), '')
+          .replace(/(?:\s*[-,]\s*|\s+)(?:pin\s*[:\-]?\s*)?\b[1-9][0-9]{5}\b\s*$/gi, '')
           .replace(/[,\s-]+$/g, '')
           .trim();
       }
 
       const splitParts = flat.includes('\n') ? flat.split(/\r?\n/) : flat.split(/\s*,\s*/);
-      for (const part of splitParts) {
-        pushUniqueLine(lines, part);
-      }
+      preJoinedFormatted = normalizeAndDedupeLines(splitParts);
     }
 
-    return { address: lines.join('\n'), pincode };
+    // Format (b): nested structured address keys
+    const bnoVal = pickFirstAddrField('bno', 'buildingNo', 'building_no', 'doorNo', 'door_no', 'shopNo', 'plotNo', 'houseNo');
+    const flnoVal = pickFirstAddrField('flno', 'floorNo', 'floor_no', 'wing');
+    const bnmVal = pickFirstAddrField('bnm', 'buildingName', 'building_name', 'premises');
+    const stVal = pickFirstAddrField('st', 'street', 'road');
+    const locVal = pickFirstAddrField('loc');
+    const localityVal = pickFirstAddrField('locality');
+    const areaVal = pickFirstAddrField('area');
+    const landmarkVal = pickFirstAddrField('landMark', 'landmark');
+    const dstVal = pickFirstAddrField('dst', 'district', 'city');
+
+    const seenAssembled = new Set<string>();
+    const assembledLines: string[] = [];
+    const pushAssembled = (val: string) => {
+      const seg = cleanSegment(val);
+      if (!seg) return;
+      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) return;
+      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) return;
+      const key = seg.toLowerCase();
+      if (seenAssembled.has(key)) return;
+      seenAssembled.add(key);
+      assembledLines.push(seg);
+    };
+
+    pushAssembled(bnoVal);
+    pushAssembled(flnoVal);
+    pushAssembled(bnmVal);
+    pushAssembled(stVal);
+
+    const areaSegments: string[] = [];
+    const seenArea = new Set<string>();
+    for (const part of [locVal, localityVal, areaVal, landmarkVal]) {
+      const seg = cleanSegment(part);
+      if (!seg) continue;
+      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) continue;
+      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) continue;
+      const k = seg.toLowerCase();
+      if (seenArea.has(k) || seenAssembled.has(k)) continue;
+      seenArea.add(k);
+      areaSegments.push(seg);
+    }
+    if (areaSegments.length > 0) {
+      const combinedArea = areaSegments.join(', ');
+      seenAssembled.add(combinedArea.toLowerCase());
+      assembledLines.push(combinedArea);
+    }
+
+    pushAssembled(dstVal);
+    const assembledFormatted = assembledLines.join('\n');
+
+    // c) Compare pre-joined (a) vs assembled fields (b) and return whichever is longer and more detailed
+    const preDetailScore = preJoinedFormatted.replace(/[\s,]+/g, '').length;
+    const asmDetailScore = assembledFormatted.replace(/[\s,]+/g, '').length;
+
+    const finalAddress =
+      preJoinedFormatted &&
+      (preJoinedFormatted.length > 15 ? preDetailScore > asmDetailScore : asmDetailScore === 0)
+        ? preJoinedFormatted
+        : assembledFormatted || preJoinedFormatted;
+
+    return { address: finalAddress, pincode };
   };
 
   const normalizeGstinApiStatus = (raw: unknown): string => {
@@ -1122,9 +1176,9 @@ function buildApp() {
       });
     }
 
-    // Serve 24-hour cached result (v4_ prefix for TallyPrime multi-line layout)
+    // Serve 7-day cached result (v5_ prefix for deep multi-line extractor) to protect API credits
     const nowMs = Date.now();
-    const cacheKey = `v4_${gstin}`;
+    const cacheKey = `v5_${gstin}`;
     const cached = gstinLookupCache.get(cacheKey);
     if (cached && cached.expiresAtMs > nowMs) {
       return res.json({
@@ -1245,6 +1299,7 @@ function buildApp() {
           });
         }
 
+        console.log('[GST Raw Addr]', JSON.stringify(d?.pradr || d?.address || d));
         const { address, pincode } = formatGstinApiAddress(d);
         const stateCode = gstin.slice(0, 2);
         const status = normalizeGstinApiStatus(d?.sts || d?.status);

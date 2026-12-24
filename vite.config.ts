@@ -19,11 +19,13 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
     }
   }
 
-  let pkgVersion = '2.5.0';
+  let pkgVersion = String(process.env.npm_package_version || '').trim() || '2.6.5';
   try {
     const pkgRaw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
     const parsedPkg = JSON.parse(pkgRaw);
-    if (parsedPkg?.version) pkgVersion = String(parsedPkg.version).trim();
+    if (parsedPkg?.version && !process.env.npm_package_version) {
+      pkgVersion = String(parsedPkg.version).trim();
+    }
   } catch {
     // fallback to default version
   }
@@ -43,14 +45,16 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
         name: 'hisabveda-version-manifest',
         apply: 'build',
         generateBundle() {
+          const emitIso = new Date().toISOString();
           this.emitFile({
             type: 'asset',
             fileName: 'version.json',
             source: JSON.stringify(
               {
-                version: pkgVersion,
+                version: process.env.npm_package_version || pkgVersion || '2.6.5',
+                buildTime: emitIso,
                 buildId: buildTimestamp,
-                builtAt: builtAtIso,
+                builtAt: emitIso,
               },
               null,
               2

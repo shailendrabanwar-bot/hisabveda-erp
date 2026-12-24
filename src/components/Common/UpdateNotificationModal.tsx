@@ -28,6 +28,13 @@ interface SafeDesktopBridge {
   onSafeUpdateError?: (cb: (err: any) => void) => (() => void) | void;
 }
 
+interface LiveVersionPayload {
+  version?: string;
+  buildTime?: string;
+  builtAt?: string;
+  buildId?: string;
+}
+
 type DesktopUpdateStage = 'idle' | 'available' | 'downloading' | 'downloaded' | 'error';
 
 interface DesktopProgress {
@@ -37,8 +44,12 @@ interface DesktopProgress {
   bytesPerSecond: number;
 }
 
-const WEB_POLL_INTERVAL_MS = 5 * 60 * 1000;
-const WEB_FOCUS_THROTTLE_MS = 30 * 1000;
+const WEB_POLL_INTERVAL_MS = 2 * 60 * 1000;
+const WEB_EVENT_DEBOUNCE_MS = 2000;
+
+const UPDATE_TITLE = 'नया सॉफ्टवेयर अपडेट उपलब्ध है (New Update Available)';
+const UPDATE_MESSAGE =
+  'कृपया अपना वर्तमान बिल/एंट्री सेव करें और अपडेट लागू करने के लिए Confirm दबाएं।';
 
 function formatBytesMb(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
@@ -49,6 +60,40 @@ function formatSpeed(bps: number): string {
   if (!bps || bps <= 0) return '';
   if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
   return `${Math.round(bps / 1024)} KB/s`;
+}
+
+async function fetchLiveVersionManifest(): Promise<LiveVersionPayload | null> {
+  const urls = [`/version.json?t=${Date.now()}`, `./version.json?t=${Date.now()}`];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.toLowerCase().includes('application/json')) {
+        continue;
+      }
+      const data = (await res.json()) as LiveVersionPayload | null;
+      if (data && (data.buildTime || data.builtAt || data.buildId || data.version)) {
+        return data;
+      }
+    } catch {
+      // try fallback url
+    }
+  }
+  return null;
+}
+
+function getDesktopBridge(): SafeDesktopBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
+    ((window as any).electronAPI as SafeDesktopBridge | undefined) ||
+    ((window as any).hisabvedaDesktop as SafeDesktopBridge | undefined)
+  );
 }
 
 export const UpdateNotificationModal: React.FC = () => {
@@ -68,11 +113,12 @@ export const UpdateNotificationModal: React.FC = () => {
   const [desktopError, setDesktopError] = useState<string>('');
   const [desktopHidden, setDesktopHidden] = useState(false);
 
-  // Web / PWA prompt-mode state
+  // Web / PWA live version polling + SW prompt-mode state
   const [webUpdateVisible, setWebUpdateVisible] = useState(false);
   const [webVersion, setWebVersion] = useState<string | null>(null);
   const [webUpdating, setWebUpdating] = useState(false);
   const waitingSwRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const initialBuildTimeRef = useRef<string | null>(null);
   const lastWebCheckAtRef = useRef<number>(0);
   const dismissedWebKeyRef = useRef<string | null>(null);
   const currentWebKeyRef = useRef<string>('pending-sw');
@@ -80,8 +126,10 @@ export const UpdateNotificationModal: React.FC = () => {
   // 1. Electron Desktop Safe Update Listeners (Never auto-downloads or auto-restarts)
   useEffect(() => {
     if (!isDesktop || typeof window === 'undefined') return;
-    const bridge = (window as any).hisabvedaDesktop as SafeDesktopBridge | undefined;
-    if (!bridge?.isDesktopApp) return;
+    const bridge =
+      ((window as any).hisabvedaDesktop as SafeDesktopBridge | undefined) ||
+      ((window as any).electronAPI as SafeDesktopBridge | undefined);
+    if (!bridge) return;
 
     const cleanups: Array<() => void> = [];
 
@@ -135,45 +183,77 @@ export const UpdateNotificationModal: React.FC = () => {
     };
   }, [isDesktop]);
 
-  // 2. Web / Cloud App Safe Prompt-Mode Service Worker Detection (Never force-reloads)
-  const checkWebWaitingUpdate = useCallback(async (force = false) => {
-    if (isDesktop || !isWebPwaRuntimeSupported()) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  // 2. Web / Cloud App Live `/version.json` Polling + PWA Waiting SW Detection (Never force-reloads)
+  const checkWebWaitingUpdate = useCallback(
+    async (isInitialMount = false) => {
+      if (isDesktop || !isWebPwaRuntimeSupported()) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-    const now = Date.now();
-    if (!force && lastWebCheckAtRef.current && now - lastWebCheckAtRef.current < WEB_FOCUS_THROTTLE_MS) {
-      return;
-    }
-    lastWebCheckAtRef.current = now;
-
-    try {
-      const reg =
-        waitingSwRegRef.current ||
-        (typeof navigator !== 'undefined' &&
-        'serviceWorker' in navigator &&
-        typeof navigator.serviceWorker?.getRegistration === 'function'
-          ? await navigator.serviceWorker.getRegistration().catch(() => null)
-          : null);
-
-      if (reg) {
-        waitingSwRegRef.current = reg;
+      const now = Date.now();
+      if (!isInitialMount && lastWebCheckAtRef.current && now - lastWebCheckAtRef.current < WEB_EVENT_DEBOUNCE_MS) {
+        return;
       }
+      lastWebCheckAtRef.current = now;
 
-      const result = await checkForServerBuildUpdate(reg);
-      if (result.hasUpdate || reg?.waiting) {
-        const key = `${result.latestVersion}::${result.serverBuildId || result.reason}`;
-        currentWebKeyRef.current = key;
-        if (result.latestVersion) {
-          setWebVersion(result.latestVersion);
+      try {
+        // Direct /version.json?t=${Date.now()} comparison against initialBuildTime
+        const liveManifest = await fetchLiveVersionManifest();
+        if (liveManifest) {
+          const fetchedBuildTime = String(
+            liveManifest.buildTime || liveManifest.builtAt || liveManifest.buildId || ''
+          ).trim();
+
+          if (isInitialMount && !initialBuildTimeRef.current && fetchedBuildTime) {
+            initialBuildTimeRef.current = fetchedBuildTime;
+          } else if (
+            initialBuildTimeRef.current &&
+            fetchedBuildTime &&
+            fetchedBuildTime !== initialBuildTimeRef.current
+          ) {
+            const verTag = liveManifest.version
+              ? `v${String(liveManifest.version).replace(/^v/i, '')}`
+              : null;
+            const key = `${verTag || 'update'}::${fetchedBuildTime}`;
+            currentWebKeyRef.current = key;
+            if (verTag) setWebVersion(verTag);
+            if (dismissedWebKeyRef.current !== key) {
+              setWebUpdateVisible(true);
+            }
+            return;
+          } else if (!initialBuildTimeRef.current && fetchedBuildTime) {
+            initialBuildTimeRef.current = fetchedBuildTime;
+          }
         }
-        if (dismissedWebKeyRef.current !== key) {
-          setWebUpdateVisible(true);
+
+        const reg =
+          waitingSwRegRef.current ||
+          (typeof navigator !== 'undefined' &&
+          'serviceWorker' in navigator &&
+          typeof navigator.serviceWorker?.getRegistration === 'function'
+            ? await navigator.serviceWorker.getRegistration().catch(() => null)
+            : null);
+
+        if (reg) {
+          waitingSwRegRef.current = reg;
         }
+
+        const result = await checkForServerBuildUpdate(reg);
+        if (result.hasUpdate || reg?.waiting) {
+          const key = `${result.latestVersion}::${result.serverBuildId || result.reason}`;
+          currentWebKeyRef.current = key;
+          if (result.latestVersion) {
+            setWebVersion(result.latestVersion);
+          }
+          if (dismissedWebKeyRef.current !== key) {
+            setWebUpdateVisible(true);
+          }
+        }
+      } catch {
+        // Non-fatal; never disrupt active customer session
       }
-    } catch {
-      // Non-fatal; never disrupt active customer session
-    }
-  }, [isDesktop]);
+    },
+    [isDesktop]
+  );
 
   useEffect(() => {
     if (isDesktop || !isWebPwaRuntimeSupported()) return;
@@ -196,18 +276,22 @@ export const UpdateNotificationModal: React.FC = () => {
       }
     });
 
-    const startupTimer = window.setTimeout(() => {
-      void checkWebWaitingUpdate(true);
-    }, 1500);
+    // Fetch /version.json?t=${Date.now()} once on initial mount to record initialBuildTime
+    void checkWebWaitingUpdate(true);
 
+    // Poll every 2 minutes
     const intervalId = window.setInterval(() => {
-      void checkWebWaitingUpdate(true);
+      void checkWebWaitingUpdate(false);
     }, WEB_POLL_INTERVAL_MS);
 
-    const handleVisibilityOrFocus = () => {
+    const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         void checkWebWaitingUpdate(false);
       }
+    };
+
+    const handleWindowFocus = () => {
+      void checkWebWaitingUpdate(false);
     };
 
     const handlePreloadError = () => {
@@ -216,28 +300,30 @@ export const UpdateNotificationModal: React.FC = () => {
       }
     };
 
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('vite:preloadError', handlePreloadError);
 
     return () => {
       mounted = false;
-      window.clearTimeout(startupTimer);
       window.clearInterval(intervalId);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('vite:preloadError', handlePreloadError);
     };
   }, [isDesktop, checkWebWaitingUpdate]);
 
   const handleConfirmDesktopDownload = async () => {
-    const bridge = (window as any).hisabvedaDesktop as SafeDesktopBridge | undefined;
-    if (!bridge) return;
+    const bridge = getDesktopBridge();
+    const fn =
+      (window as any).electronAPI?.confirmDownloadUpdate ||
+      (window as any).hisabvedaDesktop?.confirmDownloadUpdate ||
+      bridge?.downloadUpdate;
+    if (!fn) return;
     setDesktopError('');
     setDesktopStage('downloading');
     try {
-      const fn = bridge.confirmDownloadUpdate || bridge.downloadUpdate;
-      const res = await fn?.(desktopDownloadUrl || undefined);
+      const res = await fn(desktopDownloadUrl || undefined);
       if (res && res.started === false && res.error) {
         setDesktopError(res.error);
         setDesktopStage('error');
@@ -249,9 +335,11 @@ export const UpdateNotificationModal: React.FC = () => {
   };
 
   const handleInstallAndRestart = async () => {
-    const bridge = (window as any).hisabvedaDesktop as SafeDesktopBridge | undefined;
-    if (!bridge) return;
-    const fn = bridge.installAndRestartUpdate || bridge.installUpdate;
+    const bridge = getDesktopBridge();
+    const fn =
+      (window as any).electronAPI?.installAndRestartUpdate ||
+      (window as any).hisabvedaDesktop?.installAndRestartUpdate ||
+      bridge?.installUpdate;
     await fn?.();
   };
 
@@ -297,9 +385,9 @@ export const UpdateNotificationModal: React.FC = () => {
         role="dialog"
         aria-modal="false"
         aria-label="Software Update"
-        className="fixed bottom-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[420px] no-print animate-fadeIn"
+        className="fixed bottom-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[430px] no-print animate-fadeIn"
       >
-        <div className="hv-surface border-2 border-indigo-500/60 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
+        <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-start gap-2.5 min-w-0">
               <div
@@ -328,7 +416,7 @@ export const UpdateNotificationModal: React.FC = () => {
                       ? 'Downloading Update...'
                       : desktopStage === 'error'
                       ? 'Update Download Failed'
-                      : 'नया सॉफ्टवेयर अपडेट उपलब्ध है (Update Available)'}
+                      : UPDATE_TITLE}
                   </h4>
                   {desktopVersion && (
                     <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
@@ -336,12 +424,12 @@ export const UpdateNotificationModal: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 flex items-start gap-1.5 leading-relaxed">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                   <span>
                     {desktopStage === 'downloaded'
-                      ? 'कृपया वर्तमान बिल/एंट्री सेव करके Install & Restart Now दबाएं।'
-                      : 'आपकी अनुमति के बिना कोई डाउनलोड या रीस्टार्ट नहीं होगा।'}
+                      ? 'कृपया अपना वर्तमान बिल/एंट्री सेव करें और Install & Restart Now दबाएं।'
+                      : UPDATE_MESSAGE}
                   </span>
                 </p>
               </div>
@@ -352,7 +440,7 @@ export const UpdateNotificationModal: React.FC = () => {
               onClick={() => setDesktopHidden(true)}
               className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0"
               title="Later"
-              aria-label="Dismiss update notification"
+              aria-label="Later"
             >
               <X className="w-4 h-4" />
             </button>
@@ -394,7 +482,7 @@ export const UpdateNotificationModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setDesktopHidden(true)}
-              className="px-3 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer"
             >
               Later
             </button>
@@ -403,10 +491,10 @@ export const UpdateNotificationModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmDesktopDownload}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Confirm &amp; Download Update</span>
+                <span>Confirm &amp; Update</span>
               </button>
             )}
 
@@ -414,10 +502,10 @@ export const UpdateNotificationModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmDesktopDownload}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Confirm &amp; Download Update</span>
+                <span>Confirm &amp; Update</span>
               </button>
             )}
 
@@ -425,7 +513,7 @@ export const UpdateNotificationModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleInstallAndRestart}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Install &amp; Restart Now</span>
@@ -437,24 +525,26 @@ export const UpdateNotificationModal: React.FC = () => {
     );
   }
 
-  // Render Web / Cloud App Safe Prompt-Mode Banner
+  // Render Web / Cloud App Safe Prompt-Mode Card
   if (!isDesktop && webUpdateVisible) {
     return (
       <div
-        role="status"
+        role="dialog"
+        aria-modal="false"
         aria-live="polite"
-        className="fixed bottom-20 md:bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:max-w-md z-[95] no-print animate-fadeIn"
+        aria-label="Software Update"
+        className="fixed bottom-20 md:bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:w-[430px] z-[95] no-print animate-fadeIn"
       >
-        <div className="hv-surface border-2 border-indigo-500/60 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
+        <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-start gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl hv-pill-indigo border shrink-0 mt-0.5">
+              <div className="p-2 rounded-xl hv-pill-emerald border shrink-0 mt-0.5">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-xs sm:text-sm font-extrabold leading-snug">
-                    नया अपडेट उपलब्ध है (New Update Available)
+                    {UPDATE_TITLE}
                   </p>
                   {webVersion && (
                     <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
@@ -463,7 +553,7 @@ export const UpdateNotificationModal: React.FC = () => {
                   )}
                 </div>
                 <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-                  नया अपडेट उपलब्ध है (New Update Available) — कृपया वर्तमान बिल सेव करके Confirm दबाएं
+                  {UPDATE_MESSAGE}
                 </p>
               </div>
             </div>
@@ -500,10 +590,10 @@ export const UpdateNotificationModal: React.FC = () => {
               type="button"
               disabled={webUpdating}
               onClick={handleConfirmWebUpdate}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${webUpdating ? 'animate-spin' : ''}`} />
-              <span>{webUpdating ? 'Updating...' : 'Confirm Update'}</span>
+              <span>{webUpdating ? 'Updating...' : 'Confirm & Update'}</span>
             </button>
           </div>
         </div>

@@ -29,6 +29,63 @@ export interface LiveGstinLookupResult {
   quotaExceeded?: boolean;
 }
 
+const GSTIN_LIVE_CACHE_KEY = 'hv_gstin_live_cache_v5';
+const GSTIN_LIVE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+interface CachedLiveGstinEntry {
+  details: FetchedGSTINDetails;
+  cachedAtMs: number;
+  expiresAtMs: number;
+}
+
+function readLiveGstinCache7d(cleanGstin: string): FetchedGSTINDetails | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(GSTIN_LIVE_CACHE_KEY);
+    if (!raw) return null;
+    const store = JSON.parse(raw) as Record<string, CachedLiveGstinEntry>;
+    const entry = store?.[cleanGstin];
+    if (!entry || !entry.details) return null;
+    if (!entry.expiresAtMs || entry.expiresAtMs <= Date.now()) {
+      delete store[cleanGstin];
+      window.localStorage.setItem(GSTIN_LIVE_CACHE_KEY, JSON.stringify(store));
+      return null;
+    }
+    if (!entry.details.tradeName && !entry.details.legalName) return null;
+    return {
+      ...entry.details,
+      source: 'GSTN Live Record (7d Cache)',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveLiveGstinCache7d(cleanGstin: string, details: FetchedGSTINDetails): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (!cleanGstin || (!details.tradeName && !details.legalName)) return;
+  try {
+    const raw = window.localStorage.getItem(GSTIN_LIVE_CACHE_KEY);
+    const store: Record<string, CachedLiveGstinEntry> = raw ? JSON.parse(raw) : {};
+    const keys = Object.keys(store);
+    if (keys.length >= 500) {
+      keys
+        .sort((a, b) => (store[a]?.cachedAtMs || 0) - (store[b]?.cachedAtMs || 0))
+        .slice(0, keys.length - 450)
+        .forEach((k) => delete store[k]);
+    }
+    const now = Date.now();
+    store[cleanGstin] = {
+      details,
+      cachedAtMs: now,
+      expiresAtMs: now + GSTIN_LIVE_CACHE_TTL_MS,
+    };
+    window.localStorage.setItem(GSTIN_LIVE_CACHE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function fetchLiveGstinDetails(
   rawGstin: string,
   options?: { isHindi?: boolean }
@@ -85,6 +142,18 @@ export async function fetchLiveGstinDetails(
         error: isHindi
           ? `चेकसम त्रुटि: अंतिम अक्षर '${validation.actualChecksum}' की जगह '${validation.expectedChecksum}' होना चाहिए।`
           : `Checksum error: Expected '${validation.expectedChecksum}' instead of '${validation.actualChecksum}'.`,
+      };
+    }
+
+    // 7-day localStorage cache check (uses 0 gstinapi.in credits on repeat lookups)
+    const cached7d = readLiveGstinCache7d(cleanGstin);
+    if (cached7d) {
+      return {
+        success: true,
+        details: cached7d,
+        partialDetails: cached7d,
+        source: cached7d.source || 'GSTN Live Record (7d Cache)',
+        isFromPortal: true,
       };
     }
   }
@@ -147,7 +216,7 @@ export async function fetchLiveGstinDetails(
         : 'Regular';
 
       const sourceLabel = liveJson?.cached
-        ? 'GSTN Live Record (24h Cache)'
+        ? 'GSTN Live Record (7d Cache)'
         : 'GST Portal (gstinapi.in)';
 
       const liveDetails: FetchedGSTINDetails = {
@@ -170,6 +239,7 @@ export async function fetchLiveGstinDetails(
         source: sourceLabel,
       };
 
+      saveLiveGstinCache7d(cleanGstin, liveDetails);
       saveGSTINToCache(liveDetails);
       return {
         success: true,
