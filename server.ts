@@ -993,7 +993,12 @@ function buildApp() {
     if (!rawObj || typeof rawObj !== 'object') {
       return { address: '', pincode: '' };
     }
-    const addrObj = rawObj.pradr?.addr || rawObj.principalAddress?.addr || rawObj.addr || rawObj;
+    const addrObj =
+      rawObj.pradr?.addr ||
+      rawObj.principalAddress?.addr ||
+      rawObj.addr ||
+      (rawObj.address && typeof rawObj.address === 'object' ? rawObj.address : null) ||
+      rawObj;
 
     const cleanSegment = (val: unknown): string => {
       const s = String(val ?? '')
@@ -1005,7 +1010,10 @@ function buildApp() {
     };
 
     const rawAdrFallback = String(
-      rawObj.pradr?.adr || rawObj.address || rawObj.principalAddress || ''
+      rawObj.pradr?.adr ||
+        (typeof rawObj.address === 'string' ? rawObj.address : '') ||
+        (typeof rawObj.principalAddress === 'string' ? rawObj.principalAddress : '') ||
+        ''
     ).trim();
 
     let pincode = String(
@@ -1019,43 +1027,78 @@ function buildApp() {
       if (pinMatch) pincode = pinMatch[1];
     }
 
-    const orderedCandidates = [
-      addrObj.flno,
-      addrObj.bno,
-      addrObj.bnm,
-      addrObj.st,
-      addrObj.landMark || addrObj.landmark,
+    const stateName = cleanSegment(addrObj.stcd || addrObj.state || rawObj.state);
+
+    const seenLine = new Set<string>();
+    const pushUniqueLine = (lines: string[], rawVal: string) => {
+      const seg = cleanSegment(rawVal);
+      if (!seg) return;
+      if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) return;
+      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) return;
+      const key = seg.toLowerCase();
+      if (seenLine.has(key)) return;
+      seenLine.add(key);
+      lines.push(seg);
+    };
+
+    // Line 1: Building / Shop No. (bno)
+    // Line 2: Floor / Wing (flno)
+    // Line 3: Premises / Building Name (bnm)
+    // Line 4: Road / Street (st)
+    // Line 5: Area & Landmark ([loc, locality, landMark])
+    // Line 6: District / City (dst / district)
+    const lines: string[] = [];
+    pushUniqueLine(lines, cleanSegment(addrObj.bno));
+    pushUniqueLine(lines, cleanSegment(addrObj.flno));
+    pushUniqueLine(lines, cleanSegment(addrObj.bnm));
+    pushUniqueLine(lines, cleanSegment(addrObj.st));
+
+    const areaParts: string[] = [];
+    const seenArea = new Set<string>();
+    for (const partCandidate of [
       addrObj.loc,
       addrObj.locality,
-      addrObj.dst || addrObj.city,
-      addrObj.stcd || addrObj.state,
-    ];
-
-    const seen = new Set<string>();
-    const uniqueParts: string[] = [];
-    for (const candidate of orderedCandidates) {
-      const seg = cleanSegment(candidate);
+      addrObj.landMark || addrObj.landmark,
+    ]) {
+      const seg = cleanSegment(partCandidate);
       if (!seg) continue;
-      // Exclude pure pincode strings if mistakenly placed in another field
       if (/^[1-9][0-9]{5}$/.test(seg) || (pincode && seg === pincode)) continue;
-      const key = seg.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      uniqueParts.push(seg);
+      if (stateName && seg.toLowerCase() === stateName.toLowerCase()) continue;
+      const k = seg.toLowerCase();
+      if (seenArea.has(k) || seenLine.has(k)) continue;
+      seenArea.add(k);
+      areaParts.push(seg);
+    }
+    if (areaParts.length > 0) {
+      const combinedAreaLine = areaParts.join(', ');
+      seenLine.add(combinedAreaLine.toLowerCase());
+      lines.push(combinedAreaLine);
     }
 
-    let address = uniqueParts.join(', ');
-    if (!address && rawAdrFallback) {
-      address = rawAdrFallback;
+    pushUniqueLine(lines, cleanSegment(addrObj.dst || addrObj.district || addrObj.city));
+
+    // Fallback: if addr object had no structured parts and only flat d.pradr?.adr string is returned
+    if (lines.length === 0 && rawAdrFallback) {
+      let flat = rawAdrFallback
+        .replace(/(?:\s*[-,]\s*|\s+)\b[1-9][0-9]{5}\b\s*$/g, '')
+        .replace(/[,\s-]+$/g, '')
+        .trim();
+
+      if (stateName) {
+        const escapedState = stateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        flat = flat
+          .replace(new RegExp(`(?:\\s*[-,]\\s*|\\s+)${escapedState}\\s*$`, 'i'), '')
+          .replace(/[,\s-]+$/g, '')
+          .trim();
+      }
+
+      const splitParts = flat.includes('\n') ? flat.split(/\r?\n/) : flat.split(/\s*,\s*/);
+      for (const part of splitParts) {
+        pushUniqueLine(lines, part);
+      }
     }
 
-    // Strip any trailing ", 482001" or " - 482001" or standalone 6-digit PIN from address
-    address = address
-      .replace(/(?:\s*[-,]\s*|\s+)\b[1-9][0-9]{5}\b\s*$/g, '')
-      .replace(/[,\s-]+$/g, '')
-      .trim();
-
-    return { address, pincode };
+    return { address: lines.join('\n'), pincode };
   };
 
   const normalizeGstinApiStatus = (raw: unknown): string => {
@@ -1079,9 +1122,10 @@ function buildApp() {
       });
     }
 
-    // Serve 24-hour cached result to save gstinapi.in credits
+    // Serve 24-hour cached result (v4_ prefix for TallyPrime multi-line layout)
     const nowMs = Date.now();
-    const cached = gstinLookupCache.get(gstin);
+    const cacheKey = `v4_${gstin}`;
+    const cached = gstinLookupCache.get(cacheKey);
     if (cached && cached.expiresAtMs > nowMs) {
       return res.json({
         success: true,
@@ -1092,7 +1136,7 @@ function buildApp() {
       });
     }
     if (cached) {
-      gstinLookupCache.delete(gstin);
+      gstinLookupCache.delete(cacheKey);
     }
 
     const apiKey = getGstinApiKey();
@@ -1228,7 +1272,7 @@ function buildApp() {
           const oldestKey = gstinLookupCache.keys().next().value;
           if (oldestKey) gstinLookupCache.delete(oldestKey);
         }
-        gstinLookupCache.set(gstin, {
+        gstinLookupCache.set(cacheKey, {
           value: normalized,
           expiresAtMs: nowMs + GSTIN_LOOKUP_CACHE_TTL_MS,
         });

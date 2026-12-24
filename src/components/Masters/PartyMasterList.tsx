@@ -117,11 +117,7 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
 
     const fullAddr = (d.principalAddress || '').trim();
     if (fullAddr) {
-      setAddress(
-        d.pincode && !fullAddr.includes(d.pincode)
-          ? `${fullAddr} - ${d.pincode}`
-          : fullAddr
-      );
+      setAddress(fullAddr);
     }
     if (d.pincode) setPincode(d.pincode);
 
@@ -1161,12 +1157,12 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <div className="sm:col-span-3">
                     <label className="block text-[var(--text-secondary)] text-xs font-semibold mb-1">Billing Address (पूरा पता)</label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={4}
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Street address, City, Pin code"
-                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-2 text-xs focus:border-amber-500 focus:outline-none"
+                      placeholder={'207\n2nd Floor\nCommercial Complex\nStreet / Road, Locality'}
+                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-2 text-xs focus:border-amber-500 focus:outline-none resize-y leading-relaxed"
                     />
                   </div>
                   <div>

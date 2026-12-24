@@ -82,11 +82,7 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
 
     const fullAddr = (d.principalAddress || '').trim();
     if (fullAddr) {
-      setAddress(
-        d.pincode && !fullAddr.includes(d.pincode)
-          ? `${fullAddr} - ${d.pincode}`
-          : fullAddr
-      );
+      setAddress(fullAddr);
     }
     if (d.pincode) setPincode(d.pincode);
 
@@ -628,12 +624,12 @@ export const QuickAddPartyModal: React.FC<QuickAddPartyModalProps> = ({
               <label className="block text-[var(--text-secondary)] font-bold mb-1">
                 {isHindi ? 'बिलिंग का पूरा पता (Full Address)' : 'Billing Address'}
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={4}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Shop No. 12, Commercial Complex..."
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 outline-none"
+                placeholder={'207\n2nd Floor\nCommercial Complex\nStreet / Road, Locality'}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 outline-none resize-y leading-relaxed"
               />
             </div>
 
