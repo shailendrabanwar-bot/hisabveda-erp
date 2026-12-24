@@ -3,7 +3,8 @@ import { Users, Plus, Search, Trash2, Building2, Phone, Mail, Edit3, Printer, Fi
 import { AppData, PartyMaster, PartyType, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
-import { INDIAN_STATE_CODES, fetchGSTINDetailsAsync, parseGstPortalText, saveGSTINToCache, validateGSTIN, FetchedGSTINDetails } from '../../utils/gstin';
+import { INDIAN_STATE_CODES, parseGstPortalText, saveGSTINToCache, FetchedGSTINDetails } from '../../utils/gstin';
+import { fetchLiveGstinDetails } from '../../utils/gstLookupClient';
 import { extractGstinMetadata } from '../../utils/erpSmartHelpers';
 import { getCurrencySymbol } from '../../utils/companyProfile';
 import { printPartyLedger } from '../../utils/printReport';
@@ -73,6 +74,7 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
   const [gstVerificationResult, setGstVerificationResult] = useState<string | null>(null);
   const [gstInfoMeta, setGstInfoMeta] = useState<{
     isVerified: boolean;
+    isError?: boolean;
     status?: string;
     constitution?: string;
     registrationDate?: string;
@@ -134,14 +136,15 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     if (bName) {
       setGstInfoMeta({
         isVerified: true,
+        isError: false,
         status: d.status || 'Active',
         constitution: d.constitutionOfBusiness,
         registrationDate: d.registrationDate,
-        source: sourceLabel || d.source || 'Verified GST Record',
+        source: sourceLabel || d.source || 'GST Portal',
         notFoundReason: null,
         sources: d.groundingSources
       });
-      setGstVerificationResult(`✅ 100% असली GST विवरण प्राप्त: ${bName}${d.status ? ` (${d.status})` : ''}`);
+      setGstVerificationResult(`✓ Fetched from GST Portal — ${bName}${d.status ? ` (${d.status})` : ''}`);
     }
   };
 
@@ -188,7 +191,10 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     const targetGstin = typeof overrideGstin === 'string' ? overrideGstin : gstin;
     const cleanGstin = targetGstin.trim().toUpperCase().replace(/[^0-9A-Z]/g, '');
     if (!cleanGstin || cleanGstin.length < 2) {
-      setGstVerificationResult(isHindi ? 'कृपया कम से कम 2-डिजिट राज्य कोड या 15-अंकों का GSTIN दर्ज करें!' : 'Please enter at least 2-digit state code or 15-digit GSTIN!');
+      setGstInfoMeta({ isVerified: false, isError: true });
+      setGstVerificationResult(
+        `✗ ${isHindi ? 'कृपया कम से कम 2-डिजिट राज्य कोड या 15-अंकों का GSTIN दर्ज करें!' : 'Please enter at least 2-digit state code or 15-digit GSTIN!'}`
+      );
       return;
     }
 
@@ -214,77 +220,40 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
     }
 
     if (cleanGstin.length === 15) {
-      const validation = validateGSTIN(cleanGstin);
-      if (!validation.isValid) {
-        setGstVerificationResult(`⚠️ ${isHindi ? (validation.errorHindi || validation.error) : validation.error}`);
-        setIsVerifyingGstin(false);
-        return;
-      }
-      if (validation.checksumValid === false) {
-        setGstInfoMeta({
-          isVerified: false,
-          checksumWarning: isHindi
-            ? `चेकसम चेतावनी: अंतिम अक्षर '${validation.actualChecksum}' की जगह '${validation.expectedChecksum}' होना चाहिए। कृपया GSTIN नंबर जाँचें।`
-            : `Checksum mismatch: Expected '${validation.expectedChecksum}' instead of '${validation.actualChecksum}'. Please verify GSTIN typo.`
-        });
-        setGstVerificationResult(`⚠️ ${isHindi ? 'GSTIN चेकसम गलत है — कृपया नंबर जाँचें।' : 'GSTIN checksum mismatch — please check for typos.'}`);
-        setIsVerifyingGstin(false);
-        return;
-      }
       setGstCategory(cleanGstin.charAt(13) !== 'Z' && cleanGstin.charAt(13) !== '0' ? 'COMPOSITION' : 'REGULAR');
-
-      // 2. Check existing saved Party Master in ERP first (100% genuine user-verified record)
-      const existingMatch = data.parties.find(
-        p => p.id !== editingParty?.id && p.gstin?.toUpperCase() === cleanGstin && (p.legalName || p.name)
-      );
-      if (existingMatch) {
-        applyFetchedDetails({
-          gstin: cleanGstin,
-          legalName: existingMatch.legalName || existingMatch.name,
-          tradeName: existingMatch.tradeName || existingMatch.name,
-          principalAddress: existingMatch.address || '',
-          pincode: existingMatch.pincode || '',
-          pan: existingMatch.pan || derivedPan,
-          stateCode: existingMatch.stateCode || scPrefix,
-          stateName: existingMatch.state || derivedState,
-          status: existingMatch.taxpayerStatus || 'Active',
-          taxpayerType: existingMatch.gstCategory === 'COMPOSITION' ? 'Composition' : 'Regular'
-        }, isHindi ? 'ERP पार्टी रिकॉर्ड' : 'Existing ERP Master');
-        setIsVerifyingGstin(false);
-        return;
-      }
     }
 
-    // 3. Call unified verified GSTIN lookup (Local Cache -> /api/verify-gstin Official GST API / Live Google Search Grounding)
+    // 3. Call live gstinapi.in backend proxy via shared gstLookupClient
     try {
-      const clientRes = await fetchGSTINDetailsAsync(cleanGstin);
-      if (clientRes.success && clientRes.details) {
-        const d = clientRes.details;
-        const bName = (d.tradeName || d.legalName || '').trim();
-
-        if (bName) {
-          applyFetchedDetails(d, d.source || (d.isLivePortalData ? 'Live Verified Record' : 'Verified Registry'));
-        } else {
-          setGstInfoMeta({
-            isVerified: false,
-            constitution: d.constitutionOfBusiness,
-            notFoundReason: clientRes.quotaExceeded ? 'QUOTA' : 'UNLISTED'
-          });
-          setGstVerificationResult(
-            clientRes.quotaExceeded
-              ? (isHindi
-                  ? `GSTIN संरचना सही है (${d.stateName} - ${d.stateCode}, PAN: ${d.pan})। लाइव वेब सर्च कोटा अभी सीमित है — असली विवरण के लिए नीचे 'Govt Portal' से कॉपी कर 'Paste' करें।`
-                  : `Valid GSTIN (${d.stateName}, PAN: ${d.pan}). Live search quota temporarily limited — copy from Govt Portal & Paste below for 100% genuine details.`)
-              : (isHindi
-                  ? `GSTIN संरचना सही है (${d.stateName} - ${d.stateCode}, PAN: ${d.pan})। यह फ़र्म पब्लिक वेब सर्च में उपलब्ध नहीं है (कोई फ़र्ज़ी नाम नहीं डाला गया) — असली विवरण के लिए 'Govt Portal' से कॉपी कर 'Paste' करें।`
-                  : `Valid GSTIN (${d.stateName}, PAN: ${d.pan}). Business not publicly indexed on web (no fake data injected) — use Govt Portal & Paste below.`)
-          );
+      const result = await fetchLiveGstinDetails(cleanGstin, { isHindi });
+      if (result.partialDetails) {
+        if (result.partialDetails.stateCode && INDIAN_STATE_CODES[result.partialDetails.stateCode]) {
+          setStateCode(result.partialDetails.stateCode);
+          setState(INDIAN_STATE_CODES[result.partialDetails.stateCode]);
         }
-      } else {
-        setGstVerificationResult(`⚠️ ${clientRes.error || (isHindi ? 'GSTIN सत्यापन विफल रहा।' : 'GSTIN verification failed.')}`);
+        if (result.partialDetails.pan) {
+          setPan(result.partialDetails.pan);
+        }
       }
-    } catch {
-      setGstVerificationResult(`✅ ${isHindi ? 'राज्य व PAN निकाला गया:' : 'State & PAN derived:'} ${derivedState || scPrefix}`);
+
+      if (result.success && result.details) {
+        applyFetchedDetails(result.details, result.source || result.details.source);
+      } else {
+        setGstInfoMeta({
+          isVerified: false,
+          isError: true,
+          source: 'GST Lookup Error',
+          notFoundReason: result.quotaExceeded ? 'QUOTA' : 'UNLISTED',
+        });
+        setGstVerificationResult(
+          `✗ ${result.error || (isHindi ? 'GSTIN सत्यापन विफल रहा।' : 'GSTIN verification failed.')}`
+        );
+      }
+    } catch (err: any) {
+      setGstInfoMeta({ isVerified: false, isError: true, source: 'GST Lookup Error' });
+      setGstVerificationResult(
+        `✗ ${err?.message || (isHindi ? 'GSTIN सत्यापन विफल रहा।' : 'GSTIN verification failed.')}`
+      );
     } finally {
       setIsVerifyingGstin(false);
     }
@@ -878,19 +847,19 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                     <label className="block text-[10px] text-[var(--text-muted)]">GSTIN (15 Digits)</label>
                     <button
                       type="button"
-                      onClick={handleFetchGstinDetails}
+                      onClick={() => handleFetchGstinDetails()}
                       disabled={isVerifyingGstin || !gstin.trim()}
                       className="flex items-center gap-1.5 text-[11px] hv-pill-amber font-bold px-2.5 py-1 rounded-lg border transition disabled:opacity-50"
                     >
                       {isVerifyingGstin ? (
                         <>
                           <Loader2 className="w-3 h-3 animate-spin" />
-                          <span>जांच जारी...</span>
+                          <span>{isHindi ? 'लाया जा रहा है...' : 'Fetching...'}</span>
                         </>
                       ) : (
                         <>
                           <Sparkles className="w-3 h-3" />
-                          <span>AI GSTIN Details Pickup</span>
+                          <span>Fetch GST Details</span>
                         </>
                       )}
                     </button>
@@ -905,9 +874,13 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                           const meta = extractGstinMetadata(e.target.value);
                           setGstin(meta.cleanGstin);
                           setGstVerificationResult('');
+                          setGstInfoMeta(null);
 
                           if (!meta.cleanGstin) {
                             setGstCategory('UNREGISTERED');
+                          }
+                          if (!meta.isComplete) {
+                            lastAutoFetchedRef.current = '';
                           }
 
                           if (meta.stateCode && meta.stateName) {
@@ -938,9 +911,16 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                         type="button"
                         onClick={() => handleFetchGstinDetails()}
                         disabled={isVerifyingGstin || !gstin.trim()}
-                        className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold p-2 rounded-lg text-xs transition disabled:opacity-50"
+                        className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold p-2 rounded-lg text-xs transition disabled:opacity-50 flex items-center justify-center gap-1.5"
                       >
-                        {isHindi ? 'GST ऑटो भरें' : 'Auto Fetch'}
+                        {isVerifyingGstin ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{isHindi ? 'लाया जा रहा है...' : 'Fetching...'}</span>
+                          </>
+                        ) : (
+                          <span>{isHindi ? 'Fetch GST Details' : 'Fetch GST Details'}</span>
+                        )}
                       </button>
                       
                       <a
@@ -1005,6 +985,8 @@ export const PartyMasterList: React.FC<PartyMasterListProps> = ({
                     <div className={`p-2.5 rounded-xl border text-[11px] font-medium space-y-1.5 ${
                       gstInfoMeta?.isVerified
                         ? 'hv-pill-emerald'
+                        : gstInfoMeta?.isError
+                        ? 'hv-pill-rose'
                         : 'hv-pill-amber'
                     }`}>
                       <div className="flex items-start justify-between gap-2">

@@ -98,7 +98,7 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
         ? [
             VitePWAPlugin({
               injectRegister: 'auto',
-              registerType: 'autoUpdate',
+              registerType: 'prompt',
               manifestFilename: 'manifest.json',
               includeAssets: [
                 'favicon.ico',
@@ -145,8 +145,8 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
                 ],
               },
               workbox: {
-                skipWaiting: true,
-                clientsClaim: true,
+                skipWaiting: false,
+                clientsClaim: false,
                 cleanupOutdatedCaches: true,
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
                 globIgnores: ['**/version.json', '**/robots.txt', '**/sitemap.xml'],

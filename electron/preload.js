@@ -53,25 +53,42 @@ const desktopBridge = {
   getAppVersion: () => ipcRenderer.sendSync('hv:get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('hv:check-for-updates'),
   getLatestReleaseInfo: () => ipcRenderer.invoke('hv:get-latest-release'),
-  downloadUpdate: (downloadUrl) => ipcRenderer.invoke('hv:download-update', downloadUrl),
+  downloadUpdate: (downloadUrl) => ipcRenderer.invoke('update:confirm-download', downloadUrl),
+  confirmDownloadUpdate: (downloadUrl) => ipcRenderer.invoke('update:confirm-download', downloadUrl),
   cancelUpdateDownload: () => ipcRenderer.invoke('hv:cancel-update-download'),
   instantWebReload: () => ipcRenderer.invoke('hv:instant-web-reload'),
   getHostingSourceInfo: () => ipcRenderer.invoke('hv:get-hosting-source-info'),
-  installUpdate: () => ipcRenderer.invoke('hv:install-update'),
+  installUpdate: () => ipcRenderer.invoke('update:install-and-restart'),
+  installAndRestartUpdate: () => ipcRenderer.invoke('update:install-and-restart'),
   onUpdateAvailable: (callback) => {
     const listener = (_e, info) => callback(info);
     ipcRenderer.on('hv:update-available', listener);
     return () => ipcRenderer.removeListener('hv:update-available', listener);
+  },
+  onSafeUpdateAvailable: (callback) => {
+    const listener = (_e, info) => callback(info);
+    ipcRenderer.on('update:available', listener);
+    return () => ipcRenderer.removeListener('update:available', listener);
   },
   onUpdateProgress: (callback) => {
     const listener = (_e, prog) => callback(prog);
     ipcRenderer.on('hv:update-progress', listener);
     return () => ipcRenderer.removeListener('hv:update-progress', listener);
   },
+  onSafeUpdateProgress: (callback) => {
+    const listener = (_e, prog) => callback(prog);
+    ipcRenderer.on('update:progress', listener);
+    return () => ipcRenderer.removeListener('update:progress', listener);
+  },
   onUpdateDownloaded: (callback) => {
     const listener = (_e, info) => callback(info);
     ipcRenderer.on('hv:update-downloaded', listener);
     return () => ipcRenderer.removeListener('hv:update-downloaded', listener);
+  },
+  onSafeUpdateDownloaded: (callback) => {
+    const listener = (_e, info) => callback(info);
+    ipcRenderer.on('update:downloaded', listener);
+    return () => ipcRenderer.removeListener('update:downloaded', listener);
   },
   onUpdateNotAvailable: (callback) => {
     const listener = (_e, info) => callback(info);
@@ -82,6 +99,11 @@ const desktopBridge = {
     const listener = (_e, err) => callback(err);
     ipcRenderer.on('hv:update-error', listener);
     return () => ipcRenderer.removeListener('hv:update-error', listener);
+  },
+  onSafeUpdateError: (callback) => {
+    const listener = (_e, err) => callback(err);
+    ipcRenderer.on('update:error', listener);
+    return () => ipcRenderer.removeListener('update:error', listener);
   },
 };
 

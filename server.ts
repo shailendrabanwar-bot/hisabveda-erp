@@ -1069,16 +1069,18 @@ function buildApp() {
 
     const apiKey = getGstinApiKey();
     if (!apiKey) {
+      console.warn(`[GST Lookup] ${gstin} -> GST_API_KEY missing on server`);
       return res.status(200).json({
         success: false,
         configured: false,
         errorCode: 'NOT_CONFIGURED',
-        error: 'GST_API_KEY is not configured on the backend server.',
+        error: 'GST_API_KEY missing on server',
       });
     }
 
     const candidateUrls = [
       `https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
+      `https://gstinapi.in/api/v1/gstin/${encodeURIComponent(gstin)}`,
       `https://api.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
     ];
 
@@ -1088,6 +1090,7 @@ function buildApp() {
 
     for (let idx = 0; idx < candidateUrls.length; idx++) {
       const targetUrl = candidateUrls[idx];
+      const hostLabel = targetUrl.replace(/^https?:\/\//, '').split('/').slice(0, 2).join('/');
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
 
@@ -1112,6 +1115,12 @@ function buildApp() {
         }
 
         const d = payload?.data || payload?.result || payload;
+        const payloadKeys = payload && typeof payload === 'object' ? Object.keys(payload) : [];
+        const dataKeys = d && typeof d === 'object' ? Object.keys(d) : [];
+        console.log(
+          `[GST Lookup] ${gstin} (${hostLabel}) HTTP ${apiResp.status} | payloadKeys=${JSON.stringify(payloadKeys)} | dataKeys=${JSON.stringify(dataKeys)}`
+        );
+
         const legalName = String(d?.lgnm || d?.legalName || d?.legal_name || '').trim();
         const tradeName = String(
           d?.tradeNam || d?.tradeName || d?.trade_name || legalName
@@ -1144,6 +1153,10 @@ function buildApp() {
               ? 'RATE_LIMITED'
               : 'UPSTREAM_ERROR';
 
+          console.warn(
+            `[GST Lookup] ${gstin} (${hostLabel}) error: code=${lastErrorCode}, status=${lastStatus}, msg=${lastErrorMessage}`
+          );
+
           // Retry fallback host on 404/5xx/HTML gateway errors before giving up
           const shouldTryFallback =
             idx < candidateUrls.length - 1 &&
@@ -1161,7 +1174,7 @@ function buildApp() {
         }
 
         const { address, pincode } = formatGstinApiAddress(d);
-        const stateCode = gstin.substring(0, 2);
+        const stateCode = gstin.slice(0, 2);
         const status = normalizeGstinApiStatus(d?.sts || d?.status);
         const taxpayerType = String(
           d?.dty ||
@@ -1206,6 +1219,7 @@ function buildApp() {
         lastErrorMessage = isTimeout
           ? 'GSTIN lookup request timed out.'
           : err?.message || 'Unable to reach gstinapi.in service.';
+        console.warn(`[GST Lookup] ${gstin} (${hostLabel}) exception: ${lastErrorMessage}`);
         if (idx < candidateUrls.length - 1) {
           continue;
         }
