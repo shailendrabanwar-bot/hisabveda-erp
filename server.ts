@@ -1007,15 +1007,17 @@ function buildApp() {
       .map((s: any) => String(s || '').trim())
       .filter(Boolean);
 
+    const assembledFromParts = parts.join(', ');
     const rawAddress = String(
-      rawObj.address ||
-        rawObj.principalAddress ||
+      assembledFromParts ||
         rawObj.pradr?.adr ||
-        (parts.length > 0 ? parts.join(', ') : '')
+        rawObj.address ||
+        rawObj.principalAddress ||
+        ''
     ).trim();
 
     let pincode = String(
-      rawObj.pincode || rawObj.pncd || addrObj.pncd || addrObj.pincode || ''
+      addrObj.pncd || addrObj.pincode || rawObj.pincode || rawObj.pncd || ''
     )
       .replace(/\D+/g, '')
       .slice(0, 6);
@@ -1067,84 +1069,120 @@ function buildApp() {
 
     const apiKey = getGstinApiKey();
     if (!apiKey) {
-      return res.status(503).json({
+      return res.status(200).json({
         success: false,
         configured: false,
         errorCode: 'NOT_CONFIGURED',
-        error: 'GST_API_KEY is not configured on the server.',
+        error: 'GST_API_KEY is not configured on the backend server.',
       });
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    try {
-      const apiResp = await fetch(
-        `https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
-        {
+    const candidateUrls = [
+      `https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
+      `https://api.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`,
+    ];
+
+    let lastStatus = 0;
+    let lastErrorMessage = 'Unable to reach gstinapi.in service.';
+    let lastErrorCode = 'UPSTREAM_ERROR';
+
+    for (let idx = 0; idx < candidateUrls.length; idx++) {
+      const targetUrl = candidateUrls[idx];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+
+      try {
+        const apiResp = await fetch(targetUrl, {
           method: 'GET',
           headers: {
             'x-api-key': apiKey,
+            Authorization: `Bearer ${apiKey}`,
             Accept: 'application/json',
           },
           signal: controller.signal,
-        }
-      );
-      clearTimeout(timer);
-
-      const rawText = await apiResp.text();
-      let payload: any = {};
-      try {
-        payload = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        payload = {};
-      }
-
-      if (!apiResp.ok || payload?.success === false || payload?.status === false) {
-        const msg = String(
-          payload?.message || payload?.error || `GSTIN API returned HTTP ${apiResp.status}`
-        ).trim();
-        const code =
-          apiResp.status === 401 || apiResp.status === 403
-            ? 'API_KEY_INVALID'
-            : apiResp.status === 404
-            ? 'NOT_FOUND'
-            : apiResp.status === 429
-            ? 'RATE_LIMITED'
-            : 'UPSTREAM_ERROR';
-        return res.status(apiResp.status >= 400 && apiResp.status < 600 ? apiResp.status : 502).json({
-          success: false,
-          errorCode: code,
-          error: msg,
         });
-      }
+        clearTimeout(timer);
 
-      const d = payload?.data || payload?.result || payload;
-      const legalName = String(d?.legalName || d?.legal_name || d?.lgnm || '').trim();
-      const tradeName = String(d?.tradeName || d?.trade_name || d?.tradeNam || legalName).trim();
-      const { address, pincode } = formatGstinApiAddress(d);
-      const stateCode = String(d?.stateCode || d?.state_code || gstin.slice(0, 2)).slice(0, 2);
-      const status = normalizeGstinApiStatus(d?.status || d?.sts);
-      const taxpayerType = String(
-        d?.taxpayerType ||
-          d?.taxpayer_type ||
+        const rawText = await apiResp.text();
+        let payload: any = {};
+        try {
+          payload = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          payload = {};
+        }
+
+        const d = payload?.data || payload?.result || payload;
+        const legalName = String(d?.lgnm || d?.legalName || d?.legal_name || '').trim();
+        const tradeName = String(
+          d?.tradeNam || d?.tradeName || d?.trade_name || legalName
+        ).trim();
+
+        const hasExplicitError =
+          !apiResp.ok ||
+          payload?.success === false ||
+          payload?.status === false ||
+          payload?.flag === false ||
+          (!legalName && !tradeName);
+
+        if (hasExplicitError) {
+          lastStatus = apiResp.status;
+          lastErrorMessage = String(
+            payload?.message ||
+              payload?.error ||
+              payload?.error_msg ||
+              payload?.status_desc ||
+              (rawText && rawText.length < 240 && !rawText.trim().startsWith('<')
+                ? rawText.trim()
+                : `GSTIN API returned HTTP ${apiResp.status || 502}`)
+          ).trim();
+          lastErrorCode =
+            apiResp.status === 401 || apiResp.status === 403
+              ? 'API_KEY_INVALID'
+              : apiResp.status === 404
+              ? 'NOT_FOUND'
+              : apiResp.status === 429
+              ? 'RATE_LIMITED'
+              : 'UPSTREAM_ERROR';
+
+          // Retry fallback host on 404/5xx/HTML gateway errors before giving up
+          const shouldTryFallback =
+            idx < candidateUrls.length - 1 &&
+            (apiResp.status === 404 || apiResp.status >= 500 || rawText.trim().startsWith('<'));
+          if (shouldTryFallback) {
+            continue;
+          }
+
+          return res.status(apiResp.status === 400 ? 400 : 200).json({
+            success: false,
+            errorCode: lastErrorCode,
+            upstreamStatus: lastStatus,
+            error: lastErrorMessage,
+          });
+        }
+
+        const { address, pincode } = formatGstinApiAddress(d);
+        const stateCode = gstin.substring(0, 2);
+        const status = normalizeGstinApiStatus(d?.sts || d?.status);
+        const taxpayerType = String(
           d?.dty ||
-          (gstin.charAt(13) !== 'Z' && gstin.charAt(13) !== '0' ? 'Composition' : 'Regular')
-      ).trim();
+            d?.taxpayerType ||
+            d?.taxpayer_type ||
+            (gstin.charAt(13) !== 'Z' && gstin.charAt(13) !== '0' ? 'Composition' : 'Regular')
+        ).trim();
 
-      const normalized: NormalizedGstinLookup = {
-        gstin,
-        legalName,
-        tradeName,
-        address,
-        pincode,
-        stateCode,
-        status,
-        taxpayerType,
-        constitutionOfBusiness: String(d?.constitutionOfBusiness || d?.ctb || '').trim() || undefined,
-        registrationDate: String(d?.registrationDate || d?.rgdt || '').trim() || undefined,
-      };
+        const normalized: NormalizedGstinLookup = {
+          gstin,
+          legalName,
+          tradeName: tradeName || legalName,
+          address,
+          pincode,
+          stateCode,
+          status,
+          taxpayerType,
+          constitutionOfBusiness: String(d?.ctb || d?.constitutionOfBusiness || '').trim() || undefined,
+          registrationDate: String(d?.rgdt || d?.registrationDate || '').trim() || undefined,
+        };
 
-      if (legalName || tradeName) {
         if (gstinLookupCache.size >= 2000) {
           const oldestKey = gstinLookupCache.keys().next().value;
           if (oldestKey) gstinLookupCache.delete(oldestKey);
@@ -1153,26 +1191,33 @@ function buildApp() {
           value: normalized,
           expiresAtMs: nowMs + GSTIN_LOOKUP_CACHE_TTL_MS,
         });
-      }
 
-      return res.json({
-        success: Boolean(legalName || tradeName),
-        cached: false,
-        source: 'gstinapi.in',
-        ...normalized,
-        data: normalized,
-      });
-    } catch (err: any) {
-      clearTimeout(timer);
-      const isTimeout = err?.name === 'AbortError';
-      return res.status(isTimeout ? 504 : 502).json({
-        success: false,
-        errorCode: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
-        error: isTimeout
+        return res.json({
+          success: true,
+          cached: false,
+          source: 'gstinapi.in',
+          ...normalized,
+          data: normalized,
+        });
+      } catch (err: any) {
+        clearTimeout(timer);
+        const isTimeout = err?.name === 'AbortError';
+        lastErrorCode = isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR';
+        lastErrorMessage = isTimeout
           ? 'GSTIN lookup request timed out.'
-          : err?.message || 'Unable to reach gstinapi.in service.',
-      });
+          : err?.message || 'Unable to reach gstinapi.in service.';
+        if (idx < candidateUrls.length - 1) {
+          continue;
+        }
+      }
     }
+
+    return res.status(200).json({
+      success: false,
+      errorCode: lastErrorCode,
+      upstreamStatus: lastStatus || undefined,
+      error: lastErrorMessage,
+    });
   });
 
   const normalizeGstrFetchPeriod = (rawPeriod: unknown): string => {
