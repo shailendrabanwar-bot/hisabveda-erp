@@ -164,6 +164,15 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
     );
   }, [data.accounts, selectedBankLedger?.id]);
 
+  // Partition counter ledgers into regular Payment/Receipt ledgers vs Cash/Bank (Contra transfers)
+  const { regularCounterLedgers, contraTransferLedgers } = useMemo(() => {
+    const eligible = data.accounts.filter(a => !a.isGroup && a.id !== selectedBankLedger?.id);
+    return {
+      regularCounterLedgers: eligible.filter(a => !isCashOrBankLedger(a)),
+      contraTransferLedgers: eligible.filter(a => isCashOrBankLedger(a)),
+    };
+  }, [data.accounts, selectedBankLedger?.id]);
+
   // Strict Identity, Financial Year & Duplicate Verifier before accepting extracted lines
   const verifyAndFilterExtractedLines = (
     statementLines: BankStatementLine[],
@@ -1728,21 +1737,49 @@ export const BankStatementImportUtility: React.FC<BankStatementImportUtilityProp
 
                           {/* Counter Account / Suspense Mapping */}
                           <td className="p-2.5">
-                            <select
-                              value={line.allocatedAccountId || suspenseAccount?.id}
-                              onChange={(e) => {
-                                const acc = data.accounts.find(a => a.id === e.target.value);
-                                handleUpdateLine(line.id, { 
-                                  allocatedAccountId: acc?.id, 
-                                  allocatedAccountName: acc?.name 
-                                });
-                              }}
-                              className="w-full hv-input border border-[var(--border-subtle)] text-[11px] rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                            >
-                              {data.accounts.filter(a => !a.isGroup && a.id !== selectedBankLedger?.id).map(a => (
-                                <option key={a.id} value={a.id}>{a.name}</option>
-                              ))}
-                            </select>
+                            {(() => {
+                              const activeCounterId = line.allocatedAccountId || suspenseAccount?.id;
+                              const isContraTransfer = contraTransferLedgers.some(a => a.id === activeCounterId);
+                              return (
+                                <div className="space-y-1">
+                                  <select
+                                    value={activeCounterId}
+                                    onChange={(e) => {
+                                      const acc = data.accounts.find(a => a.id === e.target.value);
+                                      handleUpdateLine(line.id, { 
+                                        allocatedAccountId: acc?.id, 
+                                        allocatedAccountName: acc?.name 
+                                      });
+                                    }}
+                                    className={`w-full hv-input border text-[11px] rounded px-2 py-1 focus:outline-none focus:ring-1 ${
+                                      isContraTransfer
+                                        ? 'border-amber-500/70 focus:ring-amber-500 font-semibold'
+                                        : 'border-[var(--border-subtle)] focus:ring-emerald-500'
+                                    }`}
+                                  >
+                                    <optgroup label={isHindi ? 'खर्च / आय / पार्टी लेजर (Payment / Receipt)' : 'Payment / Receipt Ledgers'}>
+                                      {regularCounterLedgers.map(a => (
+                                        <option key={a.id} value={a.id}>{a.name}</option>
+                                      ))}
+                                    </optgroup>
+                                    {contraTransferLedgers.length > 0 && (
+                                      <optgroup label={isHindi ? 'नकद / बैंक खाते (स्वतः Contra वाउचर बनेगा)' : 'Cash / Bank Accounts (Auto-posts as Contra)'}>
+                                        {contraTransferLedgers.map(a => (
+                                          <option key={a.id} value={a.id}>
+                                            {a.name} ({isHindi ? 'Contra ट्रांसफर' : 'Contra'})
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    )}
+                                  </select>
+                                  {isContraTransfer && (
+                                    <div className="text-[9px] font-bold text-amber-600 dark:text-amber-400 tracking-tight">
+                                      {isHindi ? '⇄ इंटर-अकाउंट ट्रांसफर (Auto Contra)' : '⇄ Inter-Account Transfer (Auto Contra)'}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Delete Action */}

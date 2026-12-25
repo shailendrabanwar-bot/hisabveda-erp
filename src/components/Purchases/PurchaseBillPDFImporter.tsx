@@ -2890,7 +2890,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const rate = Number(rawItem.rate) || 0;
       const qty = Number(rawItem.quantity) || 1;
       const disc = Number(rawItem.discountPercent) || 0;
-      const taxRate = Number(rawItem.taxRate) || 18;
+      const taxRate = Number.isFinite(Number(rawItem.taxRate)) ? Number(rawItem.taxRate) : 18;
 
       // CRITICAL FIX: Match strictly by Item Name (case-insensitive) - NEVER match solely on HSN code
       // because thousands of completely different products share the exact same HSN code (e.g. 8471, 8517)!
@@ -2945,7 +2945,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     reviewData.additionalCharges.forEach((ch, cIdx) => {
       const chargeAmt = Number(ch.amount) || 0;
       if (chargeAmt > 0) {
-        const cGst = Number(ch.gstPercent) || 18;
+        const cGst = Number.isFinite(Number(ch.gstPercent)) ? Number(ch.gstPercent) : 18;
         const cTax = chargeAmt * (cGst / 100);
 
         // Check if charge master exists or auto-create service item
