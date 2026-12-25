@@ -118,7 +118,14 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
   const canEditGstPortal = !perms.isReadOnly && (perms.canCreateEditVouchers || perms.canCreateEditTransactions);
-  const [localPostedTdsVouchers, setLocalPostedTdsVouchers] = useState<Voucher[]>([]);
+  const [localPostedTdsVouchers, setLocalPostedTdsVouchers] = useState<Voucher[]>(() => {
+    try {
+      const persisted = loadAppData();
+      return (persisted.vouchers || []).filter((v) => v.id.startsWith('vch_tds_'));
+    } catch {
+      return [];
+    }
+  });
 
   const effectiveData = useMemo(() => {
     if (localPostedTdsVouchers.length === 0) return data;
@@ -411,7 +418,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
       const isItcLedger =
         acc.id.startsWith('acc_itc_') ||
-        /(input\s*tax\s*credit|\bitc\b|electronic\s*credit\s*ledger|\binput\s+(cgst|sgst|utgst|igst|cess))/i.test(meta);
+        /(input\s*tax\s*credit|\bitc\b|electronic\s*credit|\binput\b)/i.test(meta);
       if (!isItcLedger) return null;
       if (acc.category && acc.category !== 'ASSET' && !acc.id.startsWith('acc_itc_')) return null;
 
@@ -490,7 +497,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     const classifyEntryFallback = (accountName?: string): 'CGST' | 'SGST' | 'IGST' | 'CESS' | null => {
       const name = (accountName || '').trim();
       if (!name || /output|payable|liability/i.test(name)) return null;
-      if (!/(input\s*tax\s*credit|\bitc\b|electronic\s*credit\s*ledger|\binput\s+(cgst|sgst|utgst|igst|cess))/i.test(name)) {
+      if (!/(input\s*tax\s*credit|\bitc\b|electronic\s*credit|\binput\b)/i.test(name)) {
         return null;
       }
       if (/igst/i.test(name)) return 'IGST';

@@ -566,8 +566,24 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       if (vch.type === 'SALES' || vch.type === 'RECEIPT' || vch.type === 'CONTRA') return;
       if (vch.linkedPurchaseId && countedPurchaseIds.has(vch.linkedPurchaseId)) return;
 
-      const explicitSec = extractExplicitSection((vch as any).tdsSection, vch.narration);
       const entries = Array.isArray(vch.entries) ? vch.entries : [];
+      const isTdsDeductionJournal =
+        vch.type === 'JOURNAL' &&
+        (vch.id.startsWith('vch_tds_') ||
+          (vch.voucherNumber || '').startsWith('JV-TDS-') ||
+          (entries.some(
+            (e) =>
+              (Number(e.credit) || 0) > 0 &&
+              (e.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(e.accountName || ''))
+          ) &&
+            !entries.some((e) => {
+              if ((Number(e.debit) || 0) <= 0) return false;
+              const acc = accountById.get(e.accountId);
+              return acc?.category === 'EXPENSE';
+            })));
+      if (isTdsDeductionJournal) return;
+
+      const explicitSec = extractExplicitSection((vch as any).tdsSection, vch.narration);
 
       const nonTaxIgnorableIds = new Set([
         'acc_cash',
