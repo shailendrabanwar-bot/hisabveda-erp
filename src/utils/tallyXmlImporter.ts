@@ -798,13 +798,21 @@ function mapTallyGroupToAccountMeta(
     return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR', systemAccountMatch: isExactPurchase ? 'acc_cogs' : undefined, explicitRootResolved: true };
   }
   if (g.includes('duties & taxes') || g.includes('duties and taxes')) {
-    if ((n.includes('input') || n.includes('itc')) && n.includes('cgst')) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_cgst', explicitRootResolved: true };
-    if ((n.includes('input') || n.includes('itc')) && (n.includes('sgst') || n.includes('utgst'))) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_sgst', explicitRootResolved: true };
-    if ((n.includes('input') || n.includes('itc')) && n.includes('igst')) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_igst', explicitRootResolved: true };
+    const isInputCreditLedger =
+      n.includes('input') ||
+      n.includes('itc') ||
+      n.includes('electronic credit ledger') ||
+      n.includes('electronic credit');
+    if (isInputCreditLedger && n.includes('cgst')) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_cgst', explicitRootResolved: true };
+    if (isInputCreditLedger && (n.includes('sgst') || n.includes('utgst'))) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_sgst', explicitRootResolved: true };
+    if (isInputCreditLedger && n.includes('igst')) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_igst', explicitRootResolved: true };
+    if (isInputCreditLedger && n.includes('cess')) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_cess', explicitRootResolved: true };
     if (n.includes('cgst')) return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_cgst', explicitRootResolved: true };
     if (n.includes('sgst') || n.includes('utgst')) return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_sgst', explicitRootResolved: true };
     if (n.includes('igst')) return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_igst', explicitRootResolved: true };
+    if (n.includes('cess')) return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_cess', explicitRootResolved: true };
     if (n.includes('tds')) return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_tds_payable', explicitRootResolved: true };
+    if (isInputCreditLedger) return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', explicitRootResolved: true };
     return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', explicitRootResolved: true };
   }
   if (
@@ -965,14 +973,22 @@ function mapTallyGroupToAccountMeta(
   ) {
     return { category: 'EXPENSE', subCategory: 'Direct Expenses', mainGroup: 'Direct Expenses', defaultBalanceType: 'DR' };
   }
-  if ((n.includes('input') || n.includes('itc')) && n.includes('cgst')) {
+  const isFallbackInputCredit =
+    n.includes('input') ||
+    n.includes('itc') ||
+    n.includes('electronic credit ledger') ||
+    n.includes('electronic credit');
+  if (isFallbackInputCredit && n.includes('cgst')) {
     return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_cgst' };
   }
-  if ((n.includes('input') || n.includes('itc')) && (n.includes('sgst') || n.includes('utgst'))) {
+  if (isFallbackInputCredit && (n.includes('sgst') || n.includes('utgst'))) {
     return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_sgst' };
   }
-  if ((n.includes('input') || n.includes('itc')) && n.includes('igst')) {
+  if (isFallbackInputCredit && n.includes('igst')) {
     return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_igst' };
+  }
+  if (isFallbackInputCredit && n.includes('cess')) {
+    return { category: 'ASSET', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'DR', systemAccountMatch: 'acc_itc_cess' };
   }
   if (n.includes('cgst') && !n.includes('late fee') && !n.includes('interest') && !n.includes('penalty')) {
     return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_cgst' };
@@ -982,6 +998,18 @@ function mapTallyGroupToAccountMeta(
   }
   if (n.includes('igst') && !n.includes('late fee') && !n.includes('interest') && !n.includes('penalty')) {
     return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_igst' };
+  }
+  if (
+    n.includes('cess') &&
+    !n.includes('late fee') &&
+    !n.includes('interest') &&
+    !n.includes('penalty') &&
+    !n.includes('excess') &&
+    !n.includes('process') &&
+    !n.includes('access') &&
+    !n.includes('success')
+  ) {
+    return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_gst_cess' };
   }
   if (n.includes('tds') && !n.includes('interest') && !n.includes('late fee') && !n.includes('penalty')) {
     return { category: 'LIABILITY', subCategory: 'Duties & Taxes', mainGroup: 'Duties & Taxes', defaultBalanceType: 'CR', systemAccountMatch: 'acc_tds_payable' };
@@ -1442,11 +1470,14 @@ export function parseTallyXmlString(
   // Lookup maps across existing + newly imported masters (GUID first, exact Name second)
   const existingAccountByKey = new Map<string, Account>();
   const existingAccountByGuid = new Map<string, Account>();
+  const existingAccountIds = new Set<string>();
   const existingAccountCodes = new Set<string>();
   (existingData.accounts || []).forEach((a) => {
+    if (a.id) existingAccountIds.add(a.id);
+    if (a.code) existingAccountCodes.add(a.code.trim());
+    if (a.isGroup) return;
     existingAccountByKey.set(normalizeNameKey(a.name), a);
     if (a.externalGuid) existingAccountByGuid.set(a.externalGuid.trim(), a);
-    if (a.code) existingAccountCodes.add(a.code.trim());
   });
 
   const existingPartyByKey = new Map<string, PartyMaster>();
@@ -1466,6 +1497,7 @@ export function parseTallyXmlString(
   });
 
   const importedAccounts: Account[] = [];
+  const importedAccountIds = new Set<string>();
   const importedAccountByKey = new Map<string, Account>();
   const importedAccountByGuid = new Map<string, Account>();
   const importedParties: PartyMaster[] = [];
@@ -1614,19 +1646,23 @@ export function parseTallyXmlString(
           }
         }
         if (
-          !importedPartyIds.has(dupParty.id) &&
           openingAmount > 0 &&
-          (dupParty.openingBalance || 0) === 0 &&
+          Math.abs(Number(dupParty.openingBalance) || 0) < 0.001 &&
           !seenXmlLedgerKeys.has(key)
         ) {
-          nextUpd.openingBalance = openingAmount;
-          nextUpd.balanceType = openingBalType;
-          hasUpd = true;
+          if (importedPartyIds.has(dupParty.id)) {
+            dupParty.openingBalance = openingAmount;
+            dupParty.balanceType = openingBalType;
+          } else {
+            nextUpd.openingBalance = openingAmount;
+            nextUpd.balanceType = openingBalType;
+            hasUpd = true;
+          }
           if (meta.isPartyType === 'CUSTOMER') addedDebtorOpeningSignedDr += signedOpeningDr;
           else addedCreditorOpeningSignedDr += signedOpeningDr;
         }
         if (hasUpd) partyUpdateMap.set(dupParty.id, nextUpd);
-        seenXmlLedgerKeys.add(key);
+        if (openingAmount > 0) seenXmlLedgerKeys.add(key);
         duplicateParties++;
         return;
       }
@@ -1679,14 +1715,15 @@ export function parseTallyXmlString(
       xmlHadStockInHandLedger = true;
       if (existingSys) {
         if (
+          (options.includeAccounts || options.includeItems) &&
           openingAmount > 0 &&
           !seenXmlLedgerKeys.has(key) &&
-          ((existingSys.openingBalance || 0) === 0 || !options.skipDuplicates)
+          (Math.abs(Number(existingSys.openingBalance) || 0) < 0.001 || !options.skipDuplicates)
         ) {
           // Accumulate strictly from 0 across XML Stock-in-Hand ledgers so 2-step imports never double-count
           accumulateAccountOpeningUpdate(existingSys.id, 0, signedOpeningDr);
         }
-        seenXmlLedgerKeys.add(key);
+        if (openingAmount > 0) seenXmlLedgerKeys.add(key);
         duplicateAccounts++;
         return;
       } else {
@@ -1701,11 +1738,11 @@ export function parseTallyXmlString(
             existingImportedInv.openingBalance = Math.abs(nextSigned);
             existingImportedInv.balanceType = nextSigned >= 0 ? 'DR' : 'CR';
           }
-          seenXmlLedgerKeys.add(key);
+          if (openingAmount > 0) seenXmlLedgerKeys.add(key);
           duplicateAccounts++;
           return;
         }
-        seenXmlLedgerKeys.add(key);
+        if (openingAmount > 0) seenXmlLedgerKeys.add(key);
         const newInvAcc: Account = {
           id: 'acc_inventory',
           code: '1200',
@@ -1719,6 +1756,7 @@ export function parseTallyXmlString(
           ...(ledGuid ? { externalGuid: ledGuid } : {}),
         };
         importedAccounts.push(newInvAcc);
+        importedAccountIds.add(newInvAcc.id);
         importedAccountByKey.set(key, newInvAcc);
         if (ledGuid) importedAccountByGuid.set(ledGuid, newInvAcc);
         return;
@@ -1728,11 +1766,15 @@ export function parseTallyXmlString(
     if (dupAcc && options.skipDuplicates) {
       if (
         openingAmount > 0 &&
-        (dupAcc.openingBalance || 0) === 0 &&
-        !importedAccountByKey.has(key) &&
+        Math.abs(Number(dupAcc.openingBalance) || 0) < 0.001 &&
         !seenXmlLedgerKeys.has(key)
       ) {
-        accumulateAccountOpeningUpdate(dupAcc.id, 0, signedOpeningDr);
+        if (importedAccountIds.has(dupAcc.id)) {
+          dupAcc.openingBalance = openingAmount;
+          dupAcc.balanceType = openingBalType;
+        } else if (options.includeAccounts) {
+          accumulateAccountOpeningUpdate(dupAcc.id, 0, signedOpeningDr);
+        }
       }
       const resolvedMainGrp = parentGroupRaw && !isPrimaryTallyParent(parentGroupRaw) ? parentGroupRaw : meta.mainGroup;
       if (
@@ -1743,7 +1785,7 @@ export function parseTallyXmlString(
           (resolvedMainGrp && dupAcc.mainGroup !== resolvedMainGrp) ||
           (parentGrpObj && dupAcc.parentGroupId !== parentGrpObj.id))
       ) {
-        if (importedAccountByKey.has(key)) {
+        if (importedAccountIds.has(dupAcc.id)) {
           dupAcc.category = meta.category;
           dupAcc.subCategory = meta.subCategory;
           dupAcc.mainGroup = resolvedMainGrp;
@@ -1758,14 +1800,20 @@ export function parseTallyXmlString(
           });
         }
       }
-      seenXmlLedgerKeys.add(key);
+      if (openingAmount > 0) seenXmlLedgerKeys.add(key);
       duplicateAccounts++;
       return;
     }
 
-    seenXmlLedgerKeys.add(key);
+    if (openingAmount > 0) seenXmlLedgerKeys.add(key);
+    const preferredSysId =
+      meta.systemAccountMatch &&
+      !existingAccountIds.has(meta.systemAccountMatch) &&
+      !importedAccountIds.has(meta.systemAccountMatch)
+        ? meta.systemAccountMatch
+        : undefined;
     const newAcc: Account = {
-      id: nextId('acc'),
+      id: preferredSysId || nextId('acc'),
       code: allocateAccountCode(),
       name,
       category: meta.category,
@@ -1778,12 +1826,13 @@ export function parseTallyXmlString(
       ...(ledGuid ? { externalGuid: ledGuid } : {}),
     };
     importedAccounts.push(newAcc);
+    importedAccountIds.add(newAcc.id);
     importedAccountByKey.set(key, newAcc);
     if (ledGuid) importedAccountByGuid.set(ledGuid, newAcc);
   });
 
   // Sync Sundry Debtors & Creditors party opening balances into control accounts acc_debtors / acc_creditors
-  if (Math.abs(addedDebtorOpeningSignedDr) > 0.001) {
+  if ((options.includeParties || options.includeAccounts) && Math.abs(addedDebtorOpeningSignedDr) > 0.001) {
     const existingDebtors = (existingData.accounts || []).find((a) => a.id === 'acc_debtors');
     if (existingDebtors) {
       const baseDr =
@@ -1804,10 +1853,11 @@ export function parseTallyXmlString(
         isSystem: true,
       };
       importedAccounts.push(newDebtorsAcc);
+      importedAccountIds.add(newDebtorsAcc.id);
       importedAccountByKey.set(normalizeNameKey(newDebtorsAcc.name), newDebtorsAcc);
     }
   }
-  if (Math.abs(addedCreditorOpeningSignedDr) > 0.001) {
+  if ((options.includeParties || options.includeAccounts) && Math.abs(addedCreditorOpeningSignedDr) > 0.001) {
     const existingCreditors = (existingData.accounts || []).find((a) => a.id === 'acc_creditors');
     if (existingCreditors) {
       const baseDr =
@@ -1828,6 +1878,7 @@ export function parseTallyXmlString(
         isSystem: true,
       };
       importedAccounts.push(newCreditorsAcc);
+      importedAccountIds.add(newCreditorsAcc.id);
       importedAccountByKey.set(normalizeNameKey(newCreditorsAcc.name), newCreditorsAcc);
     }
   }
@@ -2179,6 +2230,7 @@ export function parseTallyXmlString(
         isSystem: true,
       };
       importedAccounts.push(autoInvAcc);
+      importedAccountIds.add(autoInvAcc.id);
       importedAccountByKey.set(normalizeNameKey(autoInvAcc.name), autoInvAcc);
     }
   }
@@ -2252,6 +2304,7 @@ export function parseTallyXmlString(
       isSystem: false,
     };
     importedAccounts.push(autoAcc);
+    importedAccountIds.add(autoAcc.id);
     importedAccountByKey.set(key, autoAcc);
     return autoAcc;
   };
@@ -2299,7 +2352,9 @@ export function parseTallyXmlString(
             state: upState || existing.state,
             stateCode: upCode || existing.stateCode,
           });
+          const prevPartyUpd = partyUpdateMap.get(existing.id);
           partyUpdateMap.set(existing.id, {
+            ...prevPartyUpd,
             partyId: existing.id,
             gstin: cleanGstin,
             pan: existing.pan || upPan,
@@ -3477,7 +3532,7 @@ export function parseTallyXmlString(
     purchaseInvoices: options.includePurchases ? importedPurchases : [],
     vouchers: options.includeVouchers ? importedVouchers : [],
     debitCreditNotes: options.includeNotes ? importedNotes : [],
-    ...((options.includeAccounts || options.includeItems) && accountOpeningUpdates.length > 0
+    ...((options.includeAccounts || options.includeItems || options.includeParties) && accountOpeningUpdates.length > 0
       ? { accountOpeningUpdates }
       : {}),
     ...(options.includeAccounts && accountMetaUpdates.length > 0
