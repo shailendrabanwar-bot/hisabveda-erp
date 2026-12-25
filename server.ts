@@ -711,6 +711,21 @@ function buildApp() {
     });
   });
 
+  // 1b. System Maintenance Status (Centralized Non-Blocking Alert Flag)
+  app.get('/api/system/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const maintenance = String(process.env.MAINTENANCE_MODE || '').trim().toLowerCase() === 'true';
+    const message =
+      String(process.env.MAINTENANCE_MESSAGE || '').trim() ||
+      'सिस्टम में नया अपडेट किया जा रहा है (Site Under Maintenance for some time) — कृपया अपना वर्तमान कार्य सेव रखें।';
+    res.json({
+      maintenance,
+      message,
+      timestamp: Date.now(),
+    });
+  });
+
   // 2. Server Time Attestation
   app.get('/api/license/time', (_req: Request, res: Response) => {
     const serverTimeMs = Date.now();

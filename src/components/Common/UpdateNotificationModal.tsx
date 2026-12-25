@@ -15,6 +15,7 @@ import {
   registerPwaUpdaterServiceWorker,
 } from '../../utils/appUpdater';
 import { isElectronDesktopRuntime } from '../../utils/storage';
+import { DEFAULT_LIVE_BACKEND_URL, resolveApiUrl } from '../../utils/apiBase';
 
 interface SafeDesktopBridge {
   isDesktopApp?: boolean;
@@ -22,6 +23,7 @@ interface SafeDesktopBridge {
   downloadUpdate?: (downloadUrl?: string) => Promise<{ started?: boolean; error?: string }>;
   installAndRestartUpdate?: () => Promise<void>;
   installUpdate?: () => Promise<void>;
+  checkForUpdates?: () => Promise<void>;
   onSafeUpdateAvailable?: (cb: (info: any) => void) => (() => void) | void;
   onSafeUpdateProgress?: (cb: (prog: any) => void) => (() => void) | void;
   onSafeUpdateDownloaded?: (cb: (info: any) => void) => (() => void) | void;
@@ -35,6 +37,11 @@ interface LiveVersionPayload {
   buildId?: string;
 }
 
+interface SystemStatusPayload {
+  maintenance?: boolean;
+  message?: string;
+}
+
 type DesktopUpdateStage = 'idle' | 'available' | 'downloading' | 'downloaded' | 'error';
 
 interface DesktopProgress {
@@ -45,11 +52,14 @@ interface DesktopProgress {
 }
 
 const WEB_POLL_INTERVAL_MS = 2 * 60 * 1000;
+const MAINTENANCE_POLL_INTERVAL_MS = 60 * 1000;
 const WEB_EVENT_DEBOUNCE_MS = 2000;
 
 const UPDATE_TITLE = 'नया सॉफ्टवेयर अपडेट उपलब्ध है (New Update Available)';
 const UPDATE_MESSAGE =
   'कृपया अपना वर्तमान बिल/एंट्री सेव करें और अपडेट लागू करने के लिए Confirm दबाएं।';
+const DEFAULT_MAINTENANCE_HEADLINE =
+  '⚠️ Site Under Maintenance for Some Time — सिस्टम अपडेट चल रहा है, कृपया अपना डेटा सेव रखें (ऑफ़लाइन बिलिंग सामान्य रूप से चालू है)।';
 
 function formatBytesMb(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
@@ -122,6 +132,14 @@ export const UpdateNotificationModal: React.FC = () => {
   const lastWebCheckAtRef = useRef<number>(0);
   const dismissedWebKeyRef = useRef<string | null>(null);
   const currentWebKeyRef = useRef<string>('pending-sw');
+
+  // Centralized Backend Maintenance Mode Notification state (Web + Desktop)
+  const [maintenanceActive, setMaintenanceActive] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState<string>('');
+  const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
+  const wasMaintenanceActiveRef = useRef(false);
+  const lastMaintenanceMessageRef = useRef<string>('');
+  const lastMaintenanceCheckAtRef = useRef<number>(0);
 
   // 1. Electron Desktop Safe Update Listeners (Never auto-downloads or auto-restarts)
   useEffect(() => {
@@ -313,6 +331,110 @@ export const UpdateNotificationModal: React.FC = () => {
     };
   }, [isDesktop, checkWebWaitingUpdate]);
 
+  // 3. Centralized Maintenance Mode Status Polling (Every 60s + Load + Focus) across Web & Desktop
+  const checkMaintenanceStatus = useCallback(
+    async (force = false) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const now = Date.now();
+      if (
+        !force &&
+        lastMaintenanceCheckAtRef.current &&
+        now - lastMaintenanceCheckAtRef.current < WEB_EVENT_DEBOUNCE_MS
+      ) {
+        return;
+      }
+      lastMaintenanceCheckAtRef.current = now;
+
+      const primaryUrl = `${resolveApiUrl('/api/system/status')}?t=${now}`;
+      const fallbackUrl = `${DEFAULT_LIVE_BACKEND_URL}/api/system/status?t=${now}`;
+      const candidateUrls = primaryUrl === fallbackUrl ? [primaryUrl] : [primaryUrl, fallbackUrl];
+
+      let payload: SystemStatusPayload | null = null;
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url, {
+            cache: 'no-store',
+            headers: {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              Pragma: 'no-cache',
+            },
+          });
+          const contentType = res.headers.get('content-type') || '';
+          if (!res.ok || !contentType.toLowerCase().includes('application/json')) {
+            continue;
+          }
+          const json = (await res.json()) as SystemStatusPayload | null;
+          if (json && typeof json.maintenance === 'boolean') {
+            payload = json;
+            break;
+          }
+        } catch {
+          // Offline or backend unreachable: never block local offline work
+        }
+      }
+
+      if (!payload) return;
+
+      if (payload.maintenance) {
+        const nextMsg = String(payload.message || '').trim();
+        const turnedOnOrChanged =
+          !wasMaintenanceActiveRef.current || nextMsg !== lastMaintenanceMessageRef.current;
+        wasMaintenanceActiveRef.current = true;
+        lastMaintenanceMessageRef.current = nextMsg;
+        setMaintenanceActive(true);
+        setMaintenanceMessage(nextMsg);
+        if (turnedOnOrChanged) {
+          setMaintenanceDismissed(false);
+        }
+      } else {
+        const justRecovered = wasMaintenanceActiveRef.current;
+        wasMaintenanceActiveRef.current = false;
+        lastMaintenanceMessageRef.current = '';
+        setMaintenanceActive(false);
+        setMaintenanceMessage('');
+        setMaintenanceDismissed(false);
+
+        if (justRecovered) {
+          if (isDesktop) {
+            setDesktopHidden(false);
+            void getDesktopBridge()?.checkForUpdates?.();
+          } else {
+            void checkWebWaitingUpdate(false);
+          }
+        }
+      }
+    },
+    [isDesktop, checkWebWaitingUpdate]
+  );
+
+  useEffect(() => {
+    void checkMaintenanceStatus(true);
+
+    const intervalId = window.setInterval(() => {
+      void checkMaintenanceStatus(false);
+    }, MAINTENANCE_POLL_INTERVAL_MS);
+
+    const handleFocus = () => {
+      void checkMaintenanceStatus(false);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkMaintenanceStatus(false);
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [checkMaintenanceStatus]);
+
   const handleConfirmDesktopDownload = async () => {
     const bridge = getDesktopBridge();
     const fn =
@@ -375,231 +497,277 @@ export const UpdateNotificationModal: React.FC = () => {
     await applyUpdateAndClearBrowserCaches();
   };
 
+  const maintenanceBanner =
+    maintenanceActive && !maintenanceDismissed ? (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label="System Maintenance Notice"
+        className="fixed bottom-20 md:bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:w-[460px] z-[96] no-print animate-fadeIn"
+      >
+        <div className="hv-surface border-2 border-amber-500/80 bg-amber-50 dark:bg-amber-950/90 rounded-2xl shadow-2xl p-3.5 sm:p-4 text-[var(--text-primary)]">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-extrabold text-amber-950 dark:text-amber-100 leading-snug">
+                  {DEFAULT_MAINTENANCE_HEADLINE}
+                </p>
+                {maintenanceMessage && (
+                  <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                    {maintenanceMessage}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMaintenanceDismissed(true)}
+              className="p-1 rounded-lg text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 transition cursor-pointer shrink-0"
+              title="Dismiss"
+              aria-label="Dismiss maintenance notice"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   // Render Desktop Confirmation Modal / Card
   if (isDesktop && desktopStage !== 'idle' && !desktopHidden) {
     const pct = Math.min(100, Math.max(0, Math.round(desktopProgress.percent || 0)));
     const speedLabel = formatSpeed(desktopProgress.bytesPerSecond);
 
     return (
-      <div
-        role="dialog"
-        aria-modal="false"
-        aria-label="Software Update"
-        className="fixed bottom-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[430px] no-print animate-fadeIn"
-      >
-        <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div
-                className={`p-2 rounded-xl border shrink-0 mt-0.5 ${
-                  desktopStage === 'downloaded'
-                    ? 'hv-pill-emerald'
-                    : desktopStage === 'error'
-                    ? 'hv-pill-rose'
-                    : 'hv-pill-indigo'
-                }`}
-              >
-                {desktopStage === 'downloaded' ? (
-                  <CheckCircle2 className="w-4 h-4" />
-                ) : desktopStage === 'error' ? (
-                  <AlertTriangle className="w-4 h-4" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <h4 className="text-xs sm:text-sm font-extrabold leading-snug">
-                    {desktopStage === 'downloaded'
-                      ? 'Update Ready to Install'
-                      : desktopStage === 'downloading'
-                      ? 'Downloading Update...'
+      <>
+        {maintenanceBanner}
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label="Software Update"
+          className="fixed bottom-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[430px] no-print animate-fadeIn"
+        >
+          <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div
+                  className={`p-2 rounded-xl border shrink-0 mt-0.5 ${
+                    desktopStage === 'downloaded'
+                      ? 'hv-pill-emerald'
                       : desktopStage === 'error'
-                      ? 'Update Download Failed'
-                      : UPDATE_TITLE}
-                  </h4>
-                  {desktopVersion && (
-                    <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
-                      {desktopVersion}
-                    </span>
+                      ? 'hv-pill-rose'
+                      : 'hv-pill-indigo'
+                  }`}
+                >
+                  {desktopStage === 'downloaded' ? (
+                    <CheckCircle2 className="w-4 h-4" />
+                  ) : desktopStage === 'error' ? (
+                    <AlertTriangle className="w-4 h-4" />
+                  ) : (
+                    <Download className="w-4 h-4" />
                   )}
                 </div>
-                <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 flex items-start gap-1.5 leading-relaxed">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h4 className="text-xs sm:text-sm font-extrabold leading-snug">
+                      {desktopStage === 'downloaded'
+                        ? 'Update Ready to Install'
+                        : desktopStage === 'downloading'
+                        ? 'Downloading Update...'
+                        : desktopStage === 'error'
+                        ? 'Update Download Failed'
+                        : UPDATE_TITLE}
+                    </h4>
+                    {desktopVersion && (
+                      <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
+                        {desktopVersion}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 flex items-start gap-1.5 leading-relaxed">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>
+                      {desktopStage === 'downloaded'
+                        ? 'कृपया अपना वर्तमान बिल/एंट्री सेव करें और Install & Restart Now दबाएं।'
+                        : UPDATE_MESSAGE}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDesktopHidden(true)}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0"
+                title="Later"
+                aria-label="Later"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {desktopNotes && desktopStage === 'available' && (
+              <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 max-h-28 overflow-y-auto text-[11px] text-[var(--text-secondary)] whitespace-pre-line leading-relaxed">
+                {desktopNotes}
+              </div>
+            )}
+
+            {desktopStage === 'downloading' && (
+              <div className="space-y-1.5">
+                <div className="w-full hv-progress-track rounded-full h-2.5 overflow-hidden border border-[var(--border-subtle)]">
+                  <div
+                    className="bg-emerald-500 h-full transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
                   <span>
-                    {desktopStage === 'downloaded'
-                      ? 'कृपया अपना वर्तमान बिल/एंट्री सेव करें और Install & Restart Now दबाएं।'
-                      : UPDATE_MESSAGE}
+                    {pct}%{' '}
+                    {desktopProgress.total > 0
+                      ? `(${formatBytesMb(desktopProgress.transferred)} / ${formatBytesMb(desktopProgress.total)})`
+                      : ''}
                   </span>
-                </p>
+                  {speedLabel && <span>{speedLabel}</span>}
+                </div>
               </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setDesktopHidden(true)}
-              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0"
-              title="Later"
-              aria-label="Later"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {desktopNotes && desktopStage === 'available' && (
-            <div className="hv-elevated border border-[var(--border-subtle)] rounded-xl p-2.5 max-h-28 overflow-y-auto text-[11px] text-[var(--text-secondary)] whitespace-pre-line leading-relaxed">
-              {desktopNotes}
-            </div>
-          )}
-
-          {desktopStage === 'downloading' && (
-            <div className="space-y-1.5">
-              <div className="w-full hv-progress-track rounded-full h-2.5 overflow-hidden border border-[var(--border-subtle)]">
-                <div
-                  className="bg-emerald-500 h-full transition-all duration-300"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-                <span>
-                  {pct}%{' '}
-                  {desktopProgress.total > 0
-                    ? `(${formatBytesMb(desktopProgress.transferred)} / ${formatBytesMb(desktopProgress.total)})`
-                    : ''}
-                </span>
-                {speedLabel && <span>{speedLabel}</span>}
-              </div>
-            </div>
-          )}
-
-          {desktopStage === 'error' && desktopError && (
-            <div className="hv-pill-rose border rounded-xl px-3 py-2 text-[11px] font-medium">
-              {desktopError}
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setDesktopHidden(true)}
-              className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer"
-            >
-              Later
-            </button>
-
-            {desktopStage === 'available' && (
-              <button
-                type="button"
-                onClick={handleConfirmDesktopDownload}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Confirm &amp; Update</span>
-              </button>
             )}
 
-            {desktopStage === 'error' && (
-              <button
-                type="button"
-                onClick={handleConfirmDesktopDownload}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Confirm &amp; Update</span>
-              </button>
+            {desktopStage === 'error' && desktopError && (
+              <div className="hv-pill-rose border rounded-xl px-3 py-2 text-[11px] font-medium">
+                {desktopError}
+              </div>
             )}
 
-            {desktopStage === 'downloaded' && (
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleInstallAndRestart}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                onClick={() => setDesktopHidden(true)}
+                className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Install &amp; Restart Now</span>
+                Later
               </button>
-            )}
+
+              {desktopStage === 'available' && (
+                <button
+                  type="button"
+                  onClick={handleConfirmDesktopDownload}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Confirm &amp; Update</span>
+                </button>
+              )}
+
+              {desktopStage === 'error' && (
+                <button
+                  type="button"
+                  onClick={handleConfirmDesktopDownload}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Confirm &amp; Update</span>
+                </button>
+              )}
+
+              {desktopStage === 'downloaded' && (
+                <button
+                  type="button"
+                  onClick={handleInstallAndRestart}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Install &amp; Restart Now</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Render Web / Cloud App Safe Prompt-Mode Card
   if (!isDesktop && webUpdateVisible) {
     return (
-      <div
-        role="dialog"
-        aria-modal="false"
-        aria-live="polite"
-        aria-label="Software Update"
-        className="fixed bottom-20 md:bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:w-[430px] z-[95] no-print animate-fadeIn"
-      >
-        <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl hv-pill-emerald border shrink-0 mt-0.5">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <p className="text-xs sm:text-sm font-extrabold leading-snug">
-                    {UPDATE_TITLE}
-                  </p>
-                  {webVersion && (
-                    <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
-                      {webVersion}
-                    </span>
-                  )}
+      <>
+        {maintenanceBanner}
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-live="polite"
+          aria-label="Software Update"
+          className="fixed bottom-20 md:bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:w-[430px] z-[95] no-print animate-fadeIn"
+        >
+          <div className="hv-surface border-2 border-emerald-500/70 rounded-2xl shadow-2xl p-4 space-y-3 text-[var(--text-primary)]">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl hv-pill-emerald border shrink-0 mt-0.5">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-                  {UPDATE_MESSAGE}
-                </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs sm:text-sm font-extrabold leading-snug">
+                      {UPDATE_TITLE}
+                    </p>
+                    {webVersion && (
+                      <span className="hv-pill-emerald border text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md">
+                        {webVersion}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+                    {UPDATE_MESSAGE}
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                disabled={webUpdating}
+                onClick={() => {
+                  dismissedWebKeyRef.current = currentWebKeyRef.current;
+                  setWebUpdateVisible(false);
+                }}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0 disabled:opacity-50"
+                title="Later"
+                aria-label="Later"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <button
-              type="button"
-              disabled={webUpdating}
-              onClick={() => {
-                dismissedWebKeyRef.current = currentWebKeyRef.current;
-                setWebUpdateVisible(false);
-              }}
-              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0 disabled:opacity-50"
-              title="Later"
-              aria-label="Later"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={webUpdating}
+                onClick={() => {
+                  dismissedWebKeyRef.current = currentWebKeyRef.current;
+                  setWebUpdateVisible(false);
+                }}
+                className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer disabled:opacity-50"
+              >
+                Later
+              </button>
 
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={webUpdating}
-              onClick={() => {
-                dismissedWebKeyRef.current = currentWebKeyRef.current;
-                setWebUpdateVisible(false);
-              }}
-              className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer disabled:opacity-50"
-            >
-              Later
-            </button>
-
-            <button
-              type="button"
-              disabled={webUpdating}
-              onClick={handleConfirmWebUpdate}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${webUpdating ? 'animate-spin' : ''}`} />
-              <span>{webUpdating ? 'Updating...' : 'Confirm & Update'}</span>
-            </button>
+              <button
+                type="button"
+                disabled={webUpdating}
+                onClick={handleConfirmWebUpdate}
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-xs shadow-lg transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${webUpdating ? 'animate-spin' : ''}`} />
+                <span>{webUpdating ? 'Updating...' : 'Confirm & Update'}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
 
-  return null;
+  return maintenanceBanner;
 };
