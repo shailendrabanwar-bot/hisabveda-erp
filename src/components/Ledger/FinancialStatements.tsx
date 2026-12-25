@@ -3079,16 +3079,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             {perms.canExportData && (
               <button
                 onClick={() => {
-                  const rows = [
+                  const shareholdersFundsCy = totalCapitalEquity + netProfit;
+                  const currentAssetsCy = currentAssetsTotal + closingStock;
+                  const rows: Array<Array<string | number>> = [
                     ['Schedule-III Vertical Section', 'Particulars', 'Current Year (CY INR)', 'Previous Year (PY INR)'],
-                    ['I. EQUITY AND LIABILITIES', 'Shareholder Funds & Reserves', totalTbCredit - totalTbDebit, (totalTbCredit - totalTbDebit) * 0.9],
-                    ['I. EQUITY AND LIABILITIES', 'Non-Current Liabilities', 0, 0],
-                    ['I. EQUITY AND LIABILITIES', 'Current Liabilities & Payables', totalTbCredit, totalTbCredit * 0.85],
-                    ['II. ASSETS', 'Non-Current Assets / Fixed Assets', totalTbDebit * 0.6, totalTbDebit * 0.55],
-                    ['II. ASSETS', 'Current Assets, Inventories & Receivables', totalTbDebit * 0.4, totalTbDebit * 0.45],
+                    ['I. EQUITY AND LIABILITIES', "1. Shareholders' Funds (Share Capital & Reserves)", shareholdersFundsCy, 0],
+                    ['I. EQUITY AND LIABILITIES', '2. Non-Current Liabilities (Long-term Borrowings)', nonCurrentLiabTotal, 0],
+                    ['I. EQUITY AND LIABILITIES', '3. Current Liabilities (Trade Payables & Short-term Provisions)', currentLiabTotal, 0],
+                    ['I. EQUITY AND LIABILITIES', 'TOTAL EQUITY & LIABILITIES', totalLiabilitiesAndEquity, 0],
+                    ['II. ASSETS', '1. Non-Current Assets (Property, Plant & Equipment / PPE)', fixedAssetsTotal, 0],
+                    ['II. ASSETS', '2. Current Assets (Inventories, Trade Receivables, Cash & Equivalents)', currentAssetsCy, 0],
+                    ['II. ASSETS', 'TOTAL ASSETS', totalAssetsCalculated, 0],
                   ];
-                  const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
-                  const encodedUri = encodeURI(csvContent);
+                  const csvBody = rows
+                    .map((row) =>
+                      row
+                        .map((cell) => {
+                          const s = String(cell);
+                          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                        })
+                        .join(',')
+                    )
+                    .join('\n');
+                  const encodedUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvBody);
                   const link = document.createElement("a");
                   link.setAttribute("href", encodedUri);
                   link.setAttribute("download", `Schedule_III_Vertical_CY_vs_PY_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`);
@@ -3122,26 +3135,26 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   <tr>
                     <td className="p-3 pl-6 text-[var(--text-primary)]">1. Shareholders' Funds (Share Capital & Reserves)</td>
                     <td className="p-3 text-right font-mono">1</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(Math.abs(totalTbCredit - totalTbDebit), currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(Math.abs(totalTbCredit - totalTbDebit) * 0.9, currency)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(totalCapitalEquity + netProfit, currency)}</td>
+                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
                   </tr>
                   <tr>
                     <td className="p-3 pl-6 text-[var(--text-primary)]">2. Non-Current Liabilities (Long-term Borrowings)</td>
                     <td className="p-3 text-right font-mono">2</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(0, currency)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(nonCurrentLiabTotal, currency)}</td>
                     <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
                   </tr>
                   <tr>
                     <td className="p-3 pl-6 text-[var(--text-primary)]">3. Current Liabilities (Trade Payables & Short-term Provisions)</td>
                     <td className="p-3 text-right font-mono">3</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(totalTbCredit * 0.35, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(totalTbCredit * 0.30, currency)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(currentLiabTotal, currency)}</td>
+                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
                   </tr>
                   <tr className="hv-elevated font-black text-sm">
                     <td className="p-3">TOTAL EQUITY & LIABILITIES</td>
                     <td className="p-3"></td>
-                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(Math.abs(totalTbCredit - totalTbDebit) + totalTbCredit * 0.35, currency)}</td>
-                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(Math.abs(totalTbCredit - totalTbDebit) * 0.9 + totalTbCredit * 0.30, currency)}</td>
+                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(totalLiabilitiesAndEquity, currency)}</td>
+                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td>
                   </tr>
 
                   <tr className="bg-indigo-950/20 font-bold text-indigo-400">
@@ -3150,20 +3163,20 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   <tr>
                     <td className="p-3 pl-6 text-[var(--text-primary)]">1. Non-Current Assets (Property, Plant & Equipment / PPE)</td>
                     <td className="p-3 text-right font-mono">4</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(totalTbDebit * 0.6, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(totalTbDebit * 0.55, currency)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(fixedAssetsTotal, currency)}</td>
+                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
                   </tr>
                   <tr>
                     <td className="p-3 pl-6 text-[var(--text-primary)]">2. Current Assets (Inventories, Trade Receivables, Cash & Equivalents)</td>
                     <td className="p-3 text-right font-mono">5</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(totalTbDebit * 0.4, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(totalTbDebit * 0.45, currency)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(currentAssetsTotal + closingStock, currency)}</td>
+                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
                   </tr>
                   <tr className="hv-elevated font-black text-sm">
                     <td className="p-3">TOTAL ASSETS</td>
                     <td className="p-3"></td>
-                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(totalTbDebit, currency)}</td>
-                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(totalTbDebit * 1.0, currency)}</td>
+                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(totalAssetsCalculated, currency)}</td>
+                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td>
                   </tr>
                 </tbody>
               </table>
