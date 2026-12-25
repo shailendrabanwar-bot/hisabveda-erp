@@ -37,6 +37,30 @@ function getDefaultGstrReturnPeriod(): string {
   return `${mm}${yyyy}`;
 }
 
+function normalizePeriodYm(val?: string): string {
+  if (!val) return '';
+  const clean = String(val).trim();
+  const mmYyyy = clean.match(/^(0[1-9]|1[0-2])(20\d{2})$/);
+  if (mmYyyy) return `${mmYyyy[2]}-${mmYyyy[1]}`;
+
+  const yyyyMm = clean.match(/^(20\d{2})[-/.](0?[1-9]|1[0-2])(?:[-/.]\d{1,2})?/);
+  if (yyyyMm) return `${yyyyMm[1]}-${yyyyMm[2].padStart(2, '0')}`;
+
+  const ddMmYyyy = clean.match(/^\d{1,2}[-/.](0?[1-9]|1[0-2])[-/.](20\d{2})$/);
+  if (ddMmYyyy) return `${ddMmYyyy[2]}-${ddMmYyyy[1].padStart(2, '0')}`;
+
+  return '';
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatPeriodYmLabel(ym: string): string {
+  const m = ym.match(/^(20\d{2})-(0[1-9]|1[0-2])$/);
+  if (!m) return ym;
+  const monthIdx = parseInt(m[2], 10) - 1;
+  return `${SHORT_MONTHS[monthIdx] || m[2]} ${m[1]} (${m[2]}${m[1]})`;
+}
+
 interface Gstr2bReconciliationProps {
   data: AppData;
   isHindi: boolean;
@@ -61,6 +85,7 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
   const [showManualModal, setShowManualModal] = useState(false);
   const [liveFetchSource, setLiveFetchSource] = useState<'GSTR2B' | 'GSTR2A'>('GSTR2B');
   const [liveReturnPeriod, setLiveReturnPeriod] = useState<string>(() => getDefaultGstrReturnPeriod());
+  const [periodScope, setPeriodScope] = useState<string>('AUTO');
   const [isFetchingLivePortal, setIsFetchingLivePortal] = useState(false);
   const [portalOtpPrompt, setPortalOtpPrompt] = useState<{
     source: 'GSTR2A' | 'GSTR2B';
@@ -85,16 +110,91 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
   const gstr2aEntries = data.gstPortalData?.gstr2aEntries || [];
   const gstr2bEntries = data.gstPortalData?.gstr2bEntries || [];
 
+  const { portalPeriodSet, availablePeriodOptions } = useMemo(() => {
+    const portalSet = new Set<string>();
+    const allSet = new Set<string>();
+
+    const liveYm = normalizePeriodYm(liveReturnPeriod);
+    if (liveYm) allSet.add(liveYm);
+
+    gstr2aEntries.forEach((e) => {
+      const ym = normalizePeriodYm(e.returnPeriod || e.invoiceDate);
+      if (ym) {
+        portalSet.add(ym);
+        allSet.add(ym);
+      }
+    });
+    gstr2bEntries.forEach((e) => {
+      const ym = normalizePeriodYm(e.returnPeriod || e.invoiceDate);
+      if (ym) {
+        portalSet.add(ym);
+        allSet.add(ym);
+      }
+    });
+    (data.purchaseInvoices || []).forEach((p) => {
+      const ym = normalizePeriodYm(p.date);
+      if (ym) allSet.add(ym);
+    });
+
+    return {
+      portalPeriodSet: portalSet,
+      availablePeriodOptions: Array.from(allSet).sort().reverse(),
+    };
+  }, [gstr2aEntries, gstr2bEntries, data.purchaseInvoices, liveReturnPeriod]);
+
+  const { scopedPurchaseInvoices, scoped2aEntries, scoped2bEntries, activeScopeDescription } = useMemo(() => {
+    const allPurchases = data.purchaseInvoices || [];
+
+    if (periodScope === 'ALL') {
+      return {
+        scopedPurchaseInvoices: allPurchases,
+        scoped2aEntries: gstr2aEntries,
+        scoped2bEntries: gstr2bEntries,
+        activeScopeDescription: isHindi ? 'सभी तिथियाँ (All Periods)' : 'All Periods',
+      };
+    }
+
+    if (periodScope === 'AUTO') {
+      if (portalPeriodSet.size === 0) {
+        return {
+          scopedPurchaseInvoices: allPurchases,
+          scoped2aEntries: gstr2aEntries,
+          scoped2bEntries: gstr2bEntries,
+          activeScopeDescription: isHindi ? 'सभी बुक्स (पोर्टल सिंक बाकी)' : 'All Books (No Portal Period Yet)',
+        };
+      }
+      const filteredPurchases = allPurchases.filter((p) => portalPeriodSet.has(normalizePeriodYm(p.date)));
+      const labels = Array.from(portalPeriodSet).sort().map(formatPeriodYmLabel).join(', ');
+      return {
+        scopedPurchaseInvoices: filteredPurchases,
+        scoped2aEntries: gstr2aEntries,
+        scoped2bEntries: gstr2bEntries,
+        activeScopeDescription: labels,
+      };
+    }
+
+    // Specific YYYY-MM return period selected
+    const filteredPurchases = allPurchases.filter((p) => normalizePeriodYm(p.date) === periodScope);
+    const filtered2a = gstr2aEntries.filter((e) => normalizePeriodYm(e.returnPeriod || e.invoiceDate) === periodScope);
+    const filtered2b = gstr2bEntries.filter((e) => normalizePeriodYm(e.returnPeriod || e.invoiceDate) === periodScope);
+    return {
+      scopedPurchaseInvoices: filteredPurchases,
+      scoped2aEntries: filtered2a,
+      scoped2bEntries: filtered2b,
+      activeScopeDescription: formatPeriodYmLabel(periodScope),
+    };
+  }, [data.purchaseInvoices, gstr2aEntries, gstr2bEntries, periodScope, portalPeriodSet, isHindi]);
+
   const { rows, summary, vendorFollowUps } = useMemo(
     () =>
       reconcileGstr2Entries(
-        data.purchaseInvoices || [],
-        gstr2aEntries,
-        gstr2bEntries,
+        scopedPurchaseInvoices,
+        scoped2aEntries,
+        scoped2bEntries,
         mode,
         data.parties
       ),
-    [data.purchaseInvoices, gstr2aEntries, gstr2bEntries, mode, data.parties]
+    [scopedPurchaseInvoices, scoped2aEntries, scoped2bEntries, mode, data.parties]
   );
 
   const filteredRows = useMemo(() => {
@@ -172,6 +272,15 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
         }
         savePortalEntries(source, res.entries, false);
         setMode(source === 'GSTR2A' ? '2A_VS_BOOKS' : '2B_VS_BOOKS');
+        const importedPeriods = Array.from(
+          new Set(res.entries.map((e) => normalizePeriodYm(e.returnPeriod || e.invoiceDate)).filter(Boolean))
+        );
+        if (importedPeriods.length === 1) {
+          setPeriodScope(importedPeriods[0]);
+          setLiveReturnPeriod(`${importedPeriods[0].slice(5, 7)}${importedPeriods[0].slice(0, 4)}`);
+        } else {
+          setPeriodScope('AUTO');
+        }
         setStatusNotice({
           type: 'success',
           text: isHindi
@@ -190,6 +299,15 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
         }
         savePortalEntries(source, res.entries, false);
         setMode(source === 'GSTR2A' ? '2A_VS_BOOKS' : '2B_VS_BOOKS');
+        const importedPeriods = Array.from(
+          new Set(res.entries.map((e) => normalizePeriodYm(e.returnPeriod || e.invoiceDate)).filter(Boolean))
+        );
+        if (importedPeriods.length === 1) {
+          setPeriodScope(importedPeriods[0]);
+          setLiveReturnPeriod(`${importedPeriods[0].slice(5, 7)}${importedPeriods[0].slice(0, 4)}`);
+        } else {
+          setPeriodScope('AUTO');
+        }
         setStatusNotice({
           type: 'success',
           text: isHindi
@@ -339,6 +457,7 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
 
       savePortalEntries(liveFetchSource, incomingEntries, false);
       setMode(liveFetchSource === 'GSTR2A' ? '2A_VS_BOOKS' : '2B_VS_BOOKS');
+      setPeriodScope(`${cleanPeriod.slice(2, 6)}-${cleanPeriod.slice(0, 2)}`);
       setStatusNotice({
         type: 'success',
         text: isHindi
@@ -795,28 +914,63 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
           </div>
         </div>
 
-        {/* Comparison Mode Switcher + Loaded Counts */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-1 p-1 hv-elevated border border-[var(--border-primary)] rounded-xl w-fit">
-            {[
-              { id: '2B_VS_BOOKS', en: 'GSTR-2B vs Books', hi: 'GSTR-2B बनाम बुक्स' },
-              { id: '2A_VS_BOOKS', en: 'GSTR-2A vs Books', hi: 'GSTR-2A बनाम बुक्स' },
-              { id: 'THREE_WAY', en: '3-Way (2A + 2B + Books)', hi: '3-Way (2A + 2B + बुक्स)' },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setMode(m.id as Gstr2ReconcileMode)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
-                  mode === m.id ? 'bg-emerald-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
+        {/* Comparison Mode Switcher + Return Period Scope + Loaded Counts */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 hv-elevated border border-[var(--border-primary)] rounded-xl w-fit">
+              {[
+                { id: '2B_VS_BOOKS', en: 'GSTR-2B vs Books', hi: 'GSTR-2B बनाम बुक्स' },
+                { id: '2A_VS_BOOKS', en: 'GSTR-2A vs Books', hi: 'GSTR-2A बनाम बुक्स' },
+                { id: 'THREE_WAY', en: '3-Way (2A + 2B + Books)', hi: '3-Way (2A + 2B + बुक्स)' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMode(m.id as Gstr2ReconcileMode)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
+                    mode === m.id ? 'bg-emerald-600 text-white hv-keep-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isHindi ? m.hi : m.en}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 hv-elevated border border-[var(--border-primary)] rounded-xl px-2.5 py-1">
+              <span className="text-[11px] font-bold text-[var(--text-muted)] whitespace-nowrap">
+                {isHindi ? 'अवधि:' : 'Period Scope:'}
+              </span>
+              <select
+                aria-label={isHindi ? 'रिटर्न अवधि फ़िल्टर' : 'Return Period Scope'}
+                value={periodScope}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPeriodScope(val);
+                  if (/^20\d{2}-\d{2}$/.test(val)) {
+                    setLiveReturnPeriod(`${val.slice(5, 7)}${val.slice(0, 4)}`);
+                  }
+                }}
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-xs font-bold text-amber-500 outline-none cursor-pointer"
               >
-                {isHindi ? m.hi : m.en}
-              </button>
-            ))}
+                <option value="AUTO">
+                  {isHindi ? 'ऑटो (सिंक्ड पोर्टल अवधि)' : 'Auto-Match Portal Period'}
+                </option>
+                {availablePeriodOptions.map((ym) => (
+                  <option key={ym} value={ym}>
+                    {formatPeriodYmLabel(ym)}
+                  </option>
+                ))}
+                <option value="ALL">
+                  {isHindi ? 'सभी अवधि (All Purchase Bills)' : 'All Periods (All Bills)'}
+                </option>
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)] font-mono">
+            <span className="hv-pill-indigo border px-2 py-0.5 rounded-lg text-[11px] font-sans font-semibold">
+              {activeScopeDescription}
+            </span>
             <span>
               Books Bills: <strong className="text-[var(--text-primary)] tabular-nums">{summary.booksCount}</strong>
             </span>

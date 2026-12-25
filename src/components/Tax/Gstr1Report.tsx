@@ -328,7 +328,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
       const isB2b = resolveTransactionGstDetails(inv, data.parties, data.company?.state).isB2b;
       if (isB2b) {
         b2b.push(inv);
-      } else if (inv.isInterState && inv.grandTotal > 250000) {
+      } else if (inv.isInterState && inv.grandTotal > 100000) {
         b2cl.push(inv);
       } else {
         b2cs.push(inv);
@@ -447,7 +447,8 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     cdnrNotes,
     cdnurNotes,
     cdnrTotals,
-    cdnurTotals
+    cdnurTotals,
+    netCdnAdjustment
   } = React.useMemo(() => {
     const matchesSelectedPeriod = (dateStr?: string) => {
       if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
@@ -508,11 +509,33 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
             partyState: gstDet.state,
             partyStateCode: gstDet.stateCode,
           });
-        if (isInter && (Number(n.grandTotal) || 0) > 250000) {
+        if (isInter && (Number(n.grandTotal) || 0) > 100000) {
           cdnur.push(n);
         }
       }
     }
+
+    const netAdj = {
+      vchCount: cdnr.length + cdnur.length,
+      taxable: 0,
+      igst: 0,
+      cgst: 0,
+      sgst: 0,
+      cess: 0,
+      totalTax: 0,
+      grandTotal: 0,
+    };
+
+    [...cdnr, ...cdnur].forEach(n => {
+      const sign = n.type === 'CREDIT_NOTE' ? -1 : 1;
+      netAdj.taxable += sign * Math.max(0, (n.subtotal || 0) - (n.totalDiscount || 0));
+      netAdj.cgst += sign * (n.cgstAmount || 0);
+      netAdj.sgst += sign * (n.sgstAmount || 0);
+      netAdj.igst += sign * (n.igstAmount || 0);
+      netAdj.cess += sign * (n.cessAmount || 0);
+      netAdj.totalTax += sign * (n.totalTax || 0);
+      netAdj.grandTotal += sign * (n.grandTotal || 0);
+    });
 
     return {
       activeNotes: active,
@@ -520,6 +543,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
       cdnurNotes: cdnur,
       cdnrTotals: calculateNoteTotals(cdnr),
       cdnurTotals: calculateNoteTotals(cdnur),
+      netCdnAdjustment: netAdj,
     };
   }, [data.debitCreditNotes, data.parties, data.company, filingFrequency, selectedFy, selectedMonth, selectedQuarter]);
 
@@ -556,16 +580,16 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     grandTotal: b2bTotals.grandTotal + b2csTotals.grandTotal + b2clTotals.grandTotal
   };
 
-  // Total Return Row
+  // Total Return Row (includes net Table 9B CDNR/CDNUR Credit/Debit Note adjustments)
   const totalReturnRow = {
-    vchCount: b2bTotals.vchCount + b2clTotals.vchCount + b2csTotals.vchCount + exportTotals.vchCount,
-    taxable: b2bTotals.taxable + b2clTotals.taxable + b2csTotals.taxable + exportTotals.taxable,
-    igst: b2bTotals.igst + b2clTotals.igst + b2csTotals.igst + exportTotals.igst,
-    cgst: b2bTotals.cgst + b2clTotals.cgst + b2csTotals.cgst + exportTotals.cgst,
-    sgst: b2bTotals.sgst + b2clTotals.sgst + b2csTotals.sgst + exportTotals.sgst,
-    cess: b2bTotals.cess + b2clTotals.cess + b2csTotals.cess + exportTotals.cess,
-    totalTax: b2bTotals.totalTax + b2clTotals.totalTax + b2csTotals.totalTax + exportTotals.totalTax,
-    grandTotal: b2bTotals.grandTotal + b2clTotals.grandTotal + b2csTotals.grandTotal + exportTotals.grandTotal
+    vchCount: b2bTotals.vchCount + b2clTotals.vchCount + b2csTotals.vchCount + exportTotals.vchCount + netCdnAdjustment.vchCount,
+    taxable: b2bTotals.taxable + b2clTotals.taxable + b2csTotals.taxable + exportTotals.taxable + netCdnAdjustment.taxable,
+    igst: b2bTotals.igst + b2clTotals.igst + b2csTotals.igst + exportTotals.igst + netCdnAdjustment.igst,
+    cgst: b2bTotals.cgst + b2clTotals.cgst + b2csTotals.cgst + exportTotals.cgst + netCdnAdjustment.cgst,
+    sgst: b2bTotals.sgst + b2clTotals.sgst + b2csTotals.sgst + exportTotals.sgst + netCdnAdjustment.sgst,
+    cess: b2bTotals.cess + b2clTotals.cess + b2csTotals.cess + exportTotals.cess + netCdnAdjustment.cess,
+    totalTax: b2bTotals.totalTax + b2clTotals.totalTax + b2csTotals.totalTax + exportTotals.totalTax + netCdnAdjustment.totalTax,
+    grandTotal: b2bTotals.grandTotal + b2clTotals.grandTotal + b2csTotals.grandTotal + exportTotals.grandTotal + netCdnAdjustment.grandTotal
   };
 
   // Return Table Definitions

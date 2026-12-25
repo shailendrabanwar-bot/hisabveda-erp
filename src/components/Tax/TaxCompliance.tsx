@@ -28,8 +28,8 @@ import {
   X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { AppData, GstPortalData, SalesInvoice, UserRole } from '../../types';
-import { formatCurrency } from '../../utils/storage';
+import { Account, AppData, GstPortalData, SalesInvoice, UserRole, Voucher } from '../../types';
+import { formatCurrency, loadAppData, saveAppData } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import { getFinancialSummary, calculateAccountBalances } from '../../utils/accounting';
 import { exportGSTR1PortalJson, exportGSTR1OfflineExcelCsv } from '../../utils/exportHelpers';
@@ -55,6 +55,7 @@ interface TaxComplianceProps {
   onEditInvoice?: (inv: SalesInvoice) => void;
   onOpenEWayBillModal?: (invoiceIds?: string[]) => void;
   onUpdateGstPortalData?: (updater: (prev: GstPortalData) => GstPortalData) => void;
+  onPostTdsVoucher?: (voucher: Voucher) => void;
   onNavigateTab?: (tab: string) => void;
   activeUserRole?: UserRole;
   permissions?: RolePermissions;
@@ -106,6 +107,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   onEditInvoice,
   onOpenEWayBillModal,
   onUpdateGstPortalData,
+  onPostTdsVoucher,
   onNavigateTab,
   activeUserRole = 'ADMIN',
   permissions,
@@ -116,10 +118,56 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const effectiveRole = normalizeUserRole(activeUserRole);
   const perms = permissions || getRolePermissions(effectiveRole);
   const canEditGstPortal = !perms.isReadOnly && (perms.canCreateEditVouchers || perms.canCreateEditTransactions);
-  const currency = data.company.currency;
-  const taxProfile = resolveCompanyTaxProfile(data.company);
-  const balancesMap = useMemo(() => calculateAccountBalances(data), [data]);
-  const summary = useMemo(() => getFinancialSummary(data, { balancesMap }), [data, balancesMap]);
+  const [localPostedTdsVouchers, setLocalPostedTdsVouchers] = useState<Voucher[]>([]);
+
+  const effectiveData = useMemo(() => {
+    if (localPostedTdsVouchers.length === 0) return data;
+    const existingIds = new Set((data.vouchers || []).map((v) => v.id));
+    const additions = localPostedTdsVouchers.filter((v) => !existingIds.has(v.id));
+    if (additions.length === 0) return data;
+    return {
+      ...data,
+      vouchers: [...(data.vouchers || []), ...additions],
+    };
+  }, [data, localPostedTdsVouchers]);
+
+  const handlePostTdsVoucher = (voucherData: Partial<Voucher>) => {
+    if (!canEditGstPortal) return;
+    const completeVoucher: Voucher = {
+      id: voucherData.id || `vch_tds_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      voucherNumber: voucherData.voucherNumber || `JV-TDS-${Date.now().toString().slice(-5)}`,
+      type: voucherData.type || 'JOURNAL',
+      date: voucherData.date || new Date().toISOString().split('T')[0],
+      partyId: voucherData.partyId,
+      partyName: voucherData.partyName,
+      entries: Array.isArray(voucherData.entries) ? voucherData.entries : [],
+      totalAmount: Number(voucherData.totalAmount) || 0,
+      narration: voucherData.narration || 'TDS Deduction Journal Voucher',
+    };
+
+    setLocalPostedTdsVouchers((prev) =>
+      prev.some((v) => v.id === completeVoucher.id) ? prev : [...prev, completeVoucher]
+    );
+
+    if (onPostTdsVoucher) {
+      onPostTdsVoucher(completeVoucher);
+    } else {
+      try {
+        const persisted = loadAppData();
+        if (!persisted.vouchers.some((v) => v.id === completeVoucher.id)) {
+          persisted.vouchers = [...persisted.vouchers, completeVoucher];
+          saveAppData(persisted, undefined, { immediate: true });
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  };
+
+  const currency = effectiveData.company.currency;
+  const taxProfile = resolveCompanyTaxProfile(effectiveData.company);
+  const balancesMap = useMemo(() => calculateAccountBalances(effectiveData), [effectiveData]);
+  const summary = useMemo(() => getFinancialSummary(effectiveData, { balancesMap }), [effectiveData, balancesMap]);
 
   // Active Tab & View Options state
   const [activeTab, setActiveTab] = useState<'GSTR3B' | 'GSTR1' | 'GSTR2B' | 'GSTR9' | 'GST_AUDIT' | 'TDS' | 'EWAY_BILL' | 'INSPECTOR'>('GSTR3B');
@@ -235,13 +283,13 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   // Dynamically collect available FYs
   const availableFys = React.useMemo(() => {
     const fySet = new Set<string>();
-    data.invoices.forEach(inv => {
+    effectiveData.invoices.forEach(inv => {
       if (inv.status !== 'CANCELLED' && inv.invoiceType !== 'DELIVERY_CHALLAN') {
         const { year, month } = parseDate(inv.date);
         fySet.add(getFy(year, month));
       }
     });
-    data.vouchers.forEach(vch => {
+    effectiveData.vouchers.forEach(vch => {
       const { year, month } = parseDate(vch.date);
       fySet.add(getFy(year, month));
     });
@@ -249,13 +297,13 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     fySet.add('2026-27');
     fySet.add('2024-25');
     return Array.from(fySet).sort().reverse();
-  }, [data.invoices, data.vouchers]);
+  }, [effectiveData.invoices, effectiveData.vouchers]);
 
   const effectiveFy = selectedFy;
 
   // Filter Active Invoices by Status and Selected Return Period
   const activeInvoices = useMemo(() => {
-    return data.invoices.filter(inv => {
+    return effectiveData.invoices.filter(inv => {
       if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') return false;
       if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
 
@@ -276,11 +324,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       }
       return true;
     });
-  }, [data.invoices, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
+  }, [effectiveData.invoices, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
 
   // Filter Active Vouchers by Selected Return Period
   const activeVouchers = useMemo(() => {
-    return data.vouchers.filter(vch => {
+    return effectiveData.vouchers.filter(vch => {
       if (filingFrequency === 'ALL' && effectiveFy === 'ALL') return true;
 
       const { year, month } = parseDate(vch.date);
@@ -300,7 +348,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       }
       return true;
     });
-  }, [data.vouchers, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
+  }, [effectiveData.vouchers, filingFrequency, effectiveFy, selectedMonth, selectedQuarter]);
 
   // Compute Outward GST Totals from Active Sales Invoices
   const {
@@ -338,11 +386,88 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     };
   }, [activeInvoices, data.company]);
 
-  // Account Balances for Inward Supplies & Input Tax Credit (ITC)
-  const ledgerItcCgst = balancesMap.get('acc_itc_cgst')?.netBalance ?? 0;
-  const ledgerItcSgst = balancesMap.get('acc_itc_sgst')?.netBalance ?? 0;
-  const ledgerItcIgst = balancesMap.get('acc_itc_igst')?.netBalance ?? 0;
-  const ledgerItcCess = balancesMap.get('acc_itc_cess')?.netBalance ?? 0;
+  // Match both standard ITC IDs and imported Tally/custom ASSET ITC ledgers (excluding Output/Liability ledgers)
+  const {
+    itcHeadById,
+    purchaseOrExpenseAccIds,
+    ledgerItcCgst,
+    ledgerItcSgst,
+    ledgerItcIgst,
+    ledgerItcCess
+  } = useMemo(() => {
+    const classifyItcHead = (
+      acc?: Pick<Account, 'id' | 'name' | 'category' | 'subCategory' | 'mainGroup'>
+    ): 'CGST' | 'SGST' | 'IGST' | 'CESS' | null => {
+      if (!acc) return null;
+      if (acc.id === 'acc_itc_cgst') return 'CGST';
+      if (acc.id === 'acc_itc_sgst') return 'SGST';
+      if (acc.id === 'acc_itc_igst') return 'IGST';
+      if (acc.id === 'acc_itc_cess') return 'CESS';
+
+      if (acc.category === 'LIABILITY') return null;
+      const name = (acc.name || '').trim();
+      const meta = `${name} ${acc.subCategory || ''} ${acc.mainGroup || ''}`;
+      if (/output|payable|liability/i.test(name)) return null;
+
+      const isItcLedger =
+        acc.id.startsWith('acc_itc_') ||
+        /(input\s*tax\s*credit|\bitc\b|electronic\s*credit\s*ledger|\binput\s+(cgst|sgst|utgst|igst|cess))/i.test(meta);
+      if (!isItcLedger) return null;
+      if (acc.category && acc.category !== 'ASSET' && !acc.id.startsWith('acc_itc_')) return null;
+
+      if (/igst/i.test(name)) return 'IGST';
+      if (/cgst/i.test(name)) return 'CGST';
+      if (/sgst|utgst/i.test(name)) return 'SGST';
+      if (/cess/i.test(name)) return 'CESS';
+      return null;
+    };
+
+    const headMap = new Map<string, 'CGST' | 'SGST' | 'IGST' | 'CESS'>([
+      ['acc_itc_cgst', 'CGST'],
+      ['acc_itc_sgst', 'SGST'],
+      ['acc_itc_igst', 'IGST'],
+      ['acc_itc_cess', 'CESS'],
+    ]);
+
+    const purchaseIds = new Set<string>([
+      'acc_cogs', 'acc_rent', 'acc_electric', 'acc_software', 'acc_creditors',
+      'acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess',
+    ]);
+
+    for (const acc of effectiveData.accounts || []) {
+      const itcHead = classifyItcHead(acc);
+      if (itcHead) {
+        headMap.set(acc.id, itcHead);
+        purchaseIds.add(acc.id);
+        continue;
+      }
+      const meta = `${acc.name || ''} ${acc.subCategory || ''} ${acc.mainGroup || ''}`;
+      if (acc.category === 'EXPENSE' || /\b(purchase|cogs|cost\s*of\s*goods)\b/i.test(meta)) {
+        purchaseIds.add(acc.id);
+      }
+    }
+
+    let cSum = 0;
+    let sSum = 0;
+    let iSum = 0;
+    let cessSum = 0;
+    headMap.forEach((head, accId) => {
+      const bal = balancesMap.get(accId)?.netBalance ?? 0;
+      if (head === 'CGST') cSum += bal;
+      else if (head === 'SGST') sSum += bal;
+      else if (head === 'IGST') iSum += bal;
+      else if (head === 'CESS') cessSum += bal;
+    });
+
+    return {
+      itcHeadById: headMap,
+      purchaseOrExpenseAccIds: purchaseIds,
+      ledgerItcCgst: cSum,
+      ledgerItcSgst: sSum,
+      ledgerItcIgst: iSum,
+      ledgerItcCess: cessSum,
+    };
+  }, [effectiveData.accounts, balancesMap]);
 
   // Aggregate Inward Supplies / Purchase Vouchers
   const {
@@ -362,11 +487,18 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     let itcI = 0;
     let itcCessSum = 0;
 
-    const purchaseAccIds = new Set([
-      'acc_cogs', 'acc_rent', 'acc_electric', 'acc_software', 'acc_creditors',
-      'acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess'
-    ]);
-    const itcAccIds = new Set(['acc_itc_cgst', 'acc_itc_sgst', 'acc_itc_igst', 'acc_itc_cess']);
+    const classifyEntryFallback = (accountName?: string): 'CGST' | 'SGST' | 'IGST' | 'CESS' | null => {
+      const name = (accountName || '').trim();
+      if (!name || /output|payable|liability/i.test(name)) return null;
+      if (!/(input\s*tax\s*credit|\bitc\b|electronic\s*credit\s*ledger|\binput\s+(cgst|sgst|utgst|igst|cess))/i.test(name)) {
+        return null;
+      }
+      if (/igst/i.test(name)) return 'IGST';
+      if (/cgst/i.test(name)) return 'CGST';
+      if (/sgst|utgst/i.test(name)) return 'SGST';
+      if (/cess/i.test(name)) return 'CESS';
+      return null;
+    };
 
     for (const vch of activeVouchers) {
       let vchTaxable = 0;
@@ -375,14 +507,16 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       const entries = Array.isArray(vch?.entries) ? vch.entries : [];
       for (const entry of entries) {
         if (entry.debit > 0) {
-          if (entry.accountId === 'acc_itc_cgst') itcC += entry.debit;
-          else if (entry.accountId === 'acc_itc_sgst') itcS += entry.debit;
-          else if (entry.accountId === 'acc_itc_igst') itcI += entry.debit;
-          else if (entry.accountId === 'acc_itc_cess') itcCessSum += entry.debit;
+          const itcHead = itcHeadById.get(entry.accountId) || classifyEntryFallback(entry.accountName);
+          if (itcHead === 'CGST') itcC += entry.debit;
+          else if (itcHead === 'SGST') itcS += entry.debit;
+          else if (itcHead === 'IGST') itcI += entry.debit;
+          else if (itcHead === 'CESS') itcCessSum += entry.debit;
 
-          if (purchaseAccIds.has(entry.accountId)) {
+          const isDynamicPurchaseName = /\b(purchase|cogs|expense)\b/i.test(entry.accountName || '');
+          if (itcHead || purchaseOrExpenseAccIds.has(entry.accountId) || isDynamicPurchaseName) {
             isPurchaseOrExpense = true;
-            if (!itcAccIds.has(entry.accountId)) {
+            if (!itcHead) {
               vchTaxable += entry.debit;
             }
           }
@@ -412,7 +546,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       periodItcIgst: itcI,
       periodItcCess: itcCessSum
     };
-  }, [activeVouchers]);
+  }, [activeVouchers, itcHeadById, purchaseOrExpenseAccIds]);
 
   // ITC calculation logic with graceful fallback
   const itcCgst = (filingFrequency === 'ALL' && effectiveFy === 'ALL')
@@ -1490,8 +1624,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       {activeTab === 'TDS' && (
         allowTdsAndGstr2b ? (
           <TdsAutomation
-            data={data}
+            data={effectiveData}
             isHindi={isHindi}
+            onPostTdsVoucher={canEditGstPortal ? handlePostTdsVoucher : undefined}
           />
         ) : (
           <div className="hv-surface border border-indigo-500/40 rounded-2xl p-8 text-center space-y-3 shadow-xl">

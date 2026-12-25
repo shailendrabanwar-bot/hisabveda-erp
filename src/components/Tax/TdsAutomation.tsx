@@ -198,15 +198,58 @@ export const TDS_SECTIONS: TdsSectionInfo[] = [
   }
 ];
 
+const parseTdsDate = (dateStr?: string): { year: number; month: number } | null => {
+  if (!dateStr) return null;
+  const clean = dateStr.split('T')[0].trim();
+  const parts = clean.split(/[-/.]/);
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      if (!isNaN(y) && !isNaN(m) && m >= 0 && m <= 11) return { year: y, month: m };
+    } else if (parts[2].length === 4) {
+      const y = parseInt(parts[2], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      if (!isNaN(y) && !isNaN(m) && m >= 0 && m <= 11) return { year: y, month: m };
+    }
+  }
+  const d = new Date(dateStr);
+  if (!isNaN(d.getTime())) {
+    return { year: d.getFullYear(), month: d.getMonth() };
+  }
+  return null;
+};
+
+const getIndianFyFromDate = (year: number, month: number): string => {
+  const startYear = month >= 3 ? year : year - 1;
+  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+};
+
+const getIndianQuarterFromMonth = (month: number): 'Q1' | 'Q2' | 'Q3' | 'Q4' => {
+  if (month >= 3 && month <= 5) return 'Q1';
+  if (month >= 6 && month <= 8) return 'Q2';
+  if (month >= 9 && month <= 11) return 'Q3';
+  return 'Q4';
+};
+
+const getDefaultIndianFy = (): string => {
+  const now = new Date();
+  return getIndianFyFromDate(now.getFullYear(), now.getMonth());
+};
+
+const getDefaultIndianQuarter = (): 'Q1' | 'Q2' | 'Q3' | 'Q4' => {
+  return getIndianQuarterFromMonth(new Date().getMonth());
+};
+
 export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onPostTdsVoucher }) => {
   const currency = data.company.currency;
 
   const [activeFormTab, setActiveFormTab] = useState<'26Q' | '27Q' | '24Q' | 'AUDIT'>('26Q');
-  const [selectedQuarter, setSelectedQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q1');
-  const [selectedFy, setSelectedFy] = useState<string>('2026-27');
+  const [selectedQuarter, setSelectedQuarter] = useState<'ALL' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>(() => getDefaultIndianQuarter());
+  const [selectedFy, setSelectedFy] = useState<string>(() => getDefaultIndianFy());
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
 
-  const formMapping = getTdsFormMapping(selectedFy);
+  const formMapping = getTdsFormMapping(selectedFy === 'ALL' ? getDefaultIndianFy() : selectedFy);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showChallanModal, setShowChallanModal] = useState<boolean>(false);
   const [selectedRecordModal, setSelectedRecordModal] = useState<any | null>(null);
@@ -249,15 +292,79 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
   const [newAmount, setNewAmount] = useState('');
   const [newSec, setNewSec] = useState('');
 
+  // Dynamically collect available FYs from books and challans
+  const availableFys = useMemo(() => {
+    const fySet = new Set<string>(['2026-27', '2025-26', '2024-25', getDefaultIndianFy()]);
+    (data.purchaseInvoices || []).forEach((p) => {
+      const parsed = parseTdsDate(p.date);
+      if (parsed) fySet.add(getIndianFyFromDate(parsed.year, parsed.month));
+    });
+    (data.vouchers || []).forEach((v) => {
+      const parsed = parseTdsDate(v.date);
+      if (parsed) fySet.add(getIndianFyFromDate(parsed.year, parsed.month));
+    });
+    (data.invoices || []).forEach((s) => {
+      const parsed = parseTdsDate(s.date);
+      if (parsed) fySet.add(getIndianFyFromDate(parsed.year, parsed.month));
+    });
+    challans.forEach((c) => {
+      const parsed = parseTdsDate(c.depositDate);
+      if (parsed) fySet.add(getIndianFyFromDate(parsed.year, parsed.month));
+    });
+    return Array.from(fySet).sort().reverse();
+  }, [data.purchaseInvoices, data.vouchers, data.invoices, challans]);
+
+  const matchesSelectedPeriod = React.useCallback(
+    (dateStr?: string): boolean => {
+      if (selectedFy === 'ALL' && selectedQuarter === 'ALL') return true;
+      const parsed = parseTdsDate(dateStr);
+      if (!parsed) return selectedFy === 'ALL' && selectedQuarter === 'ALL';
+      if (selectedFy !== 'ALL' && getIndianFyFromDate(parsed.year, parsed.month) !== selectedFy) {
+        return false;
+      }
+      if (selectedQuarter !== 'ALL' && getIndianQuarterFromMonth(parsed.month) !== selectedQuarter) {
+        return false;
+      }
+      return true;
+    },
+    [selectedFy, selectedQuarter]
+  );
+
+  const filteredChallans = useMemo(
+    () => challans.filter((c) => matchesSelectedPeriod(c.depositDate)),
+    [challans, matchesSelectedPeriod]
+  );
+
+  const isBreachAlreadyPosted = React.useCallback(
+    (partyId: string, partyName: string, section: string): boolean => {
+      const cleanName = partyName.trim().toLowerCase();
+      const secUpper = section.toUpperCase();
+      return (data.vouchers || []).some((v) => {
+        if (v.type !== 'JOURNAL') return false;
+        if (!matchesSelectedPeriod(v.date)) return false;
+        const narr = (v.narration || '').toUpperCase();
+        if (!narr.includes(`U/S ${secUpper}`) && !narr.includes(`SEC ${secUpper}`)) return false;
+        const partyMatches =
+          (partyId && v.partyId === partyId) ||
+          (cleanName && (v.partyName || '').trim().toLowerCase() === cleanName);
+        if (!partyMatches) return false;
+        return (v.entries || []).some(
+          (e) => e.credit > 0 && (e.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(e.accountName || ''))
+        );
+      });
+    },
+    [data.vouchers, matchesSelectedPeriod]
+  );
+
   // Helpers for strict Service/Expense vs Regular Goods Purchase classification
   const {
     auditAnalysis,
     deducteeRecords26Q,
     companyTurnover,
   } = useMemo(() => {
-    const purchaseInvoices = data.purchaseInvoices || [];
-    const vouchers = data.vouchers || [];
-    const salesInvoices = data.invoices || [];
+    const purchaseInvoices = (data.purchaseInvoices || []).filter((inv) => matchesSelectedPeriod(inv.date));
+    const vouchers = (data.vouchers || []).filter((vch) => matchesSelectedPeriod(vch.date));
+    const salesInvoices = (data.invoices || []).filter((inv) => matchesSelectedPeriod(inv.date));
     const parties = data.parties || [];
     const accounts = data.accounts || [];
     const items = data.items || [];
@@ -638,7 +745,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         tdsRate: rate,
         tdsDeducted,
         netPaid,
-        challanRef: challans[idx % challans.length]?.challanNo || '04821',
+        challanRef: filteredChallans.length > 0 ? filteredChallans[idx % filteredChallans.length]?.challanNo || 'UNPAID' : 'UNPAID',
         certificate197: 'NO',
         partyAddress: party.address || 'N/A',
         partyState: party.state || '',
@@ -699,12 +806,12 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       deducteeRecords26Q: filteredList,
       companyTurnover: totalTurnover,
     };
-  }, [data.purchaseInvoices, data.vouchers, data.invoices, data.parties, data.accounts, data.items, selectedSection, searchQuery, challans]);
+  }, [data.purchaseInvoices, data.vouchers, data.invoices, data.parties, data.accounts, data.items, selectedSection, searchQuery, filteredChallans, matchesSelectedPeriod]);
 
   // Compute Totals
   const totalGross26Q = deducteeRecords26Q.reduce((sum, r) => sum + r.grossAmount, 0);
   const totalTds26Q = deducteeRecords26Q.reduce((sum, r) => sum + r.tdsDeducted, 0);
-  const totalChallanPaid = challans.reduce((sum, c) => sum + c.totalPaid, 0);
+  const totalChallanPaid = filteredChallans.reduce((sum, c) => sum + c.totalPaid, 0);
   const tdsLiabilityBalance = Math.max(0, totalTds26Q - totalChallanPaid);
 
   // Export TRACES .txt FVU file
@@ -712,8 +819,8 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
     const currentFormName = activeFormTab === '26Q' ? formMapping.nonSalaryForm : activeFormTab === '27Q' ? formMapping.nonResidentForm : formMapping.salaryForm;
     const lines = [
       `FH^NSDL-TDS-FVU-8.2^${currentFormName.replace(/\s+/g, '')}^${data.company.tan || 'DELM12345F'}^${data.company.name.toUpperCase()}^${selectedFy}^${selectedQuarter}`,
-      `BH^1^${deducteeRecords26Q.length}^${challans.length}^${totalGross26Q}^${totalTds26Q}^07AAAAA0000A1Z4`,
-      ...challans.map((c, i) => `CD^${i+1}^${c.bsrCode}^${c.depositDate.replace(/-/g, '')}^${c.challanNo}^0020^200^${c.section}^${c.amount}^0^0^${c.totalPaid}`),
+      `BH^1^${deducteeRecords26Q.length}^${filteredChallans.length}^${totalGross26Q}^${totalTds26Q}^07AAAAA0000A1Z4`,
+      ...filteredChallans.map((c, i) => `CD^${i+1}^${c.bsrCode}^${c.depositDate.replace(/-/g, '')}^${c.challanNo}^0020^200^${c.section}^${c.amount}^0^0^${c.totalPaid}`),
       ...deducteeRecords26Q.map((d, i) => `DD^${i+1}^${d.deducteeCode.split(' ')[0]}^${d.pan}^${d.deducteeName}^${d.section}^${d.paymentDate.replace(/-/g, '')}^${d.grossAmount}^${d.tdsRate}^${d.tdsDeducted}^${d.netPaid}^${d.challanRef}`)
     ];
 
@@ -750,7 +857,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         totalChallanDeposited: totalChallanPaid,
         pendingTdsLiability: tdsLiabilityBalance
       },
-      challanDetails: challans,
+      challanDetails: filteredChallans,
       deducteeRecords: deducteeRecords26Q
     };
 
@@ -763,35 +870,144 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
     URL.revokeObjectURL(url);
   };
 
-  // Auto-Deduct TDS and Post Vouchers
+  const getVoucherDateForPeriod = (): string => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    if (matchesSelectedPeriod(todayIso)) return todayIso;
+    const baseFy = selectedFy === 'ALL' ? getDefaultIndianFy() : selectedFy;
+    const startYear = parseInt(baseFy.split('-')[0], 10) || new Date().getFullYear();
+    if (selectedQuarter === 'Q1') return `${startYear}-06-30`;
+    if (selectedQuarter === 'Q2') return `${startYear}-09-30`;
+    if (selectedQuarter === 'Q3') return `${startYear}-12-31`;
+    return `${startYear + 1}-03-31`;
+  };
+
+  // Auto-Deduct TDS and Post Real Balanced JOURNAL Vouchers
   const handleAutoDeductTds = () => {
-    setAutoDeducting(true);
-    setTimeout(() => {
-      setAutoDeducting(false);
-      setDeductionSuccessMsg(isHindi 
-        ? 'टीडीएस जर्नल वाउचर सफलतापूर्वक ऑटो-पोस्ट कर दिया गया! टीडीएस देयता खाते में क्रेडिट कर दिया गया है।'
-        : 'TDS Journal Vouchers auto-posted successfully! TDS Liability ledger updated.'
+    if (!onPostTdsVoucher) {
+      setDeductionSuccessMsg(
+        isHindi
+          ? 'वाउचर पोस्टिंग अनुमति या हैंडलर उपलब्ध नहीं है।'
+          : 'Voucher posting handler is unavailable for the active role.'
       );
       setTimeout(() => setDeductionSuccessMsg(''), 5000);
-    }, 1200);
+      return;
+    }
+
+    setAutoDeducting(true);
+    try {
+      const accounts = data.accounts || [];
+      const tdsPayableAcc =
+        accounts.find((a) => a.id === 'acc_tds_payable') ||
+        accounts.find((a) => a.category === 'LIABILITY' && /tds\s*payable/i.test(a.name)) ||
+        ({ id: 'acc_tds_payable', name: 'TDS Payable', code: '2200' } as Account);
+
+      const fallbackCreditorsAcc =
+        accounts.find((a) => a.id === 'acc_creditors') ||
+        accounts.find((a) => a.category === 'LIABILITY' && /sundry\s*creditors|accounts\s*payable/i.test(a.name)) ||
+        ({ id: 'acc_creditors', name: 'Sundry Creditors', code: '2000' } as Account);
+
+      const voucherDate = getVoucherDateForPeriod();
+      const postedNumbers: string[] = [];
+      let skippedCount = 0;
+
+      auditAnalysis.breaches.forEach((b, idx) => {
+        if (b.suggestedTdsAmount <= 0) return;
+        if (isBreachAlreadyPosted(b.party.id, b.party.name, b.applicableSection.section)) {
+          skippedCount++;
+          return;
+        }
+
+        const partyLedgerAcc =
+          accounts.find((a) => a.id === (b.party as any).ledgerAccountId) ||
+          accounts.find(
+            (a) =>
+              a.name.trim().toLowerCase() === b.party.name.trim().toLowerCase() &&
+              (a.category === 'LIABILITY' || a.category === 'EXPENSE')
+          ) ||
+          fallbackCreditorsAcc;
+
+        const nowStamp = Date.now();
+        const secClean = b.applicableSection.section.replace(/[^A-Z0-9]/gi, '');
+        const voucherNumber = `JV-TDS-${selectedQuarter}-${secClean}-${String(nowStamp).slice(-4)}${idx + 1}`;
+        const amount = Math.round(b.suggestedTdsAmount * 100) / 100;
+
+        const voucher: Voucher = {
+          id: `vch_tds_${nowStamp}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          voucherNumber,
+          type: 'JOURNAL',
+          date: voucherDate,
+          partyId: b.party.id,
+          partyName: b.party.name,
+          totalAmount: amount,
+          narration: `TDS deducted u/s ${b.applicableSection.section} @ ${b.estimatedTdsRate}% on ₹${b.totalGross.toLocaleString('en-IN')} (${selectedFy} ${selectedQuarter}) - ${b.party.name}`,
+          entries: [
+            {
+              id: `ent_tds_dr_${nowStamp}_${idx}`,
+              accountId: partyLedgerAcc.id,
+              accountName: partyLedgerAcc.name,
+              accountCode: partyLedgerAcc.code || '2000',
+              debit: amount,
+              credit: 0,
+              narration: `TDS recovered from ${b.party.name} u/s ${b.applicableSection.section}`,
+            },
+            {
+              id: `ent_tds_cr_${nowStamp}_${idx}`,
+              accountId: tdsPayableAcc.id,
+              accountName: tdsPayableAcc.name,
+              accountCode: tdsPayableAcc.code || '2200',
+              debit: 0,
+              credit: amount,
+              narration: `TDS Payable u/s ${b.applicableSection.section} (${selectedFy} ${selectedQuarter})`,
+            },
+          ],
+        };
+
+        onPostTdsVoucher(voucher);
+        postedNumbers.push(voucherNumber);
+      });
+
+      if (postedNumbers.length > 0) {
+        setDeductionSuccessMsg(
+          isHindi
+            ? `${postedNumbers.length} टीडीएस जर्नल वाउचर सफलतापूर्वक पोस्ट किए गए (${postedNumbers.join(', ')}) — TDS Payable खाता अपडेट हो गया।`
+            : `Posted ${postedNumbers.length} TDS Journal Voucher(s) (${postedNumbers.join(', ')}) to TDS Payable ledger.`
+        );
+      } else if (skippedCount > 0) {
+        setDeductionSuccessMsg(
+          isHindi
+            ? `सभी ${skippedCount} थ्रेशहोल्ड प्रविष्टियों के लिए इस अवधि (${selectedFy} ${selectedQuarter}) के TDS जर्नल वाउचर पहले से पोस्ट हैं।`
+            : `TDS Journal Vouchers for all ${skippedCount} threshold breach(es) are already posted for ${selectedFy} ${selectedQuarter}.`
+        );
+      } else {
+        setDeductionSuccessMsg(
+          isHindi
+            ? 'इस अवधि में कोई टीडीएस जर्नल वाउचर पोस्ट करने योग्य शेष नहीं है।'
+            : 'No TDS Journal Vouchers required posting for the selected period.'
+        );
+      }
+      setTimeout(() => setDeductionSuccessMsg(''), 6000);
+    } finally {
+      setAutoDeducting(false);
+    }
   };
 
   // Add new Challan 281
   const handleAddChallan = () => {
     if (!newChallanNo.trim() || !newAmount || !newSec) return;
     const amt = parseFloat(newAmount) || 0;
+    const depositDate = getVoucherDateForPeriod();
     const newRecord = {
       id: `chl_${Date.now()}`,
       bsrCode: newBbsr.trim(),
       challanNo: newChallanNo.trim(),
-      depositDate: new Date().toISOString().split('T')[0],
+      depositDate,
       section: newSec,
       amount: amt,
       interest: 0,
       fee234E: 0,
       totalPaid: amt,
       status: 'PAID',
-      cin: `${newBbsr.trim()}${new Date().toISOString().split('T')[0].replace(/-/g, '')}${newChallanNo.trim()}`
+      cin: `${newBbsr.trim()}${depositDate.replace(/-/g, '')}${newChallanNo.trim()}`
     };
 
     setChallans([...challans, newRecord]);
@@ -930,21 +1146,31 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
             </button>
           </div>
           <div className="space-y-2">
-            {auditAnalysis.breaches.map((b, idx) => (
-              <div key={idx} className="hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="font-bold text-[var(--text-primary)]">{b.party.name}</span>
-                  <span className="text-[var(--text-muted)] ml-2">({b.invoicesCount} Service/Expense Entry)</span>
-                  <p className="text-[var(--text-secondary)] mt-0.5">{b.reason}</p>
+            {auditAnalysis.breaches.map((b, idx) => {
+              const alreadyPosted = isBreachAlreadyPosted(b.party.id, b.party.name, b.applicableSection.section);
+              return (
+                <div key={idx} className="hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[var(--text-primary)]">{b.party.name}</span>
+                      <span className="text-[var(--text-muted)]">({b.invoicesCount} Service/Expense Entry)</span>
+                      {alreadyPosted && (
+                        <span className="hv-pill-emerald border text-[10px] font-bold px-2 py-0.5 rounded-full">
+                          {isHindi ? 'जर्नल पोस्टेड' : 'Journal Posted'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[var(--text-secondary)] mt-0.5">{b.reason}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="hv-pill-amber border text-[11px] font-bold px-2 py-0.5 rounded">
+                      {formMapping.isNewCode ? `Sec ${b.applicableSection.newSection}` : `Sec ${b.applicableSection.section}`} ({b.estimatedTdsRate}%)
+                    </span>
+                    <p className="font-bold text-amber-500 text-sm mt-0.5">TDS: {formatCurrency(b.suggestedTdsAmount, currency)}</p>
+                  </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="hv-pill-amber border text-[11px] font-bold px-2 py-0.5 rounded">
-                    {formMapping.isNewCode ? `Sec ${b.applicableSection.newSection}` : `Sec ${b.applicableSection.section}`} ({b.estimatedTdsRate}%)
-                  </span>
-                  <p className="font-bold text-amber-500 text-sm mt-0.5">TDS: {formatCurrency(b.suggestedTdsAmount, currency)}</p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1011,6 +1237,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
               onChange={(e) => setSelectedQuarter(e.target.value as any)}
               className="hv-input border text-xs rounded-xl px-3 py-2 font-bold focus:outline-none focus:border-indigo-500"
             >
+              <option value="ALL">{isHindi ? 'सभी तिमाही (Full FY)' : 'All Quarters (Full FY)'}</option>
               <option value="Q1">Q1 (Apr - Jun)</option>
               <option value="Q2">Q2 (Jul - Sep)</option>
               <option value="Q3">Q3 (Oct - Dec)</option>
@@ -1021,9 +1248,12 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
               onChange={(e) => setSelectedFy(e.target.value)}
               className="hv-input border border-indigo-500/40 text-indigo-500 text-xs rounded-xl px-3 py-2 font-black focus:outline-none focus:border-indigo-500"
             >
-              <option value="2026-27">FY 2026-27 (New Tax Code)</option>
-              <option value="2025-26">FY 2025-26 (Old Tax Code)</option>
-              <option value="2024-25">FY 2024-25 (Old Tax Code)</option>
+              <option value="ALL">{isHindi ? 'सभी वर्ष (All FY)' : 'All Financial Years'}</option>
+              {availableFys.map((fy) => (
+                <option key={fy} value={fy}>
+                  FY {fy} {fy >= '2026-27' ? '(New Tax Code)' : '(Old Tax Code)'}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -1175,26 +1405,34 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
               </h4>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {challans.map((chl) => (
-                  <div key={chl.id} className="hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex items-center justify-between text-xs">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[var(--text-primary)]">Challan #{chl.challanNo}</span>
-                        <span className="hv-pill-indigo border px-1.5 py-0.5 rounded text-[10px]">
-                          Sec {chl.section}
+                {filteredChallans.length === 0 ? (
+                  <div className="col-span-full hv-surface border border-[var(--border-primary)] p-4 rounded-xl text-center text-xs text-[var(--text-muted)]">
+                    {isHindi
+                      ? `चयनित अवधि (${selectedFy} · ${selectedQuarter}) में कोई चालान 281 प्रविष्टि नहीं है।`
+                      : `No Challan 281 deposits recorded for ${selectedFy} · ${selectedQuarter}.`}
+                  </div>
+                ) : (
+                  filteredChallans.map((chl) => (
+                    <div key={chl.id} className="hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex items-center justify-between text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[var(--text-primary)]">Challan #{chl.challanNo}</span>
+                          <span className="hv-pill-indigo border px-1.5 py-0.5 rounded text-[10px]">
+                            Sec {chl.section}
+                          </span>
+                        </div>
+                        <p className="text-[var(--text-muted)] mt-0.5">BSR: {chl.bsrCode} | Date: {chl.depositDate}</p>
+                        <p className="text-[var(--text-muted)] font-mono text-[10px] mt-0.5">CIN: {chl.cin}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-emerald-500">{formatCurrency(chl.totalPaid, currency)}</p>
+                        <span className="text-[10px] hv-pill-emerald border px-1.5 py-0.5 rounded font-bold">
+                          VERIFIED
                         </span>
                       </div>
-                      <p className="text-[var(--text-muted)] mt-0.5">BSR: {chl.bsrCode} | Date: {chl.depositDate}</p>
-                      <p className="text-[var(--text-muted)] font-mono text-[10px] mt-0.5">CIN: {chl.cin}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-emerald-500">{formatCurrency(chl.totalPaid, currency)}</p>
-                      <span className="text-[10px] hv-pill-emerald border px-1.5 py-0.5 rounded font-bold">
-                        VERIFIED
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
