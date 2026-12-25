@@ -6,7 +6,7 @@ import {
   WINDOWS_SETUP_ZIP_NAME,
   WINDOWS_ZIP_INSTALL_STEPS,
 } from '../../utils/version';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   ShieldCheck,
@@ -71,6 +71,8 @@ import {
   HardHat,
   Package,
   Truck,
+  ArrowLeft,
+  ChevronRight,
   Wallet
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -121,6 +123,8 @@ type PlanKey = 'SOLO' | 'BUSINESS' | 'ENTERPRISE' | 'CUSTOM';
 type BusinessFinderId = 'RETAIL' | 'MANUFACTURING' | 'DISTRIBUTOR' | 'MEDICAL_SERVICES' | 'SOCIETY_CA';
 type VideoTab = 'BILLING' | 'AI_SCAN' | 'INVENTORY' | 'BANK' | 'GSTR' | 'PAYROLL';
 type LegalDocType = 'TERMS' | 'PRIVACY' | 'REFUND' | 'DISCLAIMER' | 'CONTACT' | 'ABOUT' | null;
+type PageSection = 'HOME' | 'FEATURES' | 'INDUSTRIES' | 'MODULES' | 'DOWNLOAD' | 'TOOLS' | 'PRICING' | 'CONTACT';
+type HeaderDropdownKey = 'FEATURES' | 'INDUSTRIES' | 'MODULES' | 'TOOLS' | null;
 
 const LEGAL_PATH_MAP: Record<string, Exclude<LegalDocType, null>> = {
   '/terms': 'TERMS',
@@ -181,8 +185,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [upiCopied, setUpiCopied] = useState(false);
   const [orderRefCode, setOrderRefCode] = useState('');
   const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocType>(() => resolveLegalDocFromLocation());
+  const [activePageSection, setActivePageSection] = useState<PageSection>(() =>
+    resolveNormalizedLocationPath() === '/pricing' ? 'PRICING' : 'HOME'
+  );
+  const [openHeaderDropdown, setOpenHeaderDropdown] = useState<HeaderDropdownKey>(null);
+  const [mobileOpenMenuGroup, setMobileOpenMenuGroup] = useState<HeaderDropdownKey>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
   const [siteTheme, setSiteTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('hv_website_theme_v1') === 'dark' ? 'dark' : 'light';
@@ -228,18 +238,31 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   useEffect(() => {
     const normalizedPath = resolveNormalizedLocationPath();
     if (normalizedPath === '/pricing') {
-      setTimeout(() => {
-        document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
-      }, 150);
+      setActivePageSection('PRICING');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     const onPopState = () => {
       setActiveLegalDoc(resolveLegalDocFromLocation());
     };
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setOpenHeaderDropdown(null);
+      }
+    };
+    const handleEscapeKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenHeaderDropdown(null);
+      }
+    };
     window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onPopState);
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscapeKey);
     return () => {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('hashchange', onPopState);
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscapeKey);
     };
   }, []);
 
@@ -464,9 +487,67 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [activeFreeTool, setActiveFreeTool] = useState<FreeToolId | null>(null);
   const [activeReadyFormat, setActiveReadyFormat] = useState<ReadyFormatId | null>(null);
 
+  const navigateToPageSection = (
+    section: PageSection,
+    options?: {
+      industryTab?: typeof activeIndustryTab;
+      moduleGroup?: number;
+      freeTool?: FreeToolId | null;
+      scrollTargetId?: string;
+    }
+  ) => {
+    if (options?.industryTab) setActiveIndustryTab(options.industryTab);
+    if (typeof options?.moduleGroup === 'number') setActiveModuleGroup(options.moduleGroup);
+    if (options?.freeTool !== undefined) setActiveFreeTool(options.freeTool);
+    setOpenHeaderDropdown(null);
+    setMobileMenuOpen(false);
+    setActivePageSection(section);
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (options?.scrollTargetId) {
+        setTimeout(() => {
+          const el = document.getElementById(options.scrollTargetId!);
+          if (el) {
+            const headerH = document.querySelector('header')?.offsetHeight || 80;
+            const topPos = el.getBoundingClientRect().top + window.scrollY - headerH - 16;
+            window.scrollTo({ top: Math.max(0, topPos), behavior: 'smooth' });
+          }
+        }, 120);
+      }
+    }
+  };
+
   const scrollToMarketingSection = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (sectionId === 'features') {
+      navigateToPageSection('FEATURES');
+    } else if (sectionId === 'video-demo') {
+      navigateToPageSection('FEATURES', { scrollTargetId: 'video-demo' });
+    } else if (sectionId === 'advantages') {
+      navigateToPageSection('FEATURES', { scrollTargetId: 'advantages' });
+    } else if (sectionId === 'faq') {
+      navigateToPageSection('FEATURES', { scrollTargetId: 'faq' });
+    } else if (sectionId === 'modules') {
+      navigateToPageSection('MODULES');
+    } else if (sectionId === 'mobile') {
+      navigateToPageSection('MODULES', { moduleGroup: 4, scrollTargetId: 'mobile' });
+    } else if (sectionId === 'industries') {
+      navigateToPageSection('INDUSTRIES');
+    } else if (sectionId === 'download') {
+      navigateToPageSection('DOWNLOAD');
+    } else if (sectionId === 'free-tools') {
+      navigateToPageSection('TOOLS');
+    } else if (sectionId === 'ready-formats') {
+      navigateToPageSection('TOOLS', { scrollTargetId: 'ready-formats' });
+    } else if (sectionId === 'savings-calculator') {
+      navigateToPageSection('TOOLS', { scrollTargetId: 'savings-calculator' });
+    } else if (sectionId === 'pricing') {
+      navigateToPageSection('PRICING');
+    } else if (sectionId === 'contact') {
+      navigateToPageSection('CONTACT');
+    } else {
+      navigateToPageSection('HOME');
+    }
   };
 
   // Modules directory tab
@@ -719,10 +800,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'ENTERPRISE',
       editionEn: 'Enterprise Multi-User',
       editionHi: 'एंटरप्राइज मल्टी-यूज़र',
-      discountBadgeEn: 'Launch Offer · Save ₹2,500/Yr',
-      discountBadgeHi: 'लॉन्च ऑफर · ₹2,500/वर्ष बचत',
-      priceNoteEn: '₹5,999 / Year + GST',
-      priceNoteHi: '₹5,999 / वर्ष + GST',
+      discountBadgeEn: 'Launch Offer · Save ₹3,000/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹3,000/वर्ष बचत',
+      priceNoteEn: '₹4,999 / Year + GST',
+      priceNoteHi: '₹4,999 / वर्ष + GST',
       summaryEn: 'Complete BOM recipes, raw-to-finished stock production, multi-godown tracking, job work challans, and E-Way Bill JSON exports.',
       summaryHi: 'BOM रेसिपी, रॉ-टू-फिनिश्ड प्रोडक्शन, मल्टी-गोदाम, जॉब वर्क चालान और E-Way Bill JSON एक्सपोर्ट।',
       highlightsEn: ['BOM & Wastage Costing Engine', 'Multi-Godown & Batch Tracking', '1 PC + 4 Staff/Mobile Sync Views'],
@@ -737,10 +818,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'BUSINESS',
       editionEn: 'Business Pro',
       editionHi: 'बिजनेस प्रो',
-      discountBadgeEn: 'Most Popular · Save ₹2,000/Yr',
-      discountBadgeHi: 'सबसे लोकप्रिय · ₹2,000/वर्ष बचत',
-      priceNoteEn: '₹3,499 / Year + GST',
-      priceNoteHi: '₹3,499 / वर्ष + GST',
+      discountBadgeEn: 'Most Popular · Save ₹2,500/Yr',
+      discountBadgeHi: 'सबसे लोकप्रिय · ₹2,500/वर्ष बचत',
+      priceNoteEn: '₹2,499 / Year + GST',
+      priceNoteHi: '₹2,499 / वर्ष + GST',
       summaryEn: 'Built for B2B distributors & agencies with AI multi-page Tally PDF OCR, party aging dues, E-Way bills, and bank BRS reconciliation.',
       summaryHi: 'B2B डिस्ट्रीब्यूटर्स व एजेंसियों के लिए AI Tally PDF स्कैनर, उधारी एजिंग, E-Way बिल और ऑटो बैंक BRS।',
       highlightsEn: ['AI Multi-Page Tally PDF Scanner', 'E-Way Bill JSON & Transporter LR', 'Auto Bank Statement BRS Match'],
@@ -755,10 +836,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'BUSINESS',
       editionEn: 'Business Pro',
       editionHi: 'बिजनेस प्रो',
-      discountBadgeEn: 'Launch Offer · Save ₹2,000/Yr',
-      discountBadgeHi: 'लॉन्च ऑफर · ₹2,000/वर्ष बचत',
-      priceNoteEn: '₹3,499 / Year + GST',
-      priceNoteHi: '₹3,499 / वर्ष + GST',
+      discountBadgeEn: 'Launch Offer · Save ₹2,500/Yr',
+      discountBadgeHi: 'लॉन्च ऑफर · ₹2,500/वर्ष बचत',
+      priceNoteEn: '₹2,499 / Year + GST',
+      priceNoteHi: '₹2,499 / वर्ष + GST',
       summaryEn: 'Toggle Pharmacy mode (Batch/Expiry/Salt/DL 20B) or clean Accounts-Only SAC service billing with recurring retainer invoices & TDS.',
       summaryHi: 'फार्मेसी मोड (बैच/एक्सपायरी/साल्ट/DL 20B) या बिना स्टॉक SAC सेवा बिलिंग, आवर्ती इनवॉइस व TDS के साथ।',
       highlightsEn: ['FEFO Batch, Expiry & Salt Search', 'Recurring SAC Billing & TDS', 'WhatsApp PDF Bills & UPI QR'],
@@ -805,8 +886,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     },
     BUSINESS: {
       name: isHindi ? 'बिजनेस प्रो' : 'Business Pro',
-      lifetimePrice: 3499,
-      regularPrice: 5499,
+      lifetimePrice: 2499,
+      regularPrice: 4999,
       amcPrice: 1499,
       tag: isHindi ? 'बढ़ते व्यापार, मेडिकल & डिस्ट्रीब्यूटर' : 'For Growing Trades & Distributors',
       popular: true,
@@ -822,8 +903,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     },
     ENTERPRISE: {
       name: isHindi ? 'एंटरप्राइज मल्टी-यूज़र' : 'Enterprise Multi-User',
-      lifetimePrice: 5999,
-      regularPrice: 8499,
+      lifetimePrice: 4999,
+      regularPrice: 7999,
       amcPrice: 1999,
       tag: isHindi ? 'मल्टी-ब्रांच, मैन्युफैक्चरिंग & स्टाफ टीम' : 'For Multi-Branch & Manufacturing Teams',
       popular: false,
@@ -1013,18 +1094,53 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       )}&am=${finalPrice}&cu=INR&tn=${encodeURIComponent(`HisabVeda ${currentPlanObj.name}`)}`
     : '';
 
-  const scrollToSection = (sectionId: string) => {
-    setMobileMenuOpen(false);
-    if (sectionId === 'top') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    const el = document.getElementById(sectionId);
-    if (el) {
-      const headerH = document.querySelector('header')?.offsetHeight || 80;
-      const topPos = el.getBoundingClientRect().top + window.scrollY - headerH - 16;
-      window.scrollTo({ top: topPos, behavior: 'smooth' });
-    }
+  const navFeaturesSubItems: Array<{ label: string; scrollTargetId?: string }> = [
+    { label: isHindi ? 'मुख्य विशेषताएँ (Core Capabilities)' : 'Core Capabilities' },
+    { label: isHindi ? 'लाइव वॉकथ्रू डेमो (Walkthrough)' : 'Live Walkthrough Demo', scrollTargetId: 'video-demo' },
+    { label: isHindi ? 'MCA ऑडिट & 3-Way CA रेडी' : 'MCA Audit & 3-Way CA Ready', scrollTargetId: 'mca-audit' },
+    { label: isHindi ? 'स्टोरेज व सुरक्षा (Storage & Security)' : 'Storage & Security', scrollTargetId: 'advantages' },
+    { label: isHindi ? 'सामान्य प्रश्न (FAQ)' : 'FAQ', scrollTargetId: 'faq' },
+  ];
+
+  const navIndustriesSubItems: Array<{ id: typeof activeIndustryTab; label: string }> = [
+    { id: 'MEDICAL', label: isHindi ? 'मेडिकल & फार्मेसी' : 'Medical & Pharmacy' },
+    { id: 'MOBILE', label: isHindi ? 'मोबाइल & इलेक्ट्रॉनिक्स' : 'Mobile & Electronics' },
+    { id: 'GARMENTS', label: isHindi ? 'गारमेंट्स & फुटवियर' : 'Garments & Footwear' },
+    { id: 'HOTEL', label: isHindi ? 'होटल व रेस्टोरेंट KOT' : 'Hotel & Restaurant KOT' },
+    { id: 'JEWELLERY', label: isHindi ? 'ज्वेलरी & हॉलमार्क' : 'Jewellery' },
+    { id: 'SCHOOL', label: isHindi ? 'स्कूल / कोचिंग' : 'School/Coaching' },
+    { id: 'MANUFACTURING', label: isHindi ? 'मैन्युफैक्चरिंग (BOM)' : 'Manufacturing' },
+    { id: 'SOCIETY', label: isHindi ? 'हाउसिंग सोसायटी (RWA)' : 'Housing Society (RWA)' },
+    { id: 'CA_TAX', label: isHindi ? 'CA & टैक्स फर्म' : 'CA & Tax' },
+    { id: 'CONSTRUCTION', label: isHindi ? 'कंस्ट्रक्शन व कॉन्ट्रैक्टर' : 'Construction' },
+    { id: 'SERVICES', label: isHindi ? 'सर्विसेज व एजेंसी' : 'Services' },
+    { id: 'TRANSPORT', label: isHindi ? 'ट्रांसपोर्ट & लॉजिस्टिक्स' : 'Transport' },
+    { id: 'GENERAL', label: isHindi ? 'जनरल रिटेल & होलसेल' : 'General Retail & Wholesale' },
+  ];
+
+  const navModulesSubItems: Array<{ groupIndex: number; label: string }> = [
+    { groupIndex: 0, label: isHindi ? 'GST बिलिंग & E-Way' : 'GST Billing & E-Way' },
+    { groupIndex: 1, label: isHindi ? 'AI परचेज & इन्वेंटरी' : 'AI Purchase & Inventory' },
+    { groupIndex: 2, label: isHindi ? 'कोर एकाउंटिंग & बैंक BRS' : 'Core Accounting & Bank BRS' },
+    { groupIndex: 3, label: isHindi ? 'टैक्स / TDS / पेरोल' : 'Tax/TDS/Payroll' },
+    { groupIndex: 4, label: isHindi ? 'मोबाइल PWA & बल्क इम्पोर्ट' : 'Mobile PWA & Bulk Import' },
+  ];
+
+  const navToolsSubItems: Array<{ label: string; section: PageSection; scrollTargetId?: string }> = [
+    { label: isHindi ? 'Windows डेस्कटॉप (.zip) इंस्टॉलर' : 'Windows Desktop (.zip) Installer', section: 'DOWNLOAD' },
+    { label: isHindi ? 'फ्री GST व इनवॉइस टूल्स' : 'Free GST & Invoice Tools', section: 'TOOLS', scrollTargetId: 'free-tools' },
+    { label: isHindi ? 'रेडी Excel / Word फ़ॉर्मेट्स' : 'Ready Excel/Word Formats', section: 'TOOLS', scrollTargetId: 'ready-formats' },
+    { label: isHindi ? 'समय व CA बचत कैलकुलेटर' : 'Time & CA Savings Calculator', section: 'TOOLS', scrollTargetId: 'savings-calculator' },
+  ];
+
+  const pageSectionBreadcrumbMeta: Record<Exclude<PageSection, 'HOME'>, { titleEn: string; titleHi: string }> = {
+    FEATURES: { titleEn: 'Features & Audit Capabilities', titleHi: 'विशेषताएँ एवं ऑडिट क्षमताएँ' },
+    INDUSTRIES: { titleEn: 'Industry Solutions', titleHi: 'इंडस्ट्री समाधान' },
+    MODULES: { titleEn: 'ERP Modules & Mobile App', titleHi: 'ERP मॉड्यूल्स व मोबाइल ऐप' },
+    DOWNLOAD: { titleEn: 'Windows Desktop Download', titleHi: 'Windows डेस्कटॉप डाउनलोड' },
+    TOOLS: { titleEn: 'Free Business Tools & Formats', titleHi: 'निःशुल्क बिज़नेस टूल्स व फ़ॉर्मेट्स' },
+    PRICING: { titleEn: 'Annual Plans & Comparison', titleHi: 'वार्षिक प्लान्स व तुलना' },
+    CONTACT: { titleEn: 'Contact & Legal Information', titleHi: 'संपर्क व वैधानिक जानकारी' },
   };
 
   return (
@@ -1035,20 +1151,24 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         isSiteDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-800'
       }`}
     >
-      {/* PERMANENT FIXED GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract) */}
+      {/* PERMANENT FIXED GLASSMORPHISM TOP NAVIGATION BAR (3-Zone SaaS Contract + Dropdown Menus) */}
       <header
+        ref={headerRef}
         className={`fixed top-0 left-0 right-0 z-50 w-full backdrop-blur-md border-b shadow-sm transition-colors duration-200 ${
           isSiteDark
             ? 'bg-slate-950/95 border-slate-800 text-slate-100'
             : 'bg-white/95 border-slate-200 text-slate-800'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#top"
-            onClick={(e) => { e.preventDefault(); scrollToSection('top'); }}
-            className="flex items-center gap-2.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer mr-2 lg:mr-6"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateToPageSection('HOME');
+            }}
+            className="flex items-center gap-2 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer mr-1 xl:mr-3"
           >
             <SnaLogo size="sm" showText={false} />
             <span className={`text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap ${
@@ -1058,50 +1178,252 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </span>
           </a>
 
-          {/* Zone 2: Clean Single-Line Navigation Links */}
-          <nav className={`hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-semibold ${
-            isSiteDark ? 'text-slate-300' : 'text-slate-600'
-          }`}>
+          {/* Zone 2: Clean Single-Line Navigation Links with Accessible Dropdown Menus */}
+          <nav
+            aria-label="Main website navigation"
+            className={`hidden lg:flex items-center gap-2.5 xl:gap-4 text-[13px] xl:text-sm font-semibold ${
+              isSiteDark ? 'text-slate-300' : 'text-slate-600'
+            }`}
+          >
             <button
               type="button"
-              onClick={() => scrollToSection('top')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('HOME')}
+              className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none ${
+                activePageSection === 'HOME'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                  : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+              }`}
             >
-              <Home className="w-3.5 h-3.5" />
+              <Home className="w-3.5 h-3.5 shrink-0" />
               <span>{isHindi ? 'होम' : 'Home'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('features')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
+
+            {/* Features Dropdown */}
+            <div
+              className="relative"
+              onMouseEnter={() => setOpenHeaderDropdown('FEATURES')}
+              onMouseLeave={() => setOpenHeaderDropdown(null)}
             >
-              {isHindi ? 'विशेषताएँ' : 'Features'}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('modules')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
+              <button
+                type="button"
+                aria-expanded={openHeaderDropdown === 'FEATURES'}
+                onClick={() => setOpenHeaderDropdown((prev) => (prev === 'FEATURES' ? null : 'FEATURES'))}
+                className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none ${
+                  activePageSection === 'FEATURES'
+                    ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                    : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+                }`}
+              >
+                <span>{isHindi ? 'विशेषताएँ' : 'Features'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${openHeaderDropdown === 'FEATURES' ? 'rotate-180' : ''}`} />
+              </button>
+              {openHeaderDropdown === 'FEATURES' && (
+                <div className="absolute left-0 top-full pt-2 w-64 z-50">
+                  <div
+                    className={`rounded-2xl border shadow-xl p-1.5 space-y-0.5 ${
+                      isSiteDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {navFeaturesSubItems.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() =>
+                          navigateToPageSection('FEATURES', { scrollTargetId: item.scrollTargetId })
+                        }
+                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                          isSiteDark
+                            ? 'hover:bg-slate-800 hover:text-indigo-300'
+                            : 'hover:bg-indigo-50 hover:text-indigo-700'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        <ChevronRight className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Industries Dropdown (13 Industry Presets) */}
+            <div
+              className="relative"
+              onMouseEnter={() => setOpenHeaderDropdown('INDUSTRIES')}
+              onMouseLeave={() => setOpenHeaderDropdown(null)}
             >
-              {isHindi ? 'मॉड्यूल्स' : 'Modules'}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('download')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
+              <button
+                type="button"
+                aria-expanded={openHeaderDropdown === 'INDUSTRIES'}
+                onClick={() => setOpenHeaderDropdown((prev) => (prev === 'INDUSTRIES' ? null : 'INDUSTRIES'))}
+                className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none ${
+                  activePageSection === 'INDUSTRIES'
+                    ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                    : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+                }`}
+              >
+                <span>{isHindi ? 'इंडस्ट्रीज' : 'Industries'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${openHeaderDropdown === 'INDUSTRIES' ? 'rotate-180' : ''}`} />
+              </button>
+              {openHeaderDropdown === 'INDUSTRIES' && (
+                <div className="absolute left-0 top-full pt-2 w-[440px] z-50">
+                  <div
+                    className={`rounded-2xl border shadow-xl p-2 grid grid-cols-2 gap-1 ${
+                      isSiteDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {navIndustriesSubItems.map((item) => {
+                      const isCurrent = activePageSection === 'INDUSTRIES' && activeIndustryTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => navigateToPageSection('INDUSTRIES', { industryTab: item.id })}
+                          className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-indigo-600 text-white hv-keep-white'
+                              : isSiteDark
+                                ? 'hover:bg-slate-800 hover:text-indigo-300'
+                                : 'hover:bg-indigo-50 hover:text-indigo-700'
+                          }`}
+                        >
+                          <span className="truncate">{item.label}</span>
+                          <ChevronRight className="w-3 h-3 opacity-50 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modules Dropdown */}
+            <div
+              className="relative"
+              onMouseEnter={() => setOpenHeaderDropdown('MODULES')}
+              onMouseLeave={() => setOpenHeaderDropdown(null)}
             >
-              {isHindi ? 'डाउनलोड' : 'Download'}
-            </button>
+              <button
+                type="button"
+                aria-expanded={openHeaderDropdown === 'MODULES'}
+                onClick={() => setOpenHeaderDropdown((prev) => (prev === 'MODULES' ? null : 'MODULES'))}
+                className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none ${
+                  activePageSection === 'MODULES'
+                    ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                    : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+                }`}
+              >
+                <span>{isHindi ? 'मॉड्यूल्स' : 'Modules'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${openHeaderDropdown === 'MODULES' ? 'rotate-180' : ''}`} />
+              </button>
+              {openHeaderDropdown === 'MODULES' && (
+                <div className="absolute left-0 top-full pt-2 w-64 z-50">
+                  <div
+                    className={`rounded-2xl border shadow-xl p-1.5 space-y-0.5 ${
+                      isSiteDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {navModulesSubItems.map((item) => {
+                      const isCurrent = activePageSection === 'MODULES' && activeModuleGroup === item.groupIndex;
+                      return (
+                        <button
+                          key={item.groupIndex}
+                          type="button"
+                          onClick={() => navigateToPageSection('MODULES', { moduleGroup: item.groupIndex })}
+                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-indigo-600 text-white hv-keep-white'
+                              : isSiteDark
+                                ? 'hover:bg-slate-800 hover:text-indigo-300'
+                                : 'hover:bg-indigo-50 hover:text-indigo-700'
+                          }`}
+                        >
+                          <span>{item.label}</span>
+                          <ChevronRight className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Tools & Download Dropdown */}
+            <div
+              className="relative"
+              onMouseEnter={() => setOpenHeaderDropdown('TOOLS')}
+              onMouseLeave={() => setOpenHeaderDropdown(null)}
+            >
+              <button
+                type="button"
+                aria-expanded={openHeaderDropdown === 'TOOLS'}
+                onClick={() => setOpenHeaderDropdown((prev) => (prev === 'TOOLS' ? null : 'TOOLS'))}
+                className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer bg-transparent border-none ${
+                  activePageSection === 'TOOLS' || activePageSection === 'DOWNLOAD'
+                    ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                    : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+                }`}
+              >
+                <span>{isHindi ? 'टूल्स व डाउनलोड' : 'Tools & Download'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${openHeaderDropdown === 'TOOLS' ? 'rotate-180' : ''}`} />
+              </button>
+              {openHeaderDropdown === 'TOOLS' && (
+                <div className="absolute left-0 top-full pt-2 w-64 z-50">
+                  <div
+                    className={`rounded-2xl border shadow-xl p-1.5 space-y-0.5 ${
+                      isSiteDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {navToolsSubItems.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() =>
+                          navigateToPageSection(item.section, { scrollTargetId: item.scrollTargetId })
+                        }
+                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                          isSiteDark
+                            ? 'hover:bg-slate-800 hover:text-indigo-300'
+                            : 'hover:bg-indigo-50 hover:text-indigo-700'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        <ChevronRight className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => scrollToSection('pricing')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('PRICING')}
+              className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none ${
+                activePageSection === 'PRICING'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                  : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+              }`}
             >
               {isHindi ? 'प्लान्स' : 'Pricing'}
             </button>
+
             <button
               type="button"
-              onClick={() => scrollToSection('contact')}
-              className="hover:text-indigo-600 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('CONTACT')}
+              className={`px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-transparent border-none ${
+                activePageSection === 'CONTACT'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                  : 'hover:text-indigo-600 dark:hover:text-indigo-400'
+              }`}
             >
               {isHindi ? 'संपर्क' : 'Contact'}
             </button>
@@ -1176,7 +1498,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <button
                 type="button"
                 onClick={onBackToErp}
-                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 cursor-pointer"
+                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Laptop className="w-3.5 h-3.5 shrink-0" />
                 <span>{isHindi ? 'ERP डैशबोर्ड' : 'Back to ERP'}</span>
@@ -1185,7 +1507,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               <button
                 type="button"
                 onClick={onLaunchDemo}
-                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 cursor-pointer"
+                className="hidden xl:flex px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Laptop className="w-3.5 h-3.5 shrink-0" />
                 <span>{isHindi ? 'Web ERP' : 'Open Web ERP'}</span>
@@ -1209,66 +1531,159 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       </header>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile Navigation Drawer with Collapsible Dropdown Groups */}
       {mobileMenuOpen && (
         <div
-          className={`lg:hidden fixed inset-x-0 top-16 backdrop-blur-md border-b shadow-2xl z-40 px-6 py-6 space-y-4 animate-in slide-in-from-top-2 duration-200 ${
+          className={`lg:hidden fixed inset-x-0 top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto backdrop-blur-md border-b shadow-2xl z-40 px-5 py-5 space-y-4 animate-in slide-in-from-top-2 duration-200 ${
             isSiteDark
               ? 'bg-slate-950/98 border-slate-800 text-slate-100'
               : 'bg-white/98 border-slate-200 text-slate-700'
           }`}
         >
-          <nav className={`flex flex-col space-y-2 font-semibold text-base ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
+          <nav className={`flex flex-col space-y-1.5 font-semibold text-sm ${isSiteDark ? 'text-slate-200' : 'text-slate-700'}`}>
             <button
               type="button"
-              onClick={() => scrollToSection('top')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('HOME')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
-              <Home className="w-4 h-4 text-indigo-600" />
+              <Home className="w-4 h-4 text-indigo-600 shrink-0" />
               <span>{isHindi ? 'होम (Home)' : 'Home'}</span>
             </button>
+
+            {/* Mobile Features Collapsible */}
+            <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMobileOpenMenuGroup((prev) => (prev === 'FEATURES' ? null : 'FEATURES'))}
+                className="w-full flex items-center justify-between py-2.5 px-3 text-left hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'विशेषताएँ (Features)' : 'Features'}</span>
+                </span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${mobileOpenMenuGroup === 'FEATURES' ? 'rotate-180' : ''}`} />
+              </button>
+              {mobileOpenMenuGroup === 'FEATURES' && (
+                <div className="px-3 pb-2.5 pt-1 space-y-1 bg-slate-50/70 dark:bg-slate-900/60">
+                  {navFeaturesSubItems.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => navigateToPageSection('FEATURES', { scrollTargetId: item.scrollTargetId })}
+                      className="w-full text-left py-2 px-3 rounded-lg text-xs font-semibold hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Industries Collapsible */}
+            <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMobileOpenMenuGroup((prev) => (prev === 'INDUSTRIES' ? null : 'INDUSTRIES'))}
+                className="w-full flex items-center justify-between py-2.5 px-3 text-left hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'इंडस्ट्रीज (Industries)' : 'Industries'}</span>
+                </span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${mobileOpenMenuGroup === 'INDUSTRIES' ? 'rotate-180' : ''}`} />
+              </button>
+              {mobileOpenMenuGroup === 'INDUSTRIES' && (
+                <div className="px-3 pb-2.5 pt-1 grid grid-cols-2 gap-1 bg-slate-50/70 dark:bg-slate-900/60">
+                  {navIndustriesSubItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateToPageSection('INDUSTRIES', { industryTab: item.id })}
+                      className="w-full text-left py-2 px-2.5 rounded-lg text-xs font-semibold hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition truncate cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Modules Collapsible */}
+            <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMobileOpenMenuGroup((prev) => (prev === 'MODULES' ? null : 'MODULES'))}
+                className="w-full flex items-center justify-between py-2.5 px-3 text-left hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Layers className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'मॉड्यूल्स (Modules)' : 'Modules'}</span>
+                </span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${mobileOpenMenuGroup === 'MODULES' ? 'rotate-180' : ''}`} />
+              </button>
+              {mobileOpenMenuGroup === 'MODULES' && (
+                <div className="px-3 pb-2.5 pt-1 space-y-1 bg-slate-50/70 dark:bg-slate-900/60">
+                  {navModulesSubItems.map((item) => (
+                    <button
+                      key={item.groupIndex}
+                      type="button"
+                      onClick={() => navigateToPageSection('MODULES', { moduleGroup: item.groupIndex })}
+                      className="w-full text-left py-2 px-3 rounded-lg text-xs font-semibold hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Tools & Download Collapsible */}
+            <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMobileOpenMenuGroup((prev) => (prev === 'TOOLS' ? null : 'TOOLS'))}
+                className="w-full flex items-center justify-between py-2.5 px-3 text-left hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>{isHindi ? 'टूल्स व डाउनलोड (Tools & Download)' : 'Tools & Download'}</span>
+                </span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${mobileOpenMenuGroup === 'TOOLS' ? 'rotate-180' : ''}`} />
+              </button>
+              {mobileOpenMenuGroup === 'TOOLS' && (
+                <div className="px-3 pb-2.5 pt-1 space-y-1 bg-slate-50/70 dark:bg-slate-900/60">
+                  {navToolsSubItems.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => navigateToPageSection(item.section, { scrollTargetId: item.scrollTargetId })}
+                      className="w-full text-left py-2 px-3 rounded-lg text-xs font-semibold hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => scrollToSection('features')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('PRICING')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              <span>{isHindi ? 'विशेषताएँ (Features)' : 'Features'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('modules')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
-            >
-              <Layers className="w-4 h-4 text-indigo-600" />
-              <span>{isHindi ? 'मॉड्यूल्स (Modules)' : 'Modules'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('download')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
-            >
-              <Download className="w-4 h-4 text-indigo-600" />
-              <span>{isHindi ? 'डाउनलोड (Download)' : 'Download'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('pricing')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
-            >
-              <Coins className="w-4 h-4 text-indigo-600" />
+              <Coins className="w-4 h-4 text-indigo-600 shrink-0" />
               <span>{isHindi ? 'प्लान्स व प्राइसिंग (Pricing)' : 'Pricing'}</span>
             </button>
             <button
               type="button"
-              onClick={() => scrollToSection('contact')}
-              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
+              onClick={() => navigateToPageSection('CONTACT')}
+              className="w-full text-left flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-600 transition cursor-pointer bg-transparent border-none"
             >
-              <PhoneCall className="w-4 h-4 text-indigo-600" />
+              <PhoneCall className="w-4 h-4 text-indigo-600 shrink-0" />
               <span>{isHindi ? 'संपर्क (Contact Us)' : 'Contact Us'}</span>
             </button>
           </nav>
-          <div className="pt-3 border-t border-slate-200 flex flex-col gap-2">
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
             <button
               type="button"
               onClick={() => { setMobileMenuOpen(false); handleTriggerDownloadClick(); }}
@@ -1308,10 +1723,57 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         </div>
       )}
 
-      {/* HERO SECTION (Clean Light Fintech Canvas) */}
+      {/* DEDICATED PAGE VIEW BREADCRUMB BAR */}
+      {activePageSection !== 'HOME' && (
+        <div
+          className={`border-b transition-colors ${
+            isSiteDark
+              ? 'bg-slate-900/95 border-slate-800 text-slate-200'
+              : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+              <button
+                type="button"
+                onClick={() => navigateToPageSection('HOME')}
+                className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'होम' : 'Home'}</span>
+              </button>
+              <span className="text-slate-400">/</span>
+              <span className={`font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                {isHindi
+                  ? pageSectionBreadcrumbMeta[activePageSection].titleHi
+                  : pageSectionBreadcrumbMeta[activePageSection].titleEn}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigateToPageSection('HOME')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                isSiteDark
+                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
+                  : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-800'
+              }`}
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHindi ? 'पूर्ण अवलोकन पर वापस जाएँ' : 'Back to Full Overview'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* DEDICATED PAGE VIEW FLOW CONTAINER (Supports clean visual ordering per dedicated section) */}
+      <div className="flex flex-col">
+
+      {/* HERO SECTION (Clean Light Fintech Canvas — Shown in HOME View) */}
+      {activePageSection === 'HOME' && (
       <section
         id="top"
-        className="scroll-mt-24 bg-gradient-to-b from-slate-50 via-white to-white dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 pt-8 sm:pt-12 pb-16 border-b border-slate-200/70 dark:border-slate-800"
+        className="scroll-mt-24 bg-gradient-to-b from-slate-50 via-white to-white dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 pt-8 sm:pt-12 pb-10"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
@@ -1553,9 +2015,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             isSiteDark={isSiteDark}
             onTryLiveDemo={onBackToErp || onLaunchDemo}
           />
+        </div>
+      </section>
+      )}
 
-          {/* INTERACTIVE WALKTHROUGH DEMO SECTION */}
-          <div id="video-demo" className={`scroll-mt-24 mt-10 border rounded-2xl p-5 sm:p-8 space-y-6 shadow-sm ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+      {/* INTERACTIVE WALKTHROUGH DEMO SECTION */}
+      {(activePageSection === 'HOME' || activePageSection === 'FEATURES') && (
+      <section
+        className={`${activePageSection === 'FEATURES' ? 'order-2 py-14 bg-slate-50 dark:bg-slate-950' : 'pt-2 pb-16 bg-white dark:bg-slate-900'} border-b transition-colors ${isSiteDark ? 'border-slate-800' : 'border-slate-200/70'}`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div id="video-demo" className={`scroll-mt-24 border rounded-2xl p-5 sm:p-8 space-y-6 shadow-sm ${isSiteDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
             <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-5 ${isSiteDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div>
                 <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400 tracking-wide mb-1">
@@ -2120,9 +2590,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* CORE FEATURES SECTION (Alternating bg-white) */}
-      <section id="features" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
+      {(activePageSection === 'HOME' || activePageSection === 'FEATURES') && (
+      <section id="features" className={`${activePageSection === 'FEATURES' ? 'order-1' : ''} scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto space-y-2 mb-12">
             <div className="text-xs font-bold tracking-wider text-indigo-600 dark:text-indigo-400 uppercase">
@@ -2155,7 +2627,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
 
           {/* NEW ENTERPRISE COMPLIANCE & AI HIGHLIGHTS */}
-          <div className="mt-10 pt-10 border-t border-slate-200/80">
+          <div id="mca-audit" className="scroll-mt-24 mt-10 pt-10 border-t border-slate-200/80">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
               <div>
                 <div className="text-xs font-bold tracking-wider text-emerald-700 uppercase">
@@ -2421,8 +2893,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* COMPLETE MODULES DIRECTORY (Alternating bg-slate-50) */}
+      {(activePageSection === 'HOME' || activePageSection === 'MODULES') && (
       <section id="modules" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-10">
@@ -2504,8 +2978,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* INDUSTRY SHOWCASE SECTION (Medical, Mobile, Garments, Hotel, Jewellery, General) */}
+      {(activePageSection === 'HOME' || activePageSection === 'INDUSTRIES') && (
+      <>
       <section id="industries" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-3xl mx-auto space-y-3">
@@ -2641,8 +3118,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         onTryLiveDemo={onBackToErp || onLaunchDemo}
         onOpenCaAuditorMode={onOpenCaAuditorMode}
       />
+      </>
+      )}
 
       {/* MOBILE APP & SMARTPHONE CAPABILITIES SECTION (High-Contrast Dark Phone Frame) */}
+      {(activePageSection === 'HOME' || activePageSection === 'MODULES') && (
       <section id="mobile" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left: Smartphone Screen Mockup */}
@@ -2809,9 +3289,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* DATA STORAGE ARCHITECTURE SECTION (Alternating bg-slate-50) */}
-      <section id="advantages" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
+      {(activePageSection === 'HOME' || activePageSection === 'FEATURES') && (
+      <section id="advantages" className={`${activePageSection === 'FEATURES' ? 'order-3' : ''} scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-3xl mx-auto space-y-2">
             <div className="text-xs font-bold tracking-wider text-indigo-600 dark:text-indigo-400 uppercase">
@@ -2858,8 +3340,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* WINDOWS DESKTOP (.ZIP) DOWNLOAD SECTION (Alternating bg-white) */}
+      {(activePageSection === 'HOME' || activePageSection === 'DOWNLOAD') && (
       <section id="download" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className={`rounded-2xl border p-4 sm:p-10 space-y-6 sm:space-y-8 shadow-sm box-border ${isSiteDark ? 'border-emerald-900/70 bg-gradient-to-br from-emerald-950/40 via-slate-900 to-slate-950' : 'border-emerald-200 bg-gradient-to-br from-emerald-50/60 via-white to-slate-50'}`}>
@@ -3018,7 +3502,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
                     <div className="font-bold text-indigo-700">
-                      {isHindi ? '2. 7 दिन / 50 बिल फ्री ट्रायल शुरू करें' : '2. Start 7-Day Free Trial Immediately'}
+                      {isHindi ? '2. 15-दिन का फ्री ट्रायल तुरंत शुरू करें' : '2. Start 15-Day Free Trial Immediately'}
                     </div>
                     <p className="text-slate-600 leading-relaxed">
                       {isHindi
@@ -3131,24 +3615,26 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
-      {/* COMPARISON TABLE: Why Businesses Choose HisabVeda Over Subscription Billing Apps */}
-      <section className={`py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
+      {/* COMPARISON TABLE: Why Businesses Choose HisabVeda Over Legacy Billing Apps */}
+      {(activePageSection === 'HOME' || activePageSection === 'PRICING') && (
+      <section className={`${activePageSection === 'PRICING' ? 'order-2' : ''} py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
             <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border ${isSiteDark ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'लागत व स्वतंत्रता तुलना' : 'True Lifetime Value Comparison'}</span>
+              <span>{isHindi ? 'लागत व स्वतंत्रता तुलना' : 'Annual Value & Freedom Comparison'}</span>
             </div>
             <h2 className={`text-2xl sm:text-4xl font-extrabold tracking-tight [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
               {isHindi
-                ? 'व्यापारी सब्सक्रिप्शन बिलिंग ऐप्स की जगह HisabVeda क्यों चुनते हैं?'
-                : 'Why Businesses Choose HisabVeda Over Subscription Billing Apps'}
+                ? 'व्यापारी अन्य बिलिंग ऐप्स की जगह HisabVeda क्यों चुनते हैं?'
+                : 'Why Businesses Choose HisabVeda Over Other Billing Apps'}
             </h2>
             <p className={`text-sm sm:text-base font-medium ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
               {isHindi
-                ? 'सच्चे आजीवन स्वामित्व और मल्टी-डिवाइस स्वतंत्रता के साथ 3 वर्षों में ₹10,000+ की बचत करें।'
-                : 'Save ₹10,000+ over 3 years with true lifetime software ownership and multi-device freedom.'}
+                ? '₹999/वर्ष + GST से शुरू होने वाले पारदर्शी वार्षिक प्लान और पूर्ण डेटा स्वतंत्रता के साथ हर साल बड़ी बचत करें।'
+                : 'Save big every year with transparent annual plans starting at ₹999/Year + GST and full multi-device freedom.'}
             </p>
           </div>
 
@@ -3162,7 +3648,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <th className="py-4 px-4 sm:px-6 bg-emerald-50/70 border-x border-emerald-200 font-black text-emerald-900 w-1/3 text-center sm:text-left">
                     <div className="flex items-center gap-2">
                       <span className="text-sm sm:text-base font-extrabold text-emerald-800">HisabVeda ERP</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">Lifetime</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">From ₹999/Yr</span>
                     </div>
                   </th>
                   <th className="py-4 px-4 sm:px-6 bg-slate-50 font-bold text-slate-500 w-1/3 text-center sm:text-left">
@@ -3172,21 +3658,21 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {/* 1. Software Ownership */}
+                {/* 1. Annual Plans & Pricing */}
                 <tr className="hover:bg-slate-50/60 transition">
                   <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
-                    {isHindi ? 'सॉफ़्टवेयर स्वामित्व (Software Ownership)' : 'Software Ownership'}
+                    {isHindi ? 'वार्षिक प्लान व मूल्य (Annual Plans)' : 'Annual Plans & Pricing'}
                   </td>
                   <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{isHindi ? 'एक बार ₹3,499+ (लाइफटाइम लाइसेंस)' : 'One-Time ₹3,499+'}</span>
+                      <span>{isHindi ? '₹999 / वर्ष + GST से शुरू (Pro ₹2,499 | Enterprise ₹4,999 | CA ₹9,999)' : 'Starting at ₹999 / Year + GST (Pro ₹2,499 | Enterprise ₹4,999)'}</span>
                     </div>
                   </td>
                   <td className="py-4 px-4 sm:px-6 text-slate-600">
                     <div className="flex items-start gap-2">
                       <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                      <span>{isHindi ? 'अनिवार्य वार्षिक रिन्यूअल (Mandatory Renewal)' : 'Mandatory Yearly Renewal'}</span>
+                      <span>{isHindi ? 'महंगे प्लान (₹4,000–₹18,000+/वर्ष)' : 'Expensive Plans (₹4,000–₹18,000+/Year)'}</span>
                     </div>
                   </td>
                 </tr>
@@ -3199,13 +3685,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{isHindi ? '1 PC + 2 मोबाइल 1st Year FREE, बाद में ₹1,499/वर्ष वैकल्पिक' : '1 PC + 2 Mobiles FREE Yr 1, Optional ₹1,499/yr after'}</span>
+                      <span>{isHindi ? '1 PC + 1 से 6 मोबाइल/स्टाफ व्यू प्लान में शामिल (₹999 से ₹9,999/वर्ष)' : '1 PC + 1 to 6 Mobile/Staff Views Included in Annual Plans'}</span>
                     </div>
                   </td>
                   <td className="py-4 px-4 sm:px-6 text-slate-600">
                     <div className="flex items-start gap-2">
                       <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                      <span>{isHindi ? 'महंगा प्रति-डिवाइस वार्षिक रिन्यूअल' : 'Expensive Per-Device Yearly Renewal'}</span>
+                      <span>{isHindi ? 'महंगा प्रति-डिवाइस अतिरिक्त शुल्क' : 'Expensive Per-Device Add-On Fees'}</span>
                     </div>
                   </td>
                 </tr>
@@ -3213,12 +3699,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 {/* 3. If You Don't Renew */}
                 <tr className="hover:bg-slate-50/60 transition">
                   <td className="py-4 px-4 sm:px-6 font-bold text-slate-900">
-                    {isHindi ? 'यदि आप रिन्यू न करें (If You Don’t Renew)' : 'If You Don’t Renew'}
+                    {isHindi ? 'यदि आप रिन्यू न करें (Data Ownership)' : 'Data Export & Lock-In Freedom'}
                   </td>
                   <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{isHindi ? 'हमेशा ऑफ़लाइन काम करता रहेगा / ज़ीरो लॉक-इन' : 'Works Forever Offline / Zero Lock-In'}</span>
+                      <span>{isHindi ? 'पूर्ण ऑफ़लाइन व Tally/Excel/JSON डेटा एक्सपोर्ट स्वतंत्रता (ज़ीरो लॉक-इन)' : 'Full Offline Backup & Tally/Excel/JSON Export Freedom (Zero Lock-In)'}</span>
                     </div>
                   </td>
                   <td className="py-4 px-4 sm:px-6 text-slate-600">
@@ -3309,17 +3795,23 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* INTERACTIVE TIME & CA-FEE SAVINGS CALCULATOR */}
-      <SavingsCalculator
-        isHindi={isHindi}
-        isSiteDark={isSiteDark}
-        onTryLiveDemo={onBackToErp || onLaunchDemo}
-        onBuyLicense={() => setShowCheckoutModal(true)}
-      />
+      {(activePageSection === 'HOME' || activePageSection === 'PRICING' || activePageSection === 'TOOLS') && (
+      <div className={activePageSection === 'PRICING' ? 'order-3' : activePageSection === 'TOOLS' ? 'order-2' : ''}>
+        <SavingsCalculator
+          isHindi={isHindi}
+          isSiteDark={isSiteDark}
+          onTryLiveDemo={onBackToErp || onLaunchDemo}
+          onBuyLicense={() => setShowCheckoutModal(true)}
+        />
+      </div>
+      )}
 
       {/* PRICING SECTION (4-Tier High-Converting Annual Plans) */}
-      <section id="pricing" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
+      {(activePageSection === 'HOME' || activePageSection === 'PRICING') && (
+      <section id="pricing" className={`${activePageSection === 'PRICING' ? 'order-1' : ''} scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200/70'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto space-y-3 mb-8">
             <div className={`text-xs font-bold tracking-wider uppercase ${isSiteDark ? 'text-indigo-400' : 'text-indigo-600'}`}>
@@ -3491,16 +3983,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                 {isHindi
-                  ? 'आपका डेस्कटॉप सॉफ़्टवेयर और डेटा आजीवन आपका ही रहता है। वर्ष 2 से वार्षिक क्लाउड/AI AMC पूरी तरह वैकल्पिक है — नवीनीकरण न करने पर भी आपकी ऑफ़लाइन बिलिंग कभी बंद नहीं होगी।'
-                  : 'Your Desktop Software & Data belong to you for life. Annual Cloud/AI AMC from Year 2 is completely optional—even without renewal, your offline billing never stops.'}
+                  ? 'आपका वित्तीय डेटा हमेशा आपका ही रहता है — 1-क्लिक Tally XML, Excel (.xlsx) और पूर्ण JSON बैकअप के साथ कभी भी डेटा एक्सपोर्ट करें, साथ ही भुगतान से पहले 15-दिन का पूर्ण फ्री ट्रायल पाएँ।'
+                  : 'Your financial data always belongs to you. Export anytime in 1 click to Tally XML, Excel (.xlsx), or full JSON backups with zero lock-in, backed by a full 15-day Free Trial before you purchase.'}
               </p>
             </div>
           </div>
         </div>
       </section>
+      )}
 
       {/* FREQUENTLY ASKED QUESTIONS (Alternating bg-white) */}
-      <section id="faq" className={`scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
+      {(activePageSection === 'HOME' || activePageSection === 'FEATURES') && (
+      <section id="faq" className={`${activePageSection === 'FEATURES' ? 'order-4' : ''} scroll-mt-24 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="text-center space-y-2">
             <div className="text-xs font-bold tracking-wider text-indigo-600 dark:text-indigo-400 uppercase">
@@ -3562,9 +4056,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* SOFTWARE & STATUTORY DISCLAIMER SECTION (Alternating bg-slate-50) */}
-      <section id="disclaimer" className={`scroll-mt-24 py-12 transition-colors ${isSiteDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50'}`}>
+      {(activePageSection === 'HOME' || activePageSection === 'CONTACT') && (
+      <section id="disclaimer" className={`${activePageSection === 'CONTACT' ? 'order-2' : ''} scroll-mt-24 py-12 transition-colors ${isSiteDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className={`rounded-2xl border p-6 sm:p-8 space-y-4 shadow-sm ${isSiteDark ? 'border-amber-900/60 bg-slate-900' : 'border-amber-200 bg-white'}`}>
             <div className="flex items-center gap-3">
@@ -3633,21 +4129,121 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </section>
+      )}
+
+      {/* DEDICATED CONTACT & SUPPORT PAGE VIEW */}
+      {activePageSection === 'CONTACT' && (
+        <section className={`order-1 py-16 border-b transition-colors ${isSiteDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200/70'}`}>
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="text-center max-w-2xl mx-auto space-y-2">
+              <div className="text-xs font-bold tracking-wider uppercase text-indigo-600 dark:text-indigo-400">
+                {isHindi ? 'आधिकारिक सहायता एवं संपर्क' : 'Official Support & Registered Office'}
+              </div>
+              <h1 className={`text-2xl sm:text-4xl font-extrabold [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                {isHindi ? 'HisabVeda Infotech से सीधे संपर्क करें' : 'Contact HisabVeda Infotech Directly'}
+              </h1>
+              <p className={`text-sm sm:text-base ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                {isHindi
+                  ? 'डेमो, लाइसेंस एक्टिवेशन, Vyapar/Tally डेटा माइग्रेशन या कस्टमर सपोर्ट के लिए सीधे WhatsApp, कॉल या ईमेल करें।'
+                  : 'Reach out directly via WhatsApp, Phone, or Email for product demos, license activation, Vyapar/Tally migration help, or support.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className={`rounded-2xl border p-6 space-y-4 shadow-sm ${isSiteDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <h2 className={`text-lg font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                  {isHindi ? 'वैधानिक इकाई व पता' : 'Legal Entity & Office Address'}
+                </h2>
+                <div className={`text-sm space-y-2.5 leading-relaxed ${isSiteDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <p>
+                    <strong className={isSiteDark ? 'text-white' : 'text-slate-900'}>Legal Entity:</strong> HisabVeda Infotech
+                  </p>
+                  <p>
+                    <strong className={isSiteDark ? 'text-white' : 'text-slate-900'}>Address:</strong> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh
+                  </p>
+                  <p>
+                    <strong className={isSiteDark ? 'text-white' : 'text-slate-900'}>Support Hours:</strong> Mon–Sat, 10:00 AM – 6:30 PM IST
+                  </p>
+                  <p>
+                    <strong className={isSiteDark ? 'text-white' : 'text-slate-900'}>Websites:</strong>{' '}
+                    <a href="https://hisabveda.com" className="text-indigo-600 dark:text-indigo-400 underline font-semibold">https://hisabveda.com</a>
+                    {' · '}
+                    <a href="https://hisabveda.in" className="text-indigo-600 dark:text-indigo-400 underline font-semibold">hisabveda.in</a>
+                  </p>
+                </div>
+              </div>
+
+              <div className={`rounded-2xl border p-6 space-y-4 shadow-sm flex flex-col justify-between ${isSiteDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="space-y-3">
+                  <h2 className={`text-lg font-extrabold ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
+                    {isHindi ? 'तुरंत कॉल, WhatsApp या ईमेल' : 'Instant WhatsApp, Call & Email'}
+                  </h2>
+                  <div className="flex items-center gap-2.5 font-mono text-base font-extrabold text-emerald-700 dark:text-emerald-400">
+                    <PhoneCall className="w-5 h-5 shrink-0" />
+                    <span>+91 8109955303</span>
+                  </div>
+                  <div className={`text-sm ${isSiteDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                    <strong>Email:</strong>{' '}
+                    <a href="mailto:support@hisabveda.com" className="text-indigo-600 dark:text-indigo-400 underline font-semibold">
+                      support@hisabveda.com
+                    </a>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <a
+                    href={whatsappHelpUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>{isHindi ? 'WhatsApp सपोर्ट' : 'WhatsApp Support'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleTriggerDownloadClick}
+                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white hv-keep-white font-bold text-xs rounded-xl transition inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{isHindi ? '15-दिन फ्री ट्रायल' : '15-Day Free Trial'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCheckoutModal(true)}
+                    className={`px-4 py-2.5 border font-bold text-xs rounded-xl transition cursor-pointer ${
+                      isSiteDark
+                        ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-white'
+                        : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    {isHindi ? 'लाइसेंस खरीदें (₹999 से)' : 'Buy License (From ₹999/Yr)'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* FREE BUSINESS TOOLS & READY FORMATS HUB */}
-      <FreeToolsAndFormatsHub
-        isHindi={isHindi}
-        isSiteDark={isSiteDark}
-        activeTool={activeFreeTool}
-        onChangeTool={setActiveFreeTool}
-        activeFormat={activeReadyFormat}
-        onChangeFormat={setActiveReadyFormat}
-        onLaunchDemo={onBackToErp || onLaunchDemo}
-        onStartFreeTrial={handleTriggerDownloadClick}
-      />
+      {(activePageSection === 'HOME' || activePageSection === 'TOOLS') && (
+      <div className={activePageSection === 'TOOLS' ? 'order-1' : ''}>
+        <FreeToolsAndFormatsHub
+          isHindi={isHindi}
+          isSiteDark={isSiteDark}
+          activeTool={activeFreeTool}
+          onChangeTool={setActiveFreeTool}
+          activeFormat={activeReadyFormat}
+          onChangeFormat={setActiveReadyFormat}
+          onLaunchDemo={onBackToErp || onLaunchDemo}
+          onStartFreeTrial={handleTriggerDownloadClick}
+        />
+      </div>
+      )}
 
       {/* ENTERPRISE 4-COLUMN FOOTER & TRUST BADGES (KYC COMPLIANT · High Contrast Guaranteed) */}
-      <footer id="contact" className="scroll-mt-24 hv-keep-white bg-slate-950 bg-[#0f172a] text-white text-[#f8fafc] border-t border-slate-800 pt-14 pb-10">
+      <footer id="contact" className="order-last scroll-mt-24 hv-keep-white bg-slate-950 bg-[#0f172a] text-white text-[#f8fafc] border-t border-slate-800 pt-14 pb-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10 items-start text-left">
           {/* Column 1: HisabVeda Products */}
           <div className="space-y-3">
@@ -3936,6 +4532,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           </div>
         </div>
       </footer>
+      </div>
 
       {/* BUY LICENSE / CHECKOUT MODAL (Clean Light Fintech Surface) */}
       {showCheckoutModal && (
@@ -4195,7 +4792,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       </p>
                       <a
                         href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (Lifetime - ₹${finalPrice} + 18% GST). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
+                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (Annual Plan - ₹${finalPrice}/Year + 18% GST). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -4271,7 +4868,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         </p>
                         <a
                           href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (Lifetime - ₹${finalPrice} + 18% GST).`
+                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (Annual Plan - ₹${finalPrice}/Year + 18% GST).`
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -4445,7 +5042,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <>
                   <p>1. <strong className="text-slate-900">HisabVeda Infotech</strong> (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>) develops HisabVeda ERP, providing GST Billing, Inventory, Accounting, Payroll, E-Invoicing, and AI Document Automation software built for Indian businesses.</p>
                   <p>2. We serve retail shops, wholesalers, distributors, schools &amp; coaching institutes, service providers, and Chartered Accountants with Hindi &amp; English bilingual ERP accessible on Windows Desktop (.zip Setup), Web Browser, and Mobile PWA.</p>
-                  <p>3. Transparent Lifetime Pricing (INR + 18% GST, 1st Year Cloud Sync &amp; Mobile View FREE): Starter Edition (₹3,499 one-time, optional ₹999/yr AMC), Business Pro (₹5,999 one-time, optional ₹1,499/yr AMC), and Enterprise &amp; CA (₹9,999 one-time, optional ₹2,499/yr AMC).</p>
+                  <p>3. Transparent Annual Pricing (INR + 18% GST, all plans include a 15-Day Free Trial): Starter Solo Billing (₹999/Year, Regular ₹2,499/Year), Business Pro (₹2,499/Year, Regular ₹4,999/Year), Enterprise Multi-User (₹4,999/Year, Regular ₹7,999/Year), and CA / Society / Custom Edition (₹9,999/Year, Regular ₹13,999/Year).</p>
                 </>
               )}
 
@@ -4713,7 +5310,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {showBackToTop && (
         <button
           type="button"
-          onClick={() => scrollToSection('top')}
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Back to Top"
           className="fixed bottom-5 right-5 z-40 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xl transition-all transform hover:scale-105 flex items-center gap-1.5 text-xs font-bold cursor-pointer"
         >
