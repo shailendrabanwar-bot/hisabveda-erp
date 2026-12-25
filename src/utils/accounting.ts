@@ -307,6 +307,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
 
   // Initialize from Chart of Accounts opening balances
   for (const acc of data.accounts) {
+    if (!acc || acc.isGroup) continue;
     const dr = acc.balanceType === 'DR' ? acc.openingBalance : 0;
     const cr = acc.balanceType === 'CR' ? acc.openingBalance : 0;
     map.set(acc.id, {
@@ -2333,8 +2334,9 @@ export function getFinancialSummary(
   const debtorsDrBal = debtorsEntry && debtorsEntry.balanceType === 'DR' ? debtorsEntry.netBalance : 0;
   totalReceivables = Math.max(totalReceivables, debtorsDrBal);
 
-  const creditorsBal = accountBalances.get('acc_creditors')?.netBalance || 0;
-  let totalPayables = creditorsBal;
+  const creditorsEntry = accountBalances.get('acc_creditors');
+  const creditorsCrBal = creditorsEntry && creditorsEntry.balanceType === 'CR' ? creditorsEntry.netBalance : 0;
+  let totalPayables = creditorsCrBal;
 
   let totalPurchasesFromBills = 0;
   if (data.purchaseInvoices && data.purchaseInvoices.length > 0) {
@@ -3147,8 +3149,13 @@ export function buildAccountOrPartyLedgerStatement(
 
       if ((inv.amountPaid || 0) > 0) {
         const hasReceiptVch =
+          (Boolean(inv.id) && partyStmtSettlementCtx.receiptsByLinkedInvoiceId.has(inv.id)) ||
           partyReceiptRefs.has(inv.invoiceNumber) ||
-          partyReceiptVouchers.some(v => v.narration && v.narration.includes(inv.invoiceNumber));
+          partyReceiptVouchers.some(
+            v =>
+              (Boolean(v.linkedInvoiceId) && v.linkedInvoiceId === inv.id) ||
+              (v.narration && v.narration.includes(inv.invoiceNumber))
+          );
         if (!hasReceiptVch) {
           const settlement = resolveSalesInvoiceSettlement(data, inv, partyStmtSettlementCtx);
           const resolvedNames = Array.from(
@@ -3205,8 +3212,13 @@ export function buildAccountOrPartyLedgerStatement(
 
       if ((pur.amountPaid || 0) > 0) {
         const hasPaymentVch =
+          (Boolean(pur.id) && partyStmtSettlementCtx.paymentsByLinkedPurchaseId.has(pur.id)) ||
           partyPaymentRefs.has(billRef) ||
-          partyPaymentVouchers.some(v => v.narration && v.narration.includes(pur.billNumber));
+          partyPaymentVouchers.some(
+            v =>
+              (Boolean(v.linkedPurchaseId) && v.linkedPurchaseId === pur.id) ||
+              (v.narration && v.narration.includes(pur.billNumber))
+          );
         if (!hasPaymentVch) {
           const purSettlement = resolvePurchaseBillSettlement(data, pur, partyStmtSettlementCtx);
           const resolvedPurNames = Array.from(
