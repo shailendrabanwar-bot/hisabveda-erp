@@ -576,6 +576,126 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
         className="hidden"
       />
 
+      {/* Top Portal Sync Status Banner when 0 Portal Records are Loaded */}
+      {!hasAnyPortalData && (
+        <div className="hv-surface border-2 border-amber-500/60 bg-amber-500/10 rounded-2xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-500 shrink-0 mt-0.5">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="hv-pill-amber border text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-md uppercase">
+                  0 Portal Records Loaded
+                </span>
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                  Books Purchases: <strong className="text-[var(--text-primary)]">{summary.booksCount}</strong>
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] leading-snug">
+                GST Portal GSTR-2A/2B डेटा अभी सिंक नहीं हुआ है (0 Portal Records) — मिलान करने के लिए नीचे से GSTR-2B JSON/Excel अपलोड करें या Live OTP Fetch चलाएं
+              </p>
+              {!isHindi && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  No GSTR-2A / 2B portal invoices are loaded yet. Fetch live from GST Portal via OTP or import your downloaded GSTR-2A/2B JSON / Excel file to start matching.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 hv-elevated border border-[var(--border-primary)] rounded-xl p-1">
+              <select
+                value={liveFetchSource}
+                onChange={(e) => setLiveFetchSource(e.target.value as 'GSTR2A' | 'GSTR2B')}
+                aria-label="Portal Sync Source"
+                className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-bold outline-none"
+              >
+                <option value="GSTR2B">GSTR-2B</option>
+                <option value="GSTR2A">GSTR-2A</option>
+              </select>
+              <input
+                type="text"
+                value={liveReturnPeriod}
+                onChange={(e) => setLiveReturnPeriod(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                maxLength={6}
+                placeholder="MMYYYY"
+                title={isHindi ? 'रिटर्न अवधि (MMYYYY)' : 'Return Period (MMYYYY e.g. 112026)'}
+                className="w-20 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-mono font-bold text-center outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleFetchLiveGstr2()}
+              disabled={isFetchingLivePortal}
+              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-black text-xs rounded-xl shadow flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+            >
+              {isFetchingLivePortal ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <KeyRound className="w-4 h-4" />
+              )}
+              <span>Fetch Live from GST Portal (OTP)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => gstr2bInputRef.current?.click()}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs rounded-xl shadow flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import GSTR-2A/2B JSON / Excel</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* GST Portal OTP Prompt Card (shown right at top when server returns NOT_CONNECTED) */}
+      {portalOtpPrompt && (
+        <div className="hv-surface border-2 border-amber-500/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-md">
+          <div className="flex items-start gap-2.5">
+            <KeyRound className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-[var(--text-primary)]">
+                {isHindi
+                  ? `GST पोर्टल OTP सत्यापन आवश्यक (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`
+                  : `GST Portal OTP Required (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`}
+              </p>
+              <p className="text-[var(--text-muted)] mt-0.5">{portalOtpPrompt.message}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              value={portalOtpCode}
+              onChange={(e) => setPortalOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+              maxLength={6}
+              placeholder="6-digit OTP"
+              className="w-28 hv-input border border-amber-500/50 rounded-xl px-3 py-2 font-mono text-xs text-center outline-none"
+            />
+            <button
+              type="button"
+              disabled={isFetchingLivePortal || portalOtpCode.length < 4}
+              onClick={() => handleFetchLiveGstr2(portalOtpCode)}
+              className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold rounded-xl cursor-pointer whitespace-nowrap"
+            >
+              {isHindi ? 'OTP से फेच करें' : 'Connect & Fetch'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPortalOtpPrompt(null);
+                setPortalOtpCode('');
+              }}
+              className="px-2 py-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Action & Upload Header */}
       <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-5 text-[var(--text-primary)] space-y-5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -632,7 +752,7 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5" />
                 )}
-                <span>{isHindi ? 'लाइव 2A/2B फेच' : 'Fetch Live GSTR-2A / 2B'}</span>
+                <span>{isHindi ? 'लाइव 2A/2B फेच (OTP)' : 'Fetch Live (OTP)'}</span>
               </button>
             </div>
 
@@ -811,51 +931,6 @@ export const Gstr2bReconciliation: React.FC<Gstr2bReconciliationProps> = ({
           >
             ✕
           </button>
-        </div>
-      )}
-
-      {/* GST Portal OTP Prompt Card (shown when server returns NOT_CONNECTED) */}
-      {portalOtpPrompt && (
-        <div className="hv-surface border border-amber-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-start gap-2.5">
-            <KeyRound className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-[var(--text-primary)]">
-                {isHindi
-                  ? `GST पोर्टल OTP सत्यापन आवश्यक (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`
-                  : `GST Portal OTP Required (${portalOtpPrompt.source} · ${portalOtpPrompt.retPeriod})`}
-              </p>
-              <p className="text-[var(--text-muted)] mt-0.5">{portalOtpPrompt.message}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <input
-              type="text"
-              value={portalOtpCode}
-              onChange={(e) => setPortalOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
-              maxLength={6}
-              placeholder="6-digit OTP"
-              className="w-28 hv-input border border-amber-500/50 rounded-xl px-3 py-2 font-mono text-xs text-center outline-none"
-            />
-            <button
-              type="button"
-              disabled={isFetchingLivePortal || portalOtpCode.length < 4}
-              onClick={() => handleFetchLiveGstr2(portalOtpCode)}
-              className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold rounded-xl cursor-pointer whitespace-nowrap"
-            >
-              {isHindi ? 'OTP से फेच करें' : 'Connect & Fetch'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPortalOtpPrompt(null);
-                setPortalOtpCode('');
-              }}
-              className="px-2 py-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
         </div>
       )}
 

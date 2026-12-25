@@ -28,7 +28,7 @@ import {
   MapPin,
   Phone
 } from 'lucide-react';
-import { AppData, SalesInvoice, PurchaseInvoice, Voucher, PartyMaster } from '../../types';
+import { AppData, SalesInvoice, PurchaseInvoice, Voucher, PartyMaster, Account, ItemMaster } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getTdsFormMapping } from '../../utils/dueDates';
 
@@ -249,23 +249,102 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
   const [newAmount, setNewAmount] = useState('');
   const [newSec, setNewSec] = useState('');
 
-  // Compute TDS Audit Findings across Purchase Invoices & Vendors
-  const auditAnalysis = useMemo(() => {
+  // Helpers for strict Service/Expense vs Regular Goods Purchase classification
+  const {
+    auditAnalysis,
+    deducteeRecords26Q,
+    companyTurnover,
+  } = useMemo(() => {
     const purchaseInvoices = data.purchaseInvoices || [];
+    const vouchers = data.vouchers || [];
+    const salesInvoices = data.invoices || [];
     const parties = data.parties || [];
+    const accounts = data.accounts || [];
+    const items = data.items || [];
+
     const partyById = new Map<string, PartyMaster>();
     for (const p of parties) partyById.set(p.id, p);
-    const partyPurchaseMap = new Map<string, { party: PartyMaster; invoices: PurchaseInvoice[]; totalGross: number }>();
 
-    purchaseInvoices.forEach(inv => {
-      if (inv.status === 'CANCELLED') return;
-      const party = partyById.get(inv.partyId) || {
-        id: inv.partyId,
-        name: inv.partyName,
+    const accountById = new Map<string, Account>();
+    for (const a of accounts) accountById.set(a.id, a);
+
+    const itemById = new Map<string, ItemMaster>();
+    for (const it of items) itemById.set(it.id, it);
+
+    // Company turnover (excluding cancelled & delivery challans) for Sec 194Q ₹10 Cr check
+    const totalTurnover = salesInvoices.reduce((sum, s) => {
+      if (s.status === 'CANCELLED' || s.invoiceType === 'DELIVERY_CHALLAN') return sum;
+      return sum + Math.max(0, (s.subtotal || 0) - (s.totalDiscount || 0));
+    }, 0);
+
+    const RE_194I = /\b(rent|lease|office\s*rent|godown\s*rent|warehouse\s*rent|building\s*rent|machinery\s*rent)\b/i;
+    const RE_194H = /\b(commission|brokerage|broker|agency\s*fee|agent\s*fee|selling\s*commission)\b/i;
+    const RE_194J = /\b(consultancy|consultant|consulting|professional|advocate|legal|audit|auditor|chartered\s*accountant|ca\s*fees?|architect|engineer|technical|software\s*dev|it\s*service|royalty|retainership|retainer)\b/i;
+    const RE_194C = /\b(transport|transporter|freight|cartage|courier|logistics|installation|erection|repairing|repair|maintenance|refilling|refiling|refill|contractor|contract|sub-?contract|job\s*work|jobwork|labour|labor|fabrication|catering|advertising|housekeeping|security\s*service|printing\s*charges|amc|service\s*charges)\b/i;
+    const RE_ANY_SERVICE = new RegExp(
+      `${RE_194I.source}|${RE_194H.source}|${RE_194J.source}|${RE_194C.source}`,
+      'i'
+    );
+    const RE_EXPLICIT_TDS = /\b(194Q|194J|194C|194I|194H|194A|194S)\b/i;
+    const RE_GOODS_PURCHASE = /(purchase|gst[\s-]*purchase|cost\s*of\s*goods|cogs|trading|inventory|stock|raw\s*material|finished\s*goods)/i;
+    const GOODS_ACC_IDS = new Set(['acc_cogs', 'acc_purchase', 'acc_inventory', 'acc_stock']);
+
+    const extractExplicitSection = (explicitVal?: string, text?: string): string | null => {
+      if (explicitVal) {
+        const m1 = String(explicitVal).toUpperCase().match(RE_EXPLICIT_TDS);
+        if (m1) return m1[1];
+      }
+      if (text) {
+        const m2 = String(text).toUpperCase().match(RE_EXPLICIT_TDS);
+        if (m2) return m2[1];
+      }
+      return null;
+    };
+
+    const detectServiceSectionFromText = (text: string): string | null => {
+      if (!text.trim()) return null;
+      if (RE_194I.test(text)) return '194I';
+      if (RE_194H.test(text)) return '194H';
+      if (RE_194J.test(text)) return '194J';
+      if (RE_194C.test(text)) return '194C';
+      return null;
+    };
+
+    const isRegularGoodsAccount = (acc?: Account): boolean => {
+      if (!acc) return false;
+      const combined = `${acc.name || ''} ${acc.subCategory || ''} ${acc.mainGroup || ''}`;
+      if (RE_ANY_SERVICE.test(acc.name || '')) return false;
+      if (GOODS_ACC_IDS.has(acc.id)) return true;
+      return RE_GOODS_PURCHASE.test(combined);
+    };
+
+    interface QualifyingTdsTx {
+      id: string;
+      sourceType: string;
+      sourceNumber: string;
+      sourceId: string;
+      party: PartyMaster;
+      date: string;
+      grossAmount: number;
+      taxAmount: number;
+      grandTotal: number;
+      section: string;
+      isGoods194Q: boolean;
+      isExplicitTag: boolean;
+      items: any[];
+      notes: string;
+    }
+
+    const resolveFallbackParty = (partyId?: string, partyName?: string, partyGstin?: string): PartyMaster => {
+      if (partyId && partyById.has(partyId)) return partyById.get(partyId)!;
+      const cleanName = (partyName || '').trim() || 'Service / Expense Vendor';
+      return {
+        id: partyId || `party_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        name: cleanName,
         code: 'VEND',
         type: 'VENDOR',
-        gstin: inv.partyGstin || '',
-        pan: inv.partyGstin ? inv.partyGstin.substring(2, 12) : 'AABC1234A',
+        gstin: partyGstin || '',
+        pan: partyGstin && partyGstin.length >= 12 ? partyGstin.substring(2, 12) : '',
         email: '',
         phone: '',
         address: '',
@@ -273,13 +352,204 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         stateCode: '07',
         creditLimit: 0,
         openingBalance: 0,
-        balanceType: 'CR'
+        balanceType: 'CR',
       };
+    };
 
-      const existing = partyPurchaseMap.get(party.id) || { party, invoices: [], totalGross: 0 };
-      existing.invoices.push(inv);
-      existing.totalGross += inv.subtotal;
-      partyPurchaseMap.set(party.id, existing);
+    const qualifyingTxs: QualifyingTdsTx[] = [];
+    const goodsPurchasesByVendor = new Map<string, { party: PartyMaster; invoices: PurchaseInvoice[]; totalGross: number }>();
+    const countedPurchaseIds = new Set<string>();
+
+    // 1. Inspect Purchase Invoices: NEVER trigger 194C/194J on regular goods purchases
+    purchaseInvoices.forEach((inv) => {
+      if (inv.status === 'CANCELLED') return;
+      countedPurchaseIds.add(inv.id);
+      const party = resolveFallbackParty(inv.partyId, inv.partyName, inv.partyGstin);
+      const explicitSec = extractExplicitSection((inv as any).tdsSection, inv.notes);
+
+      const primaryAcc = inv.primaryAccountId ? accountById.get(inv.primaryAccountId) : undefined;
+      const extraAccNames = (inv.extraLedgerLines || [])
+        .map((l) => l.accountName || accountById.get(l.accountId)?.name || '')
+        .join(' ');
+      const primaryAccName = primaryAcc?.name || '';
+
+      const lineItems = Array.isArray(inv.items) ? inv.items : [];
+      const hasServiceMasterItem = lineItems.some((li) => {
+        const master = itemById.get(li.itemId);
+        const sac = String(li.hsnSacCode || '').trim();
+        return master?.itemType === 'SERVICE' || sac.startsWith('99');
+      });
+      const itemText = lineItems.map((li) => `${li.itemName || ''} ${li.description || ''}`).join(' ');
+
+      const ledgerServiceSec =
+        !isRegularGoodsAccount(primaryAcc)
+          ? detectServiceSectionFromText(`${primaryAccName} ${extraAccNames}`)
+          : detectServiceSectionFromText(extraAccNames);
+
+      const textServiceSec =
+        hasServiceMasterItem || !isRegularGoodsAccount(primaryAcc)
+          ? detectServiceSectionFromText(`${itemText} ${inv.notes || ''}`)
+          : null;
+
+      // Also check if ledger itself is an Expense ledger (excluding Purchase Accounts/COGS/Stock)
+      const isNonGoodsExpenseLedger =
+        Boolean(primaryAcc) &&
+        primaryAcc!.category === 'EXPENSE' &&
+        !isRegularGoodsAccount(primaryAcc);
+
+      const resolvedSec =
+        explicitSec ||
+        ledgerServiceSec ||
+        textServiceSec ||
+        (hasServiceMasterItem ? '194C' : isNonGoodsExpenseLedger ? '194C' : null);
+
+      if (resolvedSec && resolvedSec !== '194Q') {
+        qualifyingTxs.push({
+          id: `ded_${inv.id}`,
+          sourceType: 'Service / Expense Bill (खर्च बिल)',
+          sourceNumber: inv.supplierInvoiceNo || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
+          sourceId: inv.id,
+          party,
+          date: inv.date,
+          grossAmount: inv.subtotal,
+          taxAmount: inv.totalTax || (inv as any).taxAmount || 0,
+          grandTotal: inv.grandTotal || (inv as any).total || inv.subtotal,
+          section: resolvedSec,
+          isGoods194Q: false,
+          isExplicitTag: Boolean(explicitSec),
+          items: lineItems,
+          notes: inv.notes || primaryAccName || '',
+        });
+        return;
+      }
+
+      if (explicitSec === '194Q') {
+        qualifyingTxs.push({
+          id: `ded_${inv.id}`,
+          sourceType: 'Purchase Invoice (194Q Tagged)',
+          sourceNumber: inv.supplierInvoiceNo || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
+          sourceId: inv.id,
+          party,
+          date: inv.date,
+          grossAmount: inv.subtotal,
+          taxAmount: inv.totalTax || (inv as any).taxAmount || 0,
+          grandTotal: inv.grandTotal || (inv as any).total || inv.subtotal,
+          section: '194Q',
+          isGoods194Q: true,
+          isExplicitTag: true,
+          items: lineItems,
+          notes: inv.notes || '',
+        });
+        return;
+      }
+
+      // Regular inventory/goods purchase: ONLY tracked for Sec 194Q (> ₹10 Cr turnover & > ₹50L vendor purchases)
+      const existingGoods = goodsPurchasesByVendor.get(party.id) || {
+        party,
+        invoices: [],
+        totalGross: 0,
+      };
+      existingGoods.invoices.push(inv);
+      existingGoods.totalGross += Number(inv.subtotal) || 0;
+      goodsPurchasesByVendor.set(party.id, existingGoods);
+    });
+
+    // 2. Inspect Service / Expense Vouchers (Payment / Journal / Purchase vouchers debiting expense ledgers)
+    vouchers.forEach((vch) => {
+      if (vch.type === 'SALES' || vch.type === 'RECEIPT' || vch.type === 'CONTRA') return;
+      if (vch.linkedPurchaseId && countedPurchaseIds.has(vch.linkedPurchaseId)) return;
+
+      const explicitSec = extractExplicitSection((vch as any).tdsSection, vch.narration);
+      const entries = Array.isArray(vch.entries) ? vch.entries : [];
+
+      const nonTaxIgnorableIds = new Set([
+        'acc_cash',
+        'acc_bank',
+        'acc_creditors',
+        'acc_debtors',
+        'acc_itc_cgst',
+        'acc_itc_sgst',
+        'acc_itc_igst',
+        'acc_itc_cess',
+        'acc_cgst_payable',
+        'acc_sgst_payable',
+        'acc_igst_payable',
+        'acc_tds_payable',
+      ]);
+
+      let serviceDebitAmount = 0;
+      const expenseAccTexts: string[] = [];
+      let hitsRegularGoodsAcc = false;
+
+      for (const ent of entries) {
+        if ((Number(ent.debit) || 0) <= 0) continue;
+        if (nonTaxIgnorableIds.has(ent.accountId)) continue;
+        const acc = accountById.get(ent.accountId);
+        if (isRegularGoodsAccount(acc)) {
+          hitsRegularGoodsAcc = true;
+          continue;
+        }
+        const accLabel = `${acc?.name || ent.accountName || ''} ${ent.narration || ''}`.trim();
+        const isExpenseOrServiceEntry =
+          acc?.category === 'EXPENSE' || RE_ANY_SERVICE.test(accLabel);
+        if (isExpenseOrServiceEntry || explicitSec) {
+          serviceDebitAmount += Number(ent.debit) || 0;
+          if (accLabel) expenseAccTexts.push(accLabel);
+        }
+      }
+
+      if (hitsRegularGoodsAcc && !explicitSec && expenseAccTexts.length === 0) {
+        return;
+      }
+
+      const combinedText = `${expenseAccTexts.join(' ')} ${vch.narration || ''} ${vch.partyName || ''}`;
+      const detectedSec = explicitSec || detectServiceSectionFromText(combinedText);
+      if (!detectedSec || detectedSec === '194Q') return;
+
+      const grossAmount = serviceDebitAmount > 0 ? serviceDebitAmount : Number(vch.totalAmount) || 0;
+      if (grossAmount <= 0) return;
+
+      const party = resolveFallbackParty(vch.partyId, vch.partyName);
+      qualifyingTxs.push({
+        id: `ded_vch_${vch.id}`,
+        sourceType: `${vch.type} Voucher (व्यय वाउचर)`,
+        sourceNumber: vch.voucherNumber || `VCH-${vch.id.slice(-6).toUpperCase()}`,
+        sourceId: vch.id,
+        party,
+        date: vch.date,
+        grossAmount,
+        taxAmount: 0,
+        grandTotal: grossAmount,
+        section: detectedSec,
+        isGoods194Q: false,
+        isExplicitTag: Boolean(explicitSec),
+        items: [],
+        notes: vch.narration || expenseAccTexts.join(', '),
+      });
+    });
+
+    // Build TDS Threshold Breaches ONLY for qualifying Service/Expense groups & 194Q (>₹10Cr + >₹50L)
+    const serviceGroupMap = new Map<
+      string,
+      { party: PartyMaster; section: string; txs: QualifyingTdsTx[]; totalGross: number; maxSingle: number; hasExplicit: boolean }
+    >();
+
+    qualifyingTxs.forEach((tx) => {
+      if (tx.section === '194Q') return;
+      const key = `${tx.party.id}::${tx.section}`;
+      const grp = serviceGroupMap.get(key) || {
+        party: tx.party,
+        section: tx.section,
+        txs: [],
+        totalGross: 0,
+        maxSingle: 0,
+        hasExplicit: false,
+      };
+      grp.txs.push(tx);
+      grp.totalGross += tx.grossAmount;
+      grp.maxSingle = Math.max(grp.maxSingle, tx.grossAmount);
+      grp.hasExplicit = grp.hasExplicit || tx.isExplicitTag;
+      serviceGroupMap.set(key, grp);
     });
 
     const breaches: {
@@ -292,197 +562,144 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       invoicesCount: number;
     }[] = [];
 
-    partyPurchaseMap.forEach(({ party, totalGross, invoices }) => {
-      const partyNameLower = (party.name || '').toLowerCase();
-      const isCompany = party.gstin ? party.gstin.charAt(3) === 'C' : false;
+    serviceGroupMap.forEach(({ party, section, txs, totalGross, maxSingle, hasExplicit }) => {
+      const secInfo = TDS_SECTIONS.find((s) => s.section === section) || TDS_SECTIONS[0];
+      const crossesThreshold =
+        hasExplicit || maxSingle >= secInfo.singleLimit || totalGross >= secInfo.aggregateLimit;
+      if (!crossesThreshold) return;
 
-      // 1. Check Section 194Q (> ₹50 Lakhs Goods Purchase)
-      if (totalGross >= 5000000) {
-        const sec = TDS_SECTIONS.find(s => s.section === '194Q')!;
+      const isCompany = party.gstin ? party.gstin.charAt(3) === 'C' : false;
+      const rate = isCompany ? secInfo.rateCompany : secInfo.rateIndividual;
+      const tdsAmt = Math.round((totalGross * rate) / 100);
+      breaches.push({
+        party,
+        totalGross,
+        applicableSection: secInfo,
+        estimatedTdsRate: rate,
+        suggestedTdsAmount: tdsAmt,
+        reason: hasExplicit
+          ? `Explicitly tagged under Sec ${secInfo.section} (${txs.length} service/expense entry).`
+          : `Service/Expense billing ₹${totalGross.toLocaleString('en-IN')} crosses Sec ${secInfo.section} limit (₹${secInfo.singleLimit.toLocaleString('en-IN')} single / ₹${secInfo.aggregateLimit.toLocaleString('en-IN')} aggregate).`,
+        invoicesCount: txs.length,
+      });
+    });
+
+    // Check Sec 194Q on Regular Goods Purchases ONLY when BOTH Turnover > ₹10 Crore AND Vendor > ₹50 Lakh
+    const turnoverExceeds10Cr = totalTurnover > 100000000;
+    goodsPurchasesByVendor.forEach(({ party, invoices, totalGross }) => {
+      if (turnoverExceeds10Cr && totalGross > 5000000) {
+        const sec194q = TDS_SECTIONS.find((s) => s.section === '194Q')!;
         const rate = 0.1;
-        const tdsAmt = Math.round((totalGross * rate) / 100);
+        const taxableExcess = Math.max(0, totalGross - 5000000);
+        const tdsAmt = Math.round((taxableExcess * rate) / 100);
         breaches.push({
           party,
           totalGross,
-          applicableSection: sec,
+          applicableSection: sec194q,
           estimatedTdsRate: rate,
           suggestedTdsAmount: tdsAmt,
-          reason: `Total vendor purchase ₹${(totalGross / 100000).toFixed(2)} Lakhs exceeds Section 194Q threshold of ₹50 Lakhs.`,
-          invoicesCount: invoices.length
-        });
-      }
-      // 2. Check Section 194I (> ₹2.40 Lakhs Rent)
-      else if (totalGross >= 240000 && (partyNameLower.includes('rent') || partyNameLower.includes('realty') || partyNameLower.includes('estate') || partyNameLower.includes('property'))) {
-        const sec = TDS_SECTIONS.find(s => s.section === '194I')!;
-        const rate = 10.0;
-        const tdsAmt = Math.round((totalGross * rate) / 100);
-        breaches.push({
-          party,
-          totalGross,
-          applicableSection: sec,
-          estimatedTdsRate: rate,
-          suggestedTdsAmount: tdsAmt,
-          reason: `Total annual rent billing ₹${totalGross.toLocaleString('en-IN')} exceeds Section 194I limit of ₹2,40,000.`,
-          invoicesCount: invoices.length
-        });
-      }
-      // 3. Check Section 194H (> ₹15,000 Commission & Brokerage)
-      else if (totalGross >= 15000 && (partyNameLower.includes('commission') || partyNameLower.includes('broker') || partyNameLower.includes('agency'))) {
-        const sec = TDS_SECTIONS.find(s => s.section === '194H')!;
-        const rate = 2.0; // Revised rate under Finance Act 2024
-        const tdsAmt = Math.round((totalGross * rate) / 100);
-        breaches.push({
-          party,
-          totalGross,
-          applicableSection: sec,
-          estimatedTdsRate: rate,
-          suggestedTdsAmount: tdsAmt,
-          reason: `Commission billing ₹${totalGross.toLocaleString('en-IN')} exceeds Section 194H limit of ₹15,000 (@ 2% revised rate).`,
-          invoicesCount: invoices.length
-        });
-      }
-      // 4. Check Section 194J vs 194C (> ₹30,000 Professional/Technical or Contractor)
-      else if (totalGross >= 30000) {
-        const isTechOrProf = partyNameLower.includes('tech') || partyNameLower.includes('consult') || partyNameLower.includes('advocate') || partyNameLower.includes('legal') || partyNameLower.includes('software') || partyNameLower.includes('infotech');
-        const sec = TDS_SECTIONS.find(s => s.section === (isTechOrProf ? '194J' : '194C'))!;
-        const rate = isTechOrProf ? 2.0 : (isCompany ? 2.0 : 1.0);
-        const tdsAmt = Math.round((totalGross * rate) / 100);
-        breaches.push({
-          party,
-          totalGross,
-          applicableSection: sec,
-          estimatedTdsRate: rate,
-          suggestedTdsAmount: tdsAmt,
-          reason: `Total billing ₹${totalGross.toLocaleString('en-IN')} exceeds Section ${sec.section} threshold of ₹30,000.`,
-          invoicesCount: invoices.length
+          reason: `Company turnover (> ₹10 Cr) and vendor goods purchases ₹${(totalGross / 100000).toFixed(2)} Lakhs (> ₹50 Lakh) attract Sec 194Q @ 0.1%.`,
+          invoicesCount: invoices.length,
         });
       }
     });
 
-    return { breaches, partyPurchaseMap };
-  }, [data.purchaseInvoices, data.parties]);
-
-  // Generate Deductee Records for Form 26Q
-  const deducteeRecords26Q = useMemo(() => {
+    // Build Form 26Q Deductee Records strictly from qualifying Service/Expense or 194Q-eligible entries (NO regular goods false positives, NO fake mock fallback)
     const list: any[] = [];
-    const purchaseInvoices = data.purchaseInvoices || [];
-    const parties = data.parties || [];
-    const partyById = new Map<string, PartyMaster>();
-    for (const p of parties) partyById.set(p.id, p);
-
-    purchaseInvoices.forEach((inv, idx) => {
-      if (inv.status === 'CANCELLED') return;
-      const isCompany = inv.partyGstin ? inv.partyGstin.charAt(3) === 'C' : false;
-      const pan = inv.partyGstin && inv.partyGstin.length >= 12 ? inv.partyGstin.substring(2, 12) : 'AABC1234A';
-      const section = inv.subtotal > 100000 ? '194J' : '194C';
-      const secInfo = TDS_SECTIONS.find(s => s.section === section) || TDS_SECTIONS[0];
+    const buildRecord = (tx: QualifyingTdsTx, idx: number) => {
+      const party = tx.party;
+      const isCompany = party.gstin ? party.gstin.charAt(3) === 'C' : false;
+      const pan =
+        party.pan ||
+        (party.gstin && party.gstin.length >= 12 ? party.gstin.substring(2, 12) : 'PANPENDING');
+      const secInfo = TDS_SECTIONS.find((s) => s.section === tx.section) || TDS_SECTIONS[0];
       const rate = isCompany ? secInfo.rateCompany : secInfo.rateIndividual;
-      const tdsDeducted = Math.round((inv.subtotal * rate) / 100);
-      const netPaid = inv.subtotal - tdsDeducted;
-      const party = partyById.get(inv.partyId);
+      const tdsDeducted = Math.round((tx.grossAmount * rate) / 100);
+      const netPaid = tx.grossAmount - tdsDeducted;
 
-      list.push({
-        id: `ded_${inv.id}`,
-        sourceType: 'Purchase Invoice (खरीद बिल)',
-        sourceNumber: inv.invoiceNumber || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
-        sourceId: inv.id,
-        partyId: inv.partyId,
+      return {
+        id: tx.id,
+        sourceType: tx.sourceType,
+        sourceNumber: tx.sourceNumber,
+        sourceId: tx.sourceId,
+        partyId: party.id,
         deducteeCode: isCompany ? '01 (Company / कॉर्पोरेट)' : '02 (Other / फर्म या व्यक्ति)',
-        deducteeName: inv.partyName,
+        deducteeName: party.name,
         pan,
-        panStatus: pan.endsWith('A') || pan.endsWith('Z') || pan.endsWith('F') ? 'VALID' : 'VALID_VERIFIED',
-        gstin: inv.partyGstin || party?.gstin || 'N/A',
-        section,
-        paymentDate: inv.date,
-        grossAmount: inv.subtotal,
-        taxAmount: inv.taxAmount || 0,
-        grandTotal: inv.total || (inv.subtotal + (inv.taxAmount || 0)),
-        items: inv.items || [],
-        notes: inv.notes || '',
+        panStatus: pan === 'PANPENDING' ? 'PAN_MISSING' : 'VALID_VERIFIED',
+        gstin: party.gstin || 'N/A',
+        section: tx.section,
+        paymentDate: tx.date,
+        grossAmount: tx.grossAmount,
+        taxAmount: tx.taxAmount,
+        grandTotal: tx.grandTotal,
+        items: tx.items || [],
+        notes: tx.notes || '',
         tdsRate: rate,
         tdsDeducted,
         netPaid,
         challanRef: challans[idx % challans.length]?.challanNo || '04821',
         certificate197: 'NO',
-        partyAddress: party?.address || 'Plot #14, Industrial Area, Phase-I, New Delhi',
-        partyState: party?.state || 'Delhi',
-        partyPhone: party?.phone || '+91 98100 00000'
-      });
+        partyAddress: party.address || 'N/A',
+        partyState: party.state || '',
+        partyPhone: party.phone || '',
+      };
+    };
+
+    qualifyingTxs.forEach((tx, idx) => {
+      list.push(buildRecord(tx, idx));
     });
 
-    if (list.length === 0) {
-      // Fallback sample rows if no purchase invoices exist
-      list.push(
-        {
-          id: 'ded_sample_1',
-          sourceType: 'Purchase Invoice (खरीद बिल)',
-          sourceNumber: 'INV-2025/0841',
-          sourceId: 'inv_sample_01',
-          partyId: 'p_01',
-          deducteeCode: '01 (Company / कॉर्पोरेट)',
-          deducteeName: 'Cybernet Hardware Wholesalers',
-          pan: 'AABCC1122D',
-          panStatus: 'VALID_VERIFIED',
-          gstin: '07AABCC1122D1Z5',
-          section: '194C',
-          paymentDate: '2025-06-15',
-          grossAmount: 145000,
-          taxAmount: 26100,
-          grandTotal: 171100,
-          items: [
-            { description: 'IT Infrastructure & Networking Cabling Work', quantity: 1, rate: 145000, amount: 145000 }
-          ],
-          notes: 'Annual IT cabling and server maintenance vendor bill',
-          tdsRate: 2.0,
-          tdsDeducted: 2900,
-          netPaid: 142100,
-          challanRef: '04821',
-          certificate197: 'NO',
-          partyAddress: 'Plot 42, Okhla Industrial Area Phase-III, New Delhi',
-          partyState: 'Delhi',
-          partyPhone: '+91 98110 88210'
-        },
-        {
-          id: 'ded_sample_2',
-          sourceType: 'Journal Voucher (जर्नल वाउचर)',
-          sourceNumber: 'JV-2025/0312',
-          sourceId: 'jv_sample_02',
-          partyId: 'p_02',
-          deducteeCode: '02 (Other / फर्म या व्यक्ति)',
-          deducteeName: 'Sharma & Associates Advocates',
-          pan: 'APVPS8821M',
-          panStatus: 'VALID_VERIFIED',
-          gstin: '07APVPS8821M1Z8',
-          section: '194J',
-          paymentDate: '2025-06-20',
-          grossAmount: 85000,
-          taxAmount: 15300,
-          grandTotal: 100300,
-          items: [
-            { description: 'Legal Retainership & High Court Litigation Fees', quantity: 1, rate: 85000, amount: 85000 }
-          ],
-          notes: 'Legal retainership fee booked under Expense Head: Professional Charges',
-          tdsRate: 10.0,
-          tdsDeducted: 8500,
-          netPaid: 76500,
-          challanRef: '05192',
-          certificate197: 'NO',
-          partyAddress: 'Bar Council Chamber #108, Connaught Place, New Delhi',
-          partyState: 'Delhi',
-          partyPhone: '+91 98100 11111'
+    if (turnoverExceeds10Cr) {
+      goodsPurchasesByVendor.forEach(({ party, invoices, totalGross }) => {
+        if (totalGross > 5000000) {
+          invoices.forEach((inv, idx) => {
+            list.push(
+              buildRecord(
+                {
+                  id: `ded_194q_${inv.id}`,
+                  sourceType: 'Goods Purchase (Sec 194Q)',
+                  sourceNumber: inv.supplierInvoiceNo || inv.billNumber || inv.id,
+                  sourceId: inv.id,
+                  party,
+                  date: inv.date,
+                  grossAmount: inv.subtotal,
+                  taxAmount: inv.totalTax || 0,
+                  grandTotal: inv.grandTotal || inv.subtotal,
+                  section: '194Q',
+                  isGoods194Q: true,
+                  isExplicitTag: false,
+                  items: inv.items || [],
+                  notes: inv.notes || '',
+                },
+                idx
+              )
+            );
+          });
         }
-      );
+      });
     }
 
-    return list.filter(r => {
+    const filteredList = list.filter((r) => {
       if (selectedSection !== 'ALL' && r.section !== selectedSection) return false;
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
-        return r.deducteeName.toLowerCase().includes(q) || r.pan.toLowerCase().includes(q) || r.section.toLowerCase().includes(q);
+        return (
+          r.deducteeName.toLowerCase().includes(q) ||
+          r.pan.toLowerCase().includes(q) ||
+          r.section.toLowerCase().includes(q) ||
+          r.sourceNumber.toLowerCase().includes(q)
+        );
       }
       return true;
     });
-  }, [data.purchaseInvoices, data.parties, selectedSection, searchQuery, challans]);
+
+    return {
+      auditAnalysis: { breaches },
+      deducteeRecords26Q: filteredList,
+      companyTurnover: totalTurnover,
+    };
+  }, [data.purchaseInvoices, data.vouchers, data.invoices, data.parties, data.accounts, data.items, selectedSection, searchQuery, challans]);
 
   // Compute Totals
   const totalGross26Q = deducteeRecords26Q.reduce((sum, r) => sum + r.grossAmount, 0);
@@ -673,13 +890,35 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         </div>
       )}
 
-      {/* Audit Findings Banner (If TDS Threshold Breaches Detected) */}
+      {/* Section 194Q Statutory Threshold Clarification Banner (Goods Purchases) */}
+      <div className="hv-pill-indigo border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="flex items-start gap-2.5">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-indigo-500" />
+          <div className="space-y-0.5">
+            <p className="font-bold text-[var(--text-primary)]">
+              {isHindi
+                ? 'नियमित माल खरीद (Goods Purchases) पर Sec 194C / 194J लागू नहीं होता'
+                : 'Regular Goods Purchases Exempt from Sec 194C / 194J (Sec 194Q Rule)'}
+            </p>
+            <p className="text-[var(--text-secondary)] leading-relaxed">
+              {isHindi
+                ? 'धारा 194C / 194J केवल सेवा/व्यय (Transport, Freight, Installation, Commission, Consultancy, Repairing, Refilling, Contractor) या स्पष्ट टैग किए गए बिलों पर लागू होती है। माल खरीद पर धारा 194Q (0.1%) केवल तभी लागू होगी जब कुल व्यापार टर्नओवर ₹10 करोड़ से अधिक हो और एक विक्रेता से वार्षिक खरीद ₹50 लाख से अधिक हो।'
+                : 'Sec 194C / 194J applies strictly to Service & Expense vouchers/ledgers (Transport, Freight, Installation, Commission, Consultancy, Repairing, Refilling, Contractor) or explicitly TDS-tagged bills. Section 194Q on Goods Purchases (0.1%) applies ONLY if total business turnover exceeds ₹10 Crore AND purchases from a single vendor exceed ₹50 Lakh.'}
+            </p>
+          </div>
+        </div>
+        <span className="font-mono text-[11px] font-bold hv-surface border border-[var(--border-subtle)] px-3 py-1.5 rounded-xl shrink-0">
+          {isHindi ? 'टर्नओवर:' : 'Turnover:'} {formatCurrency(companyTurnover, currency)} {companyTurnover > 100000000 ? '(> ₹10 Cr)' : '(< ₹10 Cr)'}
+        </span>
+      </div>
+
+      {/* Audit Findings Banner (Only Service/Expense Threshold Breaches or Qualifying >₹10Cr/>₹50L 194Q) */}
       {auditAnalysis.breaches.length > 0 && (
         <div className="hv-pill-amber border rounded-2xl p-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
             <div className="flex items-center gap-2 font-bold text-sm">
               <ShieldAlert className="w-5 h-5" />
-              <span>{isHindi ? 'AI ऑडिट अलर्ट: बिना टीडीएस कटौती वाले भुगतानों का पता चला' : 'AI Audit Alert: Vendor Purchases Crossing TDS Thresholds Detected'}</span>
+              <span>{isHindi ? 'AI ऑडिट अलर्ट: सेवा/व्यय टीडीएस सीमा पार करने वाले भुगतान मिले' : 'AI Audit Alert: Service / Expense Payments Crossing TDS Thresholds'}</span>
             </div>
             <button
               onClick={handleAutoDeductTds}
@@ -695,7 +934,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
               <div key={idx} className="hv-surface border border-[var(--border-primary)] p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
                   <span className="font-bold text-[var(--text-primary)]">{b.party.name}</span>
-                  <span className="text-[var(--text-muted)] ml-2">({b.invoicesCount} Invoices)</span>
+                  <span className="text-[var(--text-muted)] ml-2">({b.invoicesCount} Service/Expense Entry)</span>
                   <p className="text-[var(--text-secondary)] mt-0.5">{b.reason}</p>
                 </div>
                 <div className="text-right shrink-0">
@@ -865,7 +1104,16 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                    {deducteeRecords26Q.map((row) => (
+                    {deducteeRecords26Q.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="px-4 py-8 text-center text-[var(--text-muted)] text-xs">
+                          {isHindi
+                            ? 'कोई सेवा / व्यय TDS कटौती प्रविष्टि नहीं मिली। नियमित माल खरीद (Purchase Accounts) पर धारा 194C / 194J लागू नहीं होती।'
+                            : 'No Service / Expense TDS deduction entries found. Regular goods purchases are excluded from Section 194C / 194J.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      deducteeRecords26Q.map((row) => (
                       <tr 
                         key={row.id} 
                         onClick={() => setSelectedRecordModal(row)}
@@ -907,7 +1155,8 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    ))
+                    )}
                   </tbody>
                 </table>
               </div>

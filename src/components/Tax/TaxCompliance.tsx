@@ -170,7 +170,6 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
       }
     };
     const handleOpenPeriod = () => {
-      setActiveTab('GSTR3B');
       setShowPeriodModal(true);
     };
     const handleEsc = (e: KeyboardEvent) => {
@@ -252,7 +251,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     return Array.from(fySet).sort().reverse();
   }, [data.invoices, data.vouchers]);
 
-  const effectiveFy = isHeaderSingleFy ? cleanActiveFy : selectedFy;
+  const effectiveFy = selectedFy;
 
   // Filter Active Invoices by Status and Selected Return Period
   const activeInvoices = useMemo(() => {
@@ -601,7 +600,7 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   // HSN Breakdown map
   const hsnMap = new Map<string, { hsn: string; taxable: number; taxRate: number; tax: number; uom: string; qty: number }>();
 
-  for (const inv of data.invoices) {
+  for (const inv of activeInvoices) {
     if (inv.status === 'CANCELLED' || inv.invoiceType === 'DELIVERY_CHALLAN') continue;
     for (const item of inv.items) {
       const existing = hsnMap.get(item.hsnSacCode) || {
@@ -621,11 +620,11 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
 
   // GSTR-1 Portal JSON Export
   const handleExportGstr1Json = () => {
-    exportGSTR1PortalJson(data.invoices, data.company, data.parties);
+    exportGSTR1PortalJson(activeInvoices, data.company, data.parties);
   };
 
   const handleExportGstr1Excel = () => {
-    exportGSTR1OfflineExcelCsv(data.invoices, data.company, data.parties);
+    exportGSTR1OfflineExcelCsv(activeInvoices, data.company, data.parties);
   };
 
 
@@ -1440,7 +1439,16 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
         <Gstr1Report 
           data={data} 
           isHindi={isHindi} 
-          onSelectInvoice={onPrintInvoice || onSelectInvoice} 
+          onSelectInvoice={onPrintInvoice || onSelectInvoice}
+          filingFrequency={filingFrequency}
+          onChangeFilingFrequency={setFilingFrequency}
+          selectedFy={effectiveFy}
+          onChangeSelectedFy={setSelectedFy}
+          selectedMonth={selectedMonth}
+          onChangeSelectedMonth={setSelectedMonth}
+          selectedQuarter={selectedQuarter}
+          onChangeSelectedQuarter={setSelectedQuarter}
+          onOpenPeriodModal={() => setShowPeriodModal(true)}
         />
       )}
 

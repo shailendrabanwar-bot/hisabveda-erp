@@ -32,13 +32,31 @@ interface Gstr1ReportProps {
   isHindi: boolean;
   onSelectInvoice?: (inv: SalesInvoice) => void;
   onBack?: () => void;
+  filingFrequency?: 'MONTHLY' | 'QUARTERLY' | 'ALL';
+  onChangeFilingFrequency?: (freq: 'MONTHLY' | 'QUARTERLY' | 'ALL') => void;
+  selectedFy?: string;
+  onChangeSelectedFy?: (fy: string) => void;
+  selectedMonth?: number;
+  onChangeSelectedMonth?: (month: number) => void;
+  selectedQuarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  onChangeSelectedQuarter?: (quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4') => void;
+  onOpenPeriodModal?: () => void;
 }
 
 export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   data,
   isHindi,
   onSelectInvoice,
-  onBack
+  onBack,
+  filingFrequency: controlledFrequency,
+  onChangeFilingFrequency,
+  selectedFy: controlledFy,
+  onChangeSelectedFy,
+  selectedMonth: controlledMonth,
+  onChangeSelectedMonth,
+  selectedQuarter: controlledQuarter,
+  onChangeSelectedQuarter,
+  onOpenPeriodModal,
 }) => {
   const currency = data.company.currency || 'INR';
 
@@ -46,16 +64,40 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
   const [returnStatus, setReturnStatus] = useState<'Not Filed' | 'Filed'>('Not Filed');
   const [arnNumber, setArnNumber] = useState<string>('');
   const [arnDate, setArnDate] = useState<string>('');
-  const [filingFrequency, setFilingFrequency] = useState<'MONTHLY' | 'QUARTERLY' | 'ALL'>('ALL');
-  const [selectedFy, setSelectedFy] = useState<string>('ALL');
-  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth());
-  const [selectedQuarter, setSelectedQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q1');
+  const [localFrequency, setLocalFrequency] = useState<'MONTHLY' | 'QUARTERLY' | 'ALL'>('ALL');
+  const [localFy, setLocalFy] = useState<string>('ALL');
+  const [localMonth, setLocalMonth] = useState<number>(new Date().getMonth());
+  const [localQuarter, setLocalQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q1');
   const [selectedRowKey, setSelectedRowKey] = useState<string>('B2B');
   const [showPortalModal, setShowPortalModal] = useState<boolean>(false);
   const [showPeriodModal, setShowPeriodModal] = useState<boolean>(false);
   const [showArnModal, setShowArnModal] = useState<boolean>(false);
   const [tempArn, setTempArn] = useState<string>('');
   const [tempArnDate, setTempArnDate] = useState<string>('');
+
+  const filingFrequency = controlledFrequency ?? localFrequency;
+  const setFilingFrequency = (freq: 'MONTHLY' | 'QUARTERLY' | 'ALL') => {
+    setLocalFrequency(freq);
+    onChangeFilingFrequency?.(freq);
+  };
+
+  const selectedFy = controlledFy ?? localFy;
+  const setSelectedFy = (fy: string) => {
+    setLocalFy(fy);
+    onChangeSelectedFy?.(fy);
+  };
+
+  const selectedMonth = controlledMonth ?? localMonth;
+  const setSelectedMonth = (m: number) => {
+    setLocalMonth(m);
+    onChangeSelectedMonth?.(m);
+  };
+
+  const selectedQuarter = controlledQuarter ?? localQuarter;
+  const setSelectedQuarter = (q: 'Q1' | 'Q2' | 'Q3' | 'Q4') => {
+    setLocalQuarter(q);
+    onChangeSelectedQuarter?.(q);
+  };
 
   // Helper to parse date string into calendar year & 0-indexed month
   const parseInvoiceDate = (dateStr?: string): { year: number; month: number } => {
@@ -483,13 +525,28 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
 
   const [hsnFilter, setHsnFilter] = useState<'ALL' | 'B2B' | 'B2C'>('ALL');
 
-  // Document Summary (Table 13)
-  const cancelledInvoices = React.useMemo(
-    () => data.invoices.filter(i => i.status === 'CANCELLED' && i.invoiceType !== 'DELIVERY_CHALLAN'),
-    [data.invoices]
-  );
+  // Document Summary (Table 13) filtered by selected return period
+  const cancelledInvoices = React.useMemo(() => {
+    return data.invoices.filter((i) => {
+      if (i.status !== 'CANCELLED' || i.invoiceType === 'DELIVERY_CHALLAN') return false;
+      if (filingFrequency === 'ALL' && selectedFy === 'ALL') return true;
+      const { year, month } = parseInvoiceDate(i.date);
+      const invFy = getInvoiceFy(year, month);
+      if (selectedFy !== 'ALL' && invFy !== selectedFy) return false;
+      if (filingFrequency === 'ALL') return true;
+      if (filingFrequency === 'MONTHLY') return month === selectedMonth;
+      if (filingFrequency === 'QUARTERLY') {
+        if (selectedQuarter === 'Q1') return month === 3 || month === 4 || month === 5;
+        if (selectedQuarter === 'Q2') return month === 6 || month === 7 || month === 8;
+        if (selectedQuarter === 'Q3') return month === 9 || month === 10 || month === 11;
+        if (selectedQuarter === 'Q4') return month === 0 || month === 1 || month === 2;
+      }
+      return true;
+    });
+  }, [data.invoices, filingFrequency, selectedFy, selectedMonth, selectedQuarter]);
+
   const docSummaryTotal = {
-    vchCount: 1,
+    vchCount: activeInvoices.length + cancelledInvoices.length,
     taxable: b2bTotals.taxable + b2csTotals.taxable + b2clTotals.taxable,
     igst: b2bTotals.igst + b2csTotals.igst + b2clTotals.igst,
     cgst: b2bTotals.cgst + b2csTotals.cgst + b2clTotals.cgst,
@@ -617,46 +674,116 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
           <span className="text-[10px] text-[var(--text-muted)]">{data.company.name || 'Company Name'}</span>
         </div>
 
-        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
-          <div>
-            <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Return Period</span>
-            <div className="text-base sm:text-lg font-bold text-amber-500 mt-0.5 font-mono">{getPeriodDisplayLabel()}</div>
+        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm sm:col-span-2 lg:col-span-2 flex flex-col justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Return Period</span>
+              <div className="text-sm sm:text-base font-bold text-amber-500 mt-0.5 font-mono">{getPeriodDisplayLabel()}</div>
+            </div>
+
+            {/* Direct Month / Quarter / Financial Year Selectors */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select
+                aria-label={isHindi ? 'माह या तिमाही चुनें' : 'Select Month or Quarter'}
+                value={
+                  filingFrequency === 'MONTHLY'
+                    ? `M:${selectedMonth}`
+                    : filingFrequency === 'QUARTERLY'
+                    ? `Q:${selectedQuarter}`
+                    : 'ALL'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'ALL') {
+                    setFilingFrequency('ALL');
+                  } else if (val.startsWith('Q:')) {
+                    setSelectedQuarter(val.slice(2) as 'Q1' | 'Q2' | 'Q3' | 'Q4');
+                    setFilingFrequency('QUARTERLY');
+                  } else if (val.startsWith('M:')) {
+                    const mIdx = parseInt(val.slice(2), 10);
+                    if (!isNaN(mIdx)) {
+                      setSelectedMonth(mIdx);
+                      setFilingFrequency('MONTHLY');
+                      if (selectedFy === 'ALL') {
+                        const fallbackFy = availableFys.includes('2026-27')
+                          ? '2026-27'
+                          : availableFys[0] || '2026-27';
+                        setSelectedFy(fallbackFy);
+                      }
+                    }
+                  }
+                }}
+                className="hv-input border border-[var(--border-primary)] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="ALL">{isHindi ? 'पूरी अवधि (All Period)' : 'All Period (Full FY)'}</option>
+                <optgroup label={isHindi ? 'तिमाही (Quarter)' : 'Quarters (QRMP)'}>
+                  <option value="Q:Q1">Q1 (Apr - Jun)</option>
+                  <option value="Q:Q2">Q2 (Jul - Sep)</option>
+                  <option value="Q:Q3">Q3 (Oct - Dec)</option>
+                  <option value="Q:Q4">Q4 (Jan - Mar)</option>
+                </optgroup>
+                <optgroup label={isHindi ? 'मासिक (Month)' : 'Monthly'}>
+                  {MONTH_LIST.map((m) => {
+                    const refFy = selectedFy !== 'ALL' ? selectedFy : (availableFys.includes('2026-27') ? '2026-27' : availableFys[0] || '2026-27');
+                    const startYear = parseInt(refFy.split('-')[0], 10) || new Date().getFullYear();
+                    const calYear = m.idx >= 3 ? startYear : startYear + 1;
+                    return (
+                      <option key={m.idx} value={`M:${m.idx}`}>
+                        {m.en.slice(0, 3)} {calYear} ({m.q})
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              </select>
+
+              <select
+                aria-label={isHindi ? 'वित्तीय वर्ष चुनें' : 'Select Financial Year'}
+                value={selectedFy}
+                onChange={(e) => setSelectedFy(e.target.value)}
+                className="hv-input border border-[var(--border-primary)] rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-amber-500 outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="ALL">{isHindi ? 'सभी वर्ष (All FY)' : 'All Years'}</option>
+                {availableFys.map((fy) => (
+                  <option key={fy} value={fy}>FY {fy}</option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => (onOpenPeriodModal ? onOpenPeriodModal() : setShowPeriodModal(true))}
+                className="p-1.5 hv-elevated hover:bg-[var(--bg-hover)] text-amber-500 border border-slate-200 dark:border-slate-800 rounded-lg transition cursor-pointer"
+                title={isHindi ? 'अवधि बदलें (F2)' : 'Open Period Selector (F2)'}
+              >
+                <Filter className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <button 
-            onClick={() => setShowPeriodModal(true)}
-            className="p-2 hv-elevated hover:bg-[var(--bg-hover)] text-amber-500 border border-slate-200 dark:border-slate-800 rounded-xl transition cursor-pointer"
-            title="Change Period"
-          >
-            <Filter className="w-4 h-4" />
-          </button>
         </div>
 
         <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
           <div>
-            <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Filing Status</span>
-            <span className={`inline-block mt-1 font-bold px-2 py-0.5 rounded-lg text-xs border ${returnStatus === 'Filed' ? 'hv-pill-emerald' : 'hv-pill-rose'}`}>
-              {returnStatus}
-            </span>
+            <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">Filing &amp; ARN Status</span>
+            <div className="flex items-center gap-2 mt-1">
+              <span className={`inline-block font-bold px-2 py-0.5 rounded-lg text-xs border ${returnStatus === 'Filed' ? 'hv-pill-emerald' : 'hv-pill-rose'}`}>
+                {returnStatus}
+              </span>
+              <span className="text-xs font-bold text-indigo-500 font-mono truncate">{arnNumber || 'ARN Pending'}</span>
+            </div>
           </div>
-          <button 
-            onClick={() => setReturnStatus(returnStatus === 'Not Filed' ? 'Filed' : 'Not Filed')}
-            className="px-2.5 py-1 hv-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[10px] font-bold rounded-xl border border-slate-200 dark:border-slate-800 transition cursor-pointer"
-          >
-            Toggle Status
-          </button>
-        </div>
-
-        <div className="hv-surface border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm flex justify-between items-center">
-          <div>
-            <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider block">ARN Details</span>
-            <div className="text-xs sm:text-sm font-bold text-indigo-500 mt-0.5 font-mono">{arnNumber || 'Not Updated'}</div>
+          <div className="flex flex-col gap-1 shrink-0">
+            <button 
+              onClick={() => setReturnStatus(returnStatus === 'Not Filed' ? 'Filed' : 'Not Filed')}
+              className="px-2.5 py-1 hv-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[10px] font-bold rounded-lg border border-slate-200 dark:border-slate-800 transition cursor-pointer"
+            >
+              Toggle Status
+            </button>
+            <button 
+              onClick={() => setShowArnModal(true)}
+              className="px-2.5 py-1 hv-pill-indigo border rounded-lg text-[10px] font-bold transition cursor-pointer hover:opacity-90"
+            >
+              Update ARN
+            </button>
           </div>
-          <button 
-            onClick={() => setShowArnModal(true)}
-            className="px-2.5 py-1 hv-pill-indigo border rounded-xl text-[10px] font-bold transition cursor-pointer hover:opacity-90"
-          >
-            Update ARN
-          </button>
         </div>
       </div>
 
@@ -861,7 +988,9 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
             <div className="flex justify-between border-b border-[var(--border-subtle)] pb-2">
               <span className="font-bold text-[var(--text-secondary)]">Outward Invoices Range:</span>
               <span className="font-mono text-emerald-500 font-bold">
-                {activeInvoices[0]?.invoiceNumber || 'INF/25-26/067'} to {activeInvoices[activeInvoices.length - 1]?.invoiceNumber || 'INF/25-26/081'}
+                {activeInvoices.length > 0
+                  ? `${activeInvoices[0]?.invoiceNumber} to ${activeInvoices[activeInvoices.length - 1]?.invoiceNumber}`
+                  : (isHindi ? 'चुनी गई अवधि में कोई इनवॉइस नहीं' : 'No invoices in selected period')}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-3 text-center font-mono">
