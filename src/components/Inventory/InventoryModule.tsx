@@ -922,7 +922,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [salesPrice, setSalesPrice] = useState<number>(0);
   const [wholesalePrice, setWholesalePrice] = useState<number>(0);
   const [mrp, setMrp] = useState<number>(0);
-  const [taxRate, setTaxRate] = useState<number>(0);
+  const [taxRate, setTaxRate] = useState<number>(18);
+  const [taxInclusive, setTaxInclusive] = useState<boolean>(false);
   const [cessRate, setCessRate] = useState<number>(0);
   const [currentStock, setCurrentStock] = useState<number>(0);
   const [openingStock, setOpeningStock] = useState<number>(0);
@@ -985,9 +986,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
   const handleApplyHsnSuggestion = (entry: HsnItem) => {
     setHsnSacCode(entry.code);
-    if (taxProfile.gstEnabled) {
-      setTaxRate(entry.gstRate);
-    }
+    setTaxRate(entry.gstRate);
     setActiveHsnLookupField(null);
     setHsnAutoAppliedNotice(`HSN ${entry.code} • ${entry.gstRate}% GST`);
   };
@@ -1308,7 +1307,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setSalesPrice(0);
     setWholesalePrice(0);
     setMrp(0);
-    setTaxRate(showJewelleryFields && taxProfile.gstEnabled ? 3 : 0);
+    setTaxRate(showJewelleryFields ? 3 : 18);
+    setTaxInclusive(false);
     setCessRate(0);
     setCurrentStock(0);
     setOpeningStock(0);
@@ -1371,7 +1371,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setSalesPrice(item.salesPrice || item.sellingPrice || 0);
     setWholesalePrice(item.wholesalePrice || 0);
     setMrp(item.mrp || 0);
-    setTaxRate(item.taxRate ?? item.gstRate ?? 0);
+    const resolvedItemTaxRate = item.taxRate ?? item.gstRate;
+    setTaxRate(
+      typeof resolvedItemTaxRate === 'number' && Number.isFinite(resolvedItemTaxRate)
+        ? resolvedItemTaxRate
+        : 18
+    );
+    setTaxInclusive(Boolean((item as ItemMaster & { taxInclusive?: boolean }).taxInclusive));
     setCessRate(item.cessRate || 0);
     setCurrentStock(item.currentStock || 0);
     setOpeningStock(item.openingStock ?? item.currentStock ?? 0);
@@ -1583,6 +1589,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     };
     const hasPortionPrices = Object.keys(nextPortionPrices).length > 0;
 
+    const resolvedItemTaxRate = Number.isFinite(Number(taxRate)) ? Number(taxRate) : 18;
     let savedItem: ItemMaster;
     if (editingItem) {
       const updatedMap = { ...(editingItem.godownStocks || {}) };
@@ -1596,7 +1603,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       } else if (Math.abs(nextQty - oldQty) > 0.0005) {
         updatedMap[targetGodownId] = Math.max(0, Math.round(((Number(updatedMap[targetGodownId]) || 0) + (nextQty - oldQty)) * 1000) / 1000);
       }
-      savedItem = {
+      const nextEditedItem: ItemMaster & { taxInclusive?: boolean } = {
         ...editingItem,
         code: finalCode,
         barcode: finalBarcode,
@@ -1610,8 +1617,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         sellingPrice: Number(salesPrice) || 0,
         wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
         mrp: Number(mrp) || undefined,
-        taxRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
-        gstRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
+        taxRate: resolvedItemTaxRate,
+        gstRate: resolvedItemTaxRate,
+        taxInclusive,
         cessRate: showCessCol ? (Number(cessRate) || 0) : (editingItem.cessRate || 0),
         currentStock: nextQty,
         openingStock: Number(openingStock) || 0,
@@ -1654,8 +1662,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
           ? { closingStockValue: undefined, importedClosingQty: undefined, importedPurchasePrice: undefined }
           : {}),
       };
+      savedItem = nextEditedItem;
     } else {
-      savedItem = {
+      const nextNewItem: ItemMaster & { taxInclusive?: boolean } = {
         id: 'itm_' + Date.now(),
         code: finalCode,
         barcode: finalBarcode,
@@ -1669,8 +1678,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         sellingPrice: Number(salesPrice) || 0,
         wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
         mrp: Number(mrp) || undefined,
-        taxRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
-        gstRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
+        taxRate: resolvedItemTaxRate,
+        gstRate: resolvedItemTaxRate,
+        taxInclusive,
         cessRate: showCessCol ? (Number(cessRate) || 0) : 0,
         currentStock: nextQty,
         openingStock: Number(openingStock) || 0,
@@ -1710,6 +1720,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         defaultMakingChargeType:
           Number(defaultMakingCharge) > 0 || metalType ? defaultMakingChargeType : undefined,
       };
+      savedItem = nextNewItem;
     }
 
     const hadOpeningSerialsBefore = editingItem
@@ -6100,7 +6111,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                           const finalCode =
                             trimmedCode ||
                             generateNextItemCode(data.items || [], appConfig.itemCodePrefix, appConfig.itemCodeNextNumber);
-                          const newItem: ItemMaster = {
+                          const bomTaxRate = Number.isFinite(Number(taxRate)) ? Number(taxRate) : 18;
+                          const newItem: ItemMaster & { taxInclusive?: boolean } = {
                             id: 'itm_' + Date.now(),
                             code: finalCode,
                             barcode: barcode.trim() || generateEan13Barcode(`itm::${finalCode}::${name.trim()}`),
@@ -6114,8 +6126,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             sellingPrice: Number(salesPrice) || 0,
                             wholesalePrice: Number(wholesalePrice) > 0 ? Number(wholesalePrice) : undefined,
                             mrp: Number(mrp) || undefined,
-                            taxRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
-                            gstRate: taxProfile.gstEnabled ? (Number(taxRate) || 0) : 0,
+                            taxRate: bomTaxRate,
+                            gstRate: bomTaxRate,
+                            taxInclusive,
                             cessRate: showCessCol ? (Number(cessRate) || 0) : 0,
                             currentStock: Number(currentStock) || 0,
                             openingStock: Number(openingStock) || 0,
@@ -6307,29 +6320,55 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   />
                 </div>
 
-                {taxProfile.gstEnabled && (
-                  <div>
-                    <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                      {isHindi ? 'जीएसटी दर (%)' : 'GST Rate (%)'}
-                    </label>
-                    <select
-                      value={taxRate}
-                      onChange={(e) => setTaxRate(parseFloat(e.target.value) || 0)}
-                      className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono focus:border-indigo-500 focus:outline-none"
-                    >
-                      <option value="0">0% (Nil / Exempted)</option>
+                <div className={showCessCol ? 'col-span-2 md:col-span-1' : 'col-span-2 md:col-span-2'}>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'जीएसटी दर (GST Rate %)' : 'GST Rate (%)'}
+                  </label>
+                  <select
+                    value={String(taxRate)}
+                    onChange={(e) => {
+                      const parsed = parseFloat(e.target.value);
+                      setTaxRate(Number.isFinite(parsed) ? parsed : 18);
+                    }}
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-mono font-semibold focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="0">0% (Exempt / Nil-Rated)</option>
+                    {(showJewelleryFields || taxRate === 0.25) && (
                       <option value="0.25">0.25% GST (Rough Diamonds)</option>
+                    )}
+                    {(showJewelleryFields || taxRate === 3) && (
                       <option value="3">3% GST (Jewellery)</option>
-                      <option value="5">5% GST</option>
-                      <option value="12">12% GST</option>
-                      <option value="18">18% GST (Standard)</option>
-                      <option value="28">28% GST</option>
-                    </select>
-                  </div>
-                )}
+                    )}
+                    <option value="5">5% GST</option>
+                    <option value="12">12% GST</option>
+                    <option value="18">18% GST</option>
+                    <option value="28">28% GST</option>
+                    {![0, 0.25, 3, 5, 12, 18, 28].includes(Number(taxRate)) && (
+                      <option value={String(taxRate)}>{taxRate}% GST</option>
+                    )}
+                  </select>
+                </div>
+
+                <div className="col-span-2 md:col-span-2">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                    {isHindi ? 'टैक्स गणना मोड (Tax Mode)' : 'Tax Mode'}
+                  </label>
+                  <select
+                    value={taxInclusive ? 'INCLUSIVE' : 'EXCLUSIVE'}
+                    onChange={(e) => setTaxInclusive(e.target.value === 'INCLUSIVE')}
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 font-semibold focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="EXCLUSIVE">
+                      {isHindi ? 'Exclusive of GST (+Tax)' : 'Exclusive of GST (+Tax)'}
+                    </option>
+                    <option value="INCLUSIVE">
+                      {isHindi ? 'Inclusive of GST (MRP)' : 'Inclusive of GST (MRP)'}
+                    </option>
+                  </select>
+                </div>
 
                 {showCessCol && (
-                  <div>
+                  <div className="col-span-2 md:col-span-1">
                     <label className="block text-amber-500 font-semibold mb-1">
                       {isHindi ? 'सेस दर (%)' : 'Cess Rate (%)'}
                     </label>
@@ -6342,6 +6381,25 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                       placeholder="0"
                       className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 text-amber-500 font-mono font-bold focus:border-amber-500 focus:outline-none"
                     />
+                  </div>
+                )}
+
+                {salesPrice > 0 && taxRate > 0 && (
+                  <div className="col-span-2 md:col-span-4 text-[11px] font-mono text-[var(--text-muted)] pt-1 border-t border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {taxInclusive
+                        ? isHindi
+                          ? `MRP / बिक्री मूल्य GST (${taxRate}%) सहित है`
+                          : `Sale Price is inclusive of ${taxRate}% GST`
+                        : isHindi
+                          ? `बिक्री मूल्य पर +${taxRate}% GST अलग से जुड़ेगा`
+                          : `Bill will add +${taxRate}% GST on top of Sale Price`}
+                    </span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {taxInclusive
+                        ? `Base: ${formatCurrency(Math.round((salesPrice / (1 + taxRate / 100)) * 100) / 100, currency)} + GST = ${formatCurrency(salesPrice, currency)}`
+                        : `Final w/ GST: ${formatCurrency(Math.round(salesPrice * (1 + taxRate / 100) * 100) / 100, currency)}`}
+                    </span>
                   </div>
                 )}
               </div>
