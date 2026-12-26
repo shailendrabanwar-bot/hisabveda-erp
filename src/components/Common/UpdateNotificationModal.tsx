@@ -128,6 +128,7 @@ export const UpdateNotificationModal: React.FC = () => {
 
   // Web / PWA live version polling + SW prompt-mode state
   const [webUpdateVisible, setWebUpdateVisible] = useState(false);
+  const [chunkPreloadDetected, setChunkPreloadDetected] = useState(false);
   const [webVersion, setWebVersion] = useState<string | null>(null);
   const [webUpdating, setWebUpdating] = useState(false);
   const waitingSwRegRef = useRef<ServiceWorkerRegistration | null>(null);
@@ -247,6 +248,7 @@ export const UpdateNotificationModal: React.FC = () => {
       event.preventDefault();
       dismissedWebKeyRef.current = null;
       currentWebKeyRef.current = `preload-${Date.now()}`;
+      setChunkPreloadDetected(true);
       setWebUpdateVisible(true);
     };
     window.addEventListener('vite:preloadError', handlePreloadError);
@@ -604,8 +606,8 @@ export const UpdateNotificationModal: React.FC = () => {
       </div>
     ) : null;
 
-  // Render Desktop Confirmation Modal / Card
-  if (isDesktop && desktopStage !== 'idle' && !desktopHidden) {
+  // Render Desktop Confirmation Modal / Card (unless a live chunk preload error needs immediate Confirm & Update)
+  if (isDesktop && desktopStage !== 'idle' && !desktopHidden && !chunkPreloadDetected) {
     const pct = Math.min(100, Math.max(0, Math.round(desktopProgress.percent || 0)));
     const speedLabel = formatSpeed(desktopProgress.bytesPerSecond);
 
@@ -797,6 +799,7 @@ export const UpdateNotificationModal: React.FC = () => {
                 disabled={webUpdating}
                 onClick={() => {
                   dismissedWebKeyRef.current = currentWebKeyRef.current;
+                  setChunkPreloadDetected(false);
                   setWebUpdateVisible(false);
                 }}
                 className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition cursor-pointer shrink-0 disabled:opacity-50"
@@ -813,6 +816,7 @@ export const UpdateNotificationModal: React.FC = () => {
                 disabled={webUpdating}
                 onClick={() => {
                   dismissedWebKeyRef.current = currentWebKeyRef.current;
+                  setChunkPreloadDetected(false);
                   setWebUpdateVisible(false);
                 }}
                 className="px-3.5 py-1.5 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-secondary)] transition cursor-pointer disabled:opacity-50"

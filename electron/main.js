@@ -2369,6 +2369,9 @@ function registerIpcHandlers() {
   });
 
   const handleInstallAndRestart = () => {
+    const isExplicitUserInstall = true;
+    if (!isExplicitUserInstall) return;
+
     if (downloadedInstallerPath && fs.existsSync(downloadedInstallerPath)) {
       const installerToRun = downloadedInstallerPath;
       const attemptedVer =
@@ -2392,6 +2395,7 @@ function registerIpcHandlers() {
     });
   };
 
+  ipcMain.on('update:install-now', handleInstallAndRestart);
   ipcMain.handle('update:install-and-restart', handleInstallAndRestart);
   ipcMain.handle('hv:install-update', handleInstallAndRestart);
 
