@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Package, 
   Plus, 
@@ -46,7 +47,8 @@ import {
   Gem,
   Factory,
   Play,
-  FileText
+  FileText,
+  ChevronDown
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getSafeCompanyDisplayName } from '../../utils/companyProfile';
@@ -405,7 +407,38 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   // Selected item for Ledger / Movements view
   const [selectedLedgerItemId, setSelectedLedgerItemId] = useState<string>(() => data.items[0]?.id || '');
   const [showItemLedgerModal, setShowItemLedgerModal] = useState<ItemMaster | null>(null);
+  const [openActionMenu, setOpenActionMenu] = useState<{
+    item: ItemMaster;
+    top: number;
+    bottom: number;
+    right: number;
+    openUpward: boolean;
+    barcodeVal: string;
+    godownName: string;
+  } | null>(null);
   const [viewingPurchaseBill, setViewingPurchaseBill] = useState<PurchaseInvoice | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-inv-actions-menu="true"]')) {
+        setOpenActionMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenActionMenu(null);
+    };
+    const handleScroll = () => setOpenActionMenu(null);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [openActionMenu]);
 
   // Modals
   const [showAddEditModal, setShowAddEditModal] = useState(false);
@@ -2784,97 +2817,46 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             {formatCurrency(costValuation, currency)}
                           </td>
 
-                          {/* Compact Inline Quick-Action Icon Buttons (Never clipped regardless of row count) */}
-                          <td className="py-2 px-2 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center justify-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedLedgerItemId(item.id);
-                                  setShowItemLedgerModal(item);
-                                }}
-                                title={isHindi ? 'स्टॉक लेजर देखें' : 'View Stock Ledger'}
-                                aria-label={isHindi ? 'स्टॉक लेजर देखें' : 'View Stock Ledger'}
-                                className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/80 transition cursor-pointer"
-                              >
-                                <History className="w-3.5 h-3.5" />
-                              </button>
-
-                              {perms.canCreateEditMasters && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(item)}
-                                  title={isHindi ? 'आइटम संपादित करें' : 'Edit Item'}
-                                  aria-label={isHindi ? 'आइटम संपादित करें' : 'Edit Item'}
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              {perms.canCreateEditMasters && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setQuickAdjustItem(item);
-                                    setAdjustNewQty(item.currentStock || 0);
-                                    setAdjustGodownId(item.defaultGodownId || resolveDefaultGodownId(godowns));
-                                    setAdjustReason('Physical Count Discrepancy');
-                                    setAdjustNotes('');
-                                  }}
-                                  title={isHindi ? 'स्टॉक समायोजित करें' : 'Adjust Stock'}
-                                  aria-label={isHindi ? 'स्टॉक समायोजित करें' : 'Adjust Stock'}
-                                  className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80 transition cursor-pointer"
-                                >
-                                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBatchBarcodeTargets(null);
-                                  setBarcodePrintTarget({
-                                    itemId: item.id,
-                                    itemName: item.name,
-                                    itemCode: item.code,
-                                    barcode: barcodeVal,
-                                    price: item.salesPrice || item.sellingPrice,
-                                    wholesalePrice: item.wholesalePrice,
-                                    mrp: item.mrp,
-                                    unit: item.unit,
-                                    godownName,
-                                    brand: item.brand,
-                                    articleStyleNo: item.articleStyleNo,
-                                    variantSize: item.variantSize,
-                                    variantColor: item.variantColor,
-                                    fabricMaterial: item.fabricMaterial,
-                                    metalType: item.metalType,
-                                    purity: item.purity,
-                                    grossWeightGrams: item.grossWeightGrams,
-                                    netWeightGrams: item.netWeightGrams,
-                                    huidNumber: item.huidNumber,
-                                  });
-                                }}
-                                title={isHindi ? 'बारकोड प्रिंट करें' : 'Print Barcode'}
-                                aria-label={isHindi ? 'बारकोड प्रिंट करें' : 'Print Barcode'}
-                                className="p-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-950/60 dark:hover:bg-cyan-900/70 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800/80 transition cursor-pointer"
-                              >
-                                <Barcode className="w-3.5 h-3.5" />
-                              </button>
-
-                              {perms.canDeleteRecords && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteConfirmItem(item)}
-                                  title={isHindi ? 'आइटम हटाएं' : 'Delete Item'}
-                                  aria-label={isHindi ? 'आइटम हटाएं' : 'Delete Item'}
-                                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/80 transition cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
+                          {/* Labeled Actions ▾ Dropdown Button */}
+                          <td className="py-2 px-2.5 text-center whitespace-nowrap" data-inv-actions-menu="true">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (openActionMenu?.item.id === item.id) {
+                                  setOpenActionMenu(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const spaceBelow = window.innerHeight - rect.bottom;
+                                const isBottomRow = filteredItems.length >= 3 && idx >= filteredItems.length - 2;
+                                const openUpward =
+                                  (spaceBelow < 240 || (isBottomRow && spaceBelow < 270)) && rect.top > 210;
+                                setOpenActionMenu({
+                                  item,
+                                  top: rect.bottom + 4,
+                                  bottom: window.innerHeight - rect.top + 4,
+                                  right: Math.max(12, window.innerWidth - rect.right),
+                                  openUpward,
+                                  barcodeVal,
+                                  godownName,
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                                openActionMenu?.item.id === item.id
+                                  ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white shadow-sm'
+                                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                              }`}
+                              aria-expanded={openActionMenu?.item.id === item.id}
+                              aria-haspopup="menu"
+                            >
+                              <span>{isHindi ? 'एक्शन' : 'Actions'}</span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 transition-transform ${
+                                  openActionMenu?.item.id === item.id ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -2899,6 +2881,128 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                   </tfoot>
                 )}
               </table>
+
+              {/* Unclipped High-Contrast Portal Dropdown Menu (Auto-flips upward on bottom rows) */}
+              {openActionMenu &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    role="menu"
+                    data-inv-actions-menu="true"
+                    style={
+                      openActionMenu.openUpward
+                        ? { position: 'fixed', bottom: openActionMenu.bottom, right: openActionMenu.right }
+                        : { position: 'fixed', top: openActionMenu.top, right: openActionMenu.right }
+                    }
+                    className="z-50 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 text-left"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const targetItem = openActionMenu.item;
+                        setOpenActionMenu(null);
+                        setSelectedLedgerItemId(targetItem.id);
+                        setShowItemLedgerModal(targetItem);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer transition"
+                    >
+                      <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span>{isHindi ? 'स्टॉक लेजर देखें' : 'View Stock Ledger'}</span>
+                    </button>
+
+                    {perms.canCreateEditMasters && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const targetItem = openActionMenu.item;
+                          setOpenActionMenu(null);
+                          openEditModal(targetItem);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                      >
+                        <Edit3 className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+                        <span>{isHindi ? 'आइटम संपादित करें' : 'Edit Item'}</span>
+                      </button>
+                    )}
+
+                    {perms.canCreateEditMasters && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const targetItem = openActionMenu.item;
+                          setOpenActionMenu(null);
+                          setQuickAdjustItem(targetItem);
+                          setAdjustNewQty(targetItem.currentStock || 0);
+                          setAdjustGodownId(targetItem.defaultGodownId || resolveDefaultGodownId(godowns));
+                          setAdjustReason('Physical Count Discrepancy');
+                          setAdjustNotes('');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-amber-50 dark:hover:bg-amber-950/50 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer transition"
+                      >
+                        <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>{isHindi ? 'स्टॉक समायोजित करें' : 'Adjust Stock'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const { item: targetItem, barcodeVal: bVal, godownName: gName } = openActionMenu;
+                        setOpenActionMenu(null);
+                        setBatchBarcodeTargets(null);
+                        setBarcodePrintTarget({
+                          itemId: targetItem.id,
+                          itemName: targetItem.name,
+                          itemCode: targetItem.code,
+                          barcode: bVal,
+                          price: targetItem.salesPrice || targetItem.sellingPrice,
+                          wholesalePrice: targetItem.wholesalePrice,
+                          mrp: targetItem.mrp,
+                          unit: targetItem.unit,
+                          godownName: gName,
+                          brand: targetItem.brand,
+                          articleStyleNo: targetItem.articleStyleNo,
+                          variantSize: targetItem.variantSize,
+                          variantColor: targetItem.variantColor,
+                          fabricMaterial: targetItem.fabricMaterial,
+                          metalType: targetItem.metalType,
+                          purity: targetItem.purity,
+                          grossWeightGrams: targetItem.grossWeightGrams,
+                          netWeightGrams: targetItem.netWeightGrams,
+                          huidNumber: targetItem.huidNumber,
+                        });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-cyan-50 dark:hover:bg-cyan-950/50 hover:text-cyan-800 dark:hover:text-cyan-300 cursor-pointer transition"
+                    >
+                      <Barcode className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                      <span>{isHindi ? 'बारकोड प्रिंट करें' : 'Print Barcode'}</span>
+                    </button>
+
+                    {perms.canDeleteRecords && (
+                      <>
+                        <div className="my-1 border-t border-slate-200 dark:border-slate-700" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const targetItem = openActionMenu.item;
+                            setOpenActionMenu(null);
+                            setDeleteConfirmItem(targetItem);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition"
+                        >
+                          <Trash2 className="w-4 h-4 shrink-0" />
+                          <span>{isHindi ? 'आइटम हटाएं' : 'Delete Item'}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>,
+                  document.body
+                )}
 
               {/* Mobile-First Card View (< 768px) with 44px+ tap targets */}
               <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">

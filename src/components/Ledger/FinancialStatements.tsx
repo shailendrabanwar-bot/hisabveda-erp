@@ -164,6 +164,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [tbShowTransactions, setTbShowTransactions] = useState<boolean>(true);
   const [tbShowClosing, setTbShowClosing] = useState<boolean>(true);
   const [tbYearWise, setTbYearWise] = useState<boolean>(false);
+  const [tbColumnLayout, setTbColumnLayout] = useState<'SPLIT_6COL' | 'COMBINED_NET'>('SPLIT_6COL');
+  const [tbHideNilAccounts, setTbHideNilAccounts] = useState<boolean>(
+    () => !Boolean(loadAppConfig().showZeroBalanceLedgers)
+  );
+  const [tbShowCodes, setTbShowCodes] = useState<boolean>(true);
 
   const fyRangeResult = useMemo(() => {
     if (periodScope !== 'FY_RANGE') return null;
@@ -230,6 +235,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [showZeroBalanceLedgers, setShowZeroBalanceLedgers] = useState<boolean>(() => {
     return Boolean(loadAppConfig().showZeroBalanceLedgers);
   });
+  useEffect(() => {
+    setTbHideNilAccounts(!showZeroBalanceLedgers);
+  }, [showZeroBalanceLedgers]);
   const [showReportSettings, setShowReportSettings] = useState<boolean>(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
@@ -495,7 +503,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         const closingDr = bal.balanceType === 'DR' ? bal.netBalance : 0;
         const closingCr = bal.balanceType === 'CR' ? bal.netBalance : 0;
         const hasActivity =
-          showZeroBalanceLedgers ||
+          !tbHideNilAccounts ||
           openingDr > 0.001 ||
           openingCr > 0.001 ||
           txDebit > 0.001 ||
@@ -506,7 +514,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         return { account: acc, bal, openingDr, openingCr, txDebit, txCredit, closingDr, closingCr };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [allBalancesList, showZeroBalanceLedgers]);
+  }, [allBalancesList, tbHideNilAccounts]);
 
   const tbColumnTotals = useMemo(() => {
     return tbAccountEntries.reduce(
@@ -640,8 +648,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     [otherAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const tbPrimaryTree = useMemo(
-    () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap, { includeZero: showZeroBalanceLedgers }),
-    [allMergedAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
+    () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap, { includeZero: !tbHideNilAccounts }),
+    [allMergedAccounts, data, balancesMap, partyTreeMap, tbHideNilAccounts]
   );
 
   const expandAllTreeNodes = () => {
@@ -2297,6 +2305,80 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       {/* REPORT 3: TRIAL BALANCE */}
       {activeReport === 'TB' && (() => {
         const showClosingCol = tbShowClosing || (!tbShowOpening && !tbShowTransactions);
+        const isCombinedNet = tbColumnLayout === 'COMBINED_NET';
+        const visibleSectionCount = (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0);
+
+        const renderCombinedNetBalance = (dr: number, cr: number, tdClass = 'p-3') => {
+          const net = dr - cr;
+          if (Math.abs(net) <= 0.001) {
+            return (
+              <td className={`${tdClass} text-right font-mono text-[var(--text-muted)] border-l border-[var(--border-primary)]`}>
+                -
+              </td>
+            );
+          }
+          const isDr = net > 0;
+          return (
+            <td
+              className={`${tdClass} text-right font-mono font-semibold whitespace-nowrap border-l border-[var(--border-primary)] ${
+                isDr ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              {formatCurrency(Math.abs(net), currency)}{' '}
+              <span
+                className={`inline-block text-[10px] font-extrabold px-1 py-0.2 rounded ${
+                  isDr
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                }`}
+              >
+                {isDr ? 'Dr' : 'Cr'}
+              </span>
+            </td>
+          );
+        };
+
+        const renderCombinedTxActivity = (dr: number, cr: number, tdClass = 'p-3') => {
+          const hasDr = dr > 0.001;
+          const hasCr = cr > 0.001;
+          if (!hasDr && !hasCr) {
+            return (
+              <td className={`${tdClass} text-right font-mono text-[var(--text-muted)] border-l border-[var(--border-primary)]`}>
+                -
+              </td>
+            );
+          }
+          const net = dr - cr;
+          const isNetDr = net >= 0;
+          return (
+            <td className={`${tdClass} text-right font-mono whitespace-nowrap border-l border-[var(--border-primary)]`}>
+              <div
+                className={`font-semibold ${
+                  Math.abs(net) <= 0.001
+                    ? 'text-[var(--text-secondary)]'
+                    : isNetDr
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-sky-600 dark:text-sky-400'
+                }`}
+              >
+                {Math.abs(net) <= 0.001 ? (
+                  formatCurrency(0, currency)
+                ) : (
+                  <>
+                    {formatCurrency(Math.abs(net), currency)}{' '}
+                    <span className="text-[10px] font-extrabold">{isNetDr ? 'Dr' : 'Cr'}</span>
+                  </>
+                )}
+              </div>
+              {hasDr && hasCr && (
+                <div className="text-[9.5px] text-[var(--text-muted)] leading-tight">
+                  Dr {formatCurrency(dr, currency)} · Cr {formatCurrency(cr, currency)}
+                </div>
+              )}
+            </td>
+          );
+        };
+
         return (
         <div className="flex flex-col hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-5 shadow-sm gap-3.5">
           <div className="shrink-0 text-center border-b border-[var(--border-primary)] pb-3">
@@ -2308,18 +2390,51 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               {viewMode === 'condensed' 
                 ? (isHindi ? 'संक्षिप्त समूह-वाइज़ तलपट दृश्य' : 'Condensed Group-Wise Summary View') 
                 : (isHindi ? 'विस्तृत सभी उप-लेजर खाता दृश्य' : 'Detailed All Sub-Ledger Account View')}
+              {!tbYearWise && (isCombinedNet
+                ? (isHindi ? ' • संयुक्त नेट (Opening Net | Txns | Closing Net)' : ' • Combined Netted View')
+                : (isHindi ? ' • 6-कॉलम Dr/Cr' : ' • Split Dr/Cr (6 Columns)'))}
               {tbYearWise ? (isHindi ? ' • वर्ष-वार तुलनात्मक (Year-Wise)' : ' • Year-Wise Comparison') : ''}
             </p>
           </div>
 
           {/* Trial Balance View Settings Bar (F12 Display Options) */}
-          <div className="shrink-0 hv-elevated border border-[var(--border-primary)] rounded-xl p-2.5 px-3 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-2 font-bold text-indigo-500 shrink-0">
-              <SlidersHorizontal className="w-4 h-4 text-indigo-500" />
-              <span>{isHindi ? 'ट्रायल बैलेंस दृश्य सेटिंग्स (View Settings):' : 'Trial Balance View Settings:'}</span>
+          <div className="shrink-0 hv-elevated border border-[var(--border-primary)] rounded-xl p-2.5 px-3 flex flex-col gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-indigo-500 shrink-0">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-500" />
+                <span>{isHindi ? 'ट्रायल बैलेंस दृश्य सेटिंग्स (View Settings):' : 'Trial Balance View Settings:'}</span>
+              </div>
+
+              {/* Column Layout Mode Toggle (Split Dr/Cr vs Combined Netted) */}
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)]">
+                <button
+                  type="button"
+                  disabled={tbYearWise}
+                  onClick={() => setTbColumnLayout('SPLIT_6COL')}
+                  className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition cursor-pointer disabled:opacity-50 ${
+                    tbColumnLayout === 'SPLIT_6COL'
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isHindi ? 'Split Dr/Cr (6 कॉलम)' : 'Split Dr/Cr (6 Cols)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={tbYearWise}
+                  onClick={() => setTbColumnLayout('COMBINED_NET')}
+                  className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition cursor-pointer disabled:opacity-50 ${
+                    tbColumnLayout === 'COMBINED_NET'
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isHindi ? 'संयुक्त नेट (Netted)' : 'Combined Netted'}
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-indigo-500/40 select-none">
                 <input
                   type="checkbox"
@@ -2328,7 +2443,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   onChange={(e) => setTbShowOpening(e.target.checked)}
                   className="accent-indigo-500 rounded"
                 />
-                <span>{isHindi ? 'प्रारंभिक शेष (Opening Balance)' : 'Show Opening Balance'}</span>
+                <span>{isHindi ? 'प्रारंभिक शेष (Opening)' : 'Show Opening Balance'}</span>
               </label>
 
               <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-indigo-500/40 select-none">
@@ -2339,7 +2454,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   onChange={(e) => setTbShowTransactions(e.target.checked)}
                   className="accent-indigo-500 rounded"
                 />
-                <span>{isHindi ? 'लेनदेन विवरण (Transaction Details)' : 'Show Transactions (Dr/Cr)'}</span>
+                <span>{isHindi ? 'लेनदेन विवरण (Transactions)' : 'Show Transactions (Dr/Cr)'}</span>
               </label>
 
               <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-indigo-500/40 select-none">
@@ -2350,7 +2465,27 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   onChange={(e) => setTbShowClosing(e.target.checked)}
                   className="accent-indigo-500 rounded"
                 />
-                <span>{isHindi ? 'अंतिम शेष (Closing Balance)' : 'Show Closing Balance'}</span>
+                <span>{isHindi ? 'अंतिम शेष (Closing)' : 'Show Closing Balance'}</span>
+              </label>
+
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-amber-500/40 select-none">
+                <input
+                  type="checkbox"
+                  checked={tbHideNilAccounts}
+                  onChange={(e) => setTbHideNilAccounts(e.target.checked)}
+                  className="accent-amber-500 rounded"
+                />
+                <span>{isHindi ? 'शून्य खाते छुपाएं (Hide Nil)' : 'Hide Nil Accounts'}</span>
+              </label>
+
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-cyan-500/40 select-none">
+                <input
+                  type="checkbox"
+                  checked={tbShowCodes}
+                  onChange={(e) => setTbShowCodes(e.target.checked)}
+                  className="accent-cyan-500 rounded"
+                />
+                <span>{isHindi ? 'खाता कोड (Show Codes)' : 'Show Codes'}</span>
               </label>
 
               <button
@@ -2373,7 +2508,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               <table className="w-full text-left text-sm text-slate-900 dark:text-slate-100 min-w-[980px] tabular-nums">
                 <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
-                    <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
+                    {tbShowCodes && <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>}
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group' : 'Account Particulars'}</th>
                     <th className="p-3">Category</th>
                     {yearWiseColumns.map(col => (
@@ -2411,7 +2546,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           )}
                           className="hover:bg-[var(--hover-surface)] cursor-pointer transition group"
                         >
-                          <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>
+                          {tbShowCodes && <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>}
                           <td className="p-3 font-bold text-[var(--text-primary)] group-hover:text-indigo-500">
                             {g.groupName} <span className="text-[10px] text-[var(--text-muted)] font-normal">({g.count})</span>
                           </td>
@@ -2461,7 +2596,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           onClick={() => openAccountStatement(account)}
                           className="hover:bg-[var(--hover-surface)] cursor-pointer transition group"
                         >
-                          <td className="p-3 font-mono font-bold text-indigo-500">{account.code}</td>
+                          {tbShowCodes && <td className="p-3 font-mono font-bold text-indigo-500">{account.code}</td>}
                           <td className="p-3 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500">{account.name}</td>
                           <td className="p-3 text-[var(--text-muted)]">{account.category}</td>
                           {yearWiseColumns.map(col => {
@@ -2490,7 +2625,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 </tbody>
                 <tfoot className="bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
                   <tr>
-                    <td colSpan={3} className="p-3 text-right uppercase">Year-Wise Dr / Cr Totals:</td>
+                    <td colSpan={tbShowCodes ? 3 : 2} className="p-3 text-right uppercase">Year-Wise Dr / Cr Totals:</td>
                     {yearWiseColumns.map(col => {
                       let drSum = 0;
                       let crSum = 0;
@@ -2519,34 +2654,62 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <table
                 className={`w-full text-left text-sm text-slate-900 dark:text-slate-100 tabular-nums ${
-                  (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) >= 3
+                  isCombinedNet
+                    ? visibleSectionCount >= 3
+                      ? 'min-w-[820px]'
+                      : visibleSectionCount === 2
+                      ? 'min-w-[680px]'
+                      : 'min-w-[540px]'
+                    : visibleSectionCount >= 3
                     ? 'min-w-[1160px]'
-                    : (tbShowOpening ? 1 : 0) + (tbShowTransactions ? 1 : 0) + (showClosingCol ? 1 : 0) === 2
-                      ? 'min-w-[920px]'
-                      : 'min-w-[720px]'
+                    : visibleSectionCount === 2
+                    ? 'min-w-[920px]'
+                    : 'min-w-[720px]'
                 }`}
               >
                 <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
-                    <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>
+                    {tbShowCodes && <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>}
                     <th className="p-3">{viewMode === 'condensed' ? 'Account Group / Head' : 'Account Particulars'}</th>
                     <th className="p-3">Category</th>
-                    {tbShowOpening && (
+                    {isCombinedNet ? (
                       <>
-                        <th className="p-3 text-right border-l border-[var(--border-primary)]">Opening DR ({currency})</th>
-                        <th className="p-3 text-right">Opening CR ({currency})</th>
+                        {tbShowOpening && (
+                          <th className="p-3 text-right border-l border-[var(--border-primary)]">
+                            Opening Net ({currency})
+                          </th>
+                        )}
+                        {tbShowTransactions && (
+                          <th className="p-3 text-right border-l border-[var(--border-primary)]">
+                            Current Year Txns ({currency})
+                          </th>
+                        )}
+                        {showClosingCol && (
+                          <th className="p-3 text-right border-l border-[var(--border-primary)]">
+                            Closing Net ({currency})
+                          </th>
+                        )}
                       </>
-                    )}
-                    {tbShowTransactions && (
+                    ) : (
                       <>
-                        <th className="p-3 text-right border-l border-[var(--border-primary)]">Txns Debit ({currency})</th>
-                        <th className="p-3 text-right">Txns Credit ({currency})</th>
-                      </>
-                    )}
-                    {showClosingCol && (
-                      <>
-                        <th className="p-3 text-right border-l border-[var(--border-primary)]">Closing DR ({currency})</th>
-                        <th className="p-3 text-right">Closing CR ({currency})</th>
+                        {tbShowOpening && (
+                          <>
+                            <th className="p-3 text-right border-l border-[var(--border-primary)]">Opening DR ({currency})</th>
+                            <th className="p-3 text-right">Opening CR ({currency})</th>
+                          </>
+                        )}
+                        {tbShowTransactions && (
+                          <>
+                            <th className="p-3 text-right border-l border-[var(--border-primary)]">Txns Debit ({currency})</th>
+                            <th className="p-3 text-right">Txns Credit ({currency})</th>
+                          </>
+                        )}
+                        {showClosingCol && (
+                          <>
+                            <th className="p-3 text-right border-l border-[var(--border-primary)]">Closing DR ({currency})</th>
+                            <th className="p-3 text-right">Closing CR ({currency})</th>
+                          </>
+                        )}
                       </>
                     )}
                   </tr>
@@ -2569,7 +2732,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           }}
                           className="hover:bg-[var(--hover-surface)] cursor-pointer transition group bg-[var(--bg-elevated)]/40"
                         >
-                          <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>
+                          {tbShowCodes && <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>}
                           <td className="p-3 font-bold text-[var(--text-primary)] flex items-center gap-2 group-hover:text-indigo-500">
                             {isPgOpen ? (
                               <ChevronDown className="w-4 h-4 text-indigo-500 shrink-0" />
@@ -2582,34 +2745,44 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             </span>
                           </td>
                           <td className="p-3 text-[var(--text-muted)]">{pg.category}</td>
-                          {tbShowOpening && (
+                          {isCombinedNet ? (
                             <>
-                              <td className="p-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
-                                {pg.openingDr > 0.001 ? formatCurrency(pg.openingDr, currency) : '-'}
-                              </td>
-                              <td className="p-3 text-right font-mono text-[var(--text-secondary)]">
-                                {pg.openingCr > 0.001 ? formatCurrency(pg.openingCr, currency) : '-'}
-                              </td>
+                              {tbShowOpening && renderCombinedNetBalance(pg.openingDr, pg.openingCr, 'p-3')}
+                              {tbShowTransactions && renderCombinedTxActivity(pg.periodDr, pg.periodCr, 'p-3')}
+                              {showClosingCol && renderCombinedNetBalance(pg.closingDr, pg.closingCr, 'p-3 font-bold')}
                             </>
-                          )}
-                          {tbShowTransactions && (
+                          ) : (
                             <>
-                              <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                                {pg.periodDr > 0.001 ? formatCurrency(pg.periodDr, currency) : '-'}
-                              </td>
-                              <td className="p-3 text-right font-mono text-sky-500">
-                                {pg.periodCr > 0.001 ? formatCurrency(pg.periodCr, currency) : '-'}
-                              </td>
-                            </>
-                          )}
-                          {showClosingCol && (
-                            <>
-                              <td className="p-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
-                                {pg.closingDr > 0.001 ? formatCurrency(pg.closingDr, currency) : '-'}
-                              </td>
-                              <td className="p-3 text-right font-mono text-indigo-500 font-bold">
-                                {pg.closingCr > 0.001 ? formatCurrency(pg.closingCr, currency) : '-'}
-                              </td>
+                              {tbShowOpening && (
+                                <>
+                                  <td className="p-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
+                                    {pg.openingDr > 0.001 ? formatCurrency(pg.openingDr, currency) : '-'}
+                                  </td>
+                                  <td className="p-3 text-right font-mono text-[var(--text-secondary)]">
+                                    {pg.openingCr > 0.001 ? formatCurrency(pg.openingCr, currency) : '-'}
+                                  </td>
+                                </>
+                              )}
+                              {tbShowTransactions && (
+                                <>
+                                  <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                    {pg.periodDr > 0.001 ? formatCurrency(pg.periodDr, currency) : '-'}
+                                  </td>
+                                  <td className="p-3 text-right font-mono text-sky-500">
+                                    {pg.periodCr > 0.001 ? formatCurrency(pg.periodCr, currency) : '-'}
+                                  </td>
+                                </>
+                              )}
+                              {showClosingCol && (
+                                <>
+                                  <td className="p-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
+                                    {pg.closingDr > 0.001 ? formatCurrency(pg.closingDr, currency) : '-'}
+                                  </td>
+                                  <td className="p-3 text-right font-mono text-indigo-500 font-bold">
+                                    {pg.closingCr > 0.001 ? formatCurrency(pg.closingCr, currency) : '-'}
+                                  </td>
+                                </>
+                              )}
                             </>
                           )}
                         </tr>
@@ -2632,7 +2805,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                   }}
                                   className="hover:bg-[var(--hover-surface)] cursor-pointer transition bg-[var(--bg-surface)]"
                                 >
-                                  <td className="py-2.5 px-3 font-mono text-[10px] text-[var(--text-muted)]">Sub</td>
+                                  {tbShowCodes && <td className="py-2.5 px-3 font-mono text-[10px] text-[var(--text-muted)]">Sub</td>}
                                   <td className="py-2.5 px-3 pl-7 font-semibold text-indigo-500 flex items-center gap-1.5">
                                     {isSgOpen ? (
                                       <ChevronDown className="w-3.5 h-3.5 shrink-0" />
@@ -2643,34 +2816,44 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                     <span className="text-[10px] text-[var(--text-muted)] font-normal">({sg.ledgers.length})</span>
                                   </td>
                                   <td className="py-2.5 px-3 text-xs text-[var(--text-muted)]">Sub-Group</td>
-                                  {tbShowOpening && (
+                                  {isCombinedNet ? (
                                     <>
-                                      <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
-                                        {sg.openingDr > 0.001 ? formatCurrency(sg.openingDr, currency) : '-'}
-                                      </td>
-                                      <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)]">
-                                        {sg.openingCr > 0.001 ? formatCurrency(sg.openingCr, currency) : '-'}
-                                      </td>
+                                      {tbShowOpening && renderCombinedNetBalance(sg.openingDr, sg.openingCr, 'py-2.5 px-3')}
+                                      {tbShowTransactions && renderCombinedTxActivity(sg.periodDr, sg.periodCr, 'py-2.5 px-3')}
+                                      {showClosingCol && renderCombinedNetBalance(sg.closingDr, sg.closingCr, 'py-2.5 px-3')}
                                     </>
-                                  )}
-                                  {tbShowTransactions && (
+                                  ) : (
                                     <>
-                                      <td className="py-2.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                                        {sg.periodDr > 0.001 ? formatCurrency(sg.periodDr, currency) : '-'}
-                                      </td>
-                                      <td className="py-2.5 px-3 text-right font-mono text-sky-500">
-                                        {sg.periodCr > 0.001 ? formatCurrency(sg.periodCr, currency) : '-'}
-                                      </td>
-                                    </>
-                                  )}
-                                  {showClosingCol && (
-                                    <>
-                                      <td className="py-2.5 px-3 text-right font-mono text-emerald-500 font-semibold border-l border-[var(--border-primary)]">
-                                        {sg.closingDr > 0.001 ? formatCurrency(sg.closingDr, currency) : '-'}
-                                      </td>
-                                      <td className="py-2.5 px-3 text-right font-mono text-indigo-500 font-semibold">
-                                        {sg.closingCr > 0.001 ? formatCurrency(sg.closingCr, currency) : '-'}
-                                      </td>
+                                      {tbShowOpening && (
+                                        <>
+                                          <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
+                                            {sg.openingDr > 0.001 ? formatCurrency(sg.openingDr, currency) : '-'}
+                                          </td>
+                                          <td className="py-2.5 px-3 text-right font-mono text-[var(--text-secondary)]">
+                                            {sg.openingCr > 0.001 ? formatCurrency(sg.openingCr, currency) : '-'}
+                                          </td>
+                                        </>
+                                      )}
+                                      {tbShowTransactions && (
+                                        <>
+                                          <td className="py-2.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                            {sg.periodDr > 0.001 ? formatCurrency(sg.periodDr, currency) : '-'}
+                                          </td>
+                                          <td className="py-2.5 px-3 text-right font-mono text-sky-500">
+                                            {sg.periodCr > 0.001 ? formatCurrency(sg.periodCr, currency) : '-'}
+                                          </td>
+                                        </>
+                                      )}
+                                      {showClosingCol && (
+                                        <>
+                                          <td className="py-2.5 px-3 text-right font-mono text-emerald-500 font-semibold border-l border-[var(--border-primary)]">
+                                            {sg.closingDr > 0.001 ? formatCurrency(sg.closingDr, currency) : '-'}
+                                          </td>
+                                          <td className="py-2.5 px-3 text-right font-mono text-indigo-500 font-semibold">
+                                            {sg.closingCr > 0.001 ? formatCurrency(sg.closingCr, currency) : '-'}
+                                          </td>
+                                        </>
+                                      )}
                                     </>
                                   )}
                                 </tr>
@@ -2686,7 +2869,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                           onClick={() => openAccountStatement(l.account)}
                                           className="hover:bg-indigo-500/10 cursor-pointer transition group text-xs"
                                         >
-                                          <td className="py-2 px-3 font-mono font-bold text-indigo-500">{l.code}</td>
+                                          {tbShowCodes && <td className="py-2 px-3 font-mono font-bold text-indigo-500">{l.code}</td>}
                                           <td className="py-2 px-3 pl-12 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500 flex items-center gap-1.5">
                                             {hasChildren && (
                                               <button
@@ -2710,34 +2893,44 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                             )}
                                           </td>
                                           <td className="py-2 px-3 text-[var(--text-muted)]">Ledger ({l.account.category})</td>
-                                          {tbShowOpening && (
+                                          {isCombinedNet ? (
                                             <>
-                                              <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
-                                                {l.openingDr > 0.001 ? formatCurrency(l.openingDr, currency) : '-'}
-                                              </td>
-                                              <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)]">
-                                                {l.openingCr > 0.001 ? formatCurrency(l.openingCr, currency) : '-'}
-                                              </td>
+                                              {tbShowOpening && renderCombinedNetBalance(l.openingDr, l.openingCr, 'py-2 px-3')}
+                                              {tbShowTransactions && renderCombinedTxActivity(l.periodDr, l.periodCr, 'py-2 px-3')}
+                                              {showClosingCol && renderCombinedNetBalance(l.closingDr, l.closingCr, 'py-2 px-3 font-bold')}
                                             </>
-                                          )}
-                                          {tbShowTransactions && (
+                                          ) : (
                                             <>
-                                              <td className="py-2 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                                                {l.periodDr > 0.001 ? formatCurrency(l.periodDr, currency) : '-'}
-                                              </td>
-                                              <td className="py-2 px-3 text-right font-mono text-sky-500">
-                                                {l.periodCr > 0.001 ? formatCurrency(l.periodCr, currency) : '-'}
-                                              </td>
-                                            </>
-                                          )}
-                                          {showClosingCol && (
-                                            <>
-                                              <td className="py-2 px-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
-                                                {l.closingDr > 0.001 ? formatCurrency(l.closingDr, currency) : '-'}
-                                              </td>
-                                              <td className="py-2 px-3 text-right font-mono text-indigo-500 font-bold">
-                                                {l.closingCr > 0.001 ? formatCurrency(l.closingCr, currency) : '-'}
-                                              </td>
+                                              {tbShowOpening && (
+                                                <>
+                                                  <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)] border-l border-[var(--border-primary)]">
+                                                    {l.openingDr > 0.001 ? formatCurrency(l.openingDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)]">
+                                                    {l.openingCr > 0.001 ? formatCurrency(l.openingCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
+                                              {tbShowTransactions && (
+                                                <>
+                                                  <td className="py-2 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                                    {l.periodDr > 0.001 ? formatCurrency(l.periodDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-2 px-3 text-right font-mono text-sky-500">
+                                                    {l.periodCr > 0.001 ? formatCurrency(l.periodCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
+                                              {showClosingCol && (
+                                                <>
+                                                  <td className="py-2 px-3 text-right font-mono text-emerald-500 font-bold border-l border-[var(--border-primary)]">
+                                                    {l.closingDr > 0.001 ? formatCurrency(l.closingDr, currency) : '-'}
+                                                  </td>
+                                                  <td className="py-2 px-3 text-right font-mono text-indigo-500 font-bold">
+                                                    {l.closingCr > 0.001 ? formatCurrency(l.closingCr, currency) : '-'}
+                                                  </td>
+                                                </>
+                                              )}
                                             </>
                                           )}
                                         </tr>
@@ -2756,41 +2949,51 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                               }
                                               className="bg-[var(--bg-elevated)]/30 hover:bg-emerald-500/10 cursor-pointer transition text-[11px]"
                                             >
-                                              <td className="py-1.5 px-3 font-mono text-[var(--text-muted)]">{ch.code || '-'}</td>
+                                              {tbShowCodes && <td className="py-1.5 px-3 font-mono text-[var(--text-muted)]">{ch.code || '-'}</td>}
                                               <td className="py-1.5 px-3 pl-16 text-emerald-500 font-medium">
                                                 └─ {ch.name}
                                               </td>
                                               <td className="py-1.5 px-3 text-[var(--text-muted)]">
                                                 {ch.kind === 'PARTY' ? 'Party Sub-Ledger' : 'Sub-Ledger'}
                                               </td>
-                                              {tbShowOpening && (
+                                              {isCombinedNet ? (
                                                 <>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)] border-l border-[var(--border-primary)]">
-                                                    {ch.openingDr > 0.001 ? formatCurrency(ch.openingDr, currency) : '-'}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)]">
-                                                    {ch.openingCr > 0.001 ? formatCurrency(ch.openingCr, currency) : '-'}
-                                                  </td>
+                                                  {tbShowOpening && renderCombinedNetBalance(ch.openingDr, ch.openingCr, 'py-1.5 px-3')}
+                                                  {tbShowTransactions && renderCombinedTxActivity(ch.periodDr, ch.periodCr, 'py-1.5 px-3')}
+                                                  {showClosingCol && renderCombinedNetBalance(ch.closingDr, ch.closingCr, 'py-1.5 px-3')}
                                                 </>
-                                              )}
-                                              {tbShowTransactions && (
+                                              ) : (
                                                 <>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
-                                                    {ch.periodDr > 0.001 ? formatCurrency(ch.periodDr, currency) : '-'}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-sky-500">
-                                                    {ch.periodCr > 0.001 ? formatCurrency(ch.periodCr, currency) : '-'}
-                                                  </td>
-                                                </>
-                                              )}
-                                              {showClosingCol && (
-                                                <>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-emerald-500 border-l border-[var(--border-primary)]">
-                                                    {ch.closingDr > 0.001 ? formatCurrency(ch.closingDr, currency) : '-'}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 text-right font-mono text-indigo-500">
-                                                    {ch.closingCr > 0.001 ? formatCurrency(ch.closingCr, currency) : '-'}
-                                                  </td>
+                                                  {tbShowOpening && (
+                                                    <>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)] border-l border-[var(--border-primary)]">
+                                                        {ch.openingDr > 0.001 ? formatCurrency(ch.openingDr, currency) : '-'}
+                                                      </td>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-[var(--text-muted)]">
+                                                        {ch.openingCr > 0.001 ? formatCurrency(ch.openingCr, currency) : '-'}
+                                                      </td>
+                                                    </>
+                                                  )}
+                                                  {tbShowTransactions && (
+                                                    <>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-amber-500 border-l border-[var(--border-primary)]">
+                                                        {ch.periodDr > 0.001 ? formatCurrency(ch.periodDr, currency) : '-'}
+                                                      </td>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-sky-500">
+                                                        {ch.periodCr > 0.001 ? formatCurrency(ch.periodCr, currency) : '-'}
+                                                      </td>
+                                                    </>
+                                                  )}
+                                                  {showClosingCol && (
+                                                    <>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-emerald-500 border-l border-[var(--border-primary)]">
+                                                        {ch.closingDr > 0.001 ? formatCurrency(ch.closingDr, currency) : '-'}
+                                                      </td>
+                                                      <td className="py-1.5 px-3 text-right font-mono text-indigo-500">
+                                                        {ch.closingCr > 0.001 ? formatCurrency(ch.closingCr, currency) : '-'}
+                                                      </td>
+                                                    </>
+                                                  )}
                                                 </>
                                               )}
                                             </tr>
@@ -2807,35 +3010,60 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 </tbody>
                 <tfoot className="bg-[var(--bg-elevated)] font-bold text-xs text-[var(--text-primary)] border-t-2 border-[var(--border-subtle)]">
                   <tr>
-                    <td colSpan={3} className="p-3 text-right uppercase">Total Trial Balance:</td>
-                    {tbShowOpening && (
+                    <td colSpan={tbShowCodes ? 3 : 2} className="p-3 text-right uppercase">Total Trial Balance:</td>
+                    {isCombinedNet ? (
                       <>
-                        <td className="p-3 text-right font-mono text-[var(--text-primary)] border-l border-[var(--border-subtle)]">
-                          {formatCurrency(tbColumnTotals.openingDr, currency)}
-                        </td>
-                        <td className="p-3 text-right font-mono text-[var(--text-primary)]">
-                          {formatCurrency(tbColumnTotals.openingCr, currency)}
-                        </td>
+                        {tbShowOpening && (
+                          <td className="p-3 text-right font-mono border-l border-[var(--border-subtle)] whitespace-nowrap">
+                            <div className="text-[var(--text-primary)]">Dr {formatCurrency(tbColumnTotals.openingDr, currency)}</div>
+                            <div className="text-[var(--text-secondary)]">Cr {formatCurrency(tbColumnTotals.openingCr, currency)}</div>
+                          </td>
+                        )}
+                        {tbShowTransactions && (
+                          <td className="p-3 text-right font-mono border-l border-[var(--border-subtle)] whitespace-nowrap">
+                            <div className="text-amber-500">Dr {formatCurrency(tbColumnTotals.txDebit, currency)}</div>
+                            <div className="text-sky-500">Cr {formatCurrency(tbColumnTotals.txCredit, currency)}</div>
+                          </td>
+                        )}
+                        {showClosingCol && (
+                          <td className="p-3 text-right font-mono border-l border-[var(--border-subtle)] whitespace-nowrap">
+                            <div className="text-emerald-500 font-extrabold">Dr {formatCurrency(totalTbDebit, currency)}</div>
+                            <div className="text-indigo-500 font-extrabold">Cr {formatCurrency(totalTbCredit, currency)}</div>
+                          </td>
+                        )}
                       </>
-                    )}
-                    {tbShowTransactions && (
+                    ) : (
                       <>
-                        <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-subtle)]">
-                          {formatCurrency(tbColumnTotals.txDebit, currency)}
-                        </td>
-                        <td className="p-3 text-right font-mono text-sky-500">
-                          {formatCurrency(tbColumnTotals.txCredit, currency)}
-                        </td>
-                      </>
-                    )}
-                    {showClosingCol && (
-                      <>
-                        <td className="p-3 text-right font-mono text-emerald-500 text-sm font-extrabold border-l border-[var(--border-subtle)]">
-                          {formatCurrency(totalTbDebit, currency)}
-                        </td>
-                        <td className="p-3 text-right font-mono text-indigo-500 text-sm font-extrabold">
-                          {formatCurrency(totalTbCredit, currency)}
-                        </td>
+                        {tbShowOpening && (
+                          <>
+                            <td className="p-3 text-right font-mono text-[var(--text-primary)] border-l border-[var(--border-subtle)]">
+                              {formatCurrency(tbColumnTotals.openingDr, currency)}
+                            </td>
+                            <td className="p-3 text-right font-mono text-[var(--text-primary)]">
+                              {formatCurrency(tbColumnTotals.openingCr, currency)}
+                            </td>
+                          </>
+                        )}
+                        {tbShowTransactions && (
+                          <>
+                            <td className="p-3 text-right font-mono text-amber-500 border-l border-[var(--border-subtle)]">
+                              {formatCurrency(tbColumnTotals.txDebit, currency)}
+                            </td>
+                            <td className="p-3 text-right font-mono text-sky-500">
+                              {formatCurrency(tbColumnTotals.txCredit, currency)}
+                            </td>
+                          </>
+                        )}
+                        {showClosingCol && (
+                          <>
+                            <td className="p-3 text-right font-mono text-emerald-500 text-sm font-extrabold border-l border-[var(--border-subtle)]">
+                              {formatCurrency(totalTbDebit, currency)}
+                            </td>
+                            <td className="p-3 text-right font-mono text-indigo-500 text-sm font-extrabold">
+                              {formatCurrency(totalTbCredit, currency)}
+                            </td>
+                          </>
+                        )}
                       </>
                     )}
                   </tr>
