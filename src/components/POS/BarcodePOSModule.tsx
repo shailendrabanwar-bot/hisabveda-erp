@@ -94,6 +94,7 @@ interface PosCartLine {
   rate: number; // Tax-exclusive base rate per unit
   discountPercent: number;
   taxRate: number;
+  taxInclusive?: boolean;
   cessPercent?: number;
   mrp?: number;
   barcode?: string;
@@ -149,8 +150,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const currency = data.company.currency;
   const currencySymbol = getCurrencySymbol(currency);
   const taxProfile = resolveCompanyTaxProfile(data.company);
-  const forceZeroTax = !taxProfile.shouldChargeGstOnSales;
-  const showCess = taxProfile.isRegularGst && taxProfile.cessEnabled;
+  const isCompositionCompany = taxProfile.gstRegistrationType === 'COMPOSITION';
+  const [manualNonGst, setManualNonGst] = useState<boolean>(false);
+  const forceZeroTax = isCompositionCompany || manualNonGst;
+  const showCess = !forceZeroTax && taxProfile.cessEnabled;
   const [posAppConfig, setPosAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const batchGodownActive = taxProfile.batchGodownEnabled || posAppConfig.maintainBatches;
   const serialImeiActive = posAppConfig.industryPreset === 'ELECTRONICS_MOBILE' || Boolean(posAppConfig.enableSerialImei);
@@ -197,7 +200,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedPosSize, setSelectedPosSize] = useState<string>('ALL');
   const [selectedPosColor, setSelectedPosColor] = useState<string>('ALL');
-  const [inclusivePricing, setInclusivePricing] = useState<boolean>(false);
+  const [taxModeOverride, setTaxModeOverride] = useState<'AUTO' | 'INCLUSIVE' | 'EXCLUSIVE'>('AUTO');
   const [priceTier, setPriceTier] = useState<PriceTier>('RETAIL');
 
   // Cart & notes
@@ -366,20 +369,35 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     });
   }, [data.items, selectedCategory, selectedPosSize, selectedPosColor, catalogSearch, scanInput]);
 
-  const computeCartRate = useCallback(
-    (item: ItemMaster, tier: PriceTier, batch?: ItemBatch): number => {
-      const taxRate = forceZeroTax ? 0 : Number(item.taxRate ?? item.gstRate ?? 18);
-      const rawRate = getItemPriceForTier(item, tier, batch);
-      return !forceZeroTax && inclusivePricing && taxRate > 0
-        ? Math.round((rawRate / (1 + taxRate / 100)) * 100) / 100
-        : rawRate;
+  const resolveItemTaxInclusive = useCallback(
+    (item: ItemMaster, modeOverride: 'AUTO' | 'INCLUSIVE' | 'EXCLUSIVE' = taxModeOverride): boolean => {
+      if (modeOverride === 'INCLUSIVE') return true;
+      if (modeOverride === 'EXCLUSIVE') return false;
+      return Boolean((item as ItemMaster & { taxInclusive?: boolean }).taxInclusive);
     },
-    [forceZeroTax, inclusivePricing]
+    [taxModeOverride]
   );
 
-  const handlePriceTierChange = useCallback(
-    (nextTier: PriceTier) => {
-      setPriceTier(nextTier);
+  const computeCartRate = useCallback(
+    (
+      item: ItemMaster,
+      tier: PriceTier,
+      batch?: ItemBatch,
+      modeOverride: 'AUTO' | 'INCLUSIVE' | 'EXCLUSIVE' = taxModeOverride,
+      zeroTax: boolean = forceZeroTax
+    ): number => {
+      const itemTaxRate = Number(item.taxRate ?? item.gstRate ?? 18);
+      const rawRate = getItemPriceForTier(item, tier, batch);
+      const isIncl = resolveItemTaxInclusive(item, modeOverride);
+      return !zeroTax && isIncl && itemTaxRate > 0
+        ? Math.round((rawRate / (1 + itemTaxRate / 100)) * 100) / 100
+        : rawRate;
+    },
+    [forceZeroTax, resolveItemTaxInclusive, taxModeOverride]
+  );
+
+  const syncCartRatesForTaxSettings = useCallback(
+    (nextTier: PriceTier, nextMode: 'AUTO' | 'INCLUSIVE' | 'EXCLUSIVE', nextZeroTax: boolean) => {
       setCart((prev) =>
         prev.map((line) => {
           const master = (data.items || []).find((i) => i.id === line.itemId);
@@ -389,12 +407,21 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             : (fefoByItemId.get(master.id) || [])[0];
           return {
             ...line,
-            rate: computeCartRate(master, nextTier, batch),
+            rate: computeCartRate(master, nextTier, batch, nextMode, nextZeroTax),
+            taxInclusive: resolveItemTaxInclusive(master, nextMode),
           };
         })
       );
     },
-    [computeCartRate, data.itemBatches, data.items, fefoByItemId]
+    [computeCartRate, data.itemBatches, data.items, fefoByItemId, resolveItemTaxInclusive]
+  );
+
+  const handlePriceTierChange = useCallback(
+    (nextTier: PriceTier) => {
+      setPriceTier(nextTier);
+      syncCartRatesForTaxSettings(nextTier, taxModeOverride, forceZeroTax);
+    },
+    [forceZeroTax, syncCartRatesForTaxSettings, taxModeOverride]
   );
 
   // Add item (with optional specific batch or scanned serial/IMEI) to POS cart
@@ -459,8 +486,9 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         return;
       }
 
-      const taxRate = forceZeroTax ? 0 : Number(item.taxRate ?? item.gstRate ?? 18);
+      const taxRate = Number(item.taxRate ?? item.gstRate ?? 18);
       const cessPercent = showCess ? Number(item.cessRate || 0) : 0;
+      const lineTaxInclusive = resolveItemTaxInclusive(item, taxModeOverride);
       const baseRate = computeCartRate(item, priceTier, chosenBatch);
       const effWarrantyMonths = explicitSerial?.warrantyMonths ?? item.warrantyMonths;
       const effWarrantyExpiry = computeWarrantyExpiryDate(todayIso, effWarrantyMonths);
@@ -526,6 +554,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           rate: baseRate,
           discountPercent: 0,
           taxRate,
+          taxInclusive: lineTaxInclusive,
           cessPercent,
           mrp: chosenBatch?.mrp ?? item.mrp,
           barcode: chosenBatch?.barcode || resolveUniqueItemBarcode(item),
@@ -569,7 +598,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         );
       }
     },
-    [accountsOnly, activeGodown, cart, computeCartRate, fefoByItemId, forceZeroTax, godowns, isHindi, negativeStockPolicy, perms.canCreateEditTransactions, priceTier, showBanner, showCess, todayIso]
+    [accountsOnly, activeGodown, cart, computeCartRate, fefoByItemId, godowns, isHindi, negativeStockPolicy, perms.canCreateEditTransactions, priceTier, resolveItemTaxInclusive, showBanner, showCess, taxModeOverride, todayIso]
   );
 
   const openQuickAddForBarcode = useCallback(
@@ -1001,7 +1030,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         invoiceNumber: posInvoiceNo,
         date: todayIso,
         dueDate: todayIso,
-        invoiceType: forceZeroTax ? 'RETAIL_BILL' : (selectedParty?.gstin ? 'TAX_INVOICE' : 'RETAIL_BILL'),
+        invoiceType: forceZeroTax
+          ? 'RETAIL_BILL'
+          : totals.totalTax > 0 || Boolean(selectedParty?.gstin)
+          ? 'TAX_INVOICE'
+          : 'RETAIL_BILL',
         partyId: selectedParty?.id || 'pty_walkin_cash',
         partyName,
         partyGstin: selectedParty?.gstin || '',
@@ -1017,7 +1050,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         sgstAmount: totals.sgstAmount,
         igstAmount: totals.igstAmount,
         cessAmount: totals.cessAmount,
-        registrationTypeAtSupply: taxProfile.gstRegistrationType,
+        registrationTypeAtSupply: isCompositionCompany
+          ? 'COMPOSITION'
+          : forceZeroTax
+          ? 'UNREGISTERED'
+          : taxProfile.gstRegistrationType === 'UNREGISTERED'
+          ? 'REGULAR'
+          : taxProfile.gstRegistrationType,
         totalTax: totals.totalTax,
         roundOff: totals.roundOff,
         grandTotal: totals.grandTotal,
@@ -1072,6 +1111,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       effectiveAmountPaid,
       focusScanInput,
       forceZeroTax,
+      isCompositionCompany,
       isHindi,
       negativeStockPolicy,
       negativeStockViolations,
@@ -1611,29 +1651,85 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             ))}
           </div>
 
-          {/* Inclusive Rate Toggle (only when GST billing is active) */}
-          {!forceZeroTax && (
+          {/* Manual Tax-Free / Non-GST Switch (or Composition Lock Badge) */}
+          {isCompositionCompany ? (
+            <span
+              className="px-2.5 py-1 rounded-lg border hv-pill-amber text-[11px] font-bold"
+              title={
+                isHindi
+                  ? 'कंपोज़िशन डीलर पंजीकरण: बिल पर 0% GST'
+                  : 'Composition registration: POS bills charged at 0% GST'
+              }
+            >
+              {isHindi ? 'कंपोज़िशन (0% GST)' : 'Comp Dealer (0%)'}
+            </span>
+          ) : (
             <button
               type="button"
-              onClick={() => setInclusivePricing((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
-                inclusivePricing
-                  ? 'hv-pill-emerald'
-                  : 'hv-elevated border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              onClick={() => {
+                const nextZero = !manualNonGst;
+                setManualNonGst(nextZero);
+                syncCartRatesForTaxSettings(priceTier, taxModeOverride, nextZero);
+              }}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                manualNonGst
+                  ? 'hv-pill-amber'
+                  : 'hv-pill-emerald'
               }`}
               title={
                 isHindi
-                  ? 'चालू होने पर आइटम का बिक्री मूल्य/MRP GST सहित मानकर कर अलग किया जाएगा'
-                  : 'When active, item Sales Rate is treated as GST-inclusive'
+                  ? 'आइटम GST बिलिंग और टैक्स-फ्री (Non-GST) बिल के बीच बदलें'
+                  : 'Toggle between Item GST billing and manual Tax-Free (Non-GST) bill'
               }
             >
-              {inclusivePricing
+              {manualNonGst
                 ? isHindi
-                  ? 'दर: GST सहित'
-                  : 'Tax-Inclusive'
+                  ? 'Non-GST (टैक्स-फ्री)'
+                  : 'Tax-Free (Non-GST)'
                 : isHindi
-                ? 'दर: +GST'
-                : 'Tax-Exclusive'}
+                ? 'GST: चालू'
+                : 'GST: Active'}
+            </button>
+          )}
+
+          {/* Per-Item / Counter Pricing Tax Mode Toggle */}
+          {!forceZeroTax && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextMode: 'AUTO' | 'INCLUSIVE' | 'EXCLUSIVE' =
+                  taxModeOverride === 'AUTO'
+                    ? 'INCLUSIVE'
+                    : taxModeOverride === 'INCLUSIVE'
+                    ? 'EXCLUSIVE'
+                    : 'AUTO';
+                setTaxModeOverride(nextMode);
+                syncCartRatesForTaxSettings(priceTier, nextMode, forceZeroTax);
+              }}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                taxModeOverride === 'INCLUSIVE'
+                  ? 'hv-pill-emerald'
+                  : taxModeOverride === 'EXCLUSIVE'
+                  ? 'hv-pill-cyan'
+                  : 'hv-elevated border-[var(--border-primary)] text-[var(--text-primary)] hover:border-cyan-500/50'
+              }`}
+              title={
+                isHindi
+                  ? 'Auto मोड प्रत्येक आइटम की अपनी Exclusive (+Tax) या Inclusive (MRP) सेटिंग लागू करता है'
+                  : 'Auto uses each item’s own Exclusive (+Tax) or Inclusive (MRP) setting; click to override'
+              }
+            >
+              {taxModeOverride === 'INCLUSIVE'
+                ? isHindi
+                  ? 'सभी: MRP सहित'
+                  : 'Mode: All Incl.'
+                : taxModeOverride === 'EXCLUSIVE'
+                ? isHindi
+                  ? 'सभी: +GST'
+                  : 'Mode: All +GST'
+                : isHindi
+                ? 'मोड: आइटम टैक्स'
+                : 'Mode: Item Tax'}
             </button>
           )}
 
@@ -2153,14 +2249,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           {/* Ultra-Compact High-Contrast "Last Scanned Item" Spotlight Strip */}
           <div className="shrink-0 w-full rounded-xl bg-slate-950 text-white border border-cyan-500/75 px-2.5 py-1.5 shadow-md space-y-1">
             {lastScannedLine ? (() => {
-              const spotEffTax = forceZeroTax ? 0 : lastScannedLine.taxRate;
+              const spotEffTax = forceZeroTax ? 0 : (Number(lastScannedLine.taxRate) || 0);
               const spotEffCess = showCess ? (lastScannedLine.cessPercent || 0) : 0;
               const spotNetUnitRate =
                 lastScannedLine.rate * (1 - lastScannedLine.discountPercent / 100);
+              const spotTaxable = lastScannedLine.quantity * spotNetUnitRate;
+              const spotTaxAmount = (spotTaxable * spotEffTax) / 100;
               const spotLineTotal =
-                lastScannedLine.quantity *
-                spotNetUnitRate *
-                (1 + (spotEffTax + spotEffCess) / 100);
+                spotTaxable * (1 + (spotEffTax + spotEffCess) / 100);
 
               return (
                 <>
@@ -2212,10 +2308,22 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     <span>
                       <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">{isHindi ? 'दर:' : 'Rate:'}</strong>
                       <strong className="text-cyan-300">{formatCurrency(spotNetUnitRate, currency)}</strong>
+                      {!forceZeroTax && spotEffTax > 0 && (
+                        <span className="ml-1 text-[9px] font-sans font-bold px-1 py-0.2 rounded bg-slate-800 text-slate-300">
+                          {lastScannedLine.taxInclusive ? 'Incl.' : '+Tax'}
+                        </span>
+                      )}
                     </span>
-                    <span>
-                      <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">GST:</strong>
-                      <strong className="text-amber-300">{forceZeroTax ? '0%' : `${spotEffTax}%`}</strong>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-400/40">
+                      <strong className="text-amber-200 font-sans text-[10px] uppercase">GST:</strong>
+                      <strong className="text-amber-300 font-black">
+                        {forceZeroTax ? '0%' : `${spotEffTax}%`}
+                      </strong>
+                      {!forceZeroTax && spotEffTax > 0 && (
+                        <span className="text-[10px] text-amber-200/90">
+                          ({formatCurrency(spotTaxAmount, currency)})
+                        </span>
+                      )}
                     </span>
                   </div>
                 </>
@@ -2292,7 +2400,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       <th className="py-1 px-1 text-center w-20">{isHindi ? 'मात्रा' : 'Qty'}</th>
                       <th className="py-1 px-1 text-right w-16">{isHindi ? 'दर' : 'Rate'}</th>
                       <th className="py-1 px-1 text-right w-11">Disc%</th>
-                      {!forceZeroTax && <th className="py-1 px-1 text-right w-10">GST</th>}
+                      <th className="py-1 px-1.5 text-right w-20">GST</th>
                       <th className="py-1 px-1.5 text-right w-20">{isHindi ? 'कुल' : 'Total'}</th>
                       <th className="py-1 px-1 w-6"></th>
                     </tr>
@@ -2312,9 +2420,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         serialImeiActive || master?.trackSerialImei || availSerials.length > 0 || selSerials.length > 0
                       );
                       const gross = line.quantity * line.rate;
-                      const effTax = forceZeroTax ? 0 : line.taxRate;
+                      const taxable = gross * (1 - line.discountPercent / 100);
+                      const effTax = forceZeroTax ? 0 : (Number(line.taxRate) || 0);
                       const effCess = showCess ? (line.cessPercent || 0) : 0;
-                      const net = gross * (1 - line.discountPercent / 100) * (1 + (effTax + effCess) / 100);
+                      const lineTaxAmt = (taxable * effTax) / 100;
+                      const lineCessAmt = (taxable * effCess) / 100;
+                      const net = taxable + lineTaxAmt + lineCessAmt;
                       const isSpotlightLine = lastScannedLine?.id === line.id;
 
                       return (
@@ -2531,11 +2642,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                               className="w-10 hv-input border border-[var(--border-subtle)] rounded px-1 py-0.5 text-right font-mono text-amber-500 font-bold text-[11px]"
                             />
                           </td>
-                          {!forceZeroTax && (
-                            <td className="py-1 px-1 text-right font-mono text-[10px] text-[var(--text-muted)] align-middle tabular-nums">
-                              {line.taxRate}%
-                            </td>
-                          )}
+                          <td className="py-1 px-1.5 text-right font-mono align-middle tabular-nums">
+                            <div className="text-[10px] font-bold text-amber-600 dark:text-amber-300 leading-tight">
+                              {effTax}%
+                            </div>
+                            <div className="text-[9px] text-[var(--text-muted)] leading-tight">
+                              {formatCurrency(lineTaxAmt, currency)}
+                            </div>
+                          </td>
                           <td className="py-1 px-1.5 text-right font-mono font-black text-emerald-500 tabular-nums align-middle">
                             {formatCurrency(net, currency)}
                           </td>
@@ -2564,14 +2678,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
             {/* Compact Totals Strip */}
             <div className="shrink-0 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px]">
-              <div className="flex flex-wrap items-center gap-x-3 text-slate-600 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-600 dark:text-slate-300">
                 {forceZeroTax && (
                   <span className="font-bold text-amber-700 dark:text-amber-300">
-                    {taxProfile.isComposition ? 'Comp 0%' : 'Non-GST'}
+                    {isCompositionCompany ? 'Comp 0%' : 'Tax-Free (Non-GST)'}
                   </span>
                 )}
                 <span>
-                  {isHindi ? 'उप-योग:' : 'Sub:'}{' '}
+                  {isHindi ? 'सब टोटल:' : 'Sub Total:'}{' '}
                   <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.subtotal, currency)}</strong>
                 </span>
                 {totals.totalDiscount > 0 && (
@@ -2582,8 +2696,15 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 )}
                 {!forceZeroTax && (
                   <span>
-                    {totals.isInterState ? 'IGST:' : 'GST:'}{' '}
-                    <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.totalTax, currency)}</strong>
+                    {totals.isInterState ? 'IGST:' : 'GST (CGST+SGST):'}{' '}
+                    <strong className="font-mono tabular-nums text-amber-700 dark:text-amber-300">
+                      {formatCurrency(totals.totalTax, currency)}
+                    </strong>
+                    {!totals.isInterState && totals.totalTax > 0 && (
+                      <span className="hidden sm:inline ml-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        ({formatCurrency(totals.cgstAmount, currency)} + {formatCurrency(totals.sgstAmount, currency)})
+                      </span>
+                    )}
                   </span>
                 )}
                 {showCess && totals.cessAmount > 0 && (
@@ -2594,7 +2715,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="font-extrabold text-slate-900 dark:text-white">
-                  {isHindi ? 'देय:' : 'Net:'}
+                  {isHindi ? 'नेट टोटल:' : 'Net Total:'}
                 </span>
                 <span className="text-base font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                   {formatCurrency(totals.grandTotal, currency)}
@@ -2868,10 +2989,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-xl px-4 py-1 flex items-center gap-3 shadow">
             <div className="text-left hidden sm:block">
               <div className="text-[9px] font-black uppercase tracking-wider text-slate-400 leading-none">
-                {isHindi ? 'कुल देय' : 'Grand Total'}
+                {isHindi ? 'कुल देय' : 'Net Total'}
               </div>
               <div className="text-[10px] font-mono text-slate-300 mt-0.5 leading-none">
-                {cart.length} {isHindi ? 'आइटम' : 'items'} • {paymentMethod}
+                {!forceZeroTax && totals.totalTax > 0
+                  ? `Sub ${formatCurrency(totals.subtotal - totals.totalDiscount, currency)} + GST ${formatCurrency(totals.totalTax, currency)}`
+                  : `${cart.length} ${isHindi ? 'आइटम' : 'items'} • ${paymentMethod}`}
               </div>
             </div>
             <div className="text-3xl font-black font-mono tabular-nums text-emerald-400 leading-none">
@@ -3726,6 +3849,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       <th className="py-2 px-3">Item</th>
                       <th className="py-2 px-3 text-right">Qty</th>
                       <th className="py-2 px-3 text-right">Rate</th>
+                      <th className="py-2 px-3 text-right">GST</th>
                       <th className="py-2 px-3 text-right">Total</th>
                     </tr>
                   </thead>
@@ -3735,7 +3859,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         <td className="py-2 px-3 font-medium text-slate-900 dark:text-white">{ln.itemName}</td>
                         <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-300">{ln.quantity} {ln.unit}</td>
                         <td className="py-2 px-3 text-right font-mono text-slate-600 dark:text-slate-300">{formatCurrency(ln.rate || 0, currency)}</td>
-                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 dark:text-white">{formatCurrency(ln.amount || 0, currency)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-amber-600 dark:text-amber-400">
+                          {ln.taxRate || 0}% ({formatCurrency(ln.taxAmount || 0, currency)})
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 dark:text-white">
+                          {formatCurrency(ln.totalAmount ?? (ln as InvoiceItem & { amount?: number }).amount ?? 0, currency)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
