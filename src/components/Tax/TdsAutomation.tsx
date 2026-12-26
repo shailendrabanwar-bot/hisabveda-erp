@@ -31,6 +31,7 @@ import {
 import { AppData, SalesInvoice, PurchaseInvoice, Voucher, PartyMaster, Account, ItemMaster } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { getTdsFormMapping } from '../../utils/dueDates';
+import { isCashOrBankLedger } from '../../utils/accounting';
 
 interface TdsAutomationProps {
   data: AppData;
@@ -201,6 +202,11 @@ export const TDS_SECTIONS: TdsSectionInfo[] = [
 const parseTdsDate = (dateStr?: string): { year: number; month: number } | null => {
   if (!dateStr) return null;
   const clean = dateStr.split('T')[0].trim();
+  if (/^\d{8}$/.test(clean)) {
+    const y = parseInt(clean.slice(0, 4), 10);
+    const m = parseInt(clean.slice(4, 6), 10) - 1;
+    if (!isNaN(y) && !isNaN(m) && m >= 0 && m <= 11) return { year: y, month: m };
+  }
   const parts = clean.split(/[-/.]/);
   if (parts.length === 3) {
     if (parts[0].length === 4) {
@@ -395,6 +401,26 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
     const RE_EXPLICIT_TDS = /\b(194Q|194J|194C|194I|194H|194A|194S)\b/i;
     const RE_GOODS_PURCHASE = /(purchase|gst[\s-]*purchase|cost\s*of\s*goods|cogs|trading|inventory|stock|raw\s*material|finished\s*goods)/i;
     const GOODS_ACC_IDS = new Set(['acc_cogs', 'acc_purchase', 'acc_inventory', 'acc_stock']);
+    const RE_BANK_CASH_CONTROL = /\b(cash|bank|hdfc|sbi|icici|axis|kotak|pnb|bob|canara|od|cc|duties\s*(?:&|and)?\s*taxes|cgst|sgst|igst|cess|suspense|capital|sundry\s*creditors|sundry\s*debtors)\b/i;
+
+    const isBankCashOrControlAccount = (acc?: Account, name?: string): boolean => {
+      if (acc && isCashOrBankLedger(acc)) return true;
+      if (
+        acc &&
+        (acc.id === 'acc_creditors' ||
+          acc.id === 'acc_debtors' ||
+          acc.id === 'acc_suspense' ||
+          acc.id === 'acc_capital')
+      ) {
+        return true;
+      }
+      const combined = [name, acc?.name, acc?.subCategory, acc?.category]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (!combined) return false;
+      return RE_BANK_CASH_CONTROL.test(combined);
+    };
 
     const extractExplicitSection = (explicitVal?: string, text?: string): string | null => {
       if (explicitVal) {
@@ -425,6 +451,12 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       return RE_GOODS_PURCHASE.test(combined);
     };
 
+    const isServiceLineItem = (li: any): boolean => {
+      const master = itemById.get(li?.itemId);
+      const sac = String(li?.hsnSacCode || '').trim();
+      return master?.itemType === 'SERVICE' || sac.startsWith('99');
+    };
+
     interface QualifyingTdsTx {
       id: string;
       sourceType: string;
@@ -438,6 +470,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       section: string;
       isGoods194Q: boolean;
       isExplicitTag: boolean;
+      explicitTdsAmount?: number;
       items: any[];
       notes: string;
     }
@@ -463,75 +496,72 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       };
     };
 
-    const qualifyingTxs: QualifyingTdsTx[] = [];
+    // Identify regular goods suppliers across purchase history so Tally goods vendors are never misclassified as 194C/194J contractors
+    const regularGoodsVendorIds = new Set<string>();
+    (data.purchaseInvoices || []).forEach((inv) => {
+      if (inv.status === 'CANCELLED') return;
+      const p = resolveFallbackParty(inv.partyId, inv.partyName, inv.partyGstin);
+      const primaryAcc = inv.primaryAccountId ? accountById.get(inv.primaryAccountId) : undefined;
+      const lineItems = Array.isArray(inv.items) ? inv.items : [];
+      const hasInventoryGoodsItem = lineItems.some((li) => !isServiceLineItem(li));
+      if (hasInventoryGoodsItem || isRegularGoodsAccount(primaryAcc)) {
+        regularGoodsVendorIds.add(p.id);
+      }
+    });
+
+    const rawQualifyingTxs: QualifyingTdsTx[] = [];
     const goodsPurchasesByVendor = new Map<string, { party: PartyMaster; invoices: PurchaseInvoice[]; totalGross: number }>();
     const countedPurchaseIds = new Set<string>();
 
-    // 1. Inspect Purchase Invoices: NEVER trigger 194C/194J on regular goods purchases
+    // 1. Inspect Purchase Invoices: STRICTLY require (a) explicit TDS tag, (b) TDS deducted / acc_tds_payable line, or (c) non-goods VENDOR + primary service ledger + zero goods items
     purchaseInvoices.forEach((inv) => {
       if (inv.status === 'CANCELLED') return;
       countedPurchaseIds.add(inv.id);
-      const party = resolveFallbackParty(inv.partyId, inv.partyName, inv.partyGstin);
-      const explicitSec = extractExplicitSection((inv as any).tdsSection, inv.notes);
 
+      const party = resolveFallbackParty(inv.partyId, inv.partyName, inv.partyGstin);
       const primaryAcc = inv.primaryAccountId ? accountById.get(inv.primaryAccountId) : undefined;
+
+      // Never treat Bank, Cash, Tax, or Control accounts as TDS deductees
+      if (isBankCashOrControlAccount(undefined, party.name)) return;
+      if (primaryAcc && isBankCashOrControlAccount(primaryAcc, primaryAcc.name)) return;
+
+      const primaryAccName = primaryAcc?.name || '';
       const extraAccNames = (inv.extraLedgerLines || [])
         .map((l) => l.accountName || accountById.get(l.accountId)?.name || '')
         .join(' ');
-      const primaryAccName = primaryAcc?.name || '';
-
       const lineItems = Array.isArray(inv.items) ? inv.items : [];
-      const hasServiceMasterItem = lineItems.some((li) => {
-        const master = itemById.get(li.itemId);
-        const sac = String(li.hsnSacCode || '').trim();
-        return master?.itemType === 'SERVICE' || sac.startsWith('99');
-      });
-      const itemText = lineItems.map((li) => `${li.itemName || ''} ${li.description || ''}`).join(' ');
 
-      const ledgerServiceSec =
-        !isRegularGoodsAccount(primaryAcc)
-          ? detectServiceSectionFromText(`${primaryAccName} ${extraAccNames}`)
-          : detectServiceSectionFromText(extraAccNames);
+      // (a) Explicit TDS section tagged on bill (tdsSection or notes/narration)
+      const explicitSec = extractExplicitSection((inv as any).tdsSection, inv.notes);
 
-      const textServiceSec =
-        hasServiceMasterItem || !isRegularGoodsAccount(primaryAcc)
-          ? detectServiceSectionFromText(`${itemText} ${inv.notes || ''}`)
+      // (b) Explicit TDS deduction amount or acc_tds_payable ledger line
+      const invTdsDeducted = Number((inv as any).tdsDeducted || (inv as any).tdsAmount || 0);
+      const tdsPayableLineAmt = (inv.extraLedgerLines || []).reduce((sum, l) => {
+        if (l.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(l.accountName || '')) {
+          return sum + Math.abs(Number(l.amount) || 0);
+        }
+        return sum;
+      }, 0);
+      const hasTdsPayableLine = (inv.extraLedgerLines || []).some(
+        (l) => l.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(l.accountName || '')
+      );
+      const hasTdsDeduction = invTdsDeducted > 0 || hasTdsPayableLine;
+      const explicitTdsAmt = invTdsDeducted > 0 ? invTdsDeducted : tdsPayableLineAmt > 0 ? tdsPayableLineAmt : undefined;
+
+      // (c) Non-goods VENDOR + primary ledger explicitly matches RE_ANY_SERVICE + zero inventory/goods items
+      const hasZeroGoodsItems = lineItems.length === 0 || lineItems.every((li) => isServiceLineItem(li));
+      const primaryLedgerServiceSec =
+        primaryAccName && !isRegularGoodsAccount(primaryAcc)
+          ? detectServiceSectionFromText(primaryAccName)
           : null;
-
-      // Also check if ledger itself is an Expense ledger (excluding Purchase Accounts/COGS/Stock)
-      const isNonGoodsExpenseLedger =
-        Boolean(primaryAcc) &&
-        primaryAcc!.category === 'EXPENSE' &&
-        !isRegularGoodsAccount(primaryAcc);
-
-      const resolvedSec =
-        explicitSec ||
-        ledgerServiceSec ||
-        textServiceSec ||
-        (hasServiceMasterItem ? '194C' : isNonGoodsExpenseLedger ? '194C' : null);
-
-      if (resolvedSec && resolvedSec !== '194Q') {
-        qualifyingTxs.push({
-          id: `ded_${inv.id}`,
-          sourceType: 'Service / Expense Bill (खर्च बिल)',
-          sourceNumber: inv.supplierInvoiceNo || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
-          sourceId: inv.id,
-          party,
-          date: inv.date,
-          grossAmount: inv.subtotal,
-          taxAmount: inv.totalTax || (inv as any).taxAmount || 0,
-          grandTotal: inv.grandTotal || (inv as any).total || inv.subtotal,
-          section: resolvedSec,
-          isGoods194Q: false,
-          isExplicitTag: Boolean(explicitSec),
-          items: lineItems,
-          notes: inv.notes || primaryAccName || '',
-        });
-        return;
-      }
+      const qualifiesViaStrictService =
+        party.type === 'VENDOR' &&
+        !regularGoodsVendorIds.has(party.id) &&
+        Boolean(primaryLedgerServiceSec) &&
+        hasZeroGoodsItems;
 
       if (explicitSec === '194Q') {
-        qualifyingTxs.push({
+        rawQualifyingTxs.push({
           id: `ded_${inv.id}`,
           sourceType: 'Purchase Invoice (194Q Tagged)',
           sourceNumber: inv.supplierInvoiceNo || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
@@ -544,8 +574,38 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
           section: '194Q',
           isGoods194Q: true,
           isExplicitTag: true,
+          explicitTdsAmount: explicitTdsAmt,
           items: lineItems,
           notes: inv.notes || '',
+        });
+        return;
+      }
+
+      const resolvedSec =
+        explicitSec ||
+        (hasTdsDeduction
+          ? detectServiceSectionFromText(`${primaryAccName} ${extraAccNames} ${inv.notes || ''}`) || '194C'
+          : qualifiesViaStrictService
+            ? primaryLedgerServiceSec
+            : null);
+
+      if (resolvedSec && resolvedSec !== '194Q') {
+        rawQualifyingTxs.push({
+          id: `ded_${inv.id}`,
+          sourceType: 'Service / Expense Bill (खर्च बिल)',
+          sourceNumber: inv.supplierInvoiceNo || inv.billNumber || `PUR-${inv.id.slice(-6).toUpperCase()}`,
+          sourceId: inv.id,
+          party,
+          date: inv.date,
+          grossAmount: inv.subtotal,
+          taxAmount: inv.totalTax || (inv as any).taxAmount || 0,
+          grandTotal: inv.grandTotal || (inv as any).total || inv.subtotal,
+          section: resolvedSec,
+          isGoods194Q: false,
+          isExplicitTag: Boolean(explicitSec || hasTdsDeduction),
+          explicitTdsAmount: explicitTdsAmt,
+          items: lineItems,
+          notes: inv.notes || primaryAccName || '',
         });
         return;
       }
@@ -561,7 +621,7 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
       goodsPurchasesByVendor.set(party.id, existingGoods);
     });
 
-    // 2. Inspect Service / Expense Vouchers (Payment / Journal / Purchase vouchers debiting expense ledgers)
+    // 2. Inspect Vouchers: STRICTLY apply Bank/Cash/Control exclusion + rules (a), (b), (c)
     vouchers.forEach((vch) => {
       if (vch.type === 'SALES' || vch.type === 'RECEIPT' || vch.type === 'CONTRA') return;
       if (vch.linkedPurchaseId && countedPurchaseIds.has(vch.linkedPurchaseId)) return;
@@ -583,57 +643,87 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
             })));
       if (isTdsDeductionJournal) return;
 
+      const party = resolveFallbackParty(vch.partyId, vch.partyName);
+      // Strictly exclude Bank, Cash, Tax, and Control ledgers from ever becoming TDS deductees
+      if (isBankCashOrControlAccount(undefined, party.name)) return;
+
+      // (a) Explicit TDS section tagged on voucher
       const explicitSec = extractExplicitSection((vch as any).tdsSection, vch.narration);
 
-      const nonTaxIgnorableIds = new Set([
-        'acc_cash',
-        'acc_bank',
-        'acc_creditors',
-        'acc_debtors',
-        'acc_itc_cgst',
-        'acc_itc_sgst',
-        'acc_itc_igst',
-        'acc_itc_cess',
-        'acc_cgst_payable',
-        'acc_sgst_payable',
-        'acc_igst_payable',
-        'acc_tds_payable',
-      ]);
+      // (b) Explicit TDS deduction amount or acc_tds_payable line
+      const vchTdsDeducted = Number((vch as any).tdsDeducted || (vch as any).tdsAmount || 0);
+      const tdsPayableCreditAmt = entries.reduce((sum, e) => {
+        if (
+          (Number(e.credit) || 0) > 0 &&
+          (e.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(e.accountName || ''))
+        ) {
+          return sum + (Number(e.credit) || 0);
+        }
+        return sum;
+      }, 0);
+      const hasTdsPayableLine = entries.some(
+        (e) =>
+          (Number(e.credit) || 0) > 0 &&
+          (e.accountId === 'acc_tds_payable' || /tds\s*payable/i.test(e.accountName || ''))
+      );
+      const hasTdsDeduction = vchTdsDeducted > 0 || hasTdsPayableLine;
+      const explicitTdsAmt = vchTdsDeducted > 0 ? vchTdsDeducted : tdsPayableCreditAmt > 0 ? tdsPayableCreditAmt : undefined;
 
       let serviceDebitAmount = 0;
-      const expenseAccTexts: string[] = [];
+      const targetLedgerNames: string[] = [];
+      let nonControlDebitCount = 0;
       let hitsRegularGoodsAcc = false;
 
       for (const ent of entries) {
         if ((Number(ent.debit) || 0) <= 0) continue;
-        if (nonTaxIgnorableIds.has(ent.accountId)) continue;
         const acc = accountById.get(ent.accountId);
+        // Skip any debit entry targeting Bank, Cash, Tax, or Control ledgers
+        if (isBankCashOrControlAccount(acc, acc?.name || ent.accountName)) continue;
+
+        nonControlDebitCount++;
         if (isRegularGoodsAccount(acc)) {
           hitsRegularGoodsAcc = true;
           continue;
         }
-        const accLabel = `${acc?.name || ent.accountName || ''} ${ent.narration || ''}`.trim();
-        const isExpenseOrServiceEntry =
-          acc?.category === 'EXPENSE' || RE_ANY_SERVICE.test(accLabel);
-        if (isExpenseOrServiceEntry || explicitSec) {
+        const ledgerName = String(acc?.name || ent.accountName || '').trim();
+        const isExpenseOrServiceEntry = acc?.category === 'EXPENSE' || RE_ANY_SERVICE.test(ledgerName);
+        if (isExpenseOrServiceEntry || explicitSec || hasTdsDeduction) {
           serviceDebitAmount += Number(ent.debit) || 0;
-          if (accLabel) expenseAccTexts.push(accLabel);
+          if (ledgerName) targetLedgerNames.push(ledgerName);
         }
       }
 
-      if (hitsRegularGoodsAcc && !explicitSec && expenseAccTexts.length === 0) {
-        return;
-      }
+      // Skip if voucher entries exist and every debit target ledger is Bank/Cash/Control (e.g., HDFC Bank A/c)
+      if (entries.length > 0 && nonControlDebitCount === 0) return;
 
-      const combinedText = `${expenseAccTexts.join(' ')} ${vch.narration || ''} ${vch.partyName || ''}`;
-      const detectedSec = explicitSec || detectServiceSectionFromText(combinedText);
+      const primaryTargetLedgerName = targetLedgerNames[0] || '';
+      if (primaryTargetLedgerName && isBankCashOrControlAccount(undefined, primaryTargetLedgerName)) return;
+
+      // (c) Vendor party (not regular goods supplier) + primary ledger explicitly matches RE_ANY_SERVICE + no regular goods ledger
+      const primaryLedgerServiceSec =
+        primaryTargetLedgerName && !hitsRegularGoodsAcc
+          ? detectServiceSectionFromText(primaryTargetLedgerName)
+          : null;
+      const qualifiesViaStrictService =
+        party.type === 'VENDOR' &&
+        !regularGoodsVendorIds.has(party.id) &&
+        !hitsRegularGoodsAcc &&
+        Boolean(primaryLedgerServiceSec);
+
+      const detectedSec =
+        explicitSec ||
+        (hasTdsDeduction
+          ? detectServiceSectionFromText(`${targetLedgerNames.join(' ')} ${vch.narration || ''}`) || '194C'
+          : qualifiesViaStrictService
+            ? primaryLedgerServiceSec
+            : null);
+
       if (!detectedSec || detectedSec === '194Q') return;
 
       const grossAmount = serviceDebitAmount > 0 ? serviceDebitAmount : Number(vch.totalAmount) || 0;
       if (grossAmount <= 0) return;
 
-      const party = resolveFallbackParty(vch.partyId, vch.partyName);
-      qualifyingTxs.push({
+      rawQualifyingTxs.push({
         id: `ded_vch_${vch.id}`,
         sourceType: `${vch.type} Voucher (व्यय वाउचर)`,
         sourceNumber: vch.voucherNumber || `VCH-${vch.id.slice(-6).toUpperCase()}`,
@@ -645,11 +735,15 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         grandTotal: grossAmount,
         section: detectedSec,
         isGoods194Q: false,
-        isExplicitTag: Boolean(explicitSec),
+        isExplicitTag: Boolean(explicitSec || hasTdsDeduction),
+        explicitTdsAmount: explicitTdsAmt,
         items: [],
-        notes: vch.narration || expenseAccTexts.join(', '),
+        notes: vch.narration || targetLedgerNames.join(', '),
       });
     });
+
+    // Apply selectedFy & selectedQuarter filtering strictly to qualifyingTxs
+    const qualifyingTxs = rawQualifyingTxs.filter((tx) => matchesSelectedPeriod(tx.date));
 
     // Build TDS Threshold Breaches ONLY for qualifying Service/Expense groups & 194Q (>₹10Cr + >₹50L)
     const serviceGroupMap = new Map<
@@ -737,7 +831,10 @@ export const TdsAutomation: React.FC<TdsAutomationProps> = ({ data, isHindi, onP
         (party.gstin && party.gstin.length >= 12 ? party.gstin.substring(2, 12) : 'PANPENDING');
       const secInfo = TDS_SECTIONS.find((s) => s.section === tx.section) || TDS_SECTIONS[0];
       const rate = isCompany ? secInfo.rateCompany : secInfo.rateIndividual;
-      const tdsDeducted = Math.round((tx.grossAmount * rate) / 100);
+      const tdsDeducted =
+        tx.explicitTdsAmount && tx.explicitTdsAmount > 0
+          ? Math.round(tx.explicitTdsAmount)
+          : Math.round((tx.grossAmount * rate) / 100);
       const netPaid = tx.grossAmount - tdsDeducted;
 
       return {
