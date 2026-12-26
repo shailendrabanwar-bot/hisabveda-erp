@@ -1550,51 +1550,45 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     : '';
 
   return (
-    <div className="p-3 sm:p-4 lg:p-5 max-w-[1600px] mx-auto space-y-3 font-sans">
-      {/* Top Counter Terminal Header */}
-      <div className="sticky top-11 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/60 flex items-center justify-center shrink-0">
-            <ScanBarcode className="w-5 h-5" />
+    <div className="h-[calc(100vh-88px)] flex flex-col overflow-hidden p-2 max-w-[1600px] mx-auto gap-1.5 font-sans">
+      {/* Compact Top Counter Terminal Header */}
+      <div className="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/60 flex items-center justify-center shrink-0">
+            <ScanBarcode className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 truncate">
-              <span>{isHindi ? 'हाई-स्पीड बारकोड POS टर्मिनल' : 'High-Speed Barcode POS Terminal'}</span>
+          <div className="min-w-0 flex items-center gap-2">
+            <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+              {isHindi ? 'हाई-स्पीड बारकोड POS टर्मिनल' : 'High-Speed Barcode POS Terminal'}
             </h2>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2">
-              <span className="inline-flex items-center gap-1 font-mono text-cyan-700 dark:text-cyan-300">
-                <Keyboard className="w-3 h-3" /> F2 Scan • F3 Repeat (+1) • F4 Hold • F8 Exact Cash • F9 Qty/Rate • F10 Payment
-              </span>
-            </p>
+            <span className="hidden xl:inline-flex items-center gap-1 font-mono text-[10px] text-cyan-700 dark:text-cyan-300">
+              <Keyboard className="w-3 h-3" /> F2 Scan • F3 +1 • F4 Hold • F8 Cash • F9 Qty • F10 Pay
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Active Godown / Counter */}
           {(batchGodownActive || godowns.length > 1) && (
-            <div className="flex items-center gap-2 hv-elevated border border-[var(--border-primary)] rounded-xl px-3 py-1.5 min-h-[40px]">
-              <Warehouse className="w-4 h-4 text-amber-500 shrink-0" />
-              <div className="flex flex-col">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  {isHindi ? 'सक्रिय गोदाम / काउंटर' : 'Active Counter / Godown'}
-                </span>
-                <select
-                  value={activeGodown?.id || ''}
-                  onChange={(e) => setSelectedGodownId(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-[var(--text-primary)] focus:outline-none cursor-pointer"
-                >
-                  {godowns.map((g) => (
-                    <option key={g.id} value={g.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                      {g.name} ({g.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="flex items-center gap-1.5 hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1 text-[11px]">
+              <Warehouse className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <select
+                value={activeGodown?.id || ''}
+                onChange={(e) => setSelectedGodownId(e.target.value)}
+                className="bg-transparent text-[11px] font-bold text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                title={isHindi ? 'सक्रिय गोदाम / काउंटर' : 'Active Counter / Godown'}
+              >
+                {godowns.map((g) => (
+                  <option key={g.id} value={g.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    {g.name} ({g.code})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
           {/* Multi-Price Tier Switcher */}
-          <div className="inline-flex items-center hv-elevated border border-[var(--border-primary)] rounded-xl p-1 min-h-[40px] text-xs font-bold">
+          <div className="inline-flex items-center hv-elevated border border-[var(--border-primary)] rounded-lg p-0.5 text-[11px] font-bold">
             {(
               [
                 { id: 'RETAIL', label: isHindi ? 'रिटेल' : 'Retail' },
@@ -1606,7 +1600,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => handlePriceTierChange(t.id)}
-                className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`px-2 py-1 rounded-md transition cursor-pointer ${
                   priceTier === t.id
                     ? 'bg-indigo-600 text-white hv-keep-white shadow'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -1622,7 +1616,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             <button
               type="button"
               onClick={() => setInclusivePricing((v) => !v)}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold transition min-h-[40px] ${
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
                 inclusivePricing
                   ? 'hv-pill-emerald'
                   : 'hv-elevated border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -1635,11 +1629,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             >
               {inclusivePricing
                 ? isHindi
-                  ? 'दर: GST सहित (MRP)'
-                  : 'Rate: Tax-Inclusive'
+                  ? 'दर: GST सहित'
+                  : 'Tax-Inclusive'
                 : isHindi
-                ? 'दर: +GST अतिरिक्त'
-                : 'Rate: Tax-Exclusive'}
+                ? 'दर: +GST'
+                : 'Tax-Exclusive'}
             </button>
           )}
 
@@ -1652,7 +1646,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 setAutoPromptNewBarcode(next);
                 saveAppConfig({ ...loadAppConfig(), posAutoPromptNewBarcode: next });
               }}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold transition min-h-[40px] flex items-center gap-1.5 ${
+              className={`px-2 py-1 rounded-lg border text-[11px] font-bold transition flex items-center gap-1 ${
                 autoPromptNewBarcode
                   ? 'hv-pill-cyan'
                   : 'hv-elevated border-[var(--border-primary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -1663,11 +1657,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   : 'Auto-open Quick Add Item & Stock modal when scanning an unknown barcode'
               }
             >
-              <PackagePlus className="w-3.5 h-3.5 shrink-0" />
+              <PackagePlus className="w-3 h-3 shrink-0" />
               <span>
                 {isHindi
-                  ? `नया स्कैन ऑटो-पॉपअप: ${autoPromptNewBarcode ? 'ON' : 'OFF'}`
-                  : `New Scan Auto-Add: ${autoPromptNewBarcode ? 'ON' : 'OFF'}`}
+                  ? `ऑटो-पॉपअप: ${autoPromptNewBarcode ? 'ON' : 'OFF'}`
+                  : `Auto-Add: ${autoPromptNewBarcode ? 'ON' : 'OFF'}`}
               </span>
             </button>
           )}
@@ -1676,12 +1670,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           <button
             type="button"
             onClick={() => setShowRecentBills((v) => !v)}
-            className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 font-bold px-3.5 py-2 rounded-xl text-xs transition min-h-[40px] hover:opacity-90 cursor-pointer"
+            className="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 font-bold px-2.5 py-1 rounded-lg text-[11px] transition hover:opacity-90 cursor-pointer"
           >
-            <Receipt className="w-4 h-4" />
-            <span>{isHindi ? 'हालिया बिल' : 'Recent Bills'}</span>
+            <Receipt className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'हालिया बिल' : 'Recent'}</span>
             {(data.salesInvoices || []).length > 0 && (
-              <span className="bg-indigo-600 text-white font-mono font-bold px-1.5 py-0.2 rounded-md text-[10px]">
+              <span className="bg-indigo-600 text-white font-mono font-bold px-1 rounded text-[10px]">
                 {(data.salesInvoices || []).length}
               </span>
             )}
@@ -1691,12 +1685,12 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           <button
             type="button"
             onClick={() => setShowParkedDrawer((v) => !v)}
-            className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 font-bold px-3.5 py-2 rounded-xl text-xs transition min-h-[40px] hover:opacity-90 cursor-pointer"
+            className="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 font-bold px-2.5 py-1 rounded-lg text-[11px] transition hover:opacity-90 cursor-pointer"
           >
-            <Clock className="w-4 h-4" />
-            <span>{isHindi ? 'होल्ड बिल' : 'Held Bills'}</span>
+            <Clock className="w-3.5 h-3.5" />
+            <span>{isHindi ? 'होल्ड' : 'Held'}</span>
             {parkedBills.length > 0 && (
-              <span className="bg-amber-500 text-slate-950 font-mono font-black px-1.5 py-0.2 rounded-md text-[10px]">
+              <span className="bg-amber-500 text-slate-950 font-mono font-black px-1 rounded text-[10px]">
                 {parkedBills.length}
               </span>
             )}
@@ -1707,7 +1701,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       {/* Feedback Toast Banner */}
       {scanBanner && (
         <div
-          className={`px-4 py-2.5 rounded-xl border text-xs font-bold flex flex-wrap items-center justify-between gap-2 animate-fadeIn ${
+          className={`shrink-0 px-3 py-1 rounded-lg border text-xs font-bold flex flex-wrap items-center justify-between gap-2 animate-fadeIn ${
             scanBanner.type === 'ok'
               ? 'hv-pill-emerald'
               : scanBanner.type === 'warn'
@@ -1715,33 +1709,33 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
               : 'hv-pill-rose'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             {scanBanner.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             ) : scanBanner.type === 'warn' ? (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             ) : (
-              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{scanBanner.text}</span>
+            <span className="truncate">{scanBanner.text}</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {scanBanner.type === 'warn' && unmatchedCode && perms.canCreateEditMasters && onAddItem && (
               <button
                 type="button"
                 onClick={() => openQuickAddForBarcode(unmatchedCode, true)}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 shrink-0 transition"
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-2 py-0.5 rounded text-[11px] flex items-center gap-1 shrink-0 transition"
               >
-                <PackagePlus className="w-3.5 h-3.5" />
+                <PackagePlus className="w-3 h-3" />
                 <span>
                   {isHindi
-                    ? `"${unmatchedCode}" के लिए आइटम व स्टॉक जोड़ें`
-                    : `Add Item & Stock for "${unmatchedCode}"`}
+                    ? `"${unmatchedCode}" जोड़ें`
+                    : `Add "${unmatchedCode}"`}
                 </span>
               </button>
             )}
             <button type="button" onClick={() => setScanBanner(null)} className="opacity-70 hover:opacity-100">
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -1749,53 +1743,53 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
       {/* Parked Bills Recall Drawer */}
       {showParkedDrawer && (
-        <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-2xl p-4 shadow-sm space-y-3 animate-fadeIn">
+        <div className="shrink-0 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-xl p-2.5 shadow-sm space-y-2 max-h-36 overflow-y-auto animate-fadeIn">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-2">
-              <PauseCircle className="w-4 h-4" />
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+              <PauseCircle className="w-3.5 h-3.5" />
               <span>{isHindi ? 'होल्ड किए गए काउंटर बिल (Recall Bill)' : 'Parked Counter Bills Queue'}</span>
             </h3>
             <button
               type="button"
               onClick={() => setShowParkedDrawer(false)}
-              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 cursor-pointer"
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-0.5 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
           {parkedBills.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)] py-2">
+            <p className="text-xs text-[var(--text-muted)] py-1">
               {isHindi ? 'अभी कोई बिल होल्ड पर नहीं है।' : 'No parked bills in queue.'}
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {parkedBills.map((pb) => (
                 <div
                   key={pb.id}
-                  className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                  className="hv-elevated border border-[var(--border-primary)] rounded-lg p-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="font-bold text-[var(--text-primary)] truncate">{pb.label}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                    <div className="text-[10px] text-[var(--text-muted)] font-mono">
                       {pb.parkedAt} • {pb.lines.length} lines
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleRecallBill(pb)}
-                      className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-2 py-1 rounded flex items-center gap-1 text-[11px]"
                     >
-                      <PlayCircle className="w-3.5 h-3.5" />
+                      <PlayCircle className="w-3 h-3" />
                       <span>{isHindi ? 'खोलें' : 'Recall'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setParkedBills((prev) => prev.filter((x) => x.id !== pb.id))}
-                      className="p-1.5 text-rose-500 hover:bg-rose-500/15 rounded-lg"
+                      className="p-1 text-rose-500 hover:bg-rose-500/15 rounded"
                       title="Discard"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </div>
@@ -1805,17 +1799,17 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         </div>
       )}
 
-      {/* Main Split Workspace: Left Scanner + Catalog (60%) | Right Cart + Checkout (40%) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      {/* Main Single-Screen Split Workspace: Left Scanner + Catalog | Right Spotlight + Dense Cart + Express Pay */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2 overflow-hidden">
         {/* LEFT PANEL */}
-        <div className="xl:col-span-7 space-y-3">
-          {/* Barcode Scan Input Bar */}
+        <div className="lg:col-span-5 xl:col-span-6 flex flex-col min-h-0 h-full gap-1.5 overflow-hidden">
+          {/* Compact Barcode Scan Input Bar */}
           <form
             onSubmit={handleScanSubmit}
-            className="hv-surface border-2 border-cyan-500/40 focus-within:border-cyan-500 rounded-2xl p-3 shadow-xl flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            className="shrink-0 hv-surface border-2 border-cyan-500/40 focus-within:border-cyan-500 rounded-xl p-2 shadow-sm flex items-center gap-1.5"
           >
             <div className="relative flex-1 flex items-center">
-              <ScanBarcode className="w-5 h-5 text-cyan-500 absolute left-3 pointer-events-none" />
+              <ScanBarcode className="w-4 h-4 text-cyan-500 absolute left-2.5 pointer-events-none" />
               <input
                 ref={scanInputRef}
                 type="text"
@@ -1826,10 +1820,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 }}
                 placeholder={
                   isHindi
-                    ? 'बारकोड स्कैन करें या SKU / बैच नंबर / आइटम नाम लिखकर Enter दबाएं [F2]...'
-                    : 'Scan Barcode or type SKU / Batch No / Item Name & press Enter [F2]...'
+                    ? 'बारकोड स्कैन करें या SKU / बैच / नाम लिखकर Enter दबाएं [F2]...'
+                    : 'Scan Barcode or type SKU / Batch / Item Name & Enter [F2]...'
                 }
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl pl-10 pr-9 py-2.5 text-sm font-mono font-bold focus:outline-none min-h-[44px]"
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-7 py-1.5 text-xs font-mono font-bold focus:outline-none min-h-[34px]"
               />
               {scanInput && (
                 <button
@@ -1839,28 +1833,28 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     setCatalogSearch('');
                     focusScanInput();
                   }}
-                  className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1"
+                  className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="submit"
-                className="bg-cyan-600 hover:bg-cyan-500 text-white hv-keep-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition min-h-[44px]"
+                className="bg-cyan-600 hover:bg-cyan-500 text-white hv-keep-white font-extrabold px-3 py-1.5 rounded-lg text-xs transition min-h-[34px]"
               >
-                {isHindi ? 'जोड़ें (Enter)' : 'Add [↵]'}
+                {isHindi ? 'जोड़ें' : 'Add [↵]'}
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowCameraModal(true)}
-                className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold px-3 py-2.5 rounded-xl text-xs flex items-center gap-1.5 transition min-h-[44px]"
+                className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition min-h-[34px]"
                 title={isHindi ? 'कैमरा से बारकोड स्कैन करें' : 'Scan Barcode with Camera'}
               >
-                <Camera className="w-4 h-4 text-cyan-500" />
+                <Camera className="w-3.5 h-3.5 text-cyan-500" />
                 <span className="hidden sm:inline">{isHindi ? 'कैमरा' : 'Cam'}</span>
               </button>
 
@@ -1872,59 +1866,59 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     setUnmatchedCode('');
                     setShowQuickItem(true);
                   }}
-                  className="hv-pill-indigo border font-bold px-3 py-2.5 rounded-xl text-xs flex items-center gap-1.5 transition min-h-[44px] hover:opacity-90"
+                  className="hv-pill-indigo border font-bold px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 transition min-h-[34px] hover:opacity-90"
                   title={isHindi ? 'नया स्टॉक आइटम जोड़ें' : 'Quick Add New Item'}
                 >
-                  <PackagePlus className="w-4 h-4" />
-                  <span className="hidden sm:inline">{isHindi ? 'नया आइटम' : 'New'}</span>
+                  <PackagePlus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isHindi ? 'नया' : 'New'}</span>
                 </button>
               )}
             </div>
           </form>
 
-          {/* Category Filter + Search */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 space-y-3 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+          {/* Scrollable Touch Catalog Card */}
+          <div className="flex-1 min-h-0 flex flex-col hv-surface border border-[var(--border-primary)] rounded-xl p-2 gap-1.5 shadow-sm overflow-hidden">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1 overflow-x-auto max-w-full">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition border ${
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition border ${
                       selectedCategory === cat
                         ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white'
                         : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {cat === 'ALL' ? (isHindi ? 'सभी श्रेणियां' : 'All Items') : cat}
+                    {cat === 'ALL' ? (isHindi ? 'सभी' : 'All') : cat}
                   </button>
                 ))}
               </div>
 
-              <div className="relative flex items-center w-full sm:w-52">
-                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none" />
+              <div className="relative flex items-center w-full sm:w-44">
+                <Search className="w-3 h-3 text-[var(--text-muted)] absolute left-2 pointer-events-none" />
                 <input
                   type="text"
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder={variantsActive ? (isHindi ? 'नाम, साइज, कलर या स्टाइल...' : 'Name, size, color, style...') : (isHindi ? 'आइटम खोजें...' : 'Filter catalog...')}
-                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                  placeholder={variantsActive ? (isHindi ? 'नाम, साइज, कलर...' : 'Name, size, color...') : (isHindi ? 'आइटम खोजें...' : 'Filter catalog...')}
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg pl-7 pr-2 py-1 text-[11px] focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
 
             {variantsActive && (distinctSizes.length > 0 || distinctColors.length > 0) && (
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-primary)] text-[11px]">
+              <div className="shrink-0 flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-primary)] text-[11px]">
                 {distinctSizes.length > 0 && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <span className="font-bold text-[var(--text-muted)]">{isHindi ? 'साइज:' : 'Size:'}</span>
                     <select
                       value={selectedPosSize}
                       onChange={(e) => setSelectedPosSize(e.target.value)}
-                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-mono font-bold text-amber-500"
+                      className="hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 font-mono font-bold text-amber-500 text-[11px]"
                     >
-                      <option value="ALL">{isHindi ? 'सभी साइज' : 'All Sizes'}</option>
+                      <option value="ALL">{isHindi ? 'सभी' : 'All'}</option>
                       {distinctSizes.map((sz) => (
                         <option key={sz} value={sz}>{sz}</option>
                       ))}
@@ -1932,14 +1926,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   </div>
                 )}
                 {distinctColors.length > 0 && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <span className="font-bold text-[var(--text-muted)]">{isHindi ? 'रंग:' : 'Color:'}</span>
                     <select
                       value={selectedPosColor}
                       onChange={(e) => setSelectedPosColor(e.target.value)}
-                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 font-semibold text-cyan-500"
+                      className="hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 font-semibold text-cyan-500 text-[11px]"
                     >
-                      <option value="ALL">{isHindi ? 'सभी रंग' : 'All Colors'}</option>
+                      <option value="ALL">{isHindi ? 'सभी' : 'All'}</option>
                       {distinctColors.map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
@@ -1955,15 +1949,15 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     }}
                     className="text-[10px] text-rose-500 hover:underline font-bold cursor-pointer"
                   >
-                    {isHindi ? 'रीसेट' : 'Clear Variant Filter'}
+                    {isHindi ? 'रीसेट' : 'Reset'}
                   </button>
                 )}
               </div>
             )}
 
-            {/* Catalog Item Touch Grid */}
+            {/* Catalog Item Touch Grid (Internal Scroll) */}
             {catalogItems.length === 0 ? (
-              <div className="py-12 text-center text-[var(--text-muted)] text-xs space-y-2">
+              <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-6 text-center text-[var(--text-muted)] text-xs space-y-2">
                 <p>{isHindi ? 'कोई मिलान आइटम नहीं मिला।' : 'No matching inventory items found.'}</p>
                 {perms.canCreateEditMasters && onAddItem && (
                   <button
@@ -1974,14 +1968,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       setUnmatchedCode(typed);
                       setShowQuickItem(true);
                     }}
-                    className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-4 py-2 rounded-xl"
+                    className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold px-3 py-1.5 rounded-lg"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>
                       {scanInput.trim()
                         ? isHindi
-                          ? `"${scanInput.trim()}" को नए आइटम व स्टॉक के रूप में जोड़ें`
-                          : `Add "${scanInput.trim()}" as New Item & Stock`
+                          ? `"${scanInput.trim()}" जोड़ें`
+                          : `Add "${scanInput.trim()}"`
                         : isHindi
                         ? 'नया आइटम जोड़ें'
                         : 'Add First Product'}
@@ -1990,7 +1984,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[540px] overflow-y-auto pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 content-start">
                 {catalogItems.map((item) => {
                   const godownQty = getItemStockInGodown(item, activeGodown?.id, godowns);
                   const fefoBatches = fefoByItemId.get(item.id) || [];
@@ -2003,50 +1997,50 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => addItemToCart(item)}
-                      className={`text-left p-3 rounded-xl border transition flex flex-col justify-between min-h-[96px] active:scale-[0.98] ${
+                      className={`text-left p-2 rounded-lg border transition flex flex-col justify-between min-h-[76px] active:scale-[0.98] ${
                         outOfStock
                           ? 'hv-elevated border-[var(--border-primary)] opacity-75 hover:border-amber-500/40'
                           : 'hv-elevated border-[var(--border-primary)] hover:border-cyan-500/60 hover:bg-[var(--hover-surface)]'
                       }`}
                     >
-                      <div className="space-y-1">
-                        <div className="text-xs font-bold text-[var(--text-primary)] line-clamp-2 leading-snug">
+                      <div className="space-y-0.5">
+                        <div className="text-[11px] font-bold text-[var(--text-primary)] line-clamp-2 leading-tight">
                           {item.name}
                         </div>
                         {(item.variantSize || item.variantColor) && (
-                          <div className="flex flex-wrap items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-0.5">
                             {item.variantSize && (
-                              <span className="hv-pill-amber border text-[9px] font-mono font-black px-1.5 py-0.2 rounded">
+                              <span className="hv-pill-amber border text-[8px] font-mono font-black px-1 rounded">
                                 {item.variantSize}
                               </span>
                             )}
                             {item.variantColor && (
-                              <span className="hv-pill-cyan border text-[9px] font-bold px-1.5 py-0.2 rounded">
+                              <span className="hv-pill-cyan border text-[8px] font-bold px-1 rounded">
                                 {item.variantColor}
                               </span>
                             )}
                           </div>
                         )}
-                        <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
+                        <div className="text-[9px] font-mono text-[var(--text-muted)] truncate">
                           {resolveUniqueItemBarcode(item)}
                         </div>
                       </div>
 
-                      <div className="mt-2 pt-2 border-t border-[var(--border-primary)] flex items-end justify-between gap-1">
+                      <div className="mt-1 pt-1 border-t border-[var(--border-primary)] flex items-end justify-between gap-1">
                         <div>
-                          <div className="text-xs font-black font-mono text-emerald-500 tabular-nums">
+                          <div className="text-[11px] font-black font-mono text-emerald-500 tabular-nums">
                             {formatCurrency(getItemPriceForTier(item, priceTier, firstBatch), currency)}
                           </div>
                           {priceTier !== 'MRP' && item.mrp && item.mrp > getItemPriceForTier(item, priceTier, firstBatch) && (
-                            <div className="text-[9px] font-mono text-[var(--text-muted)] line-through">
-                              MRP {currencySymbol}{item.mrp}
+                            <div className="text-[8px] font-mono text-[var(--text-muted)] line-through">
+                              {currencySymbol}{item.mrp}
                             </div>
                           )}
                         </div>
 
                         <div className="text-right">
                           <span
-                            className={`text-[10px] font-mono font-bold block ${
+                            className={`text-[9px] font-mono font-bold block ${
                               outOfStock
                                 ? 'text-rose-500'
                                 : godownQty <= (item.minStockLevel || 5)
@@ -2058,7 +2052,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                           </span>
                           {firstBatch && expInfo && expInfo.bucket !== 'NO_EXPIRY' && (
                             <span
-                              className={`text-[9px] font-mono block ${
+                              className={`text-[8px] font-mono block ${
                                 expInfo.bucket === 'EXPIRING_SOON'
                                   ? 'text-amber-500 font-bold'
                                   : 'text-[var(--text-muted)]'
@@ -2077,122 +2071,87 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
         </div>
 
-        {/* RIGHT PANEL: Customer + Active Cart + Express Settlement */}
-        <div className="xl:col-span-5 space-y-3">
-          {/* Customer Selector */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-3.5 shadow-lg space-y-2">
+        {/* RIGHT PANEL: Compact Customer + Last Scanned Spotlight + Dense 12-15 Row Cart + Express Settlement */}
+        <div className="lg:col-span-7 xl:col-span-6 flex flex-col min-h-0 h-full gap-1.5 overflow-hidden">
+          {/* Ultra-Compact Customer Strip */}
+          <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl p-2 shadow-sm space-y-1 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {isHindi ? 'ग्राहक (Customer / Walk-in)' : 'Customer (Walk-In / Registered)'}
-              </label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                  {isHindi ? 'ग्राहक:' : 'Party:'}
+                </span>
+                {selectedPartyId ? (
+                  <div className="flex-1 min-w-0">
+                    <SearchablePartySelect
+                      parties={customerParties}
+                      selectedPartyId={selectedPartyId}
+                      onSelectParty={(val) => setSelectedPartyId(val)}
+                      isHindi={isHindi}
+                      onAddNewParty={perms.canCreateEditMasters && onAddParty ? () => setShowQuickParty(true) : undefined}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex-1 min-w-0 flex items-center justify-between gap-2 hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1 text-xs font-bold text-emerald-500">
+                    <span className="truncate">{isHindi ? 'वॉक-इन कैश ग्राहक (Counter)' : 'Walk-In Cash Customer'}</span>
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">{taxProfile.gstEnabled ? 'URP' : 'Retail'}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!selectedPartyId && customerParties.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPartyId(customerParties[0].id)}
+                    className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold px-2 py-1 rounded-lg text-[11px] border border-[var(--border-subtle)] cursor-pointer"
+                  >
+                    {isHindi ? 'चुनें' : 'Pick Party'}
+                  </button>
+                )}
                 {selectedPartyId && (
                   <button
                     type="button"
                     onClick={() => setSelectedPartyId('')}
-                    className="text-[11px] font-bold text-amber-500 hover:underline"
+                    className="text-[11px] font-bold text-amber-500 hover:underline px-1.5 cursor-pointer"
                   >
-                    {isHindi ? 'वॉक-इन कैश चुनें' : 'Reset to Walk-In'}
+                    {isHindi ? 'वॉक-इन' : 'Walk-In'}
                   </button>
                 )}
                 {perms.canCreateEditMasters && onAddParty && (
                   <button
                     type="button"
                     onClick={() => setShowQuickParty(true)}
-                    className="text-[11px] font-bold text-indigo-500 hover:underline flex items-center gap-1"
+                    className="text-[11px] font-bold text-indigo-500 hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>{isHindi ? '+ नया ग्राहक' : '+ New Customer'}</span>
+                    <UserPlus className="w-3 h-3" />
+                    <span>{isHindi ? '+ नया' : '+ New'}</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {selectedPartyId ? (
-              <SearchablePartySelect
-                parties={customerParties}
-                selectedPartyId={selectedPartyId}
-                onSelectParty={(val) => setSelectedPartyId(val)}
-                isHindi={isHindi}
-                onAddNewParty={perms.canCreateEditMasters && onAddParty ? () => setShowQuickParty(true) : undefined}
-              />
-            ) : (
-              <div className="flex items-center gap-2">
-                <div className="flex-1 hv-elevated border border-[var(--border-primary)] rounded-xl px-3 py-2 text-xs font-bold text-emerald-500 flex items-center justify-between">
-                  <span>{isHindi ? 'वॉक-इन कैश ग्राहक (Counter Consumer)' : 'Walk-In Cash Customer (Retail Counter)'}</span>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)]">{taxProfile.gstEnabled ? 'URP' : 'Retail'}</span>
-                </div>
-                {customerParties.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartyId(customerParties[0].id)}
-                    className="bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] font-bold px-3 py-2 rounded-xl text-xs border border-[var(--border-subtle)] shrink-0"
-                  >
-                    {isHindi ? 'पार्टी चुनें' : 'Pick Party'}
-                  </button>
-                )}
-              </div>
-            )}
-
             {selectedParty && posPartyCreditEval && (posPartyCreditEval.creditLimitExceeded || posPartyCreditEval.overdueInvoices.length > 0) && (
-              <div className="hv-pill-amber border rounded-xl px-3 py-2 text-[11px] space-y-0.5">
+              <div className="hv-pill-amber border rounded-lg px-2 py-1 text-[10px] flex flex-wrap items-center justify-between gap-2">
                 {posPartyCreditEval.creditLimitExceeded && (
-                  <div className="font-bold text-rose-500">
+                  <span className="font-bold text-rose-500">
                     {isHindi
-                      ? `क्रेडिट सीमा पार: अनुमानित बकाया ${formatCurrency(posPartyCreditEval.projectedBalance, currency)} / सीमा ${formatCurrency(posPartyCreditEval.creditLimit, currency)}`
-                      : `Credit Limit Alert: Projected ${formatCurrency(posPartyCreditEval.projectedBalance, currency)} > Limit ${formatCurrency(posPartyCreditEval.creditLimit, currency)}`}
-                  </div>
+                      ? `क्रेडिट सीमा पार: ${formatCurrency(posPartyCreditEval.projectedBalance, currency)} / ${formatCurrency(posPartyCreditEval.creditLimit, currency)}`
+                      : `Credit Alert: ${formatCurrency(posPartyCreditEval.projectedBalance, currency)} > ${formatCurrency(posPartyCreditEval.creditLimit, currency)}`}
+                  </span>
                 )}
                 {posPartyCreditEval.overdueInvoices.length > 0 && (
-                  <div>
+                  <span>
                     {isHindi
-                      ? `बकाया ओवरड्यू बिल: ${posPartyCreditEval.overdueInvoices.length} (${formatCurrency(posPartyCreditEval.totalOverdueAmount, currency)})`
-                      : `Overdue Bills: ${posPartyCreditEval.overdueInvoices.length} unpaid (${formatCurrency(posPartyCreditEval.totalOverdueAmount, currency)})`}
-                  </div>
+                      ? `ओवरड्यू: ${posPartyCreditEval.overdueInvoices.length} (${formatCurrency(posPartyCreditEval.totalOverdueAmount, currency)})`
+                      : `Overdue: ${posPartyCreditEval.overdueInvoices.length} (${formatCurrency(posPartyCreditEval.totalOverdueAmount, currency)})`}
+                  </span>
                 )}
               </div>
             )}
           </div>
 
-          {/* High-Contrast "Last Scanned Item" Spotlight Bar */}
-          <div className="w-full rounded-2xl bg-slate-950 text-white border-2 border-cyan-500/75 p-3.5 shadow-xl space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[10px] font-black uppercase tracking-wider shrink-0">
-                  <ScanBarcode className="w-3.5 h-3.5" />
-                  {isHindi ? 'अंतिम स्कैन आइटम' : 'Last Scanned Item'}
-                </span>
-                {lastScannedLine && (
-                  <span className="font-mono text-xs font-bold text-cyan-200 truncate">
-                    {lastScannedLine.itemCode
-                      ? `${lastScannedLine.itemCode}${lastScannedLine.barcode && lastScannedLine.barcode !== lastScannedLine.itemCode ? ` • ${lastScannedLine.barcode}` : ''}`
-                      : lastScannedLine.barcode || lastScannedLine.hsnSacCode}
-                  </span>
-                )}
-              </div>
-              {lastScannedLine && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleRepeatLastItem}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-bold cursor-pointer transition"
-                    title={isHindi ? 'मात्रा +1 दोहराएं [F3]' : 'Repeat Last Item +1 [F3]'}
-                  >
-                    <Repeat className="w-3 h-3" />
-                    <span className="font-mono">F3 +1</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleFocusLastQtyOrRate}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold cursor-pointer transition"
-                    title={isHindi ? 'मात्रा / दर संपादित करें [F9]' : 'Edit Qty / Rate [F9]'}
-                  >
-                    <span className="font-mono">F9 Qty/Rate</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
+          {/* Ultra-Compact High-Contrast "Last Scanned Item" Spotlight Strip */}
+          <div className="shrink-0 w-full rounded-xl bg-slate-950 text-white border border-cyan-500/75 px-2.5 py-1.5 shadow-md space-y-1">
             {lastScannedLine ? (() => {
               const spotEffTax = forceZeroTax ? 0 : lastScannedLine.taxRate;
               const spotEffCess = showCess ? (lastScannedLine.cessPercent || 0) : 0;
@@ -2205,103 +2164,99 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
               return (
                 <>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-lg sm:text-xl font-black text-white leading-tight truncate">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[9px] font-black uppercase tracking-wider shrink-0">
+                        <ScanBarcode className="w-3 h-3" />
+                        {isHindi ? 'अंतिम स्कैन' : 'Last Scan'}
+                      </span>
+                      <span className="text-sm font-black text-white truncate">
                         {lastScannedLine.itemName}
-                      </div>
-                      {(lastScannedLine.variantSize || lastScannedLine.variantColor || lastScannedLine.batchNumber) && (
-                        <div className="text-[11px] font-mono text-slate-300 mt-0.5 flex flex-wrap gap-x-2">
-                          {lastScannedLine.variantSize && <span>Size: {lastScannedLine.variantSize}</span>}
-                          {lastScannedLine.variantColor && <span>Color: {lastScannedLine.variantColor}</span>}
-                          {lastScannedLine.batchNumber && <span>Batch: {lastScannedLine.batchNumber}</span>}
-                        </div>
-                      )}
+                      </span>
+                      <span className="hidden sm:inline font-mono text-[10px] font-bold text-cyan-200 truncate shrink-0">
+                        {lastScannedLine.itemCode || lastScannedLine.barcode || lastScannedLine.hsnSacCode}
+                      </span>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {isHindi ? 'लाइन योग' : 'Line Total'}
-                      </div>
-                      <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-400">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleRepeatLastItem}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer"
+                        title={isHindi ? 'मात्रा +1 दोहराएं [F3]' : 'Repeat Last Item +1 [F3]'}
+                      >
+                        F3 +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleFocusLastQtyOrRate}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[10px] font-mono font-bold cursor-pointer"
+                        title={isHindi ? 'मात्रा / दर संपादित करें [F9]' : 'Edit Qty / Rate [F9]'}
+                      >
+                        F9 Qty
+                      </button>
+                      <span className="text-base font-black font-mono tabular-nums text-emerald-400 pl-1">
                         {formatCurrency(spotLineTotal, currency)}
-                      </div>
+                      </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-800/90 tabular-nums">
-                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {isHindi ? 'मात्रा (Qty)' : 'Qty'}
-                      </span>
-                      <span className="text-sm sm:text-base font-black font-mono text-white truncate block">
-                        {lastScannedLine.quantity} {lastScannedLine.unit}
-                      </span>
-                    </div>
-                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        MRP
-                      </span>
-                      <span className="text-sm sm:text-base font-bold font-mono text-slate-200 truncate block">
-                        {lastScannedLine.mrp && lastScannedLine.mrp > 0
-                          ? formatCurrency(lastScannedLine.mrp, currency)
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {isHindi ? 'बिक्री दर' : 'Sell Rate'}
-                      </span>
-                      <span className="text-sm sm:text-base font-black font-mono text-cyan-300 truncate block">
-                        {formatCurrency(spotNetUnitRate, currency)}
-                      </span>
-                    </div>
-                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        GST %
-                      </span>
-                      <span className="text-sm sm:text-base font-black font-mono text-amber-300 truncate block">
-                        {forceZeroTax ? '0%' : `${spotEffTax}%`}
-                      </span>
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums pt-0.5 border-t border-slate-800/80 text-slate-300">
+                    <span>
+                      <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">{isHindi ? 'मात्रा:' : 'Qty:'}</strong>
+                      <strong className="text-white">{lastScannedLine.quantity} {lastScannedLine.unit}</strong>
+                    </span>
+                    <span>
+                      <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">MRP:</strong>
+                      <strong className="text-slate-200">{lastScannedLine.mrp && lastScannedLine.mrp > 0 ? formatCurrency(lastScannedLine.mrp, currency) : '—'}</strong>
+                    </span>
+                    <span>
+                      <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">{isHindi ? 'दर:' : 'Rate:'}</strong>
+                      <strong className="text-cyan-300">{formatCurrency(spotNetUnitRate, currency)}</strong>
+                    </span>
+                    <span>
+                      <strong className="text-slate-400 font-sans text-[10px] uppercase mr-1">GST:</strong>
+                      <strong className="text-amber-300">{forceZeroTax ? '0%' : `${spotEffTax}%`}</strong>
+                    </span>
                   </div>
                 </>
               );
             })() : (
-              <div className="flex items-center justify-between gap-3 py-1 text-slate-300">
-                <div className="text-sm font-bold text-slate-200">
-                  {isHindi ? 'अगले स्कैन के लिए तैयार...' : 'Ready for Next Barcode Scan...'}
+              <div className="flex items-center justify-between gap-2 py-0.5 text-slate-300 text-xs">
+                <div className="font-bold text-slate-200 flex items-center gap-1.5">
+                  <ScanBarcode className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>{isHindi ? 'अगले स्कैन के लिए तैयार...' : 'Ready for Next Barcode Scan...'}</span>
                 </div>
-                <div className="text-xs font-mono text-slate-400">
-                  {isHindi ? 'F2 स्कैन • F3 दोहराएं' : 'F2 Scan • F3 Repeat'}
+                <div className="text-[11px] font-mono text-slate-400">
+                  {isHindi ? 'F2 स्कैन • F3 +1' : 'F2 Scan • F3 Repeat'}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Active POS Cart */}
-          <div className="hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden flex flex-col">
-            <div className="px-4 py-3 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShoppingCart className="w-4 h-4 text-cyan-500" />
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-                  {isHindi ? 'काउंटर बिल कार्ट' : 'Active Counter Cart'}
+          {/* Active POS Cart (Internal Scrollable High-Density Table showing 12-15 items cleanly) */}
+          <div className="flex-1 min-h-0 hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm overflow-hidden flex flex-col">
+            <div className="shrink-0 px-2.5 py-1.5 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <ShoppingCart className="w-3.5 h-3.5 text-cyan-500" />
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  {isHindi ? 'बिल कार्ट' : 'Active Counter Cart'}
                 </span>
-                <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                  ({cart.length} {isHindi ? 'लाइन' : 'lines'} • {totals.totalQty} {isHindi ? 'नग' : 'qty'})
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  ({cart.length} {isHindi ? 'लाइन' : 'items'} • {totals.totalQty} {isHindi ? 'नग' : 'qty'})
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {cart.length > 0 && (
                   <>
                     <button
                       type="button"
                       onClick={handleParkBill}
-                      className="text-[11px] font-bold hv-pill-amber border hover:opacity-90 flex items-center gap-1 px-2 py-1 rounded-lg transition cursor-pointer"
+                      className="text-[10px] font-bold hv-pill-amber border hover:opacity-90 flex items-center gap-1 px-2 py-0.5 rounded transition cursor-pointer"
                       title="Hold Bill [F4]"
                     >
-                      <PauseCircle className="w-3.5 h-3.5" />
-                      <span>{isHindi ? 'होल्ड' : 'Hold'}</span>
+                      <PauseCircle className="w-3 h-3" />
+                      <span>{isHindi ? 'होल्ड [F4]' : 'Hold [F4]'}</span>
                     </button>
                     <button
                       type="button"
@@ -2309,11 +2264,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         setCart([]);
                         setLastScannedLineId(null);
                       }}
-                      className="text-[11px] font-bold text-rose-500 hover:bg-rose-500/10 flex items-center gap-1 px-2 py-1 rounded-lg transition cursor-pointer"
+                      className="text-[10px] font-bold text-rose-500 hover:bg-rose-500/10 flex items-center gap-1 px-2 py-0.5 rounded transition cursor-pointer"
                       title="Clear Cart"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isHindi ? 'साफ करें' : 'Clear'}</span>
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{isHindi ? 'साफ' : 'Clear'}</span>
                     </button>
                   </>
                 )}
@@ -2321,361 +2276,336 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             </div>
 
             {cart.length === 0 ? (
-              <div className="py-12 px-4 text-center text-[var(--text-muted)] text-xs space-y-1.5">
-                <ScanBarcode className="w-8 h-8 text-[var(--text-muted)] opacity-50 mx-auto" />
+              <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 text-center text-[var(--text-muted)] text-xs space-y-1">
+                <ScanBarcode className="w-7 h-7 text-[var(--text-muted)] opacity-50 mx-auto" />
                 <p className="font-semibold text-[var(--text-secondary)]">
-                  {isHindi ? 'बिलिंग शुरू करने के लिए बारकोड स्कैन करें या आइटम पर क्लिक करें' : 'Scan a barcode or click any item to start counter billing'}
+                  {isHindi ? 'बिलिंग शुरू करने के लिए बारकोड स्कैन करें या आइटम चुनें' : 'Scan a barcode or click any item to start billing'}
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-primary)] max-h-[290px] overflow-y-auto">
-                {cart.map((line) => {
-                  const lineBatches = getSortedItemBatchesFefo(
-                    data.itemBatches || [],
-                    line.itemId,
-                    activeGodown?.id,
-                    { includeExpired: true, includeDepleted: false, referenceDate: todayIso }
-                  );
-                  const gross = line.quantity * line.rate;
-                  const effTax = forceZeroTax ? 0 : line.taxRate;
-                  const effCess = showCess ? (line.cessPercent || 0) : 0;
-                  const net = gross * (1 - line.discountPercent / 100) * (1 + (effTax + effCess) / 100);
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
+                <table className="w-full text-left text-[11px] border-collapse">
+                  <thead className="sticky top-0 z-10 hv-elevated border-b border-[var(--border-primary)] text-[10px] uppercase font-bold text-[var(--text-muted)]">
+                    <tr>
+                      <th className="py-1 px-1.5 w-6 text-center">#</th>
+                      <th className="py-1 px-1.5 min-w-[120px]">{isHindi ? 'आइटम' : 'Item'}</th>
+                      <th className="py-1 px-1 text-center w-20">{isHindi ? 'मात्रा' : 'Qty'}</th>
+                      <th className="py-1 px-1 text-right w-16">{isHindi ? 'दर' : 'Rate'}</th>
+                      <th className="py-1 px-1 text-right w-11">Disc%</th>
+                      {!forceZeroTax && <th className="py-1 px-1 text-right w-10">GST</th>}
+                      <th className="py-1 px-1.5 text-right w-20">{isHindi ? 'कुल' : 'Total'}</th>
+                      <th className="py-1 px-1 w-6"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {cart.map((line, idx) => {
+                      const lineBatches = getSortedItemBatchesFefo(
+                        data.itemBatches || [],
+                        line.itemId,
+                        activeGodown?.id,
+                        { includeExpired: true, includeDepleted: false, referenceDate: todayIso }
+                      );
+                      const master = (data.items || []).find((m) => m.id === line.itemId);
+                      const availSerials = getAvailableSerialsForItem(data.serialNumbers, line.itemId);
+                      const selSerials = line.serialEntries || [];
+                      const showSerialRow = Boolean(
+                        serialImeiActive || master?.trackSerialImei || availSerials.length > 0 || selSerials.length > 0
+                      );
+                      const gross = line.quantity * line.rate;
+                      const effTax = forceZeroTax ? 0 : line.taxRate;
+                      const effCess = showCess ? (line.cessPercent || 0) : 0;
+                      const net = gross * (1 - line.discountPercent / 100) * (1 + (effTax + effCess) / 100);
+                      const isSpotlightLine = lastScannedLine?.id === line.id;
 
-                  const isSpotlightLine = lastScannedLine?.id === line.id;
-
-                  return (
-                    <div
-                      key={line.id}
-                      onClick={() => setLastScannedLineId(line.id)}
-                      className={`p-3 hover:bg-[var(--hover-surface)] space-y-2 text-xs transition ${
-                        isSpotlightLine ? 'bg-cyan-500/10 ring-1 ring-inset ring-cyan-500/40' : ''
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
-                            <span className="truncate">{line.itemName}</span>
-                            {line.variantSize && (
-                              <span className="hv-pill-amber border text-[9px] font-mono font-black px-1.5 py-0.2 rounded shrink-0">
-                                Size: {line.variantSize}
-                              </span>
-                            )}
-                            {line.variantColor && (
-                              <span className="hv-pill-cyan border text-[9px] font-bold px-1.5 py-0.2 rounded shrink-0">
-                                {line.variantColor}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] font-mono text-[var(--text-muted)] flex flex-wrap items-center gap-x-2">
-                            {!forceZeroTax && <span>Tax: {line.taxRate}%</span>}
-                            {showCess && (line.cessPercent || 0) > 0 && (
-                              <span className="text-amber-500 font-semibold">Cess: {line.cessPercent}%</span>
-                            )}
-                            {line.batchNumber && (
-                              <span className="text-cyan-500 font-semibold">
-                                Batch: {line.batchNumber}
-                                {line.expiryDate ? ` (${line.expiryDate})` : ''}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono font-black text-emerald-500 tabular-nums text-sm">
-                            {formatCurrency(net, currency)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setCart((prev) => prev.filter((x) => x.id !== line.id));
-                              if (lastScannedLineId === line.id) {
-                                setLastScannedLineId(null);
-                              }
-                            }}
-                            className="text-[var(--text-muted)] hover:text-rose-500 p-1 rounded transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        {/* Qty Stepper */}
-                        <div className="inline-flex items-center hv-input border border-[var(--border-subtle)] rounded-lg overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLastScannedLineId(line.id);
-                              setCart((prev) =>
-                                prev
-                                  .map((x) =>
-                                    x.id === line.id ? { ...x, quantity: x.quantity - 1 } : x
-                                  )
-                                  .filter((x) => x.quantity > 0)
-                              );
-                            }}
-                            className="px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <input
-                            ref={(el) => {
-                              qtyInputRefs.current[line.id] = el;
-                            }}
-                            type="number"
-                            min={0.01}
-                            step="any"
-                            value={line.quantity}
-                            onFocus={() => setLastScannedLineId(line.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'Escape') {
-                                e.preventDefault();
-                                focusScanInput();
-                              }
-                            }}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value) || 0;
-                              const master = (data.items || []).find((i) => i.id === line.itemId);
-                              if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
-                                const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
-                                const otherQty = cart
-                                  .filter((l) => l.itemId === line.itemId && l.id !== line.id)
-                                  .reduce((s, l) => s + (Number(l.quantity) || 0), 0);
-                                if (otherQty + val > avail + 0.0005) {
-                                  showBanner(
-                                    'err',
-                                    isHindi
-                                      ? `स्टॉक अवरुद्ध: "${master.name}" केवल ${avail} ${master.unit || 'PCS'} उपलब्ध है।`
-                                      : `Stock Blocked: "${master.name}" max ${avail} ${master.unit || 'PCS'} available.`
-                                  );
-                                  return;
-                                }
-                              }
-                              setCart((prev) =>
-                                prev.map((x) => (x.id === line.id ? { ...x, quantity: val } : x))
-                              );
-                            }}
-                            className="w-12 bg-transparent text-center font-mono font-bold text-[var(--text-primary)] text-xs focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLastScannedLineId(line.id);
-                              const master = (data.items || []).find((i) => i.id === line.itemId);
-                              if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
-                                const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
-                                const totalAfter = cart
-                                  .filter((l) => l.itemId === line.itemId)
-                                  .reduce((s, l) => s + (Number(l.quantity) || 0), 0) + 1;
-                                if (totalAfter > avail + 0.0005) {
-                                  showBanner(
-                                    'err',
-                                    isHindi
-                                      ? `स्टॉक अवरुद्ध: "${master.name}" केवल ${avail} ${master.unit || 'PCS'} उपलब्ध है।`
-                                      : `Stock Blocked: "${master.name}" only has ${avail} ${master.unit || 'PCS'} in stock.`
-                                  );
-                                  return;
-                                }
-                              }
-                              setCart((prev) =>
-                                prev.map((x) =>
-                                  x.id === line.id ? { ...x, quantity: x.quantity + 1 } : x
-                                )
-                              );
-                            }}
-                            className="px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-
-                        {/* Rate & Discount Inputs */}
-                        <div className="flex items-center gap-1.5">
-                          <label className="text-[10px] text-[var(--text-muted)] font-semibold">Rate</label>
-                          <input
-                            ref={(el) => {
-                              rateInputRefs.current[line.id] = el;
-                            }}
-                            type="number"
-                            step="0.01"
-                            value={line.rate}
-                            onFocus={() => setLastScannedLineId(line.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'Escape') {
-                                e.preventDefault();
-                                focusScanInput();
-                              }
-                            }}
-                            onChange={(e) => {
-                              const r = parseFloat(e.target.value) || 0;
-                              setCart((prev) =>
-                                prev.map((x) => (x.id === line.id ? { ...x, rate: r } : x))
-                              );
-                            }}
-                            className="w-20 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-right font-mono text-xs"
-                          />
-                          <label className="text-[10px] text-[var(--text-muted)] font-semibold">Disc%</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.5"
-                            value={line.discountPercent}
-                            onChange={(e) => {
-                              const d = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
-                              setCart((prev) =>
-                                prev.map((x) => (x.id === line.id ? { ...x, discountPercent: d } : x))
-                              );
-                            }}
-                            className="w-14 hv-input border border-[var(--border-subtle)] rounded-lg px-1.5 py-1 text-right font-mono text-amber-500 font-bold text-xs"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Batch Picker when multiple batches exist */}
-                      {lineBatches.length > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-semibold text-[var(--text-muted)] shrink-0">
-                            {isHindi ? 'बैच:' : 'Batch:'}
-                          </span>
-                          <select
-                            value={line.batchId || ''}
-                            onChange={(e) => {
-                              const b = lineBatches.find((x) => x.id === e.target.value);
-                              setCart((prev) =>
-                                prev.map((x) =>
-                                  x.id === line.id
-                                    ? {
-                                        ...x,
-                                        batchId: b?.id,
-                                        batchNumber: b?.batchNumber,
-                                        expiryDate: b?.expiryDate,
-                                        mfgDate: b?.mfgDate,
-                                        mrp: b?.mrp ?? x.mrp,
-                                        barcode: b?.barcode ?? x.barcode,
-                                      }
-                                    : x
-                                )
-                              );
-                            }}
-                            className="flex-1 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-mono focus:outline-none"
-                          >
-                            <option value="">-- No Specific Batch --</option>
-                            {lineBatches.map((b) => {
-                              const exp = getExpiryStatus(b.expiryDate, todayIso);
-                              return (
-                                <option key={b.id} value={b.id} disabled={exp.bucket === 'EXPIRED'}>
-                                  {b.batchNumber} | Qty: {b.availableQty}
-                                  {b.expiryDate ? ` | Exp: ${b.expiryDate}` : ''}
-                                  {exp.bucket === 'EXPIRED' ? ' [EXPIRED]' : ''}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-                      )}
-
-                      {/* In-Stock IMEI / Serial Picker */}
-                      {(() => {
-                        const master = (data.items || []).find((m) => m.id === line.itemId);
-                        const availSerials = getAvailableSerialsForItem(data.serialNumbers, line.itemId);
-                        const selSerials = line.serialEntries || [];
-                        if (!serialImeiActive && !master?.trackSerialImei && availSerials.length === 0 && selSerials.length === 0) {
-                          return null;
-                        }
-                        const effWarranty = line.warrantyMonths ?? master?.warrantyMonths ?? 0;
-                        return (
-                          <div className="space-y-1 pt-0.5">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPosSerialLineId(line.id);
-                                  setPosSerialSearch('');
-                                  setPosSerialError(null);
-                                  setPosSerialSelection(line.serialEntries || []);
-                                }}
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
-                                  selSerials.length > 0
-                                    ? 'hv-pill-emerald'
-                                    : 'bg-violet-600/15 hover:bg-violet-600/25 border-violet-500/40 text-violet-500'
-                                }`}
-                              >
-                                <Smartphone className="w-3 h-3" />
-                                <span>
-                                  {isHindi ? 'IMEI / सीरियल चुनें' : 'IMEI / Serial'} ({selSerials.length}/{availSerials.length} avail)
+                      return (
+                        <tr
+                          key={line.id}
+                          onClick={() => setLastScannedLineId(line.id)}
+                          className={`hover:bg-[var(--hover-surface)] transition ${
+                            isSpotlightLine ? 'bg-cyan-500/10' : ''
+                          }`}
+                        >
+                          <td className="py-1 px-1.5 text-center font-mono text-[10px] text-[var(--text-muted)] align-middle">
+                            {idx + 1}
+                          </td>
+                          <td className="py-1 px-1.5 align-middle">
+                            <div className="font-bold text-[var(--text-primary)] leading-tight flex items-center gap-1 flex-wrap">
+                              <span className="truncate max-w-[170px]">{line.itemName}</span>
+                              {line.variantSize && (
+                                <span className="hv-pill-amber border text-[9px] font-mono font-black px-1 rounded">
+                                  {line.variantSize}
                                 </span>
-                              </button>
-                              {effWarranty > 0 && (
-                                <span className="text-[10px] font-bold text-emerald-500 flex items-center gap-0.5">
-                                  <ShieldCheck className="w-3 h-3" />
-                                  {effWarranty}M Warranty
+                              )}
+                              {line.variantColor && (
+                                <span className="hv-pill-cyan border text-[9px] font-bold px-1 rounded">
+                                  {line.variantColor}
                                 </span>
                               )}
                             </div>
-                            {selSerials.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {selSerials.map((se, idx) => (
-                                  <span key={se.id || idx} className="font-mono text-[10px] hv-pill-slate border px-1.5 py-0.5 rounded">
-                                    {se.imei1}
-                                  </span>
-                                ))}
+                            {(lineBatches.length > 0 || showSerialRow) && (
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                {lineBatches.length > 0 && (
+                                  <select
+                                    value={line.batchId || ''}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => {
+                                      const b = lineBatches.find((x) => x.id === e.target.value);
+                                      setCart((prev) =>
+                                        prev.map((x) =>
+                                          x.id === line.id
+                                            ? {
+                                                ...x,
+                                                batchId: b?.id,
+                                                batchNumber: b?.batchNumber,
+                                                expiryDate: b?.expiryDate,
+                                                mfgDate: b?.mfgDate,
+                                                mrp: b?.mrp ?? x.mrp,
+                                                barcode: b?.barcode ?? x.barcode,
+                                              }
+                                            : x
+                                        )
+                                      );
+                                    }}
+                                    className="hv-input border border-[var(--border-subtle)] rounded px-1 py-0.5 text-[9px] font-mono max-w-[150px]"
+                                  >
+                                    <option value="">Batch: Auto</option>
+                                    {lineBatches.map((b) => {
+                                      const exp = getExpiryStatus(b.expiryDate, todayIso);
+                                      return (
+                                        <option key={b.id} value={b.id} disabled={exp.bucket === 'EXPIRED'}>
+                                          {b.batchNumber} ({b.availableQty}){b.expiryDate ? ` ${b.expiryDate.slice(0, 7)}` : ''}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                )}
+                                {showSerialRow && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPosSerialLineId(line.id);
+                                      setPosSerialSearch('');
+                                      setPosSerialError(null);
+                                      setPosSerialSelection(line.serialEntries || []);
+                                    }}
+                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer ${
+                                      selSerials.length > 0
+                                        ? 'hv-pill-emerald'
+                                        : 'bg-violet-600/15 border-violet-500/40 text-violet-500'
+                                    }`}
+                                  >
+                                    <Smartphone className="w-2.5 h-2.5" />
+                                    <span>IMEI ({selSerials.length}/{availSerials.length})</span>
+                                  </button>
+                                )}
                               </div>
                             )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  );
-                })}
+                          </td>
+                          <td className="py-1 px-1 text-center align-middle">
+                            <div className="inline-flex items-center hv-input border border-[var(--border-subtle)] rounded overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLastScannedLineId(line.id);
+                                  setCart((prev) =>
+                                    prev
+                                      .map((x) =>
+                                        x.id === line.id ? { ...x, quantity: x.quantity - 1 } : x
+                                      )
+                                      .filter((x) => x.quantity > 0)
+                                  );
+                                }}
+                                className="px-1 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer"
+                              >
+                                <Minus className="w-2.5 h-2.5" />
+                              </button>
+                              <input
+                                ref={(el) => {
+                                  qtyInputRefs.current[line.id] = el;
+                                }}
+                                type="number"
+                                min={0.01}
+                                step="any"
+                                value={line.quantity}
+                                onFocus={() => setLastScannedLineId(line.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'Escape') {
+                                    e.preventDefault();
+                                    focusScanInput();
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0;
+                                  if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
+                                    const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
+                                    const otherQty = cart
+                                      .filter((l) => l.itemId === line.itemId && l.id !== line.id)
+                                      .reduce((s, l) => s + (Number(l.quantity) || 0), 0);
+                                    if (otherQty + val > avail + 0.0005) {
+                                      showBanner(
+                                        'err',
+                                        isHindi
+                                          ? `स्टॉक अवरुद्ध: "${master.name}" केवल ${avail} ${master.unit || 'PCS'} उपलब्ध है।`
+                                          : `Stock Blocked: "${master.name}" max ${avail} ${master.unit || 'PCS'} available.`
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setCart((prev) =>
+                                    prev.map((x) => (x.id === line.id ? { ...x, quantity: val } : x))
+                                  );
+                                }}
+                                className="w-9 bg-transparent text-center font-mono font-bold text-[var(--text-primary)] text-[11px] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLastScannedLineId(line.id);
+                                  if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
+                                    const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
+                                    const totalAfter = cart
+                                      .filter((l) => l.itemId === line.itemId)
+                                      .reduce((s, l) => s + (Number(l.quantity) || 0), 0) + 1;
+                                    if (totalAfter > avail + 0.0005) {
+                                      showBanner(
+                                        'err',
+                                        isHindi
+                                          ? `स्टॉक अवरुद्ध: "${master.name}" केवल ${avail} ${master.unit || 'PCS'} उपलब्ध है।`
+                                          : `Stock Blocked: "${master.name}" only has ${avail} ${master.unit || 'PCS'} in stock.`
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setCart((prev) =>
+                                    prev.map((x) =>
+                                      x.id === line.id ? { ...x, quantity: x.quantity + 1 } : x
+                                    )
+                                  );
+                                }}
+                                className="px-1 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer"
+                              >
+                                <Plus className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-1 px-1 text-right align-middle">
+                            <input
+                              ref={(el) => {
+                                rateInputRefs.current[line.id] = el;
+                              }}
+                              type="number"
+                              step="0.01"
+                              value={line.rate}
+                              onFocus={() => setLastScannedLineId(line.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === 'Escape') {
+                                  e.preventDefault();
+                                  focusScanInput();
+                                }
+                              }}
+                              onChange={(e) => {
+                                const r = parseFloat(e.target.value) || 0;
+                                setCart((prev) =>
+                                  prev.map((x) => (x.id === line.id ? { ...x, rate: r } : x))
+                                );
+                              }}
+                              className="w-14 hv-input border border-[var(--border-subtle)] rounded px-1 py-0.5 text-right font-mono text-[11px]"
+                            />
+                          </td>
+                          <td className="py-1 px-1 text-right align-middle">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={line.discountPercent}
+                              onChange={(e) => {
+                                const d = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                setCart((prev) =>
+                                  prev.map((x) => (x.id === line.id ? { ...x, discountPercent: d } : x))
+                                );
+                              }}
+                              className="w-10 hv-input border border-[var(--border-subtle)] rounded px-1 py-0.5 text-right font-mono text-amber-500 font-bold text-[11px]"
+                            />
+                          </td>
+                          {!forceZeroTax && (
+                            <td className="py-1 px-1 text-right font-mono text-[10px] text-[var(--text-muted)] align-middle tabular-nums">
+                              {line.taxRate}%
+                            </td>
+                          )}
+                          <td className="py-1 px-1.5 text-right font-mono font-black text-emerald-500 tabular-nums align-middle">
+                            {formatCurrency(net, currency)}
+                          </td>
+                          <td className="py-1 px-1 text-center align-middle">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCart((prev) => prev.filter((x) => x.id !== line.id));
+                                if (lastScannedLineId === line.id) {
+                                  setLastScannedLineId(null);
+                                }
+                              }}
+                              className="text-[var(--text-muted)] hover:text-rose-500 p-0.5 rounded transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
 
-            {/* Totals Strip */}
-            <div className="p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-              {forceZeroTax && (
-                <div className="text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 rounded-lg px-2.5 py-1.5 mb-1">
-                  {taxProfile.isComposition
-                    ? (isHindi ? 'कंपोज़िशन डीलर: 0% GST बिल ऑफ सप्लाई' : 'Composition Dealer: 0% GST Bill of Supply')
-                    : (isHindi ? 'गैर-जीएसटी बिलिंग मोड (Tax-Free)' : 'Non-GST Billing Mode (Tax-Free)')}
-                </div>
-              )}
-              <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>{isHindi ? 'उप-योग (Subtotal):' : 'Subtotal:'}</span>
-                <span className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.subtotal, currency)}</span>
-              </div>
-              {totals.totalDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700 dark:text-emerald-300 font-semibold">
-                  <span>{isHindi ? 'छूट (Discount):' : 'Discount:'}</span>
-                  <span className="font-mono tabular-nums">-{formatCurrency(totals.totalDiscount, currency)}</span>
-                </div>
-              )}
-              {!forceZeroTax && (
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                  <span>{totals.isInterState ? 'IGST:' : 'CGST + SGST:'}</span>
-                  <span className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.totalTax, currency)}</span>
-                </div>
-              )}
-              {showCess && totals.cessAmount > 0 && (
-                <div className="flex justify-between text-amber-800 dark:text-amber-300 font-semibold">
-                  <span>Cess:</span>
-                  <span className="font-mono tabular-nums">{formatCurrency(totals.cessAmount, currency)}</span>
-                </div>
-              )}
-              <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-slate-700">
-                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  {isHindi ? 'कुल देय राशि (Net Payable):' : 'Net Payable:'}
+            {/* Compact Totals Strip */}
+            <div className="shrink-0 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-3 text-slate-600 dark:text-slate-300">
+                {forceZeroTax && (
+                  <span className="font-bold text-amber-700 dark:text-amber-300">
+                    {taxProfile.isComposition ? 'Comp 0%' : 'Non-GST'}
+                  </span>
+                )}
+                <span>
+                  {isHindi ? 'उप-योग:' : 'Sub:'}{' '}
+                  <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.subtotal, currency)}</strong>
                 </span>
-                <span className="text-2xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                {totals.totalDiscount > 0 && (
+                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                    {isHindi ? 'छूट:' : 'Disc:'}{' '}
+                    <strong className="font-mono tabular-nums">-{formatCurrency(totals.totalDiscount, currency)}</strong>
+                  </span>
+                )}
+                {!forceZeroTax && (
+                  <span>
+                    {totals.isInterState ? 'IGST:' : 'GST:'}{' '}
+                    <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(totals.totalTax, currency)}</strong>
+                  </span>
+                )}
+                {showCess && totals.cessAmount > 0 && (
+                  <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                    Cess: <strong className="font-mono tabular-nums">{formatCurrency(totals.cessAmount, currency)}</strong>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-slate-900 dark:text-white">
+                  {isHindi ? 'देय:' : 'Net:'}
+                </span>
+                <span className="text-base font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                   {formatCurrency(totals.grandTotal, currency)}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Express Payment & Checkout Card */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-3">
-            <div className="grid grid-cols-5 gap-1.5 text-[11px] font-bold">
+          {/* Ultra-Compact Express Payment & Checkout Card (Always visible on screen) */}
+          <div className="shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-2 shadow-sm space-y-1.5">
+            <div className="grid grid-cols-5 gap-1 text-[11px] font-bold">
               {(
                 [
                   { id: 'CASH', label: isHindi ? 'नकद' : 'Cash', icon: Banknote },
@@ -2692,13 +2622,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     key={m.id}
                     type="button"
                     onClick={() => setPaymentMethod(m.id)}
-                    className={`py-2 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition min-h-[48px] cursor-pointer ${
+                    className={`py-1 px-1.5 rounded-lg border flex items-center justify-center gap-1 transition cursor-pointer ${
                       active
                         ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white shadow'
                         : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{m.label}</span>
                   </button>
                 );
@@ -2706,293 +2636,245 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             </div>
 
             {paymentMethod === 'CASH' && (
-              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'नकद खाता (Cash Ledger):' : 'Cash Account:'}
-                  </label>
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1.5">
                   <select
                     value={selectedCashAccountId}
                     onChange={(e) => setSelectedCashAccountId(e.target.value)}
-                    className="w-44 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-semibold text-emerald-500"
+                    className="w-28 hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500"
                   >
                     {(cashLedgers.length > 0 ? cashLedgers : [{ id: 'acc_cash', name: 'Cash in Hand', code: '1010' } as any]).map(acc => (
                       <option key={acc.id} value={acc.id}>{acc.name}</option>
                     ))}
                   </select>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'प्राप्त नकद (Tendered Cash):' : 'Cash Received:'}
-                  </label>
                   <input
                     type="number"
                     min={0}
                     step="1"
                     value={tenderedCash || ''}
                     onChange={(e) => setTenderedCash(parseFloat(e.target.value) || 0)}
-                    placeholder={String(totals.grandTotal)}
-                    className="w-32 hv-input border border-[var(--border-subtle)] rounded-lg px-2.5 py-1.5 text-right font-mono font-bold"
+                    placeholder={`₹${totals.grandTotal}`}
+                    className="w-20 hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 text-right font-mono font-bold text-[11px]"
+                    title={isHindi ? 'प्राप्त नकद' : 'Cash Received'}
                   />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => setTenderedCash(totals.grandTotal)}
-                    className="px-2.5 py-1 rounded-lg hv-pill-emerald border font-mono font-bold text-[11px] cursor-pointer hover:opacity-90"
+                    className="px-1.5 py-0.5 rounded hv-pill-emerald border font-mono font-bold text-[10px] cursor-pointer"
                   >
-                    Exact ({currencySymbol}{totals.grandTotal})
+                    Exact
                   </button>
-                  {(currency === 'INR' ? [50, 100, 500, 2000] : [10, 20, 50, 100]).map((den) => (
+                  {(currency === 'INR' ? [50, 100, 500] : [10, 20, 50]).map((den) => (
                     <button
                       key={den}
                       type="button"
                       onClick={() => setTenderedCash((prev) => (prev || 0) + den)}
-                      className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono text-[11px] cursor-pointer transition"
+                      className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono text-[10px] cursor-pointer"
                     >
                       +{currencySymbol}{den}
                     </button>
                   ))}
                 </div>
                 {tenderedCash > 0 && (
-                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border-primary)]">
-                    <span className="font-bold text-[var(--text-secondary)]">
-                      {isHindi ? 'वापस छुट्टे (Change Due):' : 'Change to Return:'}
-                    </span>
-                    <span className="font-mono font-black text-base text-amber-500 tabular-nums">
-                      {formatCurrency(changeDue, currency)}
-                    </span>
+                  <div className="font-mono font-black text-amber-500 tabular-nums">
+                    {isHindi ? 'वापस:' : 'Chg:'} {formatCurrency(changeDue, currency)}
                   </div>
                 )}
               </div>
             )}
 
             {paymentMethod === 'UPI' && (
-              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <label className="text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'जमा बैंक खाता (Bank Ledger):' : 'Deposit Bank Account:'}
-                  </label>
-                  <select
-                    value={selectedBankAccountId}
-                    onChange={(e) => setSelectedBankAccountId(e.target.value)}
-                    className="w-44 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-semibold text-cyan-500"
-                  >
-                    {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
-                      <option key={acc.id} value={acc.id}>{acc.name}</option>
-                    ))}
-                  </select>
-                </div>
-                {totals.grandTotal > 0 && currency === 'INR' && Boolean(data.company.upiId?.trim()) && (
-                  <div className="flex items-center gap-3">
-                    <div className="bg-white p-1.5 rounded-lg shrink-0 border border-slate-300">
-                      <QRCodeSVG value={upiUri} size={74} level="M" />
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <select
+                  value={selectedBankAccountId}
+                  onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                  className="w-40 hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 text-[11px] font-semibold text-cyan-500"
+                >
+                  {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
+                    <option key={acc.id} value={acc.id}>{acc.name}</option>
+                  ))}
+                </select>
+                {totals.grandTotal > 0 && currency === 'INR' && Boolean(data.company.upiId?.trim()) ? (
+                  <div className="flex items-center gap-2">
+                    <div className="bg-white p-0.5 rounded border border-slate-300 shrink-0">
+                      <QRCodeSVG value={upiUri} size={36} level="M" />
                     </div>
-                    <div className="text-xs space-y-1">
-                      <div className="font-bold text-[var(--text-primary)]">
-                        {isHindi ? 'ग्राहक को UPI QR स्कैन कराएं' : 'Customer Scan & Pay (UPI)'}
-                      </div>
-                      <div className="text-[11px] font-mono text-cyan-500 font-semibold">{upiId}</div>
-                      <div className="font-mono font-black text-emerald-500">
-                        {formatCurrency(totals.grandTotal, currency)}
-                      </div>
-                    </div>
+                    <span className="font-mono text-[10px] text-cyan-500 font-semibold truncate max-w-[140px]">{upiId}</span>
                   </div>
+                ) : (
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    {isHindi ? 'UPI पेमेंट बैंक में जमा होगा' : 'UPI settlement to selected bank'}
+                  </span>
                 )}
               </div>
             )}
 
             {paymentMethod === 'CARD' && (
-              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'कार्ड सेटलमेंट बैंक:' : 'Card Settlement Bank:'}
-                  </label>
-                  <select
-                    value={selectedBankAccountId}
-                    onChange={(e) => setSelectedBankAccountId(e.target.value)}
-                    className="w-44 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-semibold text-cyan-500"
-                  >
-                    {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
-                      <option key={acc.id} value={acc.id}>{acc.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                  <span>{isHindi ? 'पूर्ण राशि बैंक खाते में डेबिट होगी' : 'Full amount debits selected Bank ledger immediately'}</span>
-                  <span className="font-mono font-bold text-emerald-500">{formatCurrency(totals.grandTotal, currency)}</span>
-                </div>
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <select
+                  value={selectedBankAccountId}
+                  onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                  className="w-40 hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 text-[11px] font-semibold text-cyan-500"
+                >
+                  {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
+                    <option key={acc.id} value={acc.id}>{acc.name}</option>
+                  ))}
+                </select>
+                <span className="font-mono font-bold text-emerald-500">{formatCurrency(totals.grandTotal, currency)}</span>
               </div>
             )}
 
             {paymentMethod === 'SPLIT' && (
-              <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3 space-y-2.5 text-xs">
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">Cash</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={splitCash || ''}
-                      onChange={(e) => setSplitCash(parseFloat(e.target.value) || 0)}
-                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">UPI</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={splitUpi || ''}
-                      onChange={(e) => setSplitUpi(parseFloat(e.target.value) || 0)}
-                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">Card</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={splitCard || ''}
-                      onChange={(e) => setSplitCard(parseFloat(e.target.value) || 0)}
-                      className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-primary)]">
-                  <label className="text-[11px] text-[var(--text-secondary)] font-semibold">
-                    {isHindi ? 'UPI/Card हेतु बैंक खाता:' : 'Bank (for UPI/Card):'}
-                  </label>
-                  <select
-                    value={selectedBankAccountId}
-                    onChange={(e) => setSelectedBankAccountId(e.target.value)}
-                    className="w-44 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[11px] font-semibold text-cyan-500"
-                  >
-                    {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
-                      <option key={acc.id} value={acc.id}>{acc.name}</option>
-                    ))}
-                  </select>
-                </div>
+              <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2 py-1.5 grid grid-cols-4 gap-1.5 text-[10px]">
+                <input
+                  type="number"
+                  min={0}
+                  value={splitCash || ''}
+                  onChange={(e) => setSplitCash(parseFloat(e.target.value) || 0)}
+                  placeholder="Cash"
+                  className="hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 font-mono text-right"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={splitUpi || ''}
+                  onChange={(e) => setSplitUpi(parseFloat(e.target.value) || 0)}
+                  placeholder="UPI"
+                  className="hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 font-mono text-right"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={splitCard || ''}
+                  onChange={(e) => setSplitCard(parseFloat(e.target.value) || 0)}
+                  placeholder="Card"
+                  className="hv-input border border-[var(--border-subtle)] rounded px-1.5 py-0.5 font-mono text-right"
+                />
+                <select
+                  value={selectedBankAccountId}
+                  onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                  className="hv-input border border-[var(--border-subtle)] rounded px-1 py-0.5 font-semibold text-cyan-500"
+                >
+                  {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank', code: '1020' } as any]).map(acc => (
+                    <option key={acc.id} value={acc.id}>{acc.name}</option>
+                  ))}
+                </select>
               </div>
             )}
 
             {negativeStockPolicy !== 'ALLOW' && negativeStockViolations.length > 0 && (
               <div
-                className={`rounded-xl p-2.5 border text-xs ${
+                className={`rounded-lg px-2 py-1 border text-[10px] ${
                   negativeStockPolicy === 'BLOCK'
                     ? 'hv-pill-rose font-semibold'
                     : 'hv-pill-amber'
                 }`}
               >
                 {negativeStockPolicy === 'BLOCK' ? (
-                  <div>
-                    <strong>{isHindi ? 'स्टॉक अवरुद्ध (Blocked): ' : 'Stock Blocked: '}</strong>
-                    {negativeStockViolations.map((v) => `${v.name} (Avail: ${v.available}, Cart: ${v.reqQty})`).join(', ')}
+                  <div className="truncate">
+                    <strong>{isHindi ? 'स्टॉक अवरुद्ध: ' : 'Blocked: '}</strong>
+                    {negativeStockViolations.map((v) => `${v.name} (${v.available}/${v.reqQty})`).join(', ')}
                   </div>
                 ) : (
-                  <label className="flex items-start gap-2 cursor-pointer">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={confirmNegativeStockPos}
                       onChange={(e) => setConfirmNegativeStockPos(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 rounded accent-amber-500 shrink-0"
+                      className="w-3.5 h-3.5 rounded accent-amber-500 shrink-0"
                     />
-                    <span>
-                      <strong className="font-extrabold">{isHindi ? 'कम स्टॉक चेतावनी: ' : 'Low Stock Warning: '}</strong>
-                      {negativeStockViolations.map((v) => `${v.name} (Avail: ${v.available}, Cart: ${v.reqQty})`).join(', ')} —{' '}
-                      {isHindi ? 'कम स्टॉक के साथ बिल जारी करने की पुष्टि करें।' : 'Confirm proceeding with negative stock.'}
+                    <span className="truncate">
+                      <strong>{isHindi ? 'कम स्टॉक: ' : 'Low Stock: '}</strong>
+                      {negativeStockViolations.map((v) => `${v.name} (${v.available}/${v.reqQty})`).join(', ')}
                     </span>
                   </label>
                 )}
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
                 onClick={() => handleCheckout(false)}
-                className="w-full bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] disabled:opacity-40 text-[var(--text-primary)] font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 border border-[var(--border-subtle)] transition min-h-[46px] cursor-pointer"
+                className="w-full bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] disabled:opacity-40 text-[var(--text-primary)] font-bold py-1.5 px-3 rounded-lg text-xs flex items-center justify-center gap-1.5 border border-[var(--border-subtle)] transition cursor-pointer"
               >
-                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                <span>{isHindi ? 'केवल सेव करें' : 'Save Bill Only'}</span>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <span>{isHindi ? 'केवल सेव' : 'Save Only'}</span>
               </button>
 
               <button
                 type="button"
                 disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
                 onClick={() => handleCheckout(true)}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-extrabold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition min-h-[46px] cursor-pointer"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-extrabold py-1.5 px-3 rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
-                <span>{isHindi ? 'बिल बनाएं & प्रिंट' : 'Checkout & Print'}</span>
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'बिल & प्रिंट' : 'Checkout & Print'}</span>
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Supersized Checkout Total & Summary Footer */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              {isHindi ? 'कुल मात्रा (Pcs)' : 'Total Qty (Pcs)'}
-            </div>
-            <div className="text-xl font-black font-mono tabular-nums text-[var(--text-primary)] mt-0.5 truncate">
+      {/* Pinned Supersized Checkout Total & Summary Footer */}
+      <div className="shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 shadow-sm flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
+        <div className="grid grid-cols-3 gap-2 flex-1 min-w-0">
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2.5 py-1 min-w-0 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
+              {isHindi ? 'कुल नग (Pcs)' : 'Total Qty'}
+            </span>
+            <span className="text-base font-black font-mono tabular-nums text-[var(--text-primary)]">
               {Number.isInteger(totals.totalQty) ? totals.totalQty : totals.totalQty.toFixed(2)}
-            </div>
+            </span>
           </div>
 
-          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2.5 py-1 min-w-0 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1 truncate">
               <Tag className="w-3 h-3 text-emerald-500 shrink-0" />
-              <span>{isHindi ? 'कुल बचत (MRP - दर)' : 'Total Savings (MRP - Rate)'}</span>
-            </div>
-            <div className="text-xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
+              <span>{isHindi ? 'बचत (MRP)' : 'Savings'}</span>
+            </span>
+            <span className="text-base font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
               {formatCurrency(totals.totalMrpSavings, currency)}
-            </div>
+            </span>
           </div>
 
           <div
             onClick={() => {
               if (latestSavedPosInvoice) setSelectedReceiptInv(latestSavedPosInvoice);
             }}
-            className={`hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0 ${
+            className={`hv-elevated border border-[var(--border-primary)] rounded-lg px-2.5 py-1 min-w-0 flex items-center justify-between gap-2 ${
               latestSavedPosInvoice ? 'cursor-pointer hover:border-indigo-500/60 transition' : ''
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1 truncate">
               <Receipt className="w-3 h-3 text-indigo-500 shrink-0" />
-              <span>{isHindi ? 'अंतिम बिल # / राशि' : 'Last Invoice # / Amount'}</span>
-            </div>
+              <span>{isHindi ? 'अंतिम बिल' : 'Last Bill'}</span>
+            </span>
             {lastInvoiceSummary ? (
-              <div className="text-sm font-black font-mono tabular-nums text-[var(--text-primary)] mt-1 flex items-center justify-between gap-2">
-                <span className="text-indigo-600 dark:text-indigo-300 truncate">{lastInvoiceSummary.invoiceNumber}</span>
-                <span className="text-emerald-600 dark:text-emerald-400 shrink-0">
-                  {formatCurrency(lastInvoiceSummary.grandTotal, currency)}
-                </span>
-              </div>
+              <span className="text-xs font-black font-mono tabular-nums text-indigo-600 dark:text-indigo-300 truncate">
+                {lastInvoiceSummary.invoiceNumber} • {formatCurrency(lastInvoiceSummary.grandTotal, currency)}
+              </span>
             ) : (
-              <div className="text-sm font-bold text-[var(--text-muted)] mt-1">
-                {isHindi ? 'अभी कोई बिल नहीं' : 'No prior bill'}
-              </div>
+              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                {isHindi ? 'कोई नहीं' : 'None'}
+              </span>
             )}
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {/* High-Contrast Supersized Grand Total Display Box */}
-          <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-2xl px-5 py-2.5 flex items-center justify-between sm:justify-end gap-4 shadow-lg min-w-[235px]">
-            <div className="text-left">
-              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                {isHindi ? 'कुल देय राशि' : 'Grand Total'}
+          <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-xl px-4 py-1 flex items-center gap-3 shadow">
+            <div className="text-left hidden sm:block">
+              <div className="text-[9px] font-black uppercase tracking-wider text-slate-400 leading-none">
+                {isHindi ? 'कुल देय' : 'Grand Total'}
               </div>
-              <div className="text-[11px] font-mono text-slate-300">
+              <div className="text-[10px] font-mono text-slate-300 mt-0.5 leading-none">
                 {cart.length} {isHindi ? 'आइटम' : 'items'} • {paymentMethod}
               </div>
             </div>
-            <div className="text-3xl font-black font-mono tabular-nums text-emerald-400">
+            <div className="text-3xl font-black font-mono tabular-nums text-emerald-400 leading-none">
               {formatCurrency(totals.grandTotal, currency)}
             </div>
           </div>
@@ -3001,47 +2883,47 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             type="button"
             disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
             onClick={handleOpenPaymentCheckout}
-            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-black px-5 py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition cursor-pointer min-h-[58px]"
+            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-black px-4 py-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition cursor-pointer"
           >
-            <Banknote className="w-5 h-5" />
-            <span>{isHindi ? 'पेमेंट & चेकआउट [F10]' : 'Payment / Checkout [F10]'}</span>
+            <Banknote className="w-4 h-4" />
+            <span>{isHindi ? 'चेकआउट [F10]' : 'Checkout & Print [F10]'}</span>
           </button>
         </div>
       </div>
 
-      {/* Bottom Mouse-Free Supermarket Shortcut Legend Bar */}
-      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 font-bold text-[var(--text-muted)] uppercase tracking-wider text-[10px]">
-          <Keyboard className="w-3.5 h-3.5 text-cyan-500" />
-          <span>{isHindi ? 'कीबोर्ड शॉर्टकट:' : 'Counter Shortcuts:'}</span>
+      {/* Ultra-Compact Pinned Shortcut Legend Bar */}
+      <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl px-2.5 py-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+        <div className="flex items-center gap-1 font-bold text-[var(--text-muted)] uppercase tracking-wider text-[10px]">
+          <Keyboard className="w-3 h-3 text-cyan-500" />
+          <span>{isHindi ? 'शॉर्टकट:' : 'Shortcuts:'}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               scanInputRef.current?.focus();
               scanInputRef.current?.select();
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[10px]">F2</kbd>
-            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'बारकोड स्कैन' : 'Focus Scan'}</span>
+            <kbd className="px-1 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[9px]">F2</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'स्कैन' : 'Scan'}</span>
           </button>
           <button
             type="button"
             onClick={handleRepeatLastItem}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[10px]">F3</kbd>
-            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अंतिम आइटम +1' : 'Repeat Last (+1)'}</span>
+            <kbd className="px-1 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[9px]">F3</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'दोहराएं +1' : 'Repeat (+1)'}</span>
           </button>
           <button
             type="button"
             onClick={handleParkBill}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono font-black text-[10px]">F4</kbd>
-            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'बिल होल्ड' : 'Hold Bill'}</span>
+            <kbd className="px-1 rounded bg-slate-900 text-amber-300 font-mono font-black text-[9px]">F4</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'होल्ड' : 'Hold'}</span>
           </button>
           <button
             type="button"
@@ -3049,26 +2931,26 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
               setPaymentMethod('CASH');
               setTenderedCash(totals.grandTotal);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-emerald-500/60 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hv-elevated border border-[var(--border-primary)] hover:border-emerald-500/60 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono font-black text-[10px]">F8</kbd>
-            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'सटीक नकद' : 'Exact Cash'}</span>
+            <kbd className="px-1 rounded bg-slate-900 text-emerald-300 font-mono font-black text-[9px]">F8</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'सटीक कैश' : 'Exact Cash'}</span>
           </button>
           <button
             type="button"
             onClick={handleFocusLastQtyOrRate}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono font-black text-[10px]">F9</kbd>
-            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अंतिम मात्रा / दर' : 'Focus Qty / Rate'}</span>
+            <kbd className="px-1 rounded bg-slate-900 text-amber-300 font-mono font-black text-[9px]">F9</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'मात्रा/दर' : 'Qty/Rate'}</span>
           </button>
           <button
             type="button"
             onClick={handleOpenPaymentCheckout}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600/15 border border-emerald-500/50 hover:bg-emerald-600/25 cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/15 border border-emerald-500/50 hover:bg-emerald-600/25 cursor-pointer transition"
           >
-            <kbd className="px-1.5 py-0.5 rounded bg-emerald-700 text-white font-mono font-black text-[10px]">F10</kbd>
-            <span className="font-extrabold text-emerald-700 dark:text-emerald-300">{isHindi ? 'पेमेंट / चेकआउट' : 'Open Payment (Cash/UPI/Card)'}</span>
+            <kbd className="px-1 rounded bg-emerald-700 text-white font-mono font-black text-[9px]">F10</kbd>
+            <span className="font-extrabold text-emerald-700 dark:text-emerald-300">{isHindi ? 'पेमेंट / चेकआउट' : 'Pay & Print'}</span>
           </button>
         </div>
       </div>

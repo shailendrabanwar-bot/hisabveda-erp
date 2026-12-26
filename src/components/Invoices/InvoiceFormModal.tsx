@@ -1123,9 +1123,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-[95vw] sm:w-full max-w-4xl mx-auto max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)] box-border">
+      <div className="hv-surface border border-[var(--border-subtle)] rounded-2xl w-[95vw] sm:w-full max-w-5xl mx-auto max-h-[94vh] flex flex-col shadow-2xl overflow-hidden text-[var(--text-primary)] box-border">
         {/* Top Bar */}
-        <div className="p-3.5 sm:p-4 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-2.5 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {invoiceType === 'DELIVERY_CHALLAN' ? (
               <Truck className="w-5 h-5 text-amber-500 shrink-0" />
@@ -1146,14 +1146,14 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             onClick={onClose}
             className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] rounded-lg hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] transition shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Invoice Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 sm:space-y-5 text-xs">
+        <form onSubmit={handleSubmit} className="p-2.5 sm:p-3 overflow-y-auto space-y-2.5 text-xs">
           {validationError && (
-            <div className="p-3 hv-pill-rose border rounded-xl font-bold flex items-center justify-between gap-2">
+            <div className="p-2.5 hv-pill-rose border rounded-xl font-bold flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{validationError}</span>
@@ -1164,7 +1164,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             </div>
           )}
           {/* Section 1: Customer & Basic Details */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 hv-elevated p-4 rounded-xl border border-[var(--border-primary)]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 hv-elevated p-2.5 rounded-xl border border-[var(--border-primary)]">
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="block text-[var(--text-secondary)] font-semibold">
@@ -1389,7 +1389,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
           {/* Delivery Challan Specific Transport & Reason Details */}
           {invoiceType === 'DELIVERY_CHALLAN' && (
-            <div className="hv-pill-amber border rounded-xl p-3.5 space-y-3">
+            <div className="hv-pill-amber border rounded-xl p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Truck className="w-4 h-4 text-amber-500" />
@@ -1402,7 +1402,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-xs">
                 <div>
                   <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                     {isHindi ? 'चालान का कारण (Challan Reason) *' : 'Challan Reason *'}
@@ -1472,11 +1472,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
           {/* Patient & Doctor Prescription Details (Medical / Pharmacy Mode) */}
           {showDoctorPatientFields && (
-            <div className="hv-pill-cyan border rounded-xl p-3.5 space-y-2.5">
+            <div className="hv-pill-cyan border rounded-xl p-2.5 space-y-2">
               <div className="font-bold text-xs flex items-center gap-2">
                 <span>🩺 {isHindi ? 'रोगी एवं डॉक्टर प्रिस्क्रिप्शन विवरण (Patient & Prescription)' : 'Patient & Doctor Prescription Details'}</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                     {isHindi ? 'रोगी का नाम (Patient Name)' : 'Patient Name'}
@@ -1486,7 +1486,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     value={patientName}
                     onChange={(e) => setPatientName(e.target.value)}
                     placeholder="e.g. Suresh Patidar"
-                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
@@ -1498,7 +1498,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     value={patientAgeGender}
                     onChange={(e) => setPatientAgeGender(e.target.value)}
                     placeholder="e.g. 42 Yrs / Male"
-                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
@@ -1510,7 +1510,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     value={doctorName}
                     onChange={(e) => setDoctorName(e.target.value)}
                     placeholder="e.g. Dr. R. K. Joshi (MD)"
-                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-2.5 py-1.5 text-xs"
                   />
                 </div>
               </div>
@@ -1519,7 +1519,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
           {/* Live Customer Credit Limit & Overdue Bills Alert Banner */}
           {selectedParty && partyCreditEval && (hasCreditAlert || hasOverdueAlert) && (
-            <div className="hv-pill-amber border rounded-xl px-4 py-3 text-xs space-y-1.5">
+            <div className="hv-pill-amber border rounded-xl px-3 py-2 text-xs space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1569,7 +1569,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             <button
               type="button"
               onClick={() => setShowShippingDetails(!showShippingDetails)}
-              className="w-full px-4 py-3 flex items-center justify-between text-left font-bold text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition"
+              className="w-full px-3 py-2 flex items-center justify-between text-left font-bold text-[var(--text-primary)] hover:bg-[var(--hover-surface)] transition"
             >
               <div className="flex items-center gap-2">
                 <Truck className="w-4 h-4 text-cyan-500" />
@@ -1587,7 +1587,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             </button>
 
             {showShippingDetails && (
-              <div className="p-4 border-t border-[var(--border-primary)] space-y-4 hv-surface text-xs">
+              <div className="p-2.5 border-t border-[var(--border-primary)] space-y-2.5 hv-surface text-xs">
                 <div className="flex items-center justify-between hv-elevated p-2.5 rounded-xl border border-[var(--border-primary)]">
                   <span className="font-semibold text-[var(--text-secondary)]">
                     {isHindi ? 'क्या शिपिंग पता बिलिंग पते के समान है?' : 'Same as Billed To (Customer Details)?'}
@@ -1822,10 +1822,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           </div>
 
           {/* Section 2: Items Table */}
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="flex flex-wrap justify-between items-center gap-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
                   {isHindi ? 'सामग्री एवं सेवा विवरण (Line Items)' : 'Invoice Line Items'}
                 </h4>
                 {!accountsOnly && (
@@ -1931,30 +1931,30 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </div>
             )}
 
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+            <div className="max-h-[45vh] overflow-y-auto overflow-x-auto border border-[var(--border-primary)] rounded-xl">
               <table className="w-full text-left text-xs text-[var(--text-primary)]">
-                <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase font-semibold text-[11px] border-b border-[var(--border-primary)]">
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase font-semibold text-[11px] border-b border-[var(--border-primary)]">
                   <tr>
-                    <th className="p-2.5 min-w-[180px]">{accountsOnly ? (isHindi ? 'सेवा / विवरण (Particulars)' : 'Service / Particulars') : 'Item / Product'}</th>
-                    {!hideGstColumnsInTable && <th className="p-2.5 w-24">HSN/SAC</th>}
-                    <th className="p-2.5 w-20">Qty</th>
-                    <th className="p-2.5 w-28">Rate ({currency})</th>
-                    <th className="p-2.5 w-20">Disc %</th>
+                    <th className="p-1.5 min-w-[180px]">{accountsOnly ? (isHindi ? 'सेवा / विवरण (Particulars)' : 'Service / Particulars') : 'Item / Product'}</th>
+                    {!hideGstColumnsInTable && <th className="p-1.5 w-24">HSN/SAC</th>}
+                    <th className="p-1.5 w-20">Qty</th>
+                    <th className="p-1.5 w-28">Rate ({currency})</th>
+                    <th className="p-1.5 w-20">Disc %</th>
                     {!hideGstColumnsInTable && (
                       <>
-                        <th className="p-2.5 w-20">GST %</th>
-                        {showCessCol && <th className="p-2.5 w-20">Cess %</th>}
-                        <th className="p-2.5 w-28 text-right">Tax ({currency})</th>
+                        <th className="p-1.5 w-20">GST %</th>
+                        {showCessCol && <th className="p-1.5 w-20">Cess %</th>}
+                        <th className="p-1.5 w-28 text-right">Tax ({currency})</th>
                       </>
                     )}
-                    <th className="p-2.5 w-32 text-right">Total ({currency})</th>
-                    <th className="p-2.5 w-10 text-center"></th>
+                    <th className="p-1.5 w-32 text-right">Total ({currency})</th>
+                    <th className="p-1.5 w-10 text-center"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)] hv-surface">
                   {items.map((line) => (
                     <tr key={line.id} className="hover:bg-[var(--hover-surface)]">
-                      <td className="p-2 min-w-[230px] space-y-1.5">
+                      <td className="p-1.5 min-w-[220px] space-y-1">
                         {accountsOnly ? (
                           <input
                             type="text"
@@ -2394,8 +2394,8 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 hv-elevated p-4 rounded-xl border border-[var(--border-primary)]">
-            <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 hv-elevated p-2.5 rounded-xl border border-[var(--border-primary)]">
+            <div className="space-y-2">
               <div>
                 <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                   {isHindi ? 'विशेष टिप्पणी / नोट' : 'Invoice Notes / Terms'}
@@ -2404,12 +2404,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={isHindi ? 'भुगतान शर्तें या अतिरिक्त टिप्पणियाँ...' : 'Payment terms, order references...'}
-                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2.5 focus:border-indigo-500 focus:outline-none h-20"
+                  className="w-full hv-input border border-[var(--border-subtle)] rounded-xl p-2 focus:border-indigo-500 focus:outline-none h-14"
                 />
               </div>
 
               {invoiceType === 'DELIVERY_CHALLAN' ? (
-                <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-[var(--text-secondary)] space-y-1">
+                <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-[var(--text-secondary)] space-y-1">
                   <div className="font-bold text-amber-500 flex items-center gap-1.5">
                     <Truck className="w-4 h-4 shrink-0" />
                     <span>
@@ -2425,7 +2425,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   </p>
                 </div>
               ) : (
-              <div className="space-y-3 hv-elevated p-3 rounded-xl border border-[var(--border-subtle)]">
+              <div className="space-y-2 hv-elevated p-2.5 rounded-xl border border-[var(--border-subtle)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[var(--text-secondary)] font-semibold mb-1">
@@ -2862,28 +2862,54 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             </div>
           )}
 
-          {/* Form Submit Footer */}
-          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-primary)]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold rounded-xl transition"
-            >
-              {isHindi ? 'रद्द करें' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={negativeStockPolicy === 'BLOCK' && negativeStockWarnings.length > 0}
-              className={`px-5 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg transition ${
-                invoiceType === 'DELIVERY_CHALLAN'
-                  ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
-                  : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
-              }`}
-            >
-              {invoiceType === 'DELIVERY_CHALLAN'
-                ? (isHindi ? 'डिलीवरी चालान सेव एवं जारी करें' : 'Save Delivery Challan')
-                : (isHindi ? 'इनवॉइस सेव एवं जारी करें' : 'Save & Issue Invoice')}
-            </button>
+          {/* Sticky Bottom Grand Total & Save Action Bar */}
+          <div className="sticky bottom-0 z-20 -mx-2.5 sm:-mx-3 -mb-2.5 sm:-mb-3 px-3 py-2.5 hv-surface border-t border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3 shadow-[0_-6px_16px_rgba(0,0,0,0.08)]">
+            <div className="flex flex-wrap items-center gap-4">
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {isHindi ? 'कुल बिल राशि (Grand Total)' : 'Grand Total'}
+                </span>
+                <span className="font-mono text-lg font-black tabular-nums text-indigo-500">
+                  {formatCurrency(grandTotal, currency)}
+                </span>
+              </div>
+              {(showAdvanceOnInvoice || amountPaid > 0) && (
+                <div className="pl-3 border-l border-[var(--border-primary)]">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {isHindi ? 'शेष देय (Balance)' : 'Net Balance Due'}
+                  </span>
+                  <span className="font-mono text-sm font-black tabular-nums text-amber-500">
+                    {formatCurrency(Math.max(0, Math.round((grandTotal - amountPaid) * 100) / 100), currency)}
+                  </span>
+                </div>
+              )}
+              <span className="hidden sm:inline text-[11px] font-mono text-[var(--text-muted)]">
+                {items.length} {isHindi ? 'आइटम लाइन' : 'line(s)'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-2 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold rounded-xl transition"
+              >
+                {isHindi ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={negativeStockPolicy === 'BLOCK' && negativeStockWarnings.length > 0}
+                className={`px-4 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg transition ${
+                  invoiceType === 'DELIVERY_CHALLAN'
+                    ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
+                    : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
+                }`}
+              >
+                {invoiceType === 'DELIVERY_CHALLAN'
+                  ? (isHindi ? 'डिलीवरी चालान सेव एवं जारी करें' : 'Save Delivery Challan')
+                  : (isHindi ? 'इनवॉइस सेव एवं जारी करें' : 'Save & Issue Invoice')}
+              </button>
+            </div>
           </div>
         </form>
 
