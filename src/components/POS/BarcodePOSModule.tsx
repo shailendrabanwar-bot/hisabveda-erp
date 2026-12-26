@@ -31,6 +31,8 @@ import {
   Check,
   ShieldCheck,
   Receipt,
+  Repeat,
+  Tag,
 } from 'lucide-react';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { QRCodeSVG } from 'qrcode.react';
@@ -85,6 +87,7 @@ interface PosCartLine {
   id: string;
   itemId: string;
   itemName: string;
+  itemCode?: string;
   hsnSacCode: string;
   unit: string;
   quantity: number;
@@ -199,9 +202,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
   // Cart & notes
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const [lastScannedLineId, setLastScannedLineId] = useState<string | null>(null);
+  const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const rateInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [notes, setNotes] = useState('');
   const [confirmNegativeStockPos, setConfirmNegativeStockPos] = useState<boolean>(false);
   const [scanBanner, setScanBanner] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [lastCompletedInv, setLastCompletedInv] = useState<{ invoiceNumber: string; grandTotal: number } | null>(null);
 
   // Payment settlement state
   const cashLedgers = useMemo(() => getCashLedgers(data), [data]);
@@ -236,6 +243,8 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   const [autoPromptNewBarcode, setAutoPromptNewBarcode] = useState<boolean>(() => loadAppConfig().posAutoPromptNewBarcode);
   const [showParkedDrawer, setShowParkedDrawer] = useState(false);
   const [showRecentBills, setShowRecentBills] = useState(false);
+  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const checkoutCashInputRef = useRef<HTMLInputElement>(null);
   const [selectedReceiptInv, setSelectedReceiptInv] = useState<SalesInvoice | null>(null);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -466,6 +475,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           }
         : undefined;
 
+      const existingMatchingLine = cart.find(
+        (l) => l.itemId === item.id && (l.batchId || '') === (chosenBatch?.id || '')
+      );
+      const targetLineId = existingMatchingLine
+        ? existingMatchingLine.id
+        : `pos_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
       setConfirmNegativeStockPos(false);
       setCart((prev) => {
         const matchIdx = prev.findIndex(
@@ -490,6 +506,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           const copy = [...prev];
           copy[matchIdx] = {
             ...existing,
+            itemCode: existing.itemCode || item.code,
             quantity: nextQty,
             serialEntries: nextSerials,
             warrantyMonths: existing.warrantyMonths ?? effWarrantyMonths,
@@ -499,9 +516,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         }
 
         const newLine: PosCartLine = {
-          id: `pos_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: targetLineId,
           itemId: item.id,
           itemName: item.name,
+          itemCode: item.code,
           hsnSacCode: item.hsnSacCode || '8471',
           unit: item.unit || 'PCS',
           quantity: 1,
@@ -529,6 +547,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         };
         return [...prev, newLine];
       });
+      setLastScannedLineId(targetLineId);
 
       const expInfo = chosenBatch ? getExpiryStatus(chosenBatch.expiryDate, todayIso) : null;
       if (expInfo && expInfo.bucket === 'EXPIRING_SOON') {
@@ -662,20 +681,34 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     let totalTax = 0;
     let totalCess = 0;
     let totalQty = 0;
+    let totalMrpSavings = 0;
 
     for (const line of cart) {
-      const gross = (Number(line.quantity) || 0) * (Number(line.rate) || 0);
+      const qty = Number(line.quantity) || 0;
+      const gross = qty * (Number(line.rate) || 0);
       const disc = (gross * (Number(line.discountPercent) || 0)) / 100;
       const taxable = gross - disc;
       const effTaxRate = forceZeroTax ? 0 : (Number(line.taxRate) || 0);
       const effCessRate = showCess ? (Number(line.cessPercent) || 0) : 0;
       const tax = (taxable * effTaxRate) / 100;
       const cess = (taxable * effCessRate) / 100;
+      const lineNet = taxable + tax + cess;
+
+      const mrp = Number(line.mrp) || 0;
+      if (mrp > 0) {
+        const mrpTotal = mrp * qty;
+        if (mrpTotal > lineNet) {
+          totalMrpSavings += mrpTotal - lineNet;
+        }
+      } else if (disc > 0) {
+        totalMrpSavings += disc * (1 + (effTaxRate + effCessRate) / 100);
+      }
+
       subtotal += gross;
       totalDiscount += disc;
       totalTax += tax;
       totalCess += cess;
-      totalQty += Number(line.quantity) || 0;
+      totalQty += qty;
     }
 
     const isInterState = selectedParty
@@ -709,9 +742,38 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       roundOff,
       grandTotal,
       totalQty,
+      totalMrpSavings: Math.round(totalMrpSavings * 100) / 100,
       isInterState,
     };
   }, [cart, data.company.gstin, data.company.state, data.company.stateCode, forceZeroTax, selectedParty, showCess]);
+
+  // Most recently scanned/added cart line & Last Invoice reference
+  const lastScannedLine = useMemo(() => {
+    if (cart.length === 0) return null;
+    if (lastScannedLineId) {
+      const found = cart.find((l) => l.id === lastScannedLineId);
+      if (found) return found;
+    }
+    return cart[cart.length - 1];
+  }, [cart, lastScannedLineId]);
+
+  const latestSavedPosInvoice = useMemo(() => {
+    const list = (data.salesInvoices && data.salesInvoices.length > 0 ? data.salesInvoices : data.invoices) || [];
+    if (list.length === 0) return null;
+    const posOnly = list.filter((inv) => inv.isPosSale || (inv.invoiceNumber || '').startsWith('POS'));
+    const source = posOnly.length > 0 ? posOnly : list;
+    return [...source].sort(
+      (a, b) =>
+        (b.date || '').localeCompare(a.date || '') ||
+        (b.invoiceNumber || '').localeCompare(a.invoiceNumber || '')
+    )[0];
+  }, [data.invoices, data.salesInvoices]);
+
+  const lastInvoiceSummary = lastCompletedInv
+    ? lastCompletedInv
+    : latestSavedPosInvoice
+    ? { invoiceNumber: latestSavedPosInvoice.invoiceNumber, grandTotal: latestSavedPosInvoice.grandTotal || 0 }
+    : null;
 
   // Keep tendered cash / split defaults responsive when cart changes
   const changeDue = useMemo(() => {
@@ -762,6 +824,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     };
     setParkedBills((prev) => [parked, ...prev].slice(0, 20));
     setCart([]);
+    setLastScannedLineId(null);
     setTenderedCash(0);
     setNotes('');
     showBanner('ok', isHindi ? 'बिल होल्ड (Park) कर दिया गया।' : `Bill parked (${label}).`);
@@ -775,6 +838,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     setSelectedGodownId(bill.godownId);
     setSelectedPartyId(bill.partyId);
     setCart(bill.lines);
+    setLastScannedLineId(bill.lines[bill.lines.length - 1]?.id || null);
     setNotes(bill.notes);
     setParkedBills((prev) => prev.filter((p) => p.id !== bill.id));
     setShowParkedDrawer(false);
@@ -974,8 +1038,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
       onCompleteSale(newInvoice, autoPrint);
 
-      // Reset cart cleanly for the next customer
+      // Reset cart cleanly for the next customer & track latest bill
+      setLastCompletedInv({ invoiceNumber: posInvoiceNo, grandTotal: totals.grandTotal });
+      setShowCheckoutModal(false);
       setCart([]);
+      setLastScannedLineId(null);
       setConfirmNegativeStockPos(false);
       setTenderedCash(0);
       setSplitCash(0);
@@ -1027,15 +1094,152 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     ]
   );
 
-  // Global POS Keyboard Shortcuts (F2 Focus Scan, F4 Park Bill, F8 Exact Cash, F9 Checkout & Print)
+  // Supermarket Mouse-Free Function Actions (F3 Repeat Last, F9 Focus Qty/Rate, F10 Open Payment)
+  const handleRepeatLastItem = useCallback(() => {
+    if (!perms.canCreateEditTransactions) {
+      showBanner('err', isHindi ? 'बिलिंग की अनुमति नहीं है।' : 'Role lacks billing permission.');
+      return;
+    }
+    if (!lastScannedLine) {
+      showBanner('warn', isHindi ? 'दोहराने के लिए कार्ट में कोई आइटम नहीं है।' : 'No scanned item in cart to repeat [F3].');
+      focusScanInput();
+      return;
+    }
+    if ((lastScannedLine.serialEntries || []).length > 0) {
+      showBanner(
+        'warn',
+        isHindi
+          ? `"${lastScannedLine.itemName}" IMEI/सीरियल आइटम है — अगला IMEI स्कैन करें।`
+          : `"${lastScannedLine.itemName}" requires unique IMEI/Serial — scan the next unit.`
+      );
+      focusScanInput();
+      return;
+    }
+    const master = (data.items || []).find((i) => i.id === lastScannedLine.itemId);
+    if (master) {
+      const batch = lastScannedLine.batchId
+        ? (data.itemBatches || []).find((b) => b.id === lastScannedLine.batchId)
+        : undefined;
+      addItemToCart(master, batch);
+    } else {
+      setCart((prev) =>
+        prev.map((l) => (l.id === lastScannedLine.id ? { ...l, quantity: l.quantity + 1 } : l))
+      );
+      setLastScannedLineId(lastScannedLine.id);
+    }
+  }, [addItemToCart, data.itemBatches, data.items, focusScanInput, isHindi, lastScannedLine, perms.canCreateEditTransactions, showBanner]);
+
+  const handleFocusLastQtyOrRate = useCallback(() => {
+    if (!lastScannedLine) {
+      showBanner('warn', isHindi ? 'मात्रा/दर बदलने के लिए कार्ट में आइटम जोड़ें।' : 'Add an item to cart before focusing Qty/Rate [F9].');
+      focusScanInput();
+      return;
+    }
+    const qtyEl = qtyInputRefs.current[lastScannedLine.id];
+    const rateEl = rateInputRefs.current[lastScannedLine.id];
+    if (qtyEl && document.activeElement === qtyEl && rateEl) {
+      rateEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      rateEl.focus();
+      rateEl.select();
+    } else if (qtyEl) {
+      qtyEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      qtyEl.focus();
+      qtyEl.select();
+    } else if (rateEl) {
+      rateEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      rateEl.focus();
+      rateEl.select();
+    }
+  }, [focusScanInput, isHindi, lastScannedLine, showBanner]);
+
+  const handleOpenPaymentCheckout = useCallback(() => {
+    if (cart.length === 0) {
+      showBanner('warn', isHindi ? 'पेमेंट खोलने से पहले आइटम स्कैन करें।' : 'Cart is empty — scan an item before opening payment [F10].');
+      focusScanInput();
+      return;
+    }
+    setShowCheckoutModal(true);
+  }, [cart.length, focusScanInput, isHindi, showBanner]);
+
   useEffect(() => {
+    if (!showCheckoutModal) return;
+    const t = setTimeout(() => {
+      if (paymentMethod === 'CASH') {
+        checkoutCashInputRef.current?.focus();
+        checkoutCashInputRef.current?.select();
+      }
+    }, 30);
+    return () => clearTimeout(t);
+  }, [paymentMethod, showCheckoutModal]);
+
+  // Global POS Keyboard Shortcuts (F2 Scan, F3 Repeat Last, F4 Hold, F8 Exact Cash, F9 Focus Qty/Rate, F10 Open Payment)
+  useEffect(() => {
+    const anyBlockingModalOpen =
+      showQuickParty ||
+      showQuickItem ||
+      showCameraModal ||
+      Boolean(posSerialLineId) ||
+      showRecentBills ||
+      Boolean(selectedReceiptInv);
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (anyBlockingModalOpen) return;
+
+      if (showCheckoutModal) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowCheckoutModal(false);
+          focusScanInput();
+          return;
+        }
+        if (e.key === 'F8') {
+          e.preventDefault();
+          setPaymentMethod('CASH');
+          setTenderedCash(totals.grandTotal);
+          return;
+        }
+        const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
+          if (e.key === '1') {
+            e.preventDefault();
+            setPaymentMethod('CASH');
+            return;
+          } else if (e.key === '2') {
+            e.preventDefault();
+            setPaymentMethod('UPI');
+            return;
+          } else if (e.key === '3') {
+            e.preventDefault();
+            setPaymentMethod('CARD');
+            return;
+          } else if (e.key === '4') {
+            e.preventDefault();
+            setPaymentMethod('SPLIT');
+            return;
+          } else if (e.key === '5') {
+            e.preventDefault();
+            setPaymentMethod('CREDIT');
+            return;
+          }
+        }
+        if (e.key === 'Enter' && activeTag !== 'select' && activeTag !== 'textarea' && activeTag !== 'button') {
+          e.preventDefault();
+          handleCheckout(!e.shiftKey);
+          return;
+        }
+      }
+
       if (e.key === 'F2') {
         e.preventDefault();
+        setShowCheckoutModal(false);
         scanInputRef.current?.focus();
         scanInputRef.current?.select();
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        handleRepeatLastItem();
       } else if (e.key === 'F4') {
         e.preventDefault();
+        setShowCheckoutModal(false);
         handleParkBill();
       } else if (e.key === 'F8') {
         e.preventDefault();
@@ -1043,12 +1247,31 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         setTenderedCash(totals.grandTotal);
       } else if (e.key === 'F9') {
         e.preventDefault();
-        handleCheckout(true);
+        setShowCheckoutModal(false);
+        handleFocusLastQtyOrRate();
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        handleOpenPaymentCheckout();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCheckout, handleParkBill, totals.grandTotal]);
+  }, [
+    focusScanInput,
+    handleCheckout,
+    handleFocusLastQtyOrRate,
+    handleOpenPaymentCheckout,
+    handleParkBill,
+    handleRepeatLastItem,
+    posSerialLineId,
+    selectedReceiptInv,
+    showCameraModal,
+    showCheckoutModal,
+    showQuickItem,
+    showQuickParty,
+    showRecentBills,
+    totals.grandTotal,
+  ]);
 
   const handleDecodedBarcode = useCallback(
     (rawCode: string) => {
@@ -1340,7 +1563,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2">
               <span className="inline-flex items-center gap-1 font-mono text-cyan-700 dark:text-cyan-300">
-                <Keyboard className="w-3 h-3" /> F2 Scan • F4 Hold • F8 Exact Cash • F9 Checkout & Print
+                <Keyboard className="w-3 h-3" /> F2 Scan • F3 Repeat (+1) • F4 Hold • F8 Exact Cash • F9 Qty/Rate • F10 Payment
               </span>
             </p>
           </div>
@@ -1931,6 +2154,130 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             )}
           </div>
 
+          {/* High-Contrast "Last Scanned Item" Spotlight Bar */}
+          <div className="w-full rounded-2xl bg-slate-950 text-white border-2 border-cyan-500/75 p-3.5 shadow-xl space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[10px] font-black uppercase tracking-wider shrink-0">
+                  <ScanBarcode className="w-3.5 h-3.5" />
+                  {isHindi ? 'अंतिम स्कैन आइटम' : 'Last Scanned Item'}
+                </span>
+                {lastScannedLine && (
+                  <span className="font-mono text-xs font-bold text-cyan-200 truncate">
+                    {lastScannedLine.itemCode
+                      ? `${lastScannedLine.itemCode}${lastScannedLine.barcode && lastScannedLine.barcode !== lastScannedLine.itemCode ? ` • ${lastScannedLine.barcode}` : ''}`
+                      : lastScannedLine.barcode || lastScannedLine.hsnSacCode}
+                  </span>
+                )}
+              </div>
+              {lastScannedLine && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleRepeatLastItem}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-bold cursor-pointer transition"
+                    title={isHindi ? 'मात्रा +1 दोहराएं [F3]' : 'Repeat Last Item +1 [F3]'}
+                  >
+                    <Repeat className="w-3 h-3" />
+                    <span className="font-mono">F3 +1</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFocusLastQtyOrRate}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold cursor-pointer transition"
+                    title={isHindi ? 'मात्रा / दर संपादित करें [F9]' : 'Edit Qty / Rate [F9]'}
+                  >
+                    <span className="font-mono">F9 Qty/Rate</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {lastScannedLine ? (() => {
+              const spotEffTax = forceZeroTax ? 0 : lastScannedLine.taxRate;
+              const spotEffCess = showCess ? (lastScannedLine.cessPercent || 0) : 0;
+              const spotNetUnitRate =
+                lastScannedLine.rate * (1 - lastScannedLine.discountPercent / 100);
+              const spotLineTotal =
+                lastScannedLine.quantity *
+                spotNetUnitRate *
+                (1 + (spotEffTax + spotEffCess) / 100);
+
+              return (
+                <>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-lg sm:text-xl font-black text-white leading-tight truncate">
+                        {lastScannedLine.itemName}
+                      </div>
+                      {(lastScannedLine.variantSize || lastScannedLine.variantColor || lastScannedLine.batchNumber) && (
+                        <div className="text-[11px] font-mono text-slate-300 mt-0.5 flex flex-wrap gap-x-2">
+                          {lastScannedLine.variantSize && <span>Size: {lastScannedLine.variantSize}</span>}
+                          {lastScannedLine.variantColor && <span>Color: {lastScannedLine.variantColor}</span>}
+                          {lastScannedLine.batchNumber && <span>Batch: {lastScannedLine.batchNumber}</span>}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {isHindi ? 'लाइन योग' : 'Line Total'}
+                      </div>
+                      <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-400">
+                        {formatCurrency(spotLineTotal, currency)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-800/90 tabular-nums">
+                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {isHindi ? 'मात्रा (Qty)' : 'Qty'}
+                      </span>
+                      <span className="text-sm sm:text-base font-black font-mono text-white truncate block">
+                        {lastScannedLine.quantity} {lastScannedLine.unit}
+                      </span>
+                    </div>
+                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        MRP
+                      </span>
+                      <span className="text-sm sm:text-base font-bold font-mono text-slate-200 truncate block">
+                        {lastScannedLine.mrp && lastScannedLine.mrp > 0
+                          ? formatCurrency(lastScannedLine.mrp, currency)
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {isHindi ? 'बिक्री दर' : 'Sell Rate'}
+                      </span>
+                      <span className="text-sm sm:text-base font-black font-mono text-cyan-300 truncate block">
+                        {formatCurrency(spotNetUnitRate, currency)}
+                      </span>
+                    </div>
+                    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        GST %
+                      </span>
+                      <span className="text-sm sm:text-base font-black font-mono text-amber-300 truncate block">
+                        {forceZeroTax ? '0%' : `${spotEffTax}%`}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              );
+            })() : (
+              <div className="flex items-center justify-between gap-3 py-1 text-slate-300">
+                <div className="text-sm font-bold text-slate-200">
+                  {isHindi ? 'अगले स्कैन के लिए तैयार...' : 'Ready for Next Barcode Scan...'}
+                </div>
+                <div className="text-xs font-mono text-slate-400">
+                  {isHindi ? 'F2 स्कैन • F3 दोहराएं' : 'F2 Scan • F3 Repeat'}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Active POS Cart */}
           <div className="hv-surface border border-[var(--border-primary)] rounded-2xl shadow-xl overflow-hidden flex flex-col">
             <div className="px-4 py-3 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
@@ -1958,7 +2305,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCart([])}
+                      onClick={() => {
+                        setCart([]);
+                        setLastScannedLineId(null);
+                      }}
                       className="text-[11px] font-bold text-rose-500 hover:bg-rose-500/10 flex items-center gap-1 px-2 py-1 rounded-lg transition cursor-pointer"
                       title="Clear Cart"
                     >
@@ -1991,8 +2341,16 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   const effCess = showCess ? (line.cessPercent || 0) : 0;
                   const net = gross * (1 - line.discountPercent / 100) * (1 + (effTax + effCess) / 100);
 
+                  const isSpotlightLine = lastScannedLine?.id === line.id;
+
                   return (
-                    <div key={line.id} className="p-3 hover:bg-[var(--hover-surface)] space-y-2 text-xs transition">
+                    <div
+                      key={line.id}
+                      onClick={() => setLastScannedLineId(line.id)}
+                      className={`p-3 hover:bg-[var(--hover-surface)] space-y-2 text-xs transition ${
+                        isSpotlightLine ? 'bg-cyan-500/10 ring-1 ring-inset ring-cyan-500/40' : ''
+                      }`}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
@@ -2027,7 +2385,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => setCart((prev) => prev.filter((x) => x.id !== line.id))}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCart((prev) => prev.filter((x) => x.id !== line.id));
+                              if (lastScannedLineId === line.id) {
+                                setLastScannedLineId(null);
+                              }
+                            }}
                             className="text-[var(--text-muted)] hover:text-rose-500 p-1 rounded transition cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2040,24 +2404,35 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         <div className="inline-flex items-center hv-input border border-[var(--border-subtle)] rounded-lg overflow-hidden">
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setLastScannedLineId(line.id);
                               setCart((prev) =>
                                 prev
                                   .map((x) =>
                                     x.id === line.id ? { ...x, quantity: x.quantity - 1 } : x
                                   )
                                   .filter((x) => x.quantity > 0)
-                              )
-                            }
+                              );
+                            }}
                             className="px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
                           <input
+                            ref={(el) => {
+                              qtyInputRefs.current[line.id] = el;
+                            }}
                             type="number"
                             min={0.01}
                             step="any"
                             value={line.quantity}
+                            onFocus={() => setLastScannedLineId(line.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') {
+                                e.preventDefault();
+                                focusScanInput();
+                              }
+                            }}
                             onChange={(e) => {
                               const val = parseFloat(e.target.value) || 0;
                               const master = (data.items || []).find((i) => i.id === line.itemId);
@@ -2085,6 +2460,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              setLastScannedLineId(line.id);
                               const master = (data.items || []).find((i) => i.id === line.itemId);
                               if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
                                 const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
@@ -2117,9 +2493,19 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                         <div className="flex items-center gap-1.5">
                           <label className="text-[10px] text-[var(--text-muted)] font-semibold">Rate</label>
                           <input
+                            ref={(el) => {
+                              rateInputRefs.current[line.id] = el;
+                            }}
                             type="number"
                             step="0.01"
                             value={line.rate}
+                            onFocus={() => setLastScannedLineId(line.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') {
+                                e.preventDefault();
+                                focusScanInput();
+                              }
+                            }}
                             onChange={(e) => {
                               const r = parseFloat(e.target.value) || 0;
                               setCart((prev) =>
@@ -2539,12 +2925,423 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-extrabold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition min-h-[46px] cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>{isHindi ? 'बिल बनाएं & प्रिंट [F9]' : 'Checkout & Print [F9]'}</span>
+                <span>{isHindi ? 'बिल बनाएं & प्रिंट' : 'Checkout & Print'}</span>
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Supersized Checkout Total & Summary Footer */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              {isHindi ? 'कुल मात्रा (Pcs)' : 'Total Qty (Pcs)'}
+            </div>
+            <div className="text-xl font-black font-mono tabular-nums text-[var(--text-primary)] mt-0.5 truncate">
+              {Number.isInteger(totals.totalQty) ? totals.totalQty : totals.totalQty.toFixed(2)}
+            </div>
+          </div>
+
+          <div className="hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+              <Tag className="w-3 h-3 text-emerald-500 shrink-0" />
+              <span>{isHindi ? 'कुल बचत (MRP - दर)' : 'Total Savings (MRP - Rate)'}</span>
+            </div>
+            <div className="text-xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
+              {formatCurrency(totals.totalMrpSavings, currency)}
+            </div>
+          </div>
+
+          <div
+            onClick={() => {
+              if (latestSavedPosInvoice) setSelectedReceiptInv(latestSavedPosInvoice);
+            }}
+            className={`hv-elevated border border-[var(--border-primary)] rounded-xl px-3.5 py-2.5 min-w-0 ${
+              latestSavedPosInvoice ? 'cursor-pointer hover:border-indigo-500/60 transition' : ''
+            }`}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+              <Receipt className="w-3 h-3 text-indigo-500 shrink-0" />
+              <span>{isHindi ? 'अंतिम बिल # / राशि' : 'Last Invoice # / Amount'}</span>
+            </div>
+            {lastInvoiceSummary ? (
+              <div className="text-sm font-black font-mono tabular-nums text-[var(--text-primary)] mt-1 flex items-center justify-between gap-2">
+                <span className="text-indigo-600 dark:text-indigo-300 truncate">{lastInvoiceSummary.invoiceNumber}</span>
+                <span className="text-emerald-600 dark:text-emerald-400 shrink-0">
+                  {formatCurrency(lastInvoiceSummary.grandTotal, currency)}
+                </span>
+              </div>
+            ) : (
+              <div className="text-sm font-bold text-[var(--text-muted)] mt-1">
+                {isHindi ? 'अभी कोई बिल नहीं' : 'No prior bill'}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+          {/* High-Contrast Supersized Grand Total Display Box */}
+          <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-2xl px-5 py-2.5 flex items-center justify-between sm:justify-end gap-4 shadow-lg min-w-[235px]">
+            <div className="text-left">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                {isHindi ? 'कुल देय राशि' : 'Grand Total'}
+              </div>
+              <div className="text-[11px] font-mono text-slate-300">
+                {cart.length} {isHindi ? 'आइटम' : 'items'} • {paymentMethod}
+              </div>
+            </div>
+            <div className="text-3xl font-black font-mono tabular-nums text-emerald-400">
+              {formatCurrency(totals.grandTotal, currency)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
+            onClick={handleOpenPaymentCheckout}
+            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-black px-5 py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition cursor-pointer min-h-[58px]"
+          >
+            <Banknote className="w-5 h-5" />
+            <span>{isHindi ? 'पेमेंट & चेकआउट [F10]' : 'Payment / Checkout [F10]'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom Mouse-Free Supermarket Shortcut Legend Bar */}
+      <div className="hv-surface border border-[var(--border-primary)] rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 font-bold text-[var(--text-muted)] uppercase tracking-wider text-[10px]">
+          <Keyboard className="w-3.5 h-3.5 text-cyan-500" />
+          <span>{isHindi ? 'कीबोर्ड शॉर्टकट:' : 'Counter Shortcuts:'}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              scanInputRef.current?.focus();
+              scanInputRef.current?.select();
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[10px]">F2</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'बारकोड स्कैन' : 'Focus Scan'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleRepeatLastItem}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-cyan-500/60 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 font-mono font-black text-[10px]">F3</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अंतिम आइटम +1' : 'Repeat Last (+1)'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleParkBill}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono font-black text-[10px]">F4</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'बिल होल्ड' : 'Hold Bill'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPaymentMethod('CASH');
+              setTenderedCash(totals.grandTotal);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-emerald-500/60 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono font-black text-[10px]">F8</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'सटीक नकद' : 'Exact Cash'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleFocusLastQtyOrRate}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-[var(--border-primary)] hover:border-amber-500/60 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono font-black text-[10px]">F9</kbd>
+            <span className="font-semibold text-[var(--text-primary)]">{isHindi ? 'अंतिम मात्रा / दर' : 'Focus Qty / Rate'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenPaymentCheckout}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600/15 border border-emerald-500/50 hover:bg-emerald-600/25 cursor-pointer transition"
+          >
+            <kbd className="px-1.5 py-0.5 rounded bg-emerald-700 text-white font-mono font-black text-[10px]">F10</kbd>
+            <span className="font-extrabold text-emerald-700 dark:text-emerald-300">{isHindi ? 'पेमेंट / चेकआउट' : 'Open Payment (Cash/UPI/Card)'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* F10 Express Payment & Checkout Modal */}
+      {showCheckoutModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden my-auto">
+            <div className="bg-slate-950 text-white px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-wider text-cyan-400">
+                  {isHindi ? 'फास्ट काउंटर सेटलमेंट [F10]' : 'Express Counter Payment [F10]'}
+                </div>
+                <div className="text-sm font-bold text-slate-200 truncate">
+                  {selectedParty?.name || (isHindi ? 'वॉक-इन कैश ग्राहक' : 'Walk-In Counter Customer')} • {totals.totalQty} {isHindi ? 'नग' : 'pcs'}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                    {isHindi ? 'कुल देय' : 'Payable'}
+                  </div>
+                  <div className="text-3xl font-black font-mono tabular-nums text-emerald-400">
+                    {formatCurrency(totals.grandTotal, currency)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCheckoutModal(false);
+                    focusScanInput();
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {totals.totalMrpSavings > 0 && (
+                <div className="hv-pill-emerald border rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between">
+                  <span>{isHindi ? 'ग्राहक की कुल बचत (MRP - दर):' : 'Customer Savings (MRP - Rate):'}</span>
+                  <span className="font-mono font-black tabular-nums">{formatCurrency(totals.totalMrpSavings, currency)}</span>
+                </div>
+              )}
+
+              {/* Payment Mode Switcher (Cash / UPI / Card / Split / Credit) */}
+              <div className="grid grid-cols-5 gap-1.5 text-[11px] font-bold">
+                {(
+                  [
+                    { id: 'CASH', keyHint: '1', label: isHindi ? 'नकद' : 'Cash', icon: Banknote },
+                    { id: 'UPI', keyHint: '2', label: 'UPI', icon: Smartphone },
+                    { id: 'CARD', keyHint: '3', label: isHindi ? 'कार्ड' : 'Card', icon: CreditCard },
+                    { id: 'SPLIT', keyHint: '4', label: isHindi ? 'स्प्लिट' : 'Split', icon: Split },
+                    { id: 'CREDIT', keyHint: '5', label: isHindi ? 'उधार' : 'Credit', icon: Clock },
+                  ] as const
+                ).map((m) => {
+                  const Icon = m.icon;
+                  const active = paymentMethod === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.id)}
+                      className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white shadow'
+                          : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{m.label}</span>
+                      <span className={`text-[9px] font-mono px-1 rounded ${active ? 'bg-white/20 text-white' : 'text-[var(--text-muted)]'}`}>
+                        [{m.keyHint}]
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {paymentMethod === 'CASH' && (
+                <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold text-[var(--text-secondary)]">
+                      {isHindi ? 'प्राप्त नकद (Tendered Cash):' : 'Cash Received:'}
+                    </label>
+                    <input
+                      ref={checkoutCashInputRef}
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={tenderedCash || ''}
+                      onChange={(e) => setTenderedCash(parseFloat(e.target.value) || 0)}
+                      placeholder={String(totals.grandTotal)}
+                      className="w-36 hv-input border border-emerald-500/50 rounded-lg px-3 py-2 text-right font-mono font-black text-base"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTenderedCash(totals.grandTotal)}
+                      className="px-2.5 py-1 rounded-lg hv-pill-emerald border font-mono font-bold text-[11px] cursor-pointer"
+                    >
+                      Exact [F8] ({currencySymbol}{totals.grandTotal})
+                    </button>
+                    {(currency === 'INR' ? [50, 100, 500, 2000] : [10, 20, 50, 100]).map((den) => (
+                      <button
+                        key={den}
+                        type="button"
+                        onClick={() => setTenderedCash((prev) => (prev || 0) + den)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono text-[11px] cursor-pointer"
+                      >
+                        +{currencySymbol}{den}
+                      </button>
+                    ))}
+                  </div>
+                  {tenderedCash > 0 && (
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border-primary)]">
+                      <span className="font-bold text-[var(--text-secondary)]">
+                        {isHindi ? 'वापस छुट्टे (Change Due):' : 'Change to Return:'}
+                      </span>
+                      <span className="font-mono font-black text-lg text-amber-500 tabular-nums">
+                        {formatCurrency(changeDue, currency)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {paymentMethod === 'UPI' && (
+                <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[var(--text-secondary)] font-semibold">
+                      {isHindi ? 'जमा बैंक खाता:' : 'Deposit Bank Account:'}
+                    </label>
+                    <select
+                      value={selectedBankAccountId}
+                      onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                      className="w-48 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-semibold text-cyan-500"
+                    >
+                      {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
+                        <option key={acc.id} value={acc.id}>{acc.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {totals.grandTotal > 0 && currency === 'INR' && Boolean(data.company.upiId?.trim()) && (
+                    <div className="flex items-center gap-3">
+                      <div className="bg-white p-1.5 rounded-lg shrink-0 border border-slate-300">
+                        <QRCodeSVG value={upiUri} size={80} level="M" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="font-bold text-[var(--text-primary)]">
+                          {isHindi ? 'UPI QR स्कैन करें' : 'Scan & Pay via UPI'}
+                        </div>
+                        <div className="font-mono text-[11px] text-cyan-500 font-semibold">{upiId}</div>
+                        <div className="font-mono font-black text-emerald-500 text-base">
+                          {formatCurrency(totals.grandTotal, currency)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {paymentMethod === 'CARD' && (
+                <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[var(--text-secondary)] font-semibold">
+                      {isHindi ? 'कार्ड सेटलमेंट बैंक:' : 'Card Settlement Bank:'}
+                    </label>
+                    <select
+                      value={selectedBankAccountId}
+                      onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                      className="w-48 hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-semibold text-cyan-500"
+                    >
+                      {(bankLedgers.length > 0 ? bankLedgers : [{ id: 'acc_bank', name: 'Bank Account', code: '1020' } as any]).map(acc => (
+                        <option key={acc.id} value={acc.id}>{acc.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                    <span>{isHindi ? 'पूर्ण राशि बैंक खाते में जमा होगी' : 'Full amount settles to selected Bank ledger'}</span>
+                    <span className="font-mono font-bold text-emerald-500">{formatCurrency(totals.grandTotal, currency)}</span>
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === 'SPLIT' && (
+                <div className="hv-elevated border border-[var(--border-primary)] rounded-xl p-3.5 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">Cash</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={splitCash || ''}
+                        onChange={(e) => setSplitCash(parseFloat(e.target.value) || 0)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">UPI</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={splitUpi || ''}
+                        onChange={(e) => setSplitUpi(parseFloat(e.target.value) || 0)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-1">Card</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={splitCard || ''}
+                        onChange={(e) => setSplitCard(parseFloat(e.target.value) || 0)}
+                        className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 font-mono text-right"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {negativeStockPolicy !== 'ALLOW' && negativeStockViolations.length > 0 && (
+                <div className={`rounded-xl p-2.5 border text-xs ${negativeStockPolicy === 'BLOCK' ? 'hv-pill-rose font-semibold' : 'hv-pill-amber'}`}>
+                  {negativeStockPolicy === 'BLOCK' ? (
+                    <div>
+                      <strong>{isHindi ? 'स्टॉक अवरुद्ध: ' : 'Stock Blocked: '}</strong>
+                      {negativeStockViolations.map((v) => `${v.name} (Avail: ${v.available}, Cart: ${v.reqQty})`).join(', ')}
+                    </div>
+                  ) : (
+                    <label className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmNegativeStockPos}
+                        onChange={(e) => setConfirmNegativeStockPos(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 rounded accent-amber-500 shrink-0"
+                      />
+                      <span>
+                        <strong>{isHindi ? 'कम स्टॉक चेतावनी: ' : 'Low Stock Warning: '}</strong>
+                        {negativeStockViolations.map((v) => `${v.name} (${v.available}/${v.reqQty})`).join(', ')}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
+                  onClick={() => handleCheckout(false)}
+                  className="w-full bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] disabled:opacity-40 text-[var(--text-primary)] font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 border border-[var(--border-subtle)] cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  <span>{isHindi ? 'केवल सेव करें [Shift+↵]' : 'Save Bill Only [Shift+↵]'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={cart.length === 0 || (negativeStockPolicy === 'BLOCK' && negativeStockViolations.length > 0)}
+                  onClick={() => handleCheckout(true)}
+                  className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-black py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{isHindi ? 'कन्फर्म & प्रिंट [Enter]' : 'Complete & Print [Enter]'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Camera Scanner Modal */}
       {showCameraModal && (
