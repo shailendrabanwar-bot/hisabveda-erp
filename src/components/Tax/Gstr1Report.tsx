@@ -25,7 +25,7 @@ import {
 import { AppData, DebitCreditNote, SalesInvoice } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { exportGSTR1PortalJson, exportGSTR1OfflineExcelCsv } from '../../utils/exportHelpers';
-import { resolveIsInterStateSupply, resolveSalesInvoiceWithParty, resolveTransactionGstDetails } from '../../utils/gstAuditEngine';
+import { isValidB2bGstin, resolveIsInterStateSupply, resolveSalesInvoiceWithParty, resolveTransactionGstDetails } from '../../utils/gstAuditEngine';
 
 interface Gstr1ReportProps {
   data: AppData;
@@ -243,12 +243,27 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     }).length;
   };
 
-  // Dynamically resolve live Party Master GSTIN & State first on every invoice
+  // Dynamically resolve live Party Master GSTIN & State while respecting explicit per-invoice GST Type / inline GSTIN overrides
   const resolvedActiveInvoices = React.useMemo(
     () =>
-      activeInvoices.map((inv) =>
-        resolveSalesInvoiceWithParty(inv, data.parties, data.company?.state)
-      ),
+      activeInvoices.map((inv) => {
+        const resolved = resolveSalesInvoiceWithParty(inv, data.parties, data.company?.state);
+        if (inv.partyGstCategory === 'UNREGISTERED') {
+          return {
+            ...resolved,
+            partyGstin: 'URP',
+            partyGstCategory: 'UNREGISTERED' as const,
+          };
+        }
+        if (inv.partyGstin && isValidB2bGstin(inv.partyGstin)) {
+          return {
+            ...resolved,
+            partyGstin: inv.partyGstin.trim().toUpperCase(),
+            ...(inv.partyGstCategory ? { partyGstCategory: inv.partyGstCategory } : {}),
+          };
+        }
+        return resolved;
+      }),
     [activeInvoices, data.parties, data.company?.state]
   );
 
@@ -325,16 +340,36 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     const hsnB2cMap = new Map<string, HsnRow>();
 
     for (const inv of resolvedActiveInvoices) {
-      const isB2b = resolveTransactionGstDetails(inv, data.parties, data.company?.state).isB2b;
-      if (isB2b) {
+      const invTypeStr = String(inv.invoiceType || 'TAX_INVOICE');
+      const isNilOrBillOfSupply =
+        invTypeStr === 'NIL_RATED' ||
+        invTypeStr === 'EXEMPT' ||
+        invTypeStr === 'BILL_OF_SUPPLY';
+      const isExportInv = invTypeStr === 'EXPORT';
+
+      const gstDet = resolveTransactionGstDetails(inv, data.parties, data.company?.state);
+      const explicitUnregistered = inv.partyGstCategory === 'UNREGISTERED';
+      const effectiveBuyerGstin = explicitUnregistered
+        ? ''
+        : (isValidB2bGstin(inv.partyGstin) ? inv.partyGstin : gstDet.gstin);
+      const isB2b =
+        !isNilOrBillOfSupply &&
+        !isExportInv &&
+        !explicitUnregistered &&
+        isValidB2bGstin(effectiveBuyerGstin) &&
+        gstDet.gstCategory !== 'UNREGISTERED';
+
+      if (isExportInv) {
+        exp.push(inv);
+      } else if (isNilOrBillOfSupply) {
+        nil.push(inv);
+      } else if (isB2b) {
         b2b.push(inv);
       } else if (inv.isInterState && inv.grandTotal > 100000) {
         b2cl.push(inv);
       } else {
         b2cs.push(inv);
       }
-      if (inv.invoiceType === 'EXPORT') exp.push(inv);
-      if (inv.invoiceType === 'NIL_RATED' || inv.invoiceType === 'EXEMPT') nil.push(inv);
 
       const targetMap = isB2b ? hsnB2bMap : hsnB2cMap;
       for (const item of inv.items) {
@@ -571,25 +606,25 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
 
   const docSummaryTotal = {
     vchCount: activeInvoices.length + cancelledInvoices.length,
-    taxable: b2bTotals.taxable + b2csTotals.taxable + b2clTotals.taxable,
-    igst: b2bTotals.igst + b2csTotals.igst + b2clTotals.igst,
+    taxable: b2bTotals.taxable + b2csTotals.taxable + b2clTotals.taxable + exportTotals.taxable + nilTotals.taxable,
+    igst: b2bTotals.igst + b2csTotals.igst + b2clTotals.igst + exportTotals.igst,
     cgst: b2bTotals.cgst + b2csTotals.cgst + b2clTotals.cgst,
     sgst: b2bTotals.sgst + b2csTotals.sgst + b2clTotals.sgst,
-    cess: b2bTotals.cess + b2csTotals.cess + b2clTotals.cess,
-    totalTax: b2bTotals.totalTax + b2csTotals.totalTax + b2clTotals.totalTax,
-    grandTotal: b2bTotals.grandTotal + b2csTotals.grandTotal + b2clTotals.grandTotal
+    cess: b2bTotals.cess + b2csTotals.cess + b2clTotals.cess + exportTotals.cess,
+    totalTax: b2bTotals.totalTax + b2csTotals.totalTax + b2clTotals.totalTax + exportTotals.totalTax,
+    grandTotal: b2bTotals.grandTotal + b2csTotals.grandTotal + b2clTotals.grandTotal + exportTotals.grandTotal + nilTotals.grandTotal
   };
 
-  // Total Return Row (includes net Table 9B CDNR/CDNUR Credit/Debit Note adjustments)
+  // Total Return Row (includes net Table 9B CDNR/CDNUR Credit/Debit Note adjustments and Table 8 Exempt/Nil/Bill of Supply)
   const totalReturnRow = {
-    vchCount: b2bTotals.vchCount + b2clTotals.vchCount + b2csTotals.vchCount + exportTotals.vchCount + netCdnAdjustment.vchCount,
-    taxable: b2bTotals.taxable + b2clTotals.taxable + b2csTotals.taxable + exportTotals.taxable + netCdnAdjustment.taxable,
+    vchCount: b2bTotals.vchCount + b2clTotals.vchCount + b2csTotals.vchCount + exportTotals.vchCount + nilTotals.vchCount + netCdnAdjustment.vchCount,
+    taxable: b2bTotals.taxable + b2clTotals.taxable + b2csTotals.taxable + exportTotals.taxable + nilTotals.taxable + netCdnAdjustment.taxable,
     igst: b2bTotals.igst + b2clTotals.igst + b2csTotals.igst + exportTotals.igst + netCdnAdjustment.igst,
     cgst: b2bTotals.cgst + b2clTotals.cgst + b2csTotals.cgst + exportTotals.cgst + netCdnAdjustment.cgst,
     sgst: b2bTotals.sgst + b2clTotals.sgst + b2csTotals.sgst + exportTotals.sgst + netCdnAdjustment.sgst,
     cess: b2bTotals.cess + b2clTotals.cess + b2csTotals.cess + exportTotals.cess + netCdnAdjustment.cess,
     totalTax: b2bTotals.totalTax + b2clTotals.totalTax + b2csTotals.totalTax + exportTotals.totalTax + netCdnAdjustment.totalTax,
-    grandTotal: b2bTotals.grandTotal + b2clTotals.grandTotal + b2csTotals.grandTotal + exportTotals.grandTotal + netCdnAdjustment.grandTotal
+    grandTotal: b2bTotals.grandTotal + b2clTotals.grandTotal + b2csTotals.grandTotal + exportTotals.grandTotal + nilTotals.grandTotal + netCdnAdjustment.grandTotal
   };
 
   // Return Table Definitions
@@ -608,7 +643,7 @@ export const Gstr1Report: React.FC<Gstr1ReportProps> = ({
     { key: 'CDNR', title: 'Credit / Debit Notes Registered (9B)', totals: cdnrTotals, noteList: cdnrNotes },
     { key: 'CDNUR', title: 'Credit / Debit Notes Unregistered (9B)', totals: cdnurTotals, noteList: cdnurNotes },
     { key: 'B2CS', title: 'B2C Small Invoices (7)', totals: b2csTotals, invList: b2csInvoices },
-    { key: 'NIL', title: 'Nil Rated / Exempt Invoices (8A, 8B, 8C, 8D)', totals: nilTotals, invList: nilInvoices },
+    { key: 'NIL', title: 'Nil Rated / Exempt / Bill of Supply (8A, 8B, 8C, 8D)', totals: nilTotals, invList: nilInvoices },
     { key: 'HSN', title: 'HSN Summary (12)', totals: hsnTotals, isHsn: true },
     { key: 'DOC', title: 'Document Summary (13)', totals: docSummaryTotal, isDoc: true }
   ];

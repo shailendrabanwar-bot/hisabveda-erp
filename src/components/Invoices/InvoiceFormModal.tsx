@@ -32,7 +32,7 @@ import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
-import { resolveIsInterStateSupply } from '../../utils/gstAuditEngine';
+import { isValidB2bGstin, resolveIsInterStateSupply } from '../../utils/gstAuditEngine';
 import {
   PriceTier,
   computeDueDateFromCreditDays,
@@ -77,14 +77,35 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const forceZeroTaxByCompany = !taxProfile.shouldChargeGstOnSales;
+  const isSellerComposition = taxProfile.isComposition;
   const companyState = data.company.state;
   const fyRange = getFinancialYearRange(data.company.financialYearStart);
   const todayIso = new Date().toISOString().split('T')[0];
   const defaultActiveDate = isDateInFinancialYear(todayIso, fyRange.fyStart) ? todayIso : fyRange.fyEnd;
 
+  type PartyGstFormType = 'REGULAR' | 'UNREGISTERED' | 'COMPOSITION' | 'SEZ';
+
+  const mapPartyCategoryToFormType = (
+    gstCategory?: PartyMaster['gstCategory'],
+    gstin?: string
+  ): PartyGstFormType => {
+    if (gstCategory === 'SEZ_DEVELOPER') return 'SEZ';
+    if (gstCategory === 'COMPOSITION') return 'COMPOSITION';
+    if (gstCategory === 'UNREGISTERED') return 'UNREGISTERED';
+    if (gstCategory === 'REGULAR' || gstCategory === 'CASUAL') return 'REGULAR';
+    return isValidB2bGstin(gstin) ? 'REGULAR' : 'UNREGISTERED';
+  };
+
+  const mapFormTypeToPartyCategory = (formType: PartyGstFormType): PartyMaster['gstCategory'] => {
+    if (formType === 'SEZ') return 'SEZ_DEVELOPER';
+    if (formType === 'COMPOSITION') return 'COMPOSITION';
+    if (formType === 'REGULAR') return 'REGULAR';
+    return 'UNREGISTERED';
+  };
+
   const resolvedInitialType: InvoiceType = editingInvoice
     ? (editingInvoice.invoiceType || 'TAX_INVOICE')
-    : (initialInvoiceType || (forceZeroTaxByCompany ? 'RETAIL_BILL' : 'TAX_INVOICE'));
+    : (initialInvoiceType || (isSellerComposition ? 'EXEMPT' : 'TAX_INVOICE'));
 
   const nextInvNo = editingInvoice
     ? editingInvoice.invoiceNumber
@@ -92,6 +113,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
   const customerParties = data.parties.filter(p => p.type !== 'VENDOR');
   const initialPartyId = editingInvoice ? editingInvoice.partyId : '';
+  const initialEditingParty = editingInvoice
+    ? data.parties.find(p => p.id === editingInvoice.partyId)
+    : undefined;
 
   const [invoiceNumber, setInvoiceNumber] = useState(nextInvNo);
   const [date, setDate] = useState(editingInvoice ? editingInvoice.date : defaultActiveDate);
@@ -102,9 +126,31 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     return d.toISOString().split('T')[0];
   });
   const [invoiceType, setInvoiceType] = useState<InvoiceType>(resolvedInitialType);
+  const [docTypeManuallySet, setDocTypeManuallySet] = useState<boolean>(
+    Boolean(editingInvoice || initialInvoiceType)
+  );
   const godowns = ensureGodowns(data.godowns);
   const [godownId, setGodownId] = useState<string>(() => editingInvoice?.godownId || resolveDefaultGodownId(godowns));
   const [partyId, setPartyId] = useState(initialPartyId);
+  const [partyGstType, setPartyGstType] = useState<PartyGstFormType>(() => {
+    if (editingInvoice) {
+      return mapPartyCategoryToFormType(
+        editingInvoice.partyGstCategory || initialEditingParty?.gstCategory,
+        editingInvoice.partyGstin || initialEditingParty?.gstin
+      );
+    }
+    return 'UNREGISTERED';
+  });
+  const [partyGstinInput, setPartyGstinInput] = useState<string>(() => {
+    if (editingInvoice) {
+      const raw =
+        (editingInvoice.partyGstin && editingInvoice.partyGstin !== 'URP'
+          ? editingInvoice.partyGstin
+          : initialEditingParty?.gstin) || '';
+      return raw === 'URP' ? '' : raw.toUpperCase();
+    }
+    return '';
+  });
   const [notes, setNotes] = useState(editingInvoice ? (editingInvoice.notes || '') : '');
   const [amountPaid, setAmountPaid] = useState(editingInvoice ? editingInvoice.amountPaid : 0);
   const [showAdvanceOnInvoice, setShowAdvanceOnInvoice] = useState<boolean>(() =>
@@ -164,7 +210,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [serialPickerError, setSerialPickerError] = useState<string | null>(null);
   const [serialPickerSelection, setSerialPickerSelection] = useState<SerialImeiEntry[]>([]);
 
-  const showCessCol = taxProfile.isRegularGst && taxProfile.cessEnabled && !forceZeroTaxByCompany && invoiceType !== 'NIL_RATED' && invoiceType !== 'EXEMPT';
+  const isBillOfSupplyOrExempt =
+    invoiceType === 'NIL_RATED' ||
+    invoiceType === 'EXEMPT' ||
+    (invoiceType as string) === 'BILL_OF_SUPPLY';
+  const hideGstColumnsInTable = isSellerComposition || isBillOfSupplyOrExempt;
+  const showCessCol = taxProfile.cessEnabled && !isSellerComposition && !isBillOfSupplyOrExempt;
   const cashLedgers = getCashLedgers(data);
   const bankLedgers = getBankLedgers(data);
 
@@ -198,20 +249,51 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [shippingAddress, setShippingAddress] = useState(editingInvoice?.shippingAddress || selectedParty?.address || '');
   const [shippingState, setShippingState] = useState(editingInvoice?.shippingState || selectedParty?.state || '');
 
+  const resolveAutoInvoiceType = (
+    nextPartyType: PartyGstFormType,
+    nextItems: InvoiceItem[]
+  ): InvoiceType => {
+    if (isSellerComposition || nextPartyType === 'COMPOSITION') {
+      return 'EXEMPT';
+    }
+    const populatedItems = nextItems.filter(it => Boolean(it.itemId || it.itemName.trim()));
+    if (populatedItems.length > 0 && populatedItems.every(it => (Number(it.taxRate) || 0) === 0)) {
+      return 'EXEMPT';
+    }
+    return 'TAX_INVOICE';
+  };
+
+  const handlePartyGstTypeChange = (nextType: PartyGstFormType) => {
+    setPartyGstType(nextType);
+    if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+      setInvoiceType(resolveAutoInvoiceType(nextType, items));
+    }
+  };
+
   const handlePartySelect = (newId: string) => {
     setPartyId(newId);
     setConfirmCreditOverride(false);
     const p = data.parties.find(x => x.id === newId);
     if (p) {
+      const cleanGstin = p.gstin && p.gstin !== 'URP' ? p.gstin.trim().toUpperCase() : '';
+      const nextFormType = mapPartyCategoryToFormType(p.gstCategory, cleanGstin);
+      setPartyGstinInput(cleanGstin);
+      setPartyGstType(nextFormType);
+      if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+        setInvoiceType(resolveAutoInvoiceType(nextFormType, items));
+      }
       if (!dueDateManuallyEdited) {
         setDueDate(computeDueDateFromCreditDays(date, p.creditDays, 15));
       }
       if (sameAsBilling) {
         setShippingName(p.name);
-        setShippingGstin(p.gstin || '');
+        setShippingGstin(cleanGstin || p.gstin || '');
         setShippingAddress(p.address || '');
         setShippingState(p.state || '');
       }
+    } else {
+      setPartyGstinInput('');
+      setPartyGstType('UNREGISTERED');
     }
   };
   const [referenceNo, setReferenceNo] = useState(editingInvoice?.referenceNo || '');
@@ -259,12 +341,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     }
     setPartyId(newParty.id);
     setConfirmCreditOverride(false);
+    const cleanGstin = newParty.gstin && newParty.gstin !== 'URP' ? newParty.gstin.trim().toUpperCase() : '';
+    const nextFormType = mapPartyCategoryToFormType(newParty.gstCategory, cleanGstin);
+    setPartyGstinInput(cleanGstin);
+    setPartyGstType(nextFormType);
+    if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+      setInvoiceType(resolveAutoInvoiceType(nextFormType, items));
+    }
     if (!dueDateManuallyEdited) {
       setDueDate(computeDueDateFromCreditDays(date, newParty.creditDays, 15));
     }
     if (sameAsBilling) {
       setShippingName(newParty.name);
-      setShippingGstin(newParty.gstin || '');
+      setShippingGstin(cleanGstin || newParty.gstin || '');
       setShippingAddress(newParty.address || '');
       setShippingState(newParty.state || '');
     }
@@ -289,7 +378,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     const useJewelleryRate = netWt > 0 && (boardRate > 0 || makingVal > 0);
     const rate = useJewelleryRate ? jewelleryPricing.lineUnitRate : getItemPriceForTier(newItem, priceTier);
     const rawMasterTax = Number(newItem.taxRate ?? newItem.gstRate) || 0;
-    const tRate = forceZeroTaxByCompany ? 0 : (rawMasterTax > 0 ? rawMasterTax : (hasJewelleryItemSpecs(newItem) ? 3 : 0));
+    const tRate = isSellerComposition ? 0 : (rawMasterTax > 0 ? rawMasterTax : (hasJewelleryItemSpecs(newItem) ? 3 : 0));
     const cRate = showCessCol ? (newItem.cessRate || 0) : 0;
     const lineSubtotal = 1 * rate;
     const tax = (lineSubtotal * tRate) / 100;
@@ -319,7 +408,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       makingChargeValue: makingVal > 0 ? makingVal : undefined,
       makingChargesAmount: jewelleryPricing.makingChargesAmount > 0 ? jewelleryPricing.makingChargesAmount : undefined,
     };
-    setItems(prev => [...prev, itemToAdd]);
+    const nextItems = [...items, itemToAdd];
+    setItems(nextItems);
+    if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+      setInvoiceType(resolveAutoInvoiceType(partyGstType, nextItems));
+    }
   };
 
   // Line items state
@@ -351,13 +444,18 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     items.some((it) => hasJewelleryItemSpecs(it));
 
 
+  const effectivePartyGstin =
+    partyGstType === 'REGULAR' || partyGstType === 'SEZ' || partyGstType === 'COMPOSITION'
+      ? partyGstinInput.trim().toUpperCase()
+      : '';
+
   // Determine inter-state using Company & Party GSTIN state codes, Place of Supply, and normalized state names
   const isInterState = selectedParty
     ? resolveIsInterStateSupply({
         companyGstin: data.company.gstin,
         companyState,
         companyStateCode: data.company.stateCode,
-        partyGstin: selectedParty.gstin,
+        partyGstin: effectivePartyGstin || (partyGstType === 'UNREGISTERED' ? '' : selectedParty.gstin),
         partyState: selectedParty.state,
         partyStateCode: selectedParty.stateCode,
         placeOfSupply: editingInvoice?.placeOfSupply,
@@ -380,7 +478,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         : packBaseRate;
       const qty = Number(line.quantity) || 0;
       const disc = Number(line.discountPercent) || 0;
-      const taxRate = forceZeroTaxByCompany ? 0 : (Number(line.taxRate) || 0);
+      const taxRate = isSellerComposition ? 0 : (Number(line.taxRate) || 0);
       const cessPercent = showCessCol ? (Number(line.cessPercent) || 0) : 0;
       const sub = qty * nextRate * (1 - disc / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -402,7 +500,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     const fefoBatches = getSortedItemBatchesFefo(data.itemBatches || [], master.id, godownId, { includeExpired: false });
     const firstBatch = fefoBatches[0];
 
-    setItems(prev => prev.map(line => {
+    const nextItems = items.map(line => {
       if (line.id !== lineId) return line;
       const qty = line.quantity;
       const boardRate = resolveRateFromBoard(jewelleryRates, master.metalType, master.purity);
@@ -420,7 +518,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       const useJewelleryRate = netWt > 0 && (boardRate > 0 || makingVal > 0);
       const rate = useJewelleryRate ? jewelleryPricing.lineUnitRate : getItemPriceForTier(master, priceTier, firstBatch);
       const rawMasterTax = Number(master.taxRate ?? master.gstRate) || 0;
-      const taxRate = forceZeroTaxByCompany ? 0 : (rawMasterTax > 0 ? rawMasterTax : ((isJewelleryMode && hasJewelleryItemSpecs(master)) ? 3 : 0));
+      const taxRate = isSellerComposition ? 0 : (rawMasterTax > 0 ? rawMasterTax : ((isJewelleryMode && hasJewelleryItemSpecs(master)) ? 3 : 0));
       const cessPercent = showCessCol ? (master.cessRate || 0) : 0;
       const sub = qty * rate * (1 - line.discountPercent / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -472,7 +570,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         makingChargeValue: makingVal > 0 ? makingVal : undefined,
         makingChargesAmount: jewelleryPricing.makingChargesAmount > 0 ? jewelleryPricing.makingChargesAmount : undefined,
       };
-    }));
+    });
+    setItems(nextItems);
+    if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+      setInvoiceType(resolveAutoInvoiceType(partyGstType, nextItems));
+    }
   };
 
   const handleBatchSelect = (lineId: string, batchId: string) => {
@@ -526,7 +628,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         : qty;
 
       const disc = Number(line.discountPercent) || 0;
-      const taxRate = forceZeroTaxByCompany ? 0 : (Number(line.taxRate) || 0);
+      const taxRate = isSellerComposition ? 0 : (Number(line.taxRate) || 0);
       const cessPercent = showCessCol ? (Number(line.cessPercent) || 0) : 0;
       const sub = qty * newRate * (1 - disc / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -558,7 +660,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       'makingChargeValue',
     ];
 
-    setItems(prev => prev.map(line => {
+    const nextItems = items.map(line => {
       if (line.id !== lineId) return line;
 
       const updated: InvoiceItem = {
@@ -584,7 +686,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       const qty = Number(updated.quantity) || 0;
       const rate = Number(updated.rate) || 0;
       const disc = Number(updated.discountPercent) || 0;
-      const taxRate = forceZeroTaxByCompany ? 0 : (Number(updated.taxRate) || 0);
+      const taxRate = isSellerComposition ? 0 : (Number(updated.taxRate) || 0);
       const cessPercent = showCessCol ? (Number(updated.cessPercent) || 0) : 0;
       const packCount = updated.packUnitsCount || 1;
       const stockDeductionQty = updated.billingMode === 'LOOSE' && packCount > 1
@@ -605,7 +707,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         cessAmount,
         totalAmount
       };
-    }));
+    });
+    setItems(nextItems);
+    if (field === 'taxRate' && !docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+      setInvoiceType(resolveAutoInvoiceType(partyGstType, nextItems));
+    }
   };
 
   const handleApplyJewelleryRatesBoard = (overrideBoard?: JewelleryRateBoard) => {
@@ -622,7 +728,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       }
       const qty = Number(updated.quantity) || 0;
       const disc = Number(updated.discountPercent) || 0;
-      const taxRate = forceZeroTaxByCompany ? 0 : (Number(updated.taxRate) || 0);
+      const taxRate = isSellerComposition ? 0 : (Number(updated.taxRate) || 0);
       const cessPercent = showCessCol ? (Number(updated.cessPercent) || 0) : 0;
       const sub = qty * updated.rate * (1 - disc / 100);
       const taxAmount = (sub * taxRate) / 100;
@@ -658,8 +764,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     setItems(prev => prev.filter(i => i.id !== lineId));
   };
 
-  // Calculations (respect Non-GST, Composition, Nil Rated / Exempt 0% GST, Cess & Auto Round-Off)
-  const isZeroTaxInvoice = forceZeroTaxByCompany || invoiceType === 'NIL_RATED' || invoiceType === 'EXEMPT';
+  // Calculations (respect Seller Composition, Bill of Supply / Nil Rated / Exempt 0% GST, Cess & Auto Round-Off)
+  const isZeroTaxInvoice =
+    isSellerComposition ||
+    isBillOfSupplyOrExempt ||
+    (forceZeroTaxByCompany && invoiceType !== 'TAX_INVOICE' && invoiceType !== 'EXPORT' && invoiceType !== 'PROFORMA');
   const subtotal = Math.round(items.reduce((acc, curr) => acc + (Number(curr.quantity) * Number(curr.rate)), 0) * 100) / 100;
   const totalDiscount = Math.round(items.reduce((acc, curr) => acc + (Number(curr.quantity) * Number(curr.rate) * (Number(curr.discountPercent) / 100)), 0) * 100) / 100;
   const totalTax = isZeroTaxInvoice
@@ -741,10 +850,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       setValidationError(isHindi ? 'नियत तिथि (Due Date) इनवॉइस तिथि से पहले की नहीं हो सकती।' : 'Payment Due Date cannot be earlier than Invoice Date.');
       return;
     }
-    const partyGstinCheck = isOptionalGstinValid(selectedParty.gstin);
-    if (!partyGstinCheck.valid) {
-      setValidationError(isHindi ? (partyGstinCheck.errorHindi || 'ग्राहक GSTIN अमान्य है।') : (partyGstinCheck.error || 'Customer GSTIN is invalid.'));
-      return;
+    if (partyGstType === 'REGULAR' || partyGstType === 'SEZ' || partyGstType === 'COMPOSITION') {
+      const partyGstinCheck = isOptionalGstinValid(effectivePartyGstin);
+      if (!partyGstinCheck.valid) {
+        setValidationError(isHindi ? (partyGstinCheck.errorHindi || 'ग्राहक GSTIN अमान्य है।') : (partyGstinCheck.error || 'Customer GSTIN is invalid.'));
+        return;
+      }
     }
     if (!sameAsBilling) {
       const shipGstinCheck = isOptionalGstinValid(shippingGstin);
@@ -757,7 +868,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       setValidationError(isHindi ? 'सभी आइटम का नाम, मात्रा (> 0), दर (>= 0) और छूट (0-100%) सही होनी चाहिए।' : 'Every line item must have valid name, Quantity > 0, Rate >= 0, and Discount 0–100%.');
       return;
     }
-    if (taxProfile.gstEnabled && !isZeroTaxInvoice && appConfig.hsnMandatory && items.some(it => (it.hsnSacCode || '').trim().length < 4)) {
+    if (!isZeroTaxInvoice && appConfig.hsnMandatory && items.some(it => (it.hsnSacCode || '').trim().length < 4)) {
       setValidationError(isHindi ? 'सेटिंग्स में HSN/SAC अनिवार्य है — प्रत्येक आइटम में कम से कम 4 अंकों का HSN/SAC कोड भरें।' : 'HSN/SAC code (min 4 digits) is mandatory per Settings.');
       return;
     }
@@ -927,8 +1038,8 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       godownName: selectedGodown?.name || 'Main Godown',
       partyId: selectedParty.id,
       partyName: selectedParty.name,
-      partyGstin: selectedParty.gstin || 'URP',
-      partyGstCategory: selectedParty.gstCategory || ((!selectedParty.gstin || selectedParty.gstin === 'URP') ? 'UNREGISTERED' : 'REGULAR'),
+      partyGstin: partyGstType === 'UNREGISTERED' ? 'URP' : (effectivePartyGstin || 'URP'),
+      partyGstCategory: mapFormTypeToPartyCategory(partyGstType),
       partyAddress: selectedParty.address,
       partyState: selectedParty.state,
       placeOfSupply: selectedParty.state,
@@ -942,7 +1053,10 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       cessAmount,
       totalTax,
       roundOff,
-      registrationTypeAtSupply: taxProfile.gstRegistrationType,
+      registrationTypeAtSupply:
+        invoiceType === 'TAX_INVOICE' && taxProfile.gstRegistrationType === 'UNREGISTERED'
+          ? 'REGULAR'
+          : taxProfile.gstRegistrationType,
       grandTotal,
       amountPaid: effectiveAmountPaid,
       paymentMode: finalPaymentMode,
@@ -962,7 +1076,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       frequency: 'NONE',
       // Shipping & Dispatch details
       shippingName: sameAsBilling ? selectedParty.name : (shippingName || selectedParty.name),
-      shippingGstin: sameAsBilling ? selectedParty.gstin : (shippingGstin || selectedParty.gstin),
+      shippingGstin: sameAsBilling
+        ? (partyGstType === 'UNREGISTERED' ? 'URP' : (effectivePartyGstin || selectedParty.gstin))
+        : (shippingGstin || selectedParty.gstin),
       shippingAddress: sameAsBilling ? selectedParty.address : (shippingAddress || selectedParty.address),
       shippingState: sameAsBilling ? selectedParty.state : (shippingState || selectedParty.state),
       referenceNo: referenceNo.trim() || undefined,
@@ -1076,17 +1192,33 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                {invoiceType === 'DELIVERY_CHALLAN'
-                  ? (isHindi ? 'चालान नंबर (Challan No.) *' : 'Challan Number *')
-                  : (isHindi ? 'इनवॉइस नंबर' : 'Invoice Number')}
+                {isHindi ? 'पार्टी GST पंजीकरण प्रकार' : 'Party GST Type'}
               </label>
-              <input
-                type="text"
-                value={invoiceNumber}
-                onChange={(e) => setInvoiceNumber(e.target.value)}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none font-mono"
-                required
-              />
+              <select
+                value={partyGstType}
+                onChange={(e) => handlePartyGstTypeChange(e.target.value as PartyGstFormType)}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-semibold focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="REGULAR">Regular (Registered B2B)</option>
+                <option value="UNREGISTERED">Unregistered / Consumer (B2C)</option>
+                <option value="COMPOSITION">Composition Dealer</option>
+                <option value="SEZ">SEZ / Export</option>
+              </select>
+              {(partyGstType === 'REGULAR' || partyGstType === 'SEZ') && (
+                <div className="mt-2">
+                  <label className="block text-[10px] text-[var(--text-muted)] font-semibold mb-0.5">
+                    {isHindi ? 'ग्राहक GSTIN (15 अंक)' : 'Customer GSTIN'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={partyGstinInput}
+                    onChange={(e) => setPartyGstinInput(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
+                    placeholder="e.g. 27ABCDE1234F1Z5"
+                    className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 font-mono text-xs uppercase focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
 
             <div>
@@ -1098,6 +1230,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 disabled={Boolean(editingInvoice?.sourceChallanId || editingInvoice?.invoiceType === 'DELIVERY_CHALLAN')}
                 onChange={(e) => {
                   const nextT = e.target.value as InvoiceType;
+                  setDocTypeManuallySet(true);
                   setInvoiceType(nextT);
                   if (!editingInvoice) {
                     if (nextT === 'DELIVERY_CHALLAN' && (invoiceNumber.startsWith('INV') || invoiceNumber.startsWith('POS'))) {
@@ -1116,16 +1249,56 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     setAdvanceNote('');
                   }
                 }}
-                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none disabled:opacity-70"
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 font-semibold focus:border-indigo-500 focus:outline-none disabled:opacity-70"
               >
-                {!forceZeroTaxByCompany && <option value="TAX_INVOICE">Tax Invoice (B2B/B2C)</option>}
-                <option value="RETAIL_BILL">{forceZeroTaxByCompany ? 'Bill of Supply / Retail Invoice' : 'Retail Bill of Supply'}</option>
-                <option value="PROFORMA">Proforma Invoice</option>
+                {!isSellerComposition && <option value="TAX_INVOICE">Tax Invoice (GST)</option>}
+                <option value="EXEMPT">Bill of Supply (Non-GST / Exempt)</option>
                 <option value="DELIVERY_CHALLAN">{isHindi ? 'डिलीवरी चालान (Delivery Challan)' : 'Delivery Challan'}</option>
-                {!forceZeroTaxByCompany && <option value="EXPORT">Export / SEZ Invoice</option>}
-                {!forceZeroTaxByCompany && <option value="NIL_RATED">Nil Rated Supply (0% GST)</option>}
-                {!forceZeroTaxByCompany && <option value="EXEMPT">Exempt Supply (0% GST)</option>}
+                <option value="RETAIL_BILL">Retail Bill / POS Receipt</option>
+                <option value="PROFORMA">Proforma Invoice</option>
+                {!isSellerComposition && <option value="EXPORT">Export / SEZ Invoice</option>}
+                <option value="NIL_RATED">Nil Rated Supply (0% GST)</option>
               </select>
+              {invoiceType === 'TAX_INVOICE' && partyGstType === 'UNREGISTERED' && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
+                  <span>B2C Tax Invoice → Routes to GSTR-1 Table 5/7 (B2C)</span>
+                </div>
+              )}
+              {invoiceType === 'TAX_INVOICE' && partyGstType === 'REGULAR' && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
+                  <span>B2B Tax Invoice → Routes to GSTR-1 Table 4 (B2B)</span>
+                </div>
+              )}
+              {invoiceType === 'TAX_INVOICE' && partyGstType === 'SEZ' && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
+                  <span>SEZ / Export Tax Invoice → Routes to GSTR-1 Table 4 / 6</span>
+                </div>
+              )}
+              {invoiceType === 'TAX_INVOICE' && partyGstType === 'COMPOSITION' && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-amber border text-[11px] font-bold">
+                  <span>Composition Party → Use Bill of Supply (Non-GST / Exempt)</span>
+                </div>
+              )}
+              {isBillOfSupplyOrExempt && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-amber border text-[11px] font-bold">
+                  <span>Bill of Supply → Routes to GSTR-1 Table 8 (Exempt / Nil)</span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                {invoiceType === 'DELIVERY_CHALLAN'
+                  ? (isHindi ? 'चालान नंबर (Challan No.) *' : 'Challan Number *')
+                  : (isHindi ? 'इनवॉइस नंबर' : 'Invoice Number')}
+              </label>
+              <input
+                type="text"
+                value={invoiceNumber}
+                onChange={(e) => setInvoiceNumber(e.target.value)}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none font-mono"
+                required
+              />
             </div>
 
             <div>
@@ -1194,11 +1367,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             ) : null}
 
             <div className="md:col-span-2 flex flex-col justify-end">
-              {forceZeroTaxByCompany ? (
+              {hideGstColumnsInTable ? (
                 <div className="p-2 rounded-xl text-xs font-semibold flex items-center justify-between border hv-pill-amber">
-                  <span>{taxProfile.isComposition ? 'Composition Dealer Mode:' : 'Non-GST / Unregistered Mode:'}</span>
+                  <span>{isSellerComposition ? 'Composition Dealer Mode:' : 'Bill of Supply / Non-GST Mode:'}</span>
                   <span>
-                    {taxProfile.isComposition
+                    {isSellerComposition
                       ? 'Bill of Supply (0% Tax Collected from Buyer)'
                       : 'Bill of Supply (No GST Columns)'}
                   </span>
@@ -1763,11 +1936,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] uppercase font-semibold text-[11px] border-b border-[var(--border-primary)]">
                   <tr>
                     <th className="p-2.5 min-w-[180px]">{accountsOnly ? (isHindi ? 'सेवा / विवरण (Particulars)' : 'Service / Particulars') : 'Item / Product'}</th>
-                    {!forceZeroTaxByCompany && <th className="p-2.5 w-24">HSN/SAC</th>}
+                    {!hideGstColumnsInTable && <th className="p-2.5 w-24">HSN/SAC</th>}
                     <th className="p-2.5 w-20">Qty</th>
                     <th className="p-2.5 w-28">Rate ({currency})</th>
                     <th className="p-2.5 w-20">Disc %</th>
-                    {!forceZeroTaxByCompany && (
+                    {!hideGstColumnsInTable && (
                       <>
                         <th className="p-2.5 w-20">GST %</th>
                         {showCessCol && <th className="p-2.5 w-20">Cess %</th>}
@@ -2094,7 +2267,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                           className="w-full hv-input border border-[var(--border-subtle)]/70 rounded-lg px-2 py-1 text-[11px] text-[var(--text-secondary)] focus:border-indigo-500 focus:outline-none"
                         />
                       </td>
-                      {!forceZeroTaxByCompany && (
+                      {!hideGstColumnsInTable && (
                         <td className="p-2">
                           <input
                             type="text"
@@ -2161,7 +2334,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                           className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center"
                         />
                       </td>
-                      {!forceZeroTaxByCompany && (
+                      {!hideGstColumnsInTable && (
                         <>
                           <td className="p-2">
                             <select
@@ -2192,12 +2365,17 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                             </td>
                           )}
                           <td className="p-2 text-right font-mono text-[var(--text-secondary)]">
-                            {formatCurrency((Number(line.taxAmount) || 0) + (showCessCol ? Number(line.cessAmount) || 0 : 0), currency)}
+                            {formatCurrency(isZeroTaxInvoice ? 0 : (Number(line.taxAmount) || 0) + (showCessCol ? Number(line.cessAmount) || 0 : 0), currency)}
                           </td>
                         </>
                       )}
                       <td className="p-2 text-right font-mono font-bold text-indigo-500">
-                        {formatCurrency(line.totalAmount, currency)}
+                        {formatCurrency(
+                          isZeroTaxInvoice
+                            ? Math.round((Number(line.quantity) || 0) * (Number(line.rate) || 0) * (1 - (Number(line.discountPercent) || 0) / 100) * 100) / 100
+                            : line.totalAmount,
+                          currency
+                        )}
                       </td>
                       <td className="p-2 text-center">
                         <button
@@ -2559,7 +2737,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   <span className="font-mono font-semibold">-{formatCurrency(totalDiscount, currency)}</span>
                 </div>
               )}
-              {!forceZeroTaxByCompany && (
+              {!hideGstColumnsInTable && (
                 !isInterState ? (
                   <>
                     <div className="flex justify-between text-[var(--text-muted)]">
@@ -2724,7 +2902,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           <QuickAddStockItemModal
             isHindi={isHindi}
             currency={currency}
-            gstEnabled={!forceZeroTaxByCompany}
+            gstEnabled={!isSellerComposition}
             cessEnabled={showCessCol}
             onSave={handleQuickItemSaved}
             onClose={() => setShowQuickItemModal(false)}
@@ -2952,7 +3130,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                             const nextQty = serialPickerSelection.length > 0 ? serialPickerSelection.length : l.quantity;
                             const rate = Number(l.rate) || 0;
                             const disc = Number(l.discountPercent) || 0;
-                            const taxRate = forceZeroTaxByCompany ? 0 : (Number(l.taxRate) || 0);
+                            const taxRate = isSellerComposition ? 0 : (Number(l.taxRate) || 0);
                             const cessPercent = showCessCol ? (Number(l.cessPercent) || 0) : 0;
                             const packCount = l.packUnitsCount || 1;
                             const stockDeductionQty = l.billingMode === 'LOOSE' && packCount > 1
