@@ -64,6 +64,12 @@ import {
 } from '../../utils/statementTree';
 import { loadAppConfig, saveAppConfig } from '../../utils/appConfig';
 import {
+  SMART_CONTROL_CENTER_STORAGE_KEY,
+  SMART_CONTROL_CENTER_UPDATED_EVENT,
+  SmartControlCenterSettings,
+  loadSmartControlCenterSettings,
+} from '../Common/SmartControlCenterModal';
+import {
   ALL_FINANCIAL_YEARS,
   filterAppDataByDateRange,
   filterAppDataByFinancialYear,
@@ -159,6 +165,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     setToFyStart(activeFyStartClean);
   }, [activeFyStartClean]);
 
+  // Smart Control Center Read-Only Display Settings
+  const [smartControlSettings, setSmartControlSettings] = useState<SmartControlCenterSettings>(() =>
+    loadSmartControlCenterSettings()
+  );
+
   // Trial Balance View Settings
   const [tbShowOpening, setTbShowOpening] = useState<boolean>(true);
   const [tbShowTransactions, setTbShowTransactions] = useState<boolean>(true);
@@ -166,10 +177,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [tbYearWise, setTbYearWise] = useState<boolean>(false);
   const [tbColumnLayout, setTbColumnLayout] = useState<'SPLIT_6COL' | 'TALLY_HYBRID' | 'COMBINED_NET'>('SPLIT_6COL');
   const [tbOptionsOpen, setTbOptionsOpen] = useState<boolean>(false);
-  const [tbHideNilAccounts, setTbHideNilAccounts] = useState<boolean>(
-    () => !Boolean(loadAppConfig().showZeroBalanceLedgers)
-  );
-  const [tbShowCodes, setTbShowCodes] = useState<boolean>(true);
+  const [tbHideNilAccounts, setTbHideNilAccounts] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.localStorage.getItem(SMART_CONTROL_CENTER_STORAGE_KEY)) {
+      return loadSmartControlCenterSettings().hideZeroBalanceAccountsByDefault;
+    }
+    return !Boolean(loadAppConfig().showZeroBalanceLedgers);
+  });
+  const [tbShowCodes, setTbShowCodes] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.localStorage.getItem(SMART_CONTROL_CENTER_STORAGE_KEY)) {
+      return loadSmartControlCenterSettings().showAccountCodes;
+    }
+    return true;
+  });
 
   const fyRangeResult = useMemo(() => {
     if (periodScope !== 'FY_RANGE') return null;
@@ -234,11 +253,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     return loadAppConfig().defaultFinancialReportMode || 'condensed';
   });
   const [showZeroBalanceLedgers, setShowZeroBalanceLedgers] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.localStorage.getItem(SMART_CONTROL_CENTER_STORAGE_KEY)) {
+      return !loadSmartControlCenterSettings().hideZeroBalanceAccountsByDefault;
+    }
     return Boolean(loadAppConfig().showZeroBalanceLedgers);
   });
   useEffect(() => {
     setTbHideNilAccounts(!showZeroBalanceLedgers);
   }, [showZeroBalanceLedgers]);
+  useEffect(() => {
+    const syncSmartSettings = () => {
+      const next = loadSmartControlCenterSettings();
+      setSmartControlSettings(next);
+      setTbHideNilAccounts(next.hideZeroBalanceAccountsByDefault);
+      setShowZeroBalanceLedgers(!next.hideZeroBalanceAccountsByDefault);
+      setTbShowCodes(next.showAccountCodes);
+    };
+    window.addEventListener(SMART_CONTROL_CENTER_UPDATED_EVENT, syncSmartSettings);
+    window.addEventListener('storage', syncSmartSettings);
+    return () => {
+      window.removeEventListener(SMART_CONTROL_CENTER_UPDATED_EVENT, syncSmartSettings);
+      window.removeEventListener('storage', syncSmartSettings);
+    };
+  }, []);
   const [showReportSettings, setShowReportSettings] = useState<boolean>(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
@@ -702,9 +739,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const renderTreeSubGroups = (
     subGroups: HierarchySubGroupNode[],
     prefix: string,
-    accentClass: string
+    accentClass: string,
+    bsDenominator?: number
   ) => {
     if (subGroups.length === 0) return null;
+    const showBsPct = Boolean(
+      bsDenominator &&
+      bsDenominator > 0.001 &&
+      smartControlSettings.showPercentShareInBalanceSheet
+    );
+    const stripeCls = smartControlSettings.stripeRowHighlighting
+      ? 'even:bg-slate-100/70 dark:even:bg-slate-800/45'
+      : '';
     return (
       <div className="space-y-1">
         {subGroups.map((sg) => {
@@ -712,6 +758,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           const isSgOpen = viewMode === 'detailed'
             ? expandedTreeNodes[sgKey] !== false
             : Boolean(expandedTreeNodes[sgKey]);
+          const sgPct = showBsPct && bsDenominator ? (Math.abs(sg.signedAmount) / bsDenominator) * 100 : null;
           return (
             <div key={sgKey} className="rounded-lg border border-[var(--border-primary)]/60 overflow-hidden">
               <div
@@ -735,8 +782,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     ({sg.ledgers.length})
                   </span>
                 </span>
-                <span className={`font-mono tabular-nums shrink-0 ml-2 ${sg.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
-                  {formatCurrency(sg.signedAmount, currency)}
+                <span className={`font-mono tabular-nums shrink-0 ml-2 flex items-center gap-2 ${sg.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
+                  {sgPct !== null && (
+                    <span className="text-[10px] font-semibold text-indigo-500 dark:text-indigo-400">
+                      {sgPct.toFixed(1)}%
+                    </span>
+                  )}
+                  <span>{formatCurrency(sg.signedAmount, currency)}</span>
                 </span>
               </div>
 
@@ -746,8 +798,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     const lKey = `${sgKey}_l_${l.id}`;
                     const hasChildren = l.children.length > 0;
                     const isLOpen = Boolean(expandedTreeNodes[lKey]);
+                    const lPct = showBsPct && bsDenominator ? (Math.abs(l.signedAmount) / bsDenominator) * 100 : null;
                     return (
-                      <div key={lKey}>
+                      <div key={lKey} className={stripeCls}>
                         <div
                           onClick={() => openAccountStatement(l.account)}
                           className="flex justify-between items-center py-1 px-2 border-l-2 border-indigo-500/35 hover:bg-indigo-500/10 rounded-r cursor-pointer transition group text-xs"
@@ -768,7 +821,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                               </button>
                             )}
                             <span className="truncate text-[var(--text-secondary)] group-hover:text-indigo-500 font-medium">
-                              [{l.code}] {l.name}
+                              {smartControlSettings.showAccountCodes && l.code ? `[${l.code}] ` : ''}
+                              {l.name}
                             </span>
                             {hasChildren && (
                               <span className="text-[10px] px-1.5 py-0.2 rounded hv-pill-slate border font-mono shrink-0">
@@ -776,8 +830,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                               </span>
                             )}
                           </span>
-                          <span className={`font-mono tabular-nums font-semibold shrink-0 ml-2 ${l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
-                            {formatCurrency(l.signedAmount, currency)}
+                          <span className={`font-mono tabular-nums font-semibold shrink-0 ml-2 flex items-center gap-2 ${l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
+                            {lPct !== null && (
+                              <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                                {lPct.toFixed(1)}%
+                              </span>
+                            )}
+                            <span>{formatCurrency(l.signedAmount, currency)}</span>
                           </span>
                         </div>
 
@@ -793,11 +852,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                     preferredKind: ch.kind,
                                   })
                                 }
-                                className="flex justify-between items-center py-1 px-2 border-l border-dashed border-emerald-500/45 hover:bg-emerald-500/10 rounded-r cursor-pointer transition text-[11px]"
+                                className={`flex justify-between items-center py-1 px-2 border-l border-dashed border-emerald-500/45 hover:bg-emerald-500/10 rounded-r cursor-pointer transition text-[11px] ${stripeCls}`}
                               >
                                 <span className="truncate text-emerald-500 font-medium">
                                   {ch.name}
-                                  {ch.code ? (
+                                  {smartControlSettings.showAccountCodes && ch.code ? (
                                     <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1">
                                       ({ch.code})
                                     </span>
@@ -807,8 +866,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                   {formatCurrency(
                                     Math.max(ch.closingDr, ch.closingCr),
                                     currency
-                                  )}{' '}
-                                  {ch.closingDr >= ch.closingCr ? 'Dr' : 'Cr'}
+                                  )}
+                                  {smartControlSettings.useDrCrLabels
+                                    ? (ch.closingDr >= ch.closingCr ? ' Dr' : ' Cr')
+                                    : ''}
                                 </span>
                               </div>
                             ))}
@@ -2055,12 +2116,19 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       >
                         {isHindi ? 'डिटेल' : 'Drill'}
                       </button>
-                      <span className="font-mono text-[var(--text-primary)]">{formatCurrency(totalCapitalEquity, currency)}</span>
+                      <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                        {smartControlSettings.showPercentShareInBalanceSheet && totalLiabilitiesAndEquity > 0.001 && (
+                          <span className="text-[11px] font-semibold text-indigo-500">
+                            {((Math.abs(totalCapitalEquity) / totalLiabilitiesAndEquity) * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        <span>{formatCurrency(totalCapitalEquity, currency)}</span>
+                      </span>
                     </div>
                   </div>
                   {(viewMode === 'detailed' || expandedTreeNodes['pg_equity']) && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                      {renderTreeSubGroups(equityTree, 'bs', 'text-amber-500')}
+                      {renderTreeSubGroups(equityTree, 'bs', 'text-amber-500', totalLiabilitiesAndEquity)}
                     </div>
                   )}
                 </div>
@@ -2078,7 +2146,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <span>(+) Current Period Net Profit (P&L से शुद्ध लाभ)</span>
                     <ChevronRight className="w-3.5 h-3.5 opacity-70" />
                   </span>
-                  <span className="font-mono">{formatCurrency(netProfit, currency)}</span>
+                  <span className="font-mono flex items-center gap-2">
+                    {smartControlSettings.showPercentShareInBalanceSheet && totalLiabilitiesAndEquity > 0.001 && (
+                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {((Math.abs(netProfit) / totalLiabilitiesAndEquity) * 100).toFixed(1)}%
+                      </span>
+                    )}
+                    <span>{formatCurrency(netProfit, currency)}</span>
+                  </span>
                 </div>
 
                 {/* 2. Non-Current Liabilities Tree */}
@@ -2111,12 +2186,19 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                         >
                           {isHindi ? 'डिटेल' : 'Drill'}
                         </button>
-                        <span className="font-mono">{formatCurrency(nonCurrentLiabTotal, currency)}</span>
+                        <span className="font-mono flex items-center gap-2">
+                          {smartControlSettings.showPercentShareInBalanceSheet && totalLiabilitiesAndEquity > 0.001 && (
+                            <span className="text-[11px] font-semibold text-indigo-500">
+                              {((Math.abs(nonCurrentLiabTotal) / totalLiabilitiesAndEquity) * 100).toFixed(1)}%
+                            </span>
+                          )}
+                          <span>{formatCurrency(nonCurrentLiabTotal, currency)}</span>
+                        </span>
                       </div>
                     </div>
                     {(viewMode === 'detailed' || expandedTreeNodes['pg_noncurr_liab']) && (
                       <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                        {renderTreeSubGroups(nonCurrentLiabTree, 'bs', 'text-rose-500')}
+                        {renderTreeSubGroups(nonCurrentLiabTree, 'bs', 'text-rose-500', totalLiabilitiesAndEquity)}
                       </div>
                     )}
                   </div>
@@ -2151,19 +2233,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       >
                         {isHindi ? 'डिटेल' : 'Drill'}
                       </button>
-                      <span className="font-mono">{formatCurrency(currentLiabTotal, currency)}</span>
+                      <span className="font-mono flex items-center gap-2">
+                        {smartControlSettings.showPercentShareInBalanceSheet && totalLiabilitiesAndEquity > 0.001 && (
+                          <span className="text-[11px] font-semibold text-indigo-500">
+                            {((Math.abs(currentLiabTotal) / totalLiabilitiesAndEquity) * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        <span>{formatCurrency(currentLiabTotal, currency)}</span>
+                      </span>
                     </div>
                   </div>
                   {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_liab']) && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                      {renderTreeSubGroups(currentLiabTree, 'bs', 'text-rose-500')}
+                      {renderTreeSubGroups(currentLiabTree, 'bs', 'text-rose-500', totalLiabilitiesAndEquity)}
                     </div>
                   )}
                 </div>
               </div>
               <div className="flex justify-between text-xs font-extrabold text-[var(--text-primary)] pt-3 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 rounded-lg">
                 <span>Total Capital & Liabilities:</span>
-                <span className="font-mono text-sm text-indigo-500">{formatCurrency(totalLiabilitiesAndEquity, currency)}</span>
+                <span className="font-mono text-sm text-indigo-500">
+                  {smartControlSettings.showPercentShareInBalanceSheet ? '100.0% · ' : ''}
+                  {formatCurrency(totalLiabilitiesAndEquity, currency)}
+                </span>
               </div>
             </div>
 
@@ -2171,7 +2263,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             <div className="space-y-3 hv-elevated p-4 rounded-xl border border-[var(--border-primary)]">
               <h4 className="text-xs font-bold text-emerald-500 uppercase tracking-wider border-b border-[var(--border-primary)] pb-2 flex justify-between">
                 <span>Assets & Properties (परिसंपत्तियां)</span>
-                <span>Amount ({currency})</span>
+                <span>{smartControlSettings.showPercentShareInBalanceSheet ? `% Share · Amount (${currency})` : `Amount (${currency})`}</span>
               </h4>
               <div className="space-y-2 text-sm tabular-nums">
                 {/* 1. Fixed Assets Tree */}
@@ -2203,12 +2295,19 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       >
                         {isHindi ? 'डिटेल' : 'Drill'}
                       </button>
-                      <span className="font-mono text-[var(--text-primary)]">{formatCurrency(fixedAssetsTotal, currency)}</span>
+                      <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                        {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                          <span className="text-[11px] font-semibold text-indigo-500">
+                            {((Math.abs(fixedAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        <span>{formatCurrency(fixedAssetsTotal, currency)}</span>
+                      </span>
                     </div>
                   </div>
                   {(viewMode === 'detailed' || expandedTreeNodes['pg_fixed_assets']) && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                      {renderTreeSubGroups(fixedAssetTree, 'bs', 'text-emerald-500')}
+                      {renderTreeSubGroups(fixedAssetTree, 'bs', 'text-emerald-500', totalAssetsCalculated)}
                     </div>
                   )}
                 </div>
@@ -2227,7 +2326,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
                     <ChevronRight className="w-3.5 h-3.5 opacity-70" />
                   </span>
-                  <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
+                  <span className="font-mono flex items-center gap-2">
+                    {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {((Math.abs(closingStock) / totalAssetsCalculated) * 100).toFixed(1)}%
+                      </span>
+                    )}
+                    <span>{formatCurrency(closingStock, currency)}</span>
+                  </span>
                 </div>
 
                 {/* 3. Current Assets Tree */}
@@ -2259,19 +2365,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       >
                         {isHindi ? 'डिटेल' : 'Drill'}
                       </button>
-                      <span className="font-mono text-[var(--text-primary)]">{formatCurrency(currentAssetsTotal, currency)}</span>
+                      <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                        {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                          <span className="text-[11px] font-semibold text-indigo-500">
+                            {((Math.abs(currentAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        <span>{formatCurrency(currentAssetsTotal, currency)}</span>
+                      </span>
                     </div>
                   </div>
                   {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_assets']) && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                      {renderTreeSubGroups(currentAssetTree, 'bs', 'text-emerald-500')}
+                      {renderTreeSubGroups(currentAssetTree, 'bs', 'text-emerald-500', totalAssetsCalculated)}
                     </div>
                   )}
                 </div>
               </div>
               <div className="flex justify-between text-xs font-extrabold text-[var(--text-primary)] pt-3 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 rounded-lg">
                 <span>Total Assets:</span>
-                <span className="font-mono text-sm text-emerald-500">{formatCurrency(totalAssetsCalculated, currency)}</span>
+                <span className="font-mono text-sm text-emerald-500">
+                  {smartControlSettings.showPercentShareInBalanceSheet ? '100.0% · ' : ''}
+                  {formatCurrency(totalAssetsCalculated, currency)}
+                </span>
               </div>
             </div>
           </div>
@@ -2326,16 +2442,21 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 isDr ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
               }`}
             >
-              {formatCurrency(Math.abs(net), currency)}{' '}
-              <span
-                className={`inline-block text-[10px] font-extrabold px-1 py-0.2 rounded ${
-                  isDr
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                }`}
-              >
-                {isDr ? 'Dr' : 'Cr'}
-              </span>
+              {formatCurrency(Math.abs(net), currency)}
+              {smartControlSettings.useDrCrLabels && (
+                <>
+                  {' '}
+                  <span
+                    className={`inline-block text-[10px] font-extrabold px-1 py-0.2 rounded ${
+                      isDr
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                    }`}
+                  >
+                    {isDr ? 'Dr' : 'Cr'}
+                  </span>
+                </>
+              )}
             </td>
           );
         };
@@ -2856,7 +2977,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-primary)]">
+                <tbody className={`divide-y divide-[var(--border-primary)] ${smartControlSettings.stripeRowHighlighting ? '[&>tr:nth-child(even)]:bg-slate-50 dark:[&>tr:nth-child(even)]:bg-slate-800/35' : ''}`}>
                   {tbPrimaryTree.map((pg, idx) => {
                     const pgKey = `tb_${pg.id}`;
                     const isPgOpen = viewMode === 'detailed'

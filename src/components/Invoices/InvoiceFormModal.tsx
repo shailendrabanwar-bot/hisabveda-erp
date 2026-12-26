@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem } from 'lucide-react';
 import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -31,6 +31,11 @@ import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
+import {
+  SMART_CONTROL_CENTER_UPDATED_EVENT,
+  SmartControlCenterSettings,
+  loadSmartControlCenterSettings,
+} from '../Common/SmartControlCenterModal';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { isValidB2bGstin, resolveIsInterStateSupply } from '../../utils/gstAuditEngine';
 import {
@@ -169,7 +174,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [doctorName, setDoctorName] = useState<string>(editingInvoice?.doctorName || '');
 
   const appConfig = loadAppConfig();
-  const negativeStockPolicy = resolveNegativeStockPolicy(data.company, appConfig);
+  const [smartSettings, setSmartSettings] = useState<SmartControlCenterSettings>(() =>
+    loadSmartControlCenterSettings()
+  );
+  useEffect(() => {
+    const syncSmart = () => setSmartSettings(loadSmartControlCenterSettings());
+    window.addEventListener(SMART_CONTROL_CENTER_UPDATED_EVENT, syncSmart);
+    window.addEventListener('storage', syncSmart);
+    return () => {
+      window.removeEventListener(SMART_CONTROL_CENTER_UPDATED_EVENT, syncSmart);
+      window.removeEventListener('storage', syncSmart);
+    };
+  }, []);
+  const rawNegativeStockPolicy = resolveNegativeStockPolicy(data.company, appConfig);
+  const negativeStockPolicy =
+    !smartSettings.warnOnNegativeStock && rawNegativeStockPolicy === 'WARN'
+      ? 'ALLOW'
+      : rawNegativeStockPolicy;
   const accountsOnly = Boolean(appConfig.accountingWithoutInventory);
   const isMedicalMode = appConfig.industryPreset === 'MEDICAL_PHARMACY' || Boolean(appConfig.enableDoctorPatientFields);
   const showDoctorPatientFields =
@@ -787,10 +808,28 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     ? roundMoney(Math.max(0, Number(oldGoldExchange.exchangeValue) || 0))
     : 0;
   const rawTotal = Math.round(Math.max(0, rawBeforeExchange - oldGoldDeduction) * 100) / 100;
-  const grandTotal = appConfig.autoRoundOff
+  const useAutoRoundOff = Boolean(appConfig.autoRoundOff) && Boolean(smartSettings.autoSubRupeeRoundOff);
+  const grandTotal = useAutoRoundOff
     ? Math.round(rawTotal)
     : rawTotal;
   const roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
+  const showDiscountCol =
+    smartSettings.showDiscountColumnInInvoices ||
+    items.some((it) => (Number(it.discountPercent) || 0) > 0);
+  const showDispatchSection =
+    smartSettings.showDispatchAndOrderDetails ||
+    invoiceType === 'DELIVERY_CHALLAN' ||
+    showShippingDetails;
+  const needsEwayBillPrompt =
+    smartSettings.autoPromptEwayBillAbove50k &&
+    grandTotal > 50000 &&
+    !hideGstColumnsInTable &&
+    invoiceType !== 'PROFORMA' &&
+    !ewayBillNumber.trim();
+  const selectedPartyLiveBalance = React.useMemo(() => {
+    if (!selectedParty) return 0;
+    return calculatePartyOutstanding(selectedParty, data);
+  }, [selectedParty, data]);
 
   // Negative Stock Check (skipped cleanly in Accounting-Without-Inventory mode or Challan-converted invoices)
   const negativeStockWarnings = (accountsOnly || editingInvoice?.skipStockDeduction)
@@ -1188,6 +1227,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 onAddNewParty={() => setShowQuickPartyModal(true)}
                 placeholder={isHindi ? '🔍 ग्राहक खोजें या चुनें...' : '🔍 Search or select customer party...'}
               />
+              {selectedParty && smartSettings.showLiveAccountBalanceDuringEntry && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-primary)]">
+                  <span className="text-[var(--text-muted)] font-medium">
+                    {isHindi ? 'लाइव पार्टी बैलेंस:' : 'Live Ledger Balance:'}
+                  </span>
+                  <span className={`font-mono tabular-nums font-bold ${selectedPartyLiveBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                    {formatCurrency(Math.abs(selectedPartyLiveBalance), currency)}
+                    {smartSettings.useDrCrLabels
+                      ? (selectedPartyLiveBalance >= 0 ? ' Dr' : ' Cr')
+                      : (selectedPartyLiveBalance < 0 ? ' (Adv)' : '')}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1564,7 +1616,29 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             </div>
           )}
 
+          {/* Auto-Prompt e-Way Bill Above ₹50,000 */}
+          {needsEwayBillPrompt && (
+            <div className="hv-pill-amber border rounded-xl px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold flex items-center gap-1.5">
+                <Truck className="w-4 h-4 shrink-0" />
+                <span>
+                  {isHindi
+                    ? `₹50,000 से अधिक बिल (${formatCurrency(grandTotal, currency)}) — GST नियमों के अनुसार ई-वे बिल नंबर दर्ज करें।`
+                    : `Invoice exceeds ₹50,000 (${formatCurrency(grandTotal, currency)}) — GST e-Way Bill number recommended.`}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowShippingDetails(true)}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
+              >
+                {isHindi ? 'ई-वे बिल भरें' : 'Enter e-Way Bill'}
+              </button>
+            </div>
+          )}
+
           {/* Section 1.5: Shipping / Consignee & Dispatch Details (GST Compliance Format) */}
+          {showDispatchSection && (
           <div className="hv-elevated rounded-xl border border-[var(--border-primary)] overflow-hidden">
             <button
               type="button"
@@ -1820,6 +1894,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Section 2: Items Table */}
           <div className="space-y-2">
@@ -1854,6 +1929,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                       </button>
                     ))}
                   </div>
+                )}
+                {smartSettings.taxInclusiveMrpMode && (
+                  <span className="px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-semibold">
+                    {isHindi ? 'टैक्स-सहित MRP मोड सक्रिय' : 'Tax-Inclusive MRP Mode Active'}
+                  </span>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -1939,7 +2019,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     {!hideGstColumnsInTable && <th className="p-1.5 w-24">HSN/SAC</th>}
                     <th className="p-1.5 w-20">Qty</th>
                     <th className="p-1.5 w-28">Rate ({currency})</th>
-                    <th className="p-1.5 w-20">Disc %</th>
+                    {showDiscountCol && <th className="p-1.5 w-20">Disc %</th>}
                     {!hideGstColumnsInTable && (
                       <>
                         <th className="p-1.5 w-20">GST %</th>
@@ -2323,17 +2403,19 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                           className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs font-mono text-right"
                         />
                       </td>
-                      <td className="p-2">
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={line.discountPercent || ''}
-                          placeholder="0"
-                          onChange={(e) => handleLineChange(line.id, 'discountPercent', e.target.value)}
-                          className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center"
-                        />
-                      </td>
+                      {showDiscountCol && (
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={line.discountPercent || ''}
+                            placeholder="0"
+                            onChange={(e) => handleLineChange(line.id, 'discountPercent', e.target.value)}
+                            className="w-full hv-input border border-[var(--border-subtle)] rounded-lg p-1.5 text-xs text-center"
+                          />
+                        </td>
+                      )}
                       {!hideGstColumnsInTable && (
                         <>
                           <td className="p-2">

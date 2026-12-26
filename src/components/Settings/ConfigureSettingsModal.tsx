@@ -55,6 +55,12 @@ import {
   EMAILJS_TEMPLATE_ID,
   sendTestEmailJsAlert
 } from '../../utils/emailjsAlerts';
+import {
+  PayrollShortcutAction,
+  SmartControlCenterModal,
+  SmartControlCenterSettings,
+  SmartControlTabId,
+} from '../Common/SmartControlCenterModal';
 
 export type ConfigureSection = 'features' | 'general' | 'voucher' | 'inventory' | 'gst' | 'tds' | 'special' | 'reports';
 
@@ -71,6 +77,7 @@ interface ConfigureSettingsModalProps {
   companyIndustryPreset?: IndustryPreset | string;
   companyIndustryType?: IndustryPreset | string;
   onOpenAuditTrailViewer?: () => void;
+  onLaunchPayrollShortcut?: (action: PayrollShortcutAction, settings: SmartControlCenterSettings) => void;
 }
 
 export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
@@ -86,9 +93,11 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   companyIndustryPreset,
   companyIndustryType,
   onOpenAuditTrailViewer,
+  onLaunchPayrollShortcut,
 }) => {
   const [config, setConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [activeSection, setActiveSection] = useState<ConfigureSection>(initialSection || 'features');
+  const [showLegacyAdvanced, setShowLegacyAdvanced] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [presetUpgradeMsg, setPresetUpgradeMsg] = useState<string | null>(null);
   const [isTestingEmailJs, setIsTestingEmailJs] = useState(false);
@@ -97,6 +106,7 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setConfig(loadAppConfig());
+      setShowLegacyAdvanced(false);
       if (initialSection) {
         setActiveSection(initialSection);
       }
@@ -110,6 +120,25 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   }, [activeSection, config.accountingWithoutInventory]);
 
   if (!isOpen) return null;
+
+  const mapSectionToSmartTab = (section?: ConfigureSection): SmartControlTabId => {
+    if (section === 'general' || section === 'tds') return 'accounting';
+    if (section === 'reports') return 'reports';
+    return 'billing';
+  };
+
+  if (!showLegacyAdvanced) {
+    return (
+      <SmartControlCenterModal
+        isOpen={isOpen}
+        onClose={onClose}
+        isHindi={isHindi}
+        initialTab={mapSectionToSmartTab(initialSection)}
+        onLaunchPayrollShortcut={onLaunchPayrollShortcut}
+        onOpenLegacyAdvanced={() => setShowLegacyAdvanced(true)}
+      />
+    );
+  }
 
   const isSocietyActive =
     companyIndustryType === 'HOUSING_SOCIETY' ||
@@ -208,12 +237,21 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowLegacyAdvanced(false)}
+              className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer"
+            >
+              {isHindi ? '← स्मार्ट कंट्रोल सेंटर' : '← Smart Control Center'}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Saved Toast Notification */}

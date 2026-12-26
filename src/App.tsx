@@ -9668,6 +9668,23 @@ export default function App() {
           }}
           isSuperAdmin={isSuperAdmin}
           onOpenSwitchDemoModal={isSuperAdmin ? () => setShowSwitchDemoModal(true) : undefined}
+          onLaunchPayrollShortcut={(action) => {
+            setShowConfigureModal(false);
+            navigateToTab('payroll');
+            const labelMap: Record<string, string> = {
+              PAY_SLIP: isHindi ? 'वेतन पर्ची (Pay Slip)' : 'Pay Slip',
+              PAY_SHEET: isHindi ? 'पे शीट (Pay Sheet)' : 'Pay Sheet',
+              ATTENDANCE_REGISTER: isHindi ? 'उपस्थिति रजिस्टर (Attendance Register)' : 'Attendance Register',
+              BANK_PAYMENT_ADVICE: isHindi ? 'बैंक भुगतान एडवाइस (Bank Payment Advice)' : 'Bank Payment Advice',
+            };
+            const targetLabel = labelMap[action] || 'Payroll';
+            setToastMessage(
+              isHindi
+                ? `पेरोल मॉड्यूल खोला गया — ${targetLabel} तैयार है।`
+                : `Opened Payroll workspace — ${targetLabel} ready.`
+            );
+            setTimeout(() => setToastMessage(null), 3500);
+          }}
         />
       )}
 
