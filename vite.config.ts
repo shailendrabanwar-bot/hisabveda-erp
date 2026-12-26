@@ -149,6 +149,7 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
                 ],
               },
               workbox: {
+                // Keep active open sessions pinned to their current chunk manifest until user confirms update
                 skipWaiting: false,
                 clientsClaim: false,
                 cleanupOutdatedCaches: true,

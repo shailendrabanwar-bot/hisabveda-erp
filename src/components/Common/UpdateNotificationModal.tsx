@@ -57,7 +57,10 @@ const WEB_EVENT_DEBOUNCE_MS = 2000;
 
 const UPDATE_TITLE = 'नया सॉफ्टवेयर अपडेट उपलब्ध है (New Update Available)';
 const UPDATE_MESSAGE =
-  'कृपया अपना वर्तमान बिल/एंट्री सेव करें और अपडेट लागू करने के लिए Confirm दबाएं।';
+  'नया अपडेट उपलब्ध है — कृपया वर्तमान कार्य सेव करके Confirm & Update दबाएं।';
+const PRESERVE_OPERATOR_UNLOCK_KEY = 'hv_preserve_operator_unlock';
+const PRESERVE_OPERATOR_UNLOCK_TS_KEY = 'hv_preserve_operator_unlock_at';
+const PRESERVE_OPERATOR_UNLOCK_TTL_MS = 2 * 60 * 1000;
 const DEFAULT_MAINTENANCE_HEADLINE =
   '⚠️ Site Under Maintenance for Some Time — सिस्टम अपडेट चल रहा है, कृपया अपना डेटा सेव रखें (ऑफ़लाइन बिलिंग सामान्य रूप से चालू है)।';
 
@@ -141,6 +144,42 @@ export const UpdateNotificationModal: React.FC = () => {
   const lastMaintenanceMessageRef = useRef<string>('');
   const lastMaintenanceCheckAtRef = useRef<number>(0);
 
+  // Restore & expire short-lived operator unlock flag after a user-confirmed update reload
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cleanupTimer: number | null = null;
+    try {
+      const flag = sessionStorage.getItem(PRESERVE_OPERATOR_UNLOCK_KEY);
+      if (flag === '1') {
+        const ts = Number(sessionStorage.getItem(PRESERVE_OPERATOR_UNLOCK_TS_KEY) || '0');
+        const isFresh = !ts || Date.now() - ts <= PRESERVE_OPERATOR_UNLOCK_TTL_MS;
+        if (isFresh) {
+          window.dispatchEvent(
+            new CustomEvent('hv:restore-operator-unlock', { detail: { preserved: true } })
+          );
+          cleanupTimer = window.setTimeout(() => {
+            try {
+              sessionStorage.removeItem(PRESERVE_OPERATOR_UNLOCK_KEY);
+              sessionStorage.removeItem(PRESERVE_OPERATOR_UNLOCK_TS_KEY);
+            } catch {
+              // ignore sessionStorage cleanup error
+            }
+          }, 15000);
+        } else {
+          sessionStorage.removeItem(PRESERVE_OPERATOR_UNLOCK_KEY);
+          sessionStorage.removeItem(PRESERVE_OPERATOR_UNLOCK_TS_KEY);
+        }
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+    return () => {
+      if (cleanupTimer !== null) {
+        window.clearTimeout(cleanupTimer);
+      }
+    };
+  }, []);
+
   // 1. Electron Desktop Safe Update Listeners (Never auto-downloads or auto-restarts)
   useEffect(() => {
     if (!isDesktop || typeof window === 'undefined') return;
@@ -201,10 +240,30 @@ export const UpdateNotificationModal: React.FC = () => {
     };
   }, [isDesktop]);
 
-  // 2. Web / Cloud App Live `/version.json` Polling + PWA Waiting SW Detection (Never force-reloads)
+  // 2. Global Lazy-Chunk Preload Error Guard (Both Web & Desktop — never abruptly reload or crash)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePreloadError = (event: Event) => {
+      event.preventDefault();
+      dismissedWebKeyRef.current = null;
+      currentWebKeyRef.current = `preload-${Date.now()}`;
+      setWebUpdateVisible(true);
+    };
+    window.addEventListener('vite:preloadError', handlePreloadError);
+    return () => {
+      window.removeEventListener('vite:preloadError', handlePreloadError);
+    };
+  }, []);
+
+  // 3. Web / Cloud & Desktop Live-Web `/version.json` Polling + PWA Waiting SW Detection (Never force-reloads)
+  const isHttpWebSession =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
   const checkWebWaitingUpdate = useCallback(
     async (isInitialMount = false) => {
-      if (isDesktop || !isWebPwaRuntimeSupported()) return;
+      if (!isHttpWebSession) return;
+      if (!isDesktop && !isWebPwaRuntimeSupported()) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
       const now = Date.now();
@@ -243,6 +302,8 @@ export const UpdateNotificationModal: React.FC = () => {
           }
         }
 
+        if (isDesktop || !isWebPwaRuntimeSupported()) return;
+
         const reg =
           waitingSwRegRef.current ||
           (typeof navigator !== 'undefined' &&
@@ -270,29 +331,31 @@ export const UpdateNotificationModal: React.FC = () => {
         // Non-fatal; never disrupt active customer session
       }
     },
-    [isDesktop]
+    [isDesktop, isHttpWebSession]
   );
 
   useEffect(() => {
-    if (isDesktop || !isWebPwaRuntimeSupported()) return;
+    if (!isHttpWebSession) return;
 
     let mounted = true;
 
-    void registerPwaUpdaterServiceWorker((reg) => {
-      if (!mounted) return;
-      waitingSwRegRef.current = reg;
-      const key = currentWebKeyRef.current || 'sw-waiting';
-      if (dismissedWebKeyRef.current !== key) {
-        setWebUpdateVisible(true);
-      }
-    }).then((reg) => {
-      if (mounted && reg) {
+    if (!isDesktop && isWebPwaRuntimeSupported()) {
+      void registerPwaUpdaterServiceWorker((reg) => {
+        if (!mounted) return;
         waitingSwRegRef.current = reg;
-        if (reg.waiting && dismissedWebKeyRef.current !== currentWebKeyRef.current) {
+        const key = currentWebKeyRef.current || 'sw-waiting';
+        if (dismissedWebKeyRef.current !== key) {
           setWebUpdateVisible(true);
         }
-      }
-    });
+      }).then((reg) => {
+        if (mounted && reg) {
+          waitingSwRegRef.current = reg;
+          if (reg.waiting && dismissedWebKeyRef.current !== currentWebKeyRef.current) {
+            setWebUpdateVisible(true);
+          }
+        }
+      });
+    }
 
     // Fetch /version.json?t=${Date.now()} once on initial mount to record initialBuildTime
     void checkWebWaitingUpdate(true);
@@ -312,24 +375,16 @@ export const UpdateNotificationModal: React.FC = () => {
       void checkWebWaitingUpdate(false);
     };
 
-    const handlePreloadError = () => {
-      if (mounted) {
-        setWebUpdateVisible(true);
-      }
-    };
-
     window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('vite:preloadError', handlePreloadError);
 
     return () => {
       mounted = false;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('vite:preloadError', handlePreloadError);
     };
-  }, [isDesktop, checkWebWaitingUpdate]);
+  }, [isDesktop, isHttpWebSession, checkWebWaitingUpdate]);
 
   // 3. Centralized Maintenance Mode Status Polling (Every 60s + Load + Focus) across Web & Desktop
   const checkMaintenanceStatus = useCallback(
@@ -457,6 +512,12 @@ export const UpdateNotificationModal: React.FC = () => {
   };
 
   const handleInstallAndRestart = async () => {
+    try {
+      sessionStorage.setItem(PRESERVE_OPERATOR_UNLOCK_KEY, '1');
+      sessionStorage.setItem(PRESERVE_OPERATOR_UNLOCK_TS_KEY, String(Date.now()));
+    } catch {
+      // ignore sessionStorage error
+    }
     const bridge = getDesktopBridge();
     const fn =
       (window as any).electronAPI?.installAndRestartUpdate ||
@@ -467,6 +528,12 @@ export const UpdateNotificationModal: React.FC = () => {
 
   const handleConfirmWebUpdate = async () => {
     setWebUpdating(true);
+    try {
+      sessionStorage.setItem(PRESERVE_OPERATOR_UNLOCK_KEY, '1');
+      sessionStorage.setItem(PRESERVE_OPERATOR_UNLOCK_TS_KEY, String(Date.now()));
+    } catch {
+      // ignore sessionStorage error
+    }
     try {
       const reg = waitingSwRegRef.current;
       if (reg?.waiting && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -690,8 +757,8 @@ export const UpdateNotificationModal: React.FC = () => {
     );
   }
 
-  // Render Web / Cloud App Safe Prompt-Mode Card
-  if (!isDesktop && webUpdateVisible) {
+  // Render Web / Cloud / Desktop Live-Web Safe Prompt-Mode Card
+  if (webUpdateVisible) {
     return (
       <>
         {maintenanceBanner}

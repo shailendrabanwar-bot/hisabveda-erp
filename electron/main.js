@@ -98,6 +98,7 @@ let activeLoadedUrl = '';
 let hasFallenBackToLocal = false;
 let isTryingLocalRecovery = false;
 let hasRetriedLocalOrLiveFallback = false;
+let hasCompletedInitialLoad = false;
 
 function compareSemverSimple(a, b) {
   const pa = String(a || '')
@@ -454,6 +455,7 @@ async function loadLiveWebOrFallback(forceClearCache = false) {
   }
   hasFallenBackToLocal = false;
   hasRetriedLocalOrLiveFallback = false;
+  hasCompletedInitialLoad = false;
 
   if (process.env.ELECTRON_START_URL) {
     activeWindowLoadMode = 'dev-server';
@@ -509,6 +511,7 @@ async function performInstantWebReload() {
   const currentHref = mainWindow.webContents.getURL() || '';
   const isOnRecoveryPage = currentHref.startsWith('data:');
   if (!isOnRecoveryPage && (activeWindowLoadMode === 'live-web' || activeWindowLoadMode === 'dev-server')) {
+    hasCompletedInitialLoad = false;
     mainWindow.webContents.reloadIgnoringCache();
     return { reloaded: true, mode: activeWindowLoadMode, url: activeLoadedUrl };
   }
@@ -2450,17 +2453,35 @@ function createWindow() {
   };
 
   mainWindow.webContents.on('dom-ready', applyWindowZoom);
-  mainWindow.webContents.on('did-finish-load', applyWindowZoom);
+  mainWindow.webContents.on('did-finish-load', () => {
+    applyWindowZoom();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const loadedUrl = String(mainWindow.webContents.getURL() || '');
+      if (loadedUrl && !loadedUrl.startsWith('data:') && loadedUrl !== 'about:blank') {
+        hasCompletedInitialLoad = true;
+      }
+    }
+  });
 
   const allowedLiveOrigins = getAllowedLiveOrigins();
 
   mainWindow.webContents.on('did-fail-load', async (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     console.error('Renderer failed to load:', errorCode, errorDescription, validatedURL, { isMainFrame });
     if (errorCode === -3) return; // Ignore intentional ERR_ABORTED navigations
-    if (isMainFrame === false) return; // Never replace app UI on sub-resource / iframe load errors
+    if (isMainFrame !== true) return; // Never replace app UI or reload on sub-resource / iframe load errors
+    const failedUrl = String(validatedURL || '');
+    if (/\/assets\/|\.(m?js|css|json|png|jpe?g|svg|ico|woff2?|wasm|map)(?:$|\?)/i.test(failedUrl)) {
+      return; // Never trigger reload or recovery on lazy JS chunk or sub-resource fetch failures
+    }
+    if (hasCompletedInitialLoad) {
+      const currentUrl =
+        mainWindow && !mainWindow.isDestroyed() ? String(mainWindow.webContents.getURL() || '') : '';
+      if (currentUrl && !currentUrl.startsWith('data:') && currentUrl !== 'about:blank') {
+        return; // Keep active desktop workspace intact once initial load succeeded
+      }
+    }
     if (isTryingLocalRecovery) return;
 
-    const failedUrl = String(validatedURL || '');
     const isRemoteHttp = /^https?:\/\//i.test(failedUrl);
     if (isRemoteHttp && !hasFallenBackToLocal) {
       hasFallenBackToLocal = true;
