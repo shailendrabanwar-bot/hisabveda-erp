@@ -462,6 +462,7 @@ export interface SalesInvoice {
   sourceChallanId?: string;
   sourceChallanNumber?: string;
   skipStockDeduction?: boolean;
+  salesperson?: string;
 }
 
 export type FoodDietaryType = 'VEG' | 'NON_VEG' | 'EGG';

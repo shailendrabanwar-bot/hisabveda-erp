@@ -172,6 +172,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [patientName, setPatientName] = useState<string>(editingInvoice?.patientName || '');
   const [patientAgeGender, setPatientAgeGender] = useState<string>(editingInvoice?.patientAgeGender || '');
   const [doctorName, setDoctorName] = useState<string>(editingInvoice?.doctorName || '');
+  const [salesperson, setSalesperson] = useState<string>(editingInvoice?.salesperson || '');
+  const salespersonSuggestions = React.useMemo(() => {
+    const seen = new Map<string, string>();
+    const addCandidate = (raw?: string) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    (data.employees || []).forEach((emp) => {
+      if (emp.status !== 'INACTIVE') addCandidate(emp.name);
+    });
+    (data.invoices || []).forEach((inv) => {
+      addCandidate(inv.salesperson);
+    });
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  }, [data.employees, data.invoices]);
 
   const appConfig = loadAppConfig();
   const [smartSettings, setSmartSettings] = useState<SmartControlCenterSettings>(() =>
@@ -1145,6 +1162,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       patientName: patientName.trim() || undefined,
       patientAgeGender: patientAgeGender.trim() || undefined,
       doctorName: doctorName.trim() || undefined,
+      salesperson: salesperson.trim() || undefined,
       oldGoldExchange:
         !isChallanDoc && oldGoldExchange.enabled && oldGoldDeduction > 0
           ? {
@@ -1418,7 +1436,26 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </div>
             ) : null}
 
-            <div className="md:col-span-2 flex flex-col justify-end">
+            <div>
+              <label className="block text-[var(--text-secondary)] font-semibold mb-1">
+                {isHindi ? 'सेल्समैन (वैकल्पिक)' : 'Salesperson (Optional)'}
+              </label>
+              <input
+                type="text"
+                list="hv-invoice-salesperson-list"
+                value={salesperson}
+                onChange={(e) => setSalesperson(e.target.value)}
+                placeholder={isHindi ? 'चुनें या नया नाम लिखें...' : 'Select or type executive name...'}
+                className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none"
+              />
+              <datalist id="hv-invoice-salesperson-list">
+                {salespersonSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className={accountsOnly || batchGodownActive || godowns.length > 1 ? 'md:col-span-1 flex flex-col justify-end' : 'md:col-span-2 flex flex-col justify-end'}>
               {hideGstColumnsInTable ? (
                 <div className="p-2 rounded-xl text-xs font-semibold flex items-center justify-between border hv-pill-amber">
                   <span>{isSellerComposition ? 'Composition Dealer Mode:' : 'Bill of Supply / Non-GST Mode:'}</span>
