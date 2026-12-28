@@ -10,6 +10,8 @@ const { autoUpdater, CancellationToken } = require('electron-updater');
 autoUpdater.logger = console;
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
+autoUpdater.disableDifferentialDownload = true;
+autoUpdater.allowDowngrade = false;
 try {
   autoUpdater.setFeedURL({
     provider: 'github',
@@ -74,11 +76,12 @@ function sanitizeDesktopUpdateError(errOrMsg, fallback = 'Update service tempora
   return cleaned;
 }
 
-const UPDATE_TIMEOUT_MS = 60000;
+const UPDATE_TIMEOUT_MS = 45000;
 const MIN_INSTALLER_SIZE_BYTES = 50 * 1024 * 1024;
 const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
+const OFFICIAL_LATEST_RELEASE_PAGE_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp-releases/releases/latest';
 const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp/releases/latest';
-const GITHUB_RELEASES_FALLBACK_URL = 'https://github.com/shailendrabanwar-bot/hisabveda-erp/releases/latest';
+const GITHUB_RELEASES_FALLBACK_URL = OFFICIAL_LATEST_RELEASE_PAGE_URL;
 const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0326325577';
 const PRIMARY_LIVE_WEB_URL = 'https://hisabveda.com';
 
@@ -148,7 +151,9 @@ function isAllowedGithubDownloadUrl(rawUrl) {
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     return (
-      (host === 'github.com' && parsed.pathname.toLowerCase().startsWith('/shailendrabanwar-bot/hisabveda-erp/')) ||
+      (host === 'github.com' &&
+        (parsed.pathname.toLowerCase().startsWith('/shailendrabanwar-bot/hisabveda-erp/') ||
+          parsed.pathname.toLowerCase().startsWith('/shailendrabanwar-bot/hisabveda-erp-releases/'))) ||
       host.endsWith('.githubusercontent.com')
     );
   } catch {
@@ -570,7 +575,7 @@ function resetDownloadStallWatchdog(reasonLabel) {
         downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
         message:
           reasonLabel ||
-          'Update download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.',
+          'Update download stopped receiving data for 45 seconds. Active workspace preserved — please retry or download the setup manually.',
       };
       mainWindow.webContents.send('hv:update-error', errorPayload);
       mainWindow.webContents.send('update:error', errorPayload);
@@ -641,11 +646,11 @@ function registerNativeDownloadManager() {
 
       const percent = totalBytes > 0 ? Math.min(99, (receivedBytes / totalBytes) * 100) : 0;
 
-      if (receivedBytes > lastObservedTransferred) {
+      if (receivedBytes > lastObservedTransferred || bytesPerSecond > 0) {
         lastObservedPercent = Math.max(lastObservedPercent, percent);
-        lastObservedTransferred = receivedBytes;
+        lastObservedTransferred = Math.max(lastObservedTransferred, receivedBytes);
         resetDownloadStallWatchdog(
-          'Installer download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.'
+          'Installer download stopped receiving data for 45 seconds. Active workspace preserved — please retry or download the setup manually.'
         );
       }
 
@@ -816,7 +821,7 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
     startedAt: Date.now(),
   };
   resetDownloadStallWatchdog(
-    'Installer download timed out while connecting (60s). Active workspace preserved — please retry or download the setup manually.'
+    'Installer download timed out while connecting (45s). Active workspace preserved — please retry or download the setup manually.'
   );
 
   mainWindow.webContents.downloadURL(targetDownloadUrl);
@@ -866,11 +871,11 @@ autoUpdater.on('download-progress', (progressObj) => {
   const total = Number(progressObj?.total || 0);
   const bytesPerSecond = Number(progressObj?.bytesPerSecond || 0);
 
-  if (transferred > lastObservedTransferred || percent > lastObservedPercent) {
+  if (bytesPerSecond > 0 || transferred > lastObservedTransferred || percent > lastObservedPercent) {
     lastObservedPercent = Math.max(lastObservedPercent, percent);
     lastObservedTransferred = Math.max(lastObservedTransferred, transferred);
     resetDownloadStallWatchdog(
-      'Installer download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.'
+      'Installer download stopped receiving data for 45 seconds. Active workspace preserved — please retry or download the setup manually.'
     );
   }
 
@@ -2313,7 +2318,7 @@ function registerIpcHandlers() {
         lastObservedTransferred = 0;
         currentDownloadCancellationToken = new CancellationToken();
         resetDownloadStallWatchdog(
-          'Installer download timed out while connecting (60s). Active workspace preserved — please retry or download the setup manually.'
+          'Installer download timed out while connecting (45s). Active workspace preserved — please retry or download the setup manually.'
         );
         void autoUpdater
           .downloadUpdate(currentDownloadCancellationToken)
@@ -2397,9 +2402,34 @@ function registerIpcHandlers() {
   ipcMain.handle('update:install-and-restart', handleInstallAndRestart);
   ipcMain.handle('hv:install-update', handleInstallAndRestart);
 
+  const openOfficialReleasePage = async () => {
+    try {
+      await shell.openExternal(OFFICIAL_LATEST_RELEASE_PAGE_URL);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  ipcMain.handle('update:open-release-page', openOfficialReleasePage);
+  ipcMain.handle('update:download-in-browser', openOfficialReleasePage);
+  ipcMain.handle('update:open-browser-download', openOfficialReleasePage);
+  ipcMain.handle('hv:open-release-page', openOfficialReleasePage);
+
   ipcMain.handle('hv:open-external', async (_event, url) => {
     try {
-      const parsed = new URL(String(url || ''));
+      const rawUrl = String(url || '').trim();
+      if (!rawUrl) {
+        return openOfficialReleasePage();
+      }
+      const parsed = new URL(rawUrl);
+      const isGithubReleasePageOrAsset =
+        parsed.hostname.toLowerCase() === 'github.com' &&
+        /^\/shailendrabanwar-bot\/hisabveda-erp(?:-releases)?\/releases\//i.test(parsed.pathname);
+      if (isGithubReleasePageOrAsset) {
+        await shell.openExternal(OFFICIAL_LATEST_RELEASE_PAGE_URL);
+        return true;
+      }
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
         await shell.openExternal(parsed.toString());
         return true;

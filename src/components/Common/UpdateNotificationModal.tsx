@@ -60,6 +60,7 @@ interface DesktopProgress {
 const WEB_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const MAINTENANCE_POLL_INTERVAL_MS = 60 * 1000;
 const WEB_EVENT_DEBOUNCE_MS = 2000;
+const DESKTOP_STALL_TIMEOUT_MS = 45 * 1000;
 
 const UPDATE_TITLE = 'नया सॉफ्टवेयर अपडेट उपलब्ध है (New Update Available)';
 const UPDATE_MESSAGE =
@@ -248,16 +249,19 @@ export const UpdateNotificationModal: React.FC = () => {
     const offProgress = bridge.onSafeUpdateProgress?.((prog: any) => {
       const transferred = Number(prog?.transferred || 0);
       const percent = Number(prog?.percent || 0);
-      if (transferred > 0 || percent > 0) {
+      const total = Number(prog?.total || 0);
+      const bytesPerSecond = Number(prog?.bytesPerSecond || 0);
+      if (transferred > 0 || percent > 0 || bytesPerSecond > 0) {
         lastProgressAtRef.current = Date.now();
         setDesktopError('');
       }
+      setDesktopHidden(false);
       setDesktopStage('downloading');
       setDesktopProgress({
         percent,
         transferred,
-        total: Number(prog?.total || 0),
-        bytesPerSecond: Number(prog?.bytesPerSecond || 0),
+        total,
+        bytesPerSecond,
       });
     });
     if (typeof offProgress === 'function') cleanups.push(offProgress);
@@ -284,8 +288,12 @@ export const UpdateNotificationModal: React.FC = () => {
     if (typeof offDownloaded === 'function') cleanups.push(offDownloaded);
 
     const offError = bridge.onSafeUpdateError?.((err: any) => {
-      // Ignore late stall errors if download bytes are actively flowing right now
-      if (err?.stalled && Date.now() - lastProgressAtRef.current < 5000) {
+      // Allow up to 45 seconds of 0 B/s inactivity (slow broadband) before surfacing a stall error
+      if (
+        err?.stalled &&
+        lastProgressAtRef.current > 0 &&
+        Date.now() - lastProgressAtRef.current < DESKTOP_STALL_TIMEOUT_MS
+      ) {
         return;
       }
       setDesktopError(
