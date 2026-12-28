@@ -94,11 +94,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const ewayBillActive =
-    (taxProfile.gstEnabled && taxProfile.ewayBillEnabled) ||
-    (taxProfile.country.toLowerCase() === 'india' &&
-      taxProfile.isNonGst &&
-      !String(data.company.gstin || '').trim() &&
-      data.company.ewayBillEnabled !== false);
+    taxProfile.country.toLowerCase() === 'india' || Boolean(taxProfile.ewayBillEnabled);
   const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES'>('INVOICES');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [challanStatusFilter, setChallanStatusFilter] = useState<string>('ALL');
@@ -474,7 +470,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 <span>{isHindi ? 'POS' : 'POS'}</span>
               </button>
             )}
-            {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
+            {onOpenEWayBillModal && perms.canCreateEditTransactions && (
               <button
                 type="button"
                 onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
@@ -631,7 +627,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                     <span>{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
                   </button>
                 )}
-                {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
+                {onOpenEWayBillModal && perms.canCreateEditTransactions && (
                   <button
                     type="button"
                     onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
@@ -832,7 +828,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
+            {onOpenEWayBillModal && perms.canCreateEditTransactions && (
               <button
                 type="button"
                 onClick={() => onOpenEWayBillModal(selectedIds)}
@@ -1095,7 +1091,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                                   : (isHindi ? 'ई-वे बिल JSON बनाएं' : 'Generate e-Way Bill'),
                                 icon: <Truck className="w-3.5 h-3.5" />,
                                 variant: inv.ewayBillNumber ? 'success' : isMandatoryEwb ? 'warning' : 'default',
-                                hidden: !(onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive),
+                                hidden: !(onOpenEWayBillModal && perms.canCreateEditTransactions),
                                 onClick: () => onOpenEWayBillModal?.([inv.id]),
                               },
                               {

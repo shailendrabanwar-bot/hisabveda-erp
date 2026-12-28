@@ -855,6 +855,21 @@ export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(() => !data.pinRequired || !data.securityPin);
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
+  const [posUserDisabled, setPosUserDisabled] = useState<boolean>(false);
+  const effectiveAppConfig = useMemo<AppConfiguration>(() => {
+    if (appConfig.accountingWithoutInventory || posUserDisabled) {
+      return appConfig;
+    }
+    if (appConfig.enableBarcodePos && appConfig.enableRetailBarcodePos && appConfig.enableEwayBillEinvoice) {
+      return appConfig;
+    }
+    return {
+      ...appConfig,
+      enableBarcodePos: true,
+      enableRetailBarcodePos: true,
+      enableEwayBillEinvoice: true,
+    };
+  }, [appConfig, posUserDisabled]);
   const [manufacturingJournalTrigger, setManufacturingJournalTrigger] = useState<number>(0);
   const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false
@@ -955,16 +970,16 @@ export default function App() {
       setAppConfig((prev) => (JSON.stringify(prev) === JSON.stringify(synced) ? prev : synced));
       return;
     }
-    if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', appConfig)) {
-      setActiveTab(isNavTabEnabled('items', appConfig) ? 'items' : 'dashboard');
-    } else if (activeTab === 'society' && !isSociety && !isNavTabEnabled('society', appConfig)) {
+    if (activeTab === 'manufacturing' && !isNavTabEnabled('manufacturing', effectiveAppConfig)) {
+      setActiveTab(isNavTabEnabled('items', effectiveAppConfig) ? 'items' : 'dashboard');
+    } else if (activeTab === 'society' && !isSociety && !isNavTabEnabled('society', effectiveAppConfig)) {
       setActiveTab('dashboard');
-    } else if (activeTab === 'school' && !isSchool && !isNavTabEnabled('school', appConfig)) {
+    } else if (activeTab === 'school' && !isSchool && !isNavTabEnabled('school', effectiveAppConfig)) {
       setActiveTab('dashboard');
-    } else if ((activeTab === 'pos' || activeTab === 'items' || activeTab === 'restaurant-pos') && !isNavTabEnabled(activeTab, appConfig)) {
+    } else if ((activeTab === 'pos' || activeTab === 'items' || activeTab === 'restaurant-pos') && !isNavTabEnabled(activeTab, effectiveAppConfig)) {
       setActiveTab('dashboard');
     }
-  }, [activeTab, data.company?.industryType, data.company?.industryPreset, appConfig]);
+  }, [activeTab, data.company?.industryType, data.company?.industryPreset, appConfig, effectiveAppConfig]);
 
   // Keep isolated [DEMO] company sandbox synchronized solely inside hv_demo_sandbox_<industry>_<id>
   useEffect(() => {
@@ -3817,10 +3832,16 @@ export default function App() {
     const nextProfile = resolveCompanyTaxProfile(targetCompanyNormalized);
     setActiveNumberFormat(nextProfile.numberFormat);
     const nextMode = targetCompanyNormalized.negativeStockMode;
-    let nextCfg: AppConfiguration = buildAppConfigForCompany(
+    const baseSwitchedCfg: AppConfiguration = buildAppConfigForCompany(
       loadAppConfig(),
       targetCompanyNormalized
     );
+    let nextCfg: AppConfiguration = {
+      ...baseSwitchedCfg,
+      enableBarcodePos: baseSwitchedCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableRetailBarcodePos: baseSwitchedCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableEwayBillEinvoice: true,
+    };
     if (nextMode) {
       nextCfg = {
         ...nextCfg,
@@ -4043,7 +4064,13 @@ export default function App() {
 
     const nextProfile = resolveCompanyTaxProfile(companyWithId);
     setActiveNumberFormat(nextProfile.numberFormat);
-    const syncedCompanyCfg = buildAppConfigForCompany(loadAppConfig(), companyWithId);
+    const rawSyncedCompanyCfg = buildAppConfigForCompany(loadAppConfig(), companyWithId);
+    const syncedCompanyCfg: AppConfiguration = {
+      ...rawSyncedCompanyCfg,
+      enableBarcodePos: rawSyncedCompanyCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableRetailBarcodePos: rawSyncedCompanyCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableEwayBillEinvoice: true,
+    };
     saveAppConfig(syncedCompanyCfg);
     setAppConfig(syncedCompanyCfg);
     if (companyWithId.financialYearStart) {
@@ -6694,6 +6721,9 @@ export default function App() {
     const baseNextCfg = industryChanged ? buildAppConfigForCompany(latestCfg, comp) : latestCfg;
     const nextCfg: AppConfiguration = {
       ...baseNextCfg,
+      enableBarcodePos: baseNextCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableRetailBarcodePos: baseNextCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableEwayBillEinvoice: true,
       enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : baseNextCfg.enableTds,
       enableTdsTcsAutomation:
         typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : baseNextCfg.enableTdsTcsAutomation,
@@ -8563,7 +8593,7 @@ export default function App() {
         activeFinancialYearStart={selectedFYStart}
         onChangeFinancialYear={handleChangeFinancialYear}
         onOpenShortcutsModal={() => setShowShortcutsModal(true)}
-        appConfig={appConfig}
+        appConfig={effectiveAppConfig}
         onOpenFeaturesModal={() => openConfigureModal('features')}
         onOpenAdminLicenseGenerator={
           isWebBrowserAdminGeneratorEnabled ? () => setShowAdminLicenseGenModal(true) : undefined
@@ -8881,7 +8911,7 @@ export default function App() {
           activeUserRole={effectiveRole}
           mobileMenuOpen={isMobileDrawerOpen}
           onToggleMobileMenu={setIsMobileDrawerOpen}
-          appConfig={appConfig}
+          appConfig={effectiveAppConfig}
           onOpenFeaturesModal={() => openConfigureModal('features')}
           softwareVersion={getDisplayAppVersion()}
           isOwner={isOwner}
@@ -8988,7 +9018,7 @@ export default function App() {
                 setShowInvoiceModal(true);
               }}
               onOpenBarcodePos={
-                isNavTabEnabled('pos', appConfig) || !appConfig.accountingWithoutInventory
+                isNavTabEnabled('pos', effectiveAppConfig)
                   ? () => navigateToTab('pos')
                   : undefined
               }
@@ -9466,7 +9496,7 @@ export default function App() {
               onWriteOffBatch={handleWriteOffBatch}
               onExecuteStockTransfer={handleExecuteStockTransfer}
               onOpenBarcodePos={
-                isNavTabEnabled('pos', appConfig) || !appConfig.accountingWithoutInventory
+                isNavTabEnabled('pos', effectiveAppConfig)
                   ? () => navigateToTab('pos')
                   : undefined
               }
@@ -9592,8 +9622,9 @@ export default function App() {
               isSuperAdmin={isSuperAdmin}
               onLoadSampleDemoData={isSuperAdmin ? handleLoadSampleDemoData : undefined}
               onResetToCleanWorkspace={handleResetSampleData}
-              appConfig={appConfig}
+              appConfig={effectiveAppConfig}
               onUpdateAppConfig={(nextCfg) => {
+                setPosUserDisabled(Boolean(!nextCfg.enableBarcodePos && !nextCfg.enableRetailBarcodePos));
                 saveAppConfig(nextCfg);
                 setAppConfig(nextCfg);
               }}
@@ -10056,6 +10087,7 @@ export default function App() {
             setShowLicenseModal(true);
           }}
           onConfigSaved={(cfg) => {
+            setPosUserDisabled(Boolean(!cfg.enableBarcodePos && !cfg.enableRetailBarcodePos));
             setAppConfig(cfg);
             if (cfg.industryPreset && cfg.industryPreset !== 'CUSTOM') {
               const currentPreset = data.company?.industryPreset || data.company?.industryType;
