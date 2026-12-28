@@ -93,7 +93,12 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
-  const ewayBillActive = taxProfile.gstEnabled && taxProfile.ewayBillEnabled;
+  const ewayBillActive =
+    (taxProfile.gstEnabled && taxProfile.ewayBillEnabled) ||
+    (taxProfile.country.toLowerCase() === 'india' &&
+      taxProfile.isNonGst &&
+      !String(data.company.gstin || '').trim() &&
+      data.company.ewayBillEnabled !== false);
   const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES'>('INVOICES');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [challanStatusFilter, setChallanStatusFilter] = useState<string>('ALL');
@@ -467,6 +472,17 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'POS' : 'POS'}</span>
+              </button>
+            )}
+            {onOpenEWayBillModal && perms.canCreateEditTransactions && ewayBillActive && (
+              <button
+                type="button"
+                onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
+                className="flex items-center gap-1 hv-pill-amber border font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                title={isHindi ? 'e-Way Bill JSON जनरेट करें' : 'Generate e-Way Bill JSON'}
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'e-Way JSON' : 'e-Way JSON'}</span>
               </button>
             )}
             {activeSubTab === 'DELIVERY_CHALLANS' && perms.canCreateEditTransactions ? (

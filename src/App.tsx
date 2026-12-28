@@ -69,17 +69,20 @@ import {
 } from './utils/offlineAuth';
 import { isSuperAdminIdentity } from './utils/rbac';
 import {
-  buildDemoCompanyProfile,
   buildDemoIndustrySeedPatch,
   clearAllDemoSandboxStores,
   getDemoSandboxStorageKey,
-  getSellerDemoIndustryOption,
   isDemoCompany,
   loadDemoSandboxStore,
   removeDemoSandboxStore,
   saveDemoSandboxStore,
   SellerDemoIndustry,
 } from './utils/demoSandbox';
+import {
+  clearDemoData,
+  switchIndustryDemoData,
+} from './utils/demoDataEngine';
+import type { InPlaceIndustryModeKey } from './components/Settings/SwitchDemoIndustryModal';
 import { subscribeToLicenseKillSwitch } from './utils/cloudSync';
 import { clearLocalLicenseCachesForKillSwitch, getOrGenerateMachineId } from './utils/license';
 import {
@@ -93,7 +96,7 @@ import {
   normalizeVoucherWithRoundOff,
   validateVoucherAccountingRules
 } from './utils/accounting';
-import { AppConfiguration, buildAppConfigForCompany, DEFAULT_APP_CONFIG, getIndustryProfileOption, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
+import { AppConfiguration, applyIndustryPreset, buildAppConfigForCompany, DEFAULT_APP_CONFIG, getIndustryProfileOption, IndustryPreset, isNavTabEnabled, loadAppConfig, saveAppConfig } from './utils/appConfig';
 import { ensureSocietyAccounts, normalizeSocietySettings } from './utils/societyManagement';
 import { resolveCompanyTaxProfile, getSafeCompanyDisplayName } from './utils/companyProfile';
 import { initialSampleData } from './data/sampleData';
@@ -443,6 +446,296 @@ const isPhoneAuthUser = (user: User | null): boolean =>
 const isPrimaryFirebaseVerifiedUser = (user: User | null): boolean =>
   Boolean(user && auth.currentUser?.uid === user.uid && (user.emailVerified || isPhoneAuthUser(user)));
 
+const MASTER_COMPANY_DEFAULTS = {
+  name: 'HisabVeda Infotech',
+  tagline: 'Complete GST, Billing, Inventory & Smart Accounting ERP',
+  address: 'A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh',
+  city: 'Bhopal',
+  pincode: '462047',
+  state: 'Madhya Pradesh',
+  stateCode: '23',
+  phone: '+91 81899 55303',
+  whatsappNumber: '+91 81899 55303',
+  email: 'support@hisabveda.com',
+  website: 'https://hisabveda.com',
+  country: 'India',
+  currency: 'INR' as Currency,
+  numberFormat: 'INDIAN' as const,
+  businessType: 'GENERAL' as const,
+  industryPreset: 'GENERAL_RETAIL' as IndustryPreset,
+  industryType: 'GENERAL_RETAIL' as IndustryPreset,
+  gstEnabled: false,
+  gstRegistrationType: 'UNREGISTERED' as const,
+  gstin: '',
+  ewayBillEnabled: true,
+  isConfigured: true,
+};
+
+function createCleanMasterAppData(
+  companyId?: string,
+  userEmail?: string | null,
+  preservedBase?: AppData
+): AppData {
+  const cleanId = String(companyId || 'cmp_1').trim() || 'cmp_1';
+  const fresh = createFreshAppData(cleanId, MASTER_COMPANY_DEFAULTS.name, userEmail ?? null, {
+    forceBlank: true,
+  });
+  const masterCompany: CompanyDetails = {
+    ...fresh.company,
+    ...MASTER_COMPANY_DEFAULTS,
+    id: cleanId,
+    isDemoCompany: undefined,
+    demoIndustryPreset: undefined,
+    demoSandboxKey: undefined,
+  };
+  return {
+    ...fresh,
+    company: masterCompany,
+    companiesList: [masterCompany],
+    companiesStores: {},
+    ...(preservedBase
+      ? {
+          license: preservedBase.license || fresh.license,
+          userProfiles: preservedBase.userProfiles || fresh.userProfiles,
+          activeUser: preservedBase.activeUser || fresh.activeUser,
+          securityPin: preservedBase.securityPin ?? null,
+          pinRequired: Boolean(preservedBase.pinRequired),
+        }
+      : {}),
+  };
+}
+
+interface InPlaceModeSpec {
+  preset: IndustryPreset;
+  seedIndustry: SellerDemoIndustry;
+  usePackageSeed?: boolean;
+  titleEn: string;
+  titleHi: string;
+  defaultTab: NavTab;
+  configOverrides?: Partial<AppConfiguration>;
+}
+
+const IN_PLACE_INDUSTRY_SPECS: Record<string, InPlaceModeSpec> = {
+  GENERAL_RETAIL: {
+    preset: 'GENERAL_RETAIL',
+    seedIndustry: 'GENERAL_RETAIL',
+    titleEn: 'General Retail & Wholesale',
+    titleHi: 'जनरल रिटेल और थोक व्यापार',
+    defaultTab: 'pos',
+    configOverrides: { enableMrpAndWholesale: true, enableMultiGodown: true },
+  },
+  WHOLESALE_DISTRIBUTOR: {
+    preset: 'WHOLESALE_DISTRIBUTOR',
+    seedIndustry: 'WHOLESALE_DISTRIBUTOR',
+    titleEn: 'General Retail & Wholesale',
+    titleHi: 'जनरल रिटेल और थोक व्यापार',
+    defaultTab: 'items',
+    configOverrides: { enableMrpAndWholesale: true, enableMultiGodown: true },
+  },
+  MEDICAL_PHARMACY: {
+    preset: 'MEDICAL_PHARMACY',
+    seedIndustry: 'MEDICAL_PHARMACY',
+    titleEn: 'Medical & Pharmacy',
+    titleHi: 'मेडिकल एवं फार्मेसी',
+    defaultTab: 'items',
+    configOverrides: { enableBatchExpiry: true, maintainBatches: true, enableDoctorPatientFields: true },
+  },
+  HOSPITAL_CLINIC: {
+    preset: 'MEDICAL_PHARMACY',
+    seedIndustry: 'HOSPITAL_CLINIC',
+    titleEn: 'Medical & Pharmacy',
+    titleHi: 'मेडिकल एवं फार्मेसी',
+    defaultTab: 'items',
+    configOverrides: { enableBatchExpiry: true, maintainBatches: true, enableDoctorPatientFields: true },
+  },
+  ELECTRONICS_MOBILE: {
+    preset: 'ELECTRONICS_MOBILE',
+    seedIndustry: 'ELECTRONICS_MOBILE',
+    titleEn: 'Mobile & Electronics',
+    titleHi: 'मोबाइल एवं इलेक्ट्रॉनिक्स',
+    defaultTab: 'items',
+    configOverrides: { enableSerialImei: true, enableMrpAndWholesale: true },
+  },
+  GARMENTS_FOOTWEAR: {
+    preset: 'GARMENTS_FOOTWEAR',
+    seedIndustry: 'GARMENTS_FOOTWEAR',
+    titleEn: 'Garments & Footwear',
+    titleHi: 'गारमेंट्स एवं फुटवियर',
+    defaultTab: 'pos',
+    configOverrides: { enableSizeColorVariants: true, enableBarcodePrinting: true },
+  },
+  RESTAURANT_CAFE: {
+    preset: 'RESTAURANT_CAFE',
+    seedIndustry: 'RESTAURANT_CAFE',
+    titleEn: 'Hotel & Restaurant KOT',
+    titleHi: 'होटल एवं रेस्तरां KOT',
+    defaultTab: 'restaurant-pos',
+    configOverrides: { enableRestaurantKotPos: true, enableHotelRoomBooking: true },
+  },
+  HOTEL_RESORT: {
+    preset: 'HOTEL_RESORT',
+    seedIndustry: 'RESTAURANT_CAFE',
+    titleEn: 'Hotel & Restaurant KOT',
+    titleHi: 'होटल एवं रेस्तरां KOT',
+    defaultTab: 'restaurant-pos',
+    configOverrides: { enableRestaurantKotPos: true, enableHotelRoomBooking: true },
+  },
+  JEWELLERY_SHOWROOM: {
+    preset: 'JEWELLERY_SHOWROOM',
+    seedIndustry: 'GENERAL_RETAIL',
+    usePackageSeed: true,
+    titleEn: 'Jewellery & Gold/Silver',
+    titleHi: 'ज्वेलरी एवं गोल्ड/सिल्वर',
+    defaultTab: 'items',
+    configOverrides: { enableJewelleryFields: true },
+  },
+  SCHOOL_COACHING: {
+    preset: 'SCHOOL_COACHING',
+    seedIndustry: 'SCHOOL_COACHING',
+    titleEn: 'School & Coaching',
+    titleHi: 'स्कूल एवं कोचिंग',
+    defaultTab: 'school',
+    configOverrides: { enableSchoolErp: true, schoolModuleManualOverride: true, enablePayroll: true },
+  },
+  MANUFACTURING_PRODUCTION: {
+    preset: 'MANUFACTURING_PRODUCTION',
+    seedIndustry: 'MANUFACTURING_PRODUCTION',
+    usePackageSeed: true,
+    titleEn: 'Manufacturing & Production',
+    titleHi: 'मैन्युफैक्चरिंग एवं प्रोडक्शन',
+    defaultTab: 'manufacturing',
+    configOverrides: { enableManufacturing: true, enableMultiGodown: true },
+  },
+  HOUSING_SOCIETY: {
+    preset: 'HOUSING_SOCIETY',
+    seedIndustry: 'HOUSING_SOCIETY',
+    titleEn: 'Housing Society RWA',
+    titleHi: 'हाउसिंग सोसाइटी RWA',
+    defaultTab: 'society',
+    configOverrides: { enableHousingSociety: true, societyModuleManualOverride: true },
+  },
+  CA_AUDIT_PRACTICE: {
+    preset: 'SERVICE_AGENCY',
+    seedIndustry: 'SERVICE_AGENCY',
+    titleEn: 'Chartered Accountants & Audit',
+    titleHi: 'चार्टर्ड अकाउंटेंट एवं ऑडिट',
+    defaultTab: 'dashboard',
+    configOverrides: {
+      mcaAuditTrailMandatory: true,
+      enableTds: true,
+      enableTdsTcsAutomation: true,
+      defaultTdsSection: '194J',
+      enableBudgetingCostCenters: true,
+      enableRecurringInvoices: true,
+    },
+  },
+  CONSTRUCTION_CONTRACTOR: {
+    preset: 'SERVICE_AGENCY',
+    seedIndustry: 'CONTRACTOR_SERVICES',
+    titleEn: 'Construction & Contractors',
+    titleHi: 'कंस्ट्रक्शन एवं कॉन्ट्रैक्टर',
+    defaultTab: 'invoices',
+    configOverrides: {
+      enableTds: true,
+      enableTdsTcsAutomation: true,
+      defaultTdsSection: '194C',
+      enableBudgetingCostCenters: true,
+      enableTransporterVehicleDetails: true,
+      enableMultiGodown: true,
+    },
+  },
+  CONTRACTOR_SERVICES: {
+    preset: 'SERVICE_AGENCY',
+    seedIndustry: 'CONTRACTOR_SERVICES',
+    titleEn: 'Construction & Contractors',
+    titleHi: 'कंस्ट्रक्शन एवं कॉन्ट्रैक्टर',
+    defaultTab: 'invoices',
+    configOverrides: {
+      enableTds: true,
+      enableTdsTcsAutomation: true,
+      defaultTdsSection: '194C',
+      enableBudgetingCostCenters: true,
+      enableTransporterVehicleDetails: true,
+      enableMultiGodown: true,
+    },
+  },
+  SERVICES_AGENCIES: {
+    preset: 'SERVICE_AGENCY',
+    seedIndustry: 'SERVICE_AGENCY',
+    usePackageSeed: true,
+    titleEn: 'Services & Agencies',
+    titleHi: 'सर्विस एवं एजेंसियाँ',
+    defaultTab: 'dashboard',
+    configOverrides: {
+      enableRecurringInvoices: true,
+      enableTds: true,
+      enableTdsTcsAutomation: true,
+      defaultTdsSection: '194J',
+    },
+  },
+  SERVICE_AGENCY: {
+    preset: 'SERVICE_AGENCY',
+    seedIndustry: 'SERVICE_AGENCY',
+    titleEn: 'Chartered Accountants & Audit',
+    titleHi: 'चार्टर्ड अकाउंटेंट एवं ऑडिट',
+    defaultTab: 'dashboard',
+    configOverrides: {
+      mcaAuditTrailMandatory: true,
+      enableTds: true,
+      enableTdsTcsAutomation: true,
+      defaultTdsSection: '194J',
+      enableBudgetingCostCenters: true,
+      enableRecurringInvoices: true,
+    },
+  },
+};
+
+function stripAllDemoRecords(currentData: AppData): AppData {
+  const base = clearDemoData(currentData);
+  const isDemoRow = (row: any) =>
+    Boolean(row && (row.isDemoData === true || (typeof row.id === 'string' && row.id.startsWith('demo_'))));
+  return {
+    ...base,
+    employees: (base.employees || []).filter((r: any) => !isDemoRow(r)),
+    stockTransfers: (base.stockTransfers || []).filter((r: any) => !isDemoRow(r)),
+    schoolClasses: (base.schoolClasses || []).filter((r: any) => !isDemoRow(r)),
+    schoolStudents: (base.schoolStudents || []).filter((r: any) => !isDemoRow(r)),
+    schoolFeeDemands: (base.schoolFeeDemands || []).filter((r: any) => !isDemoRow(r)),
+    schoolFeeReceipts: (base.schoolFeeReceipts || []).filter((r: any) => !isDemoRow(r)),
+    schoolCertificates: (base.schoolCertificates || []).filter((r: any) => !isDemoRow(r)),
+    societyHeads: (base.societyHeads || []).filter((r: any) => !isDemoRow(r)),
+  };
+}
+
+function tagDemoSeedPatch(patch: Partial<AppData>): Partial<AppData> {
+  const tagArr = <T extends Record<string, any>>(arr?: T[]): T[] | undefined =>
+    Array.isArray(arr) ? arr.map((item) => ({ ...item, isDemoData: true })) : undefined;
+  return {
+    ...patch,
+    ...(patch.items ? { items: tagArr(patch.items) } : {}),
+    ...(patch.itemBatches ? { itemBatches: tagArr(patch.itemBatches) } : {}),
+    ...(patch.serialNumbers ? { serialNumbers: tagArr(patch.serialNumbers) } : {}),
+    ...(patch.godowns ? { godowns: tagArr(patch.godowns) } : {}),
+    ...(patch.stockTransfers ? { stockTransfers: tagArr(patch.stockTransfers) } : {}),
+    ...(patch.parties ? { parties: tagArr(patch.parties) } : {}),
+    ...(patch.invoices ? { invoices: tagArr(patch.invoices) } : {}),
+    ...(patch.purchaseInvoices ? { purchaseInvoices: tagArr(patch.purchaseInvoices) } : {}),
+    ...(patch.employees ? { employees: tagArr(patch.employees) } : {}),
+    ...(patch.vouchers ? { vouchers: tagArr(patch.vouchers) } : {}),
+    ...(patch.schoolClasses ? { schoolClasses: tagArr(patch.schoolClasses) } : {}),
+    ...(patch.schoolStudents ? { schoolStudents: tagArr(patch.schoolStudents) } : {}),
+    ...(patch.schoolFeeDemands ? { schoolFeeDemands: tagArr(patch.schoolFeeDemands) } : {}),
+    ...(patch.schoolFeeReceipts ? { schoolFeeReceipts: tagArr(patch.schoolFeeReceipts) } : {}),
+    ...(patch.schoolCertificates ? { schoolCertificates: tagArr(patch.schoolCertificates) } : {}),
+    ...(patch.societyWings ? { societyWings: tagArr(patch.societyWings) } : {}),
+    ...(patch.societyUnits ? { societyUnits: tagArr(patch.societyUnits) } : {}),
+    ...(patch.societyMaintenanceHeads ? { societyMaintenanceHeads: tagArr(patch.societyMaintenanceHeads) } : {}),
+    ...(patch.societyHeads ? { societyHeads: tagArr(patch.societyHeads) } : {}),
+    ...(patch.societyBills ? { societyBills: tagArr(patch.societyBills) } : {}),
+    ...(patch.societyReceipts ? { societyReceipts: tagArr(patch.societyReceipts) } : {}),
+  };
+}
+
 export default function App() {
   // Authentication Session (Verified against Firebase Auth)
   const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
@@ -509,7 +802,7 @@ export default function App() {
       setActiveStorageUserId(sessionUser.id);
       return loadAppData(sessionUser.id, sessionUser.email);
     }
-    return createFreshAppData(undefined, undefined, null);
+    return createCleanMasterAppData(undefined, null);
   });
   const activeCompanyIdRef = useRef<string>(data.company?.id || 'cmp_1');
   useEffect(() => {
@@ -1020,7 +1313,7 @@ export default function App() {
         if (sessionUserRef.current || safeGetLocalStorage('sna_auth_session')) {
           safeRemoveLocalStorage('sna_auth_session');
           setSessionUser(null);
-          setData(createFreshAppData(undefined, undefined, null));
+          setData(createCleanMasterAppData(undefined, null));
         }
         return;
       }
@@ -2575,7 +2868,7 @@ export default function App() {
       setIsUnlocked(!userData.pinRequired || !userData.securityPin);
     } else {
       setActiveStorageUserId(null);
-      setData(createFreshAppData(undefined, undefined, null));
+      setData(createCleanMasterAppData(undefined, null));
       setIsUnlocked(true);
     }
   };
@@ -2679,7 +2972,7 @@ export default function App() {
     setFirebaseUser(null);
     setIsDesktopOperatorUnlocked(!isDesktopRuntime);
     setIsUnlocked(false);
-    setData(createFreshAppData(undefined, undefined, null));
+    setData(createCleanMasterAppData(undefined, null));
     signOut(auth).catch(() => {});
   };
 
@@ -3785,63 +4078,215 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4500);
   };
 
-  const handleLaunchQuickIndustryDemo = (
-    industry: SellerDemoIndustry,
-    includeMpGstin: boolean
+  const handleApplyInPlaceIndustryMode = (
+    modeKey: InPlaceIndustryModeKey | string,
+    options?: { includeSampleData?: boolean; includeMpGstin?: boolean; navigateToDefaultTab?: boolean }
   ) => {
-    if (!isSuperAdmin) return;
-    const demoCompany = buildDemoCompanyProfile(industry, includeMpGstin);
-    handleCreateNewCompany(demoCompany);
-    const opt = getSellerDemoIndustryOption(industry);
-    setActiveTab(opt.defaultTab);
-  };
-
-  const handleResetDemoCompany = (targetCmp: CompanyDetails) => {
-    if (!isSuperAdmin || !isDemoCompany(targetCmp)) return;
     const uid = sessionUser?.id || firebaseUser?.uid || null;
-    const targetId = String(targetCmp.id || '').trim();
-    if (!targetId) return;
-    const preset = (targetCmp.demoIndustryPreset || targetCmp.industryPreset || 'GENERAL_RETAIL') as SellerDemoIndustry;
-    const isSoc = preset === 'HOUSING_SOCIETY';
-    const baseAccounts = createDefaultChartOfAccounts();
-    const freshAccounts = isSoc ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
-    const seedPatch = buildDemoIndustrySeedPatch(preset, targetCmp, freshAccounts);
-    const cleanSocietySettings = isSoc
-      ? normalizeSocietySettings({
-          societyName: targetCmp.name,
-          gstApplicable: Boolean(targetCmp.societyGstApplicable ?? targetCmp.gstEnabled),
-        })
-      : undefined;
+    const spec = IN_PLACE_INDUSTRY_SPECS[modeKey] || IN_PLACE_INDUSTRY_SPECS.GENERAL_RETAIL;
+    const includeSampleData = options?.includeSampleData !== false;
+    const includeMpGstin = options?.includeMpGstin;
 
-    removeDemoSandboxStore(targetId, targetCmp);
-    const freshData = buildIsolatedCompanyAppData(data, targetCmp, seedPatch, {
-      companiesList: data.companiesList || [data.company],
-      companiesStores: data.companiesStores || {},
-      freshAccounts,
-      defaultSocietySettings: cleanSocietySettings,
-    });
-    const freshSnapshot = extractCompanyStoreSnapshot(freshData);
-    saveDemoSandboxStore(targetId, freshSnapshot, targetCmp);
+    // Clean any old demo sandboxes from localStorage and normalize active company in-place (zero extra company spawned)
+    clearAllDemoSandboxStores();
+    const cleanBase = stripAllDemoRecords(data);
+    const activeId = String(cleanBase.company?.id || (uid ? `cmp_${uid}` : 'cmp_1')).trim() || 'cmp_1';
+    const shouldNormalizeToMaster =
+      isDemoCompany(cleanBase.company) ||
+      !cleanBase.company?.name ||
+      /hisabveda/i.test(cleanBase.company.name);
 
-    const isActiveTarget = String(data.company.id || '').trim() === targetId;
-    if (isActiveTarget) {
-      const syncedCfg = buildAppConfigForCompany(loadAppConfig(), targetCmp);
-      saveAppConfig(syncedCfg);
-      setAppConfig(syncedCfg);
-      const audited = logAuditAction(
-        freshData,
-        'Isolated [DEMO] Company Reset',
-        `Reset isolated [DEMO] sandbox (${getDemoSandboxStorageKey(targetId, preset, targetCmp.demoSandboxKey)}) for ${targetCmp.name}`
-      );
-      setData(audited);
-      saveAppData(audited, uid, { immediate: true, suppressCloudEvent: true, skipCompanyStoreSync: true });
+    const baseCompany: CompanyDetails = {
+      ...cleanBase.company,
+      ...(shouldNormalizeToMaster ? MASTER_COMPANY_DEFAULTS : {}),
+      id: activeId,
+    };
+
+    const nextCompany: CompanyDetails = {
+      ...baseCompany,
+      industryPreset: spec.preset,
+      industryType: spec.preset,
+      businessType:
+        spec.preset === 'RESTAURANT_CAFE' || spec.preset === 'HOTEL_RESORT'
+          ? 'RESTAURANT'
+          : 'GENERAL',
+      batchGodownEnabled:
+        spec.preset === 'MEDICAL_PHARMACY' ||
+        spec.preset === 'MANUFACTURING_PRODUCTION' ||
+        spec.preset === 'GENERAL_RETAIL' ||
+        modeKey === 'CONSTRUCTION_CONTRACTOR',
+      tdsTcsEnabled: true,
+      ewayBillEnabled: true,
+      ...(includeMpGstin !== undefined
+        ? {
+            gstEnabled: includeMpGstin,
+            gstRegistrationType: includeMpGstin ? 'REGULAR' : 'UNREGISTERED',
+            gstin: includeMpGstin ? '23AABCH1234F1Z5' : '',
+            pan: includeMpGstin ? 'AABCH1234F' : baseCompany.pan,
+          }
+        : {}),
+      ...(spec.preset === 'HOUSING_SOCIETY'
+        ? { societyGstApplicable: Boolean(includeMpGstin ?? baseCompany.gstEnabled) }
+        : {}),
+      isConfigured: true,
+      isDemoCompany: undefined,
+      demoIndustryPreset: undefined,
+      demoSandboxKey: undefined,
+    };
+
+    const isSociety = spec.preset === 'HOUSING_SOCIETY';
+    const baseAccounts =
+      cleanBase.accounts && cleanBase.accounts.length > 0
+        ? cleanBase.accounts
+        : createDefaultChartOfAccounts();
+    const freshAccounts = isSociety ? ensureSocietyAccounts(baseAccounts) : baseAccounts;
+
+    // Build updated F12 config while keeping Tax Invoice, Barcode POS & e-Way JSON tools active
+    const presetConfig = applyIndustryPreset(loadAppConfig(), spec.preset);
+    const nextConfig: AppConfiguration = {
+      ...presetConfig,
+      ...(spec.configOverrides || {}),
+      enableBarcodePos: true,
+      enableRetailBarcodePos: true,
+      enableGstCompliance: true,
+      enableEwayBillEinvoice: true,
+      accountingWithoutInventory: false,
+    };
+    saveAppConfig(nextConfig);
+    setAppConfig(nextConfig);
+
+    // Keep only unique non-demo companies (or single master company) and update active company in-place
+    const filteredList = (cleanBase.companiesList || [nextCompany]).filter(
+      (c) => !isDemoCompany(c) || c.id === activeId
+    );
+    const updatedCompaniesList =
+      filteredList.length > 0
+        ? filteredList.map((c) => (c.id === activeId || c.name === nextCompany.name ? nextCompany : c))
+        : [nextCompany];
+
+    let nextAppData: AppData = {
+      ...cleanBase,
+      company: nextCompany,
+      companiesList: updatedCompaniesList,
+      accounts: freshAccounts,
+      ...(isSociety
+        ? {
+            societySettings: normalizeSocietySettings({
+              ...(cleanBase.societySettings || {}),
+              societyName: nextCompany.name,
+              gstApplicable: Boolean(nextCompany.societyGstApplicable ?? nextCompany.gstEnabled),
+            }),
+          }
+        : {}),
+    };
+
+    if (includeSampleData) {
+      if (spec.usePackageSeed) {
+        const pkgRes = switchIndustryDemoData(nextAppData, spec.preset);
+        nextAppData = {
+          ...pkgRes.nextData,
+          company: nextCompany,
+          companiesList: updatedCompaniesList,
+        };
+      } else {
+        const seedCompanyArg: CompanyDetails = {
+          ...nextCompany,
+          gstEnabled: true,
+          gstRegistrationType: 'REGULAR',
+        };
+        const rawPatch = buildDemoIndustrySeedPatch(spec.seedIndustry, seedCompanyArg, freshAccounts);
+        const taggedPatch = tagDemoSeedPatch(rawPatch);
+        const mergedGodowns = ensureGodowns(
+          Array.from(
+            new Map(
+              [...(nextAppData.godowns || []), ...(taggedPatch.godowns || [])]
+                .filter((g) => g && g.id)
+                .map((g) => [g.id, g])
+            ).values()
+          )
+        );
+        nextAppData = {
+          ...nextAppData,
+          godowns: mergedGodowns,
+          items: [...(taggedPatch.items || []), ...(nextAppData.items || [])],
+          itemBatches: [...(taggedPatch.itemBatches || []), ...(nextAppData.itemBatches || [])],
+          serialNumbers: [...(taggedPatch.serialNumbers || []), ...(nextAppData.serialNumbers || [])],
+          stockTransfers: [...(taggedPatch.stockTransfers || []), ...(nextAppData.stockTransfers || [])],
+          parties: [...(taggedPatch.parties || []), ...(nextAppData.parties || [])],
+          invoices: [...(taggedPatch.invoices || []), ...(nextAppData.invoices || [])],
+          purchaseInvoices: [...(taggedPatch.purchaseInvoices || []), ...(nextAppData.purchaseInvoices || [])],
+          employees: [...(taggedPatch.employees || []), ...(nextAppData.employees || [])],
+          vouchers: [...(taggedPatch.vouchers || []), ...(nextAppData.vouchers || [])],
+          ...(taggedPatch.schoolSettings ? { schoolSettings: taggedPatch.schoolSettings } : {}),
+          schoolClasses: [...(taggedPatch.schoolClasses || []), ...(nextAppData.schoolClasses || [])],
+          schoolStudents: [...(taggedPatch.schoolStudents || []), ...(nextAppData.schoolStudents || [])],
+          schoolFeeDemands: [...(taggedPatch.schoolFeeDemands || []), ...(nextAppData.schoolFeeDemands || [])],
+          schoolFeeReceipts: [...(taggedPatch.schoolFeeReceipts || []), ...(nextAppData.schoolFeeReceipts || [])],
+          schoolCertificates: [...(taggedPatch.schoolCertificates || []), ...(nextAppData.schoolCertificates || [])],
+          ...(taggedPatch.societySettings
+            ? {
+                societySettings: normalizeSocietySettings({
+                  ...taggedPatch.societySettings,
+                  societyName: nextCompany.name,
+                  gstApplicable: Boolean(nextCompany.societyGstApplicable ?? nextCompany.gstEnabled),
+                }),
+              }
+            : {}),
+          societyWings: [...(taggedPatch.societyWings || []), ...(nextAppData.societyWings || [])],
+          societyUnits: [...(taggedPatch.societyUnits || []), ...(nextAppData.societyUnits || [])],
+          societyMaintenanceHeads: [
+            ...(taggedPatch.societyMaintenanceHeads || []),
+            ...(nextAppData.societyMaintenanceHeads || []),
+          ],
+          societyHeads: [...(taggedPatch.societyHeads || []), ...(nextAppData.societyHeads || [])],
+          societyBills: [...(taggedPatch.societyBills || []), ...(nextAppData.societyBills || [])],
+          societyReceipts: [...(taggedPatch.societyReceipts || []), ...(nextAppData.societyReceipts || [])],
+        };
+      }
+    }
+
+    const audited = logAuditAction(
+      nextAppData,
+      'In-Place Industry Mode Switched',
+      `Switched ${nextCompany.name} in-place to ${spec.titleEn}${includeSampleData ? ' (with sample preview)' : ' (badges & fields only)'}`
+    );
+    setData(audited);
+    saveAppData(audited, uid, { immediate: true });
+    if (options?.navigateToDefaultTab !== false) {
+      setActiveTab(spec.defaultTab);
     }
     setToastMessage(
       isHindi
-        ? `🔄 "${targetCmp.name}" का [DEMO] डेटा ताज़ा सैंपल डेटा के साथ रीसेट हो गया!`
-        : `🔄 Reset "${targetCmp.name}" [DEMO] sandbox to fresh sample data!`
+        ? `✅ "${nextCompany.name}" अब "${spec.titleHi}" मोड में सक्रिय है!`
+        : `✅ "${nextCompany.name}" switched in-place to ${spec.titleEn}!`
     );
     setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  const handleLaunchQuickIndustryDemo = (
+    industry: string,
+    includeMpGstin: boolean,
+    includeSampleData = true
+  ) => {
+    if (!isSuperAdmin) return;
+    handleApplyInPlaceIndustryMode(industry, {
+      includeSampleData,
+      includeMpGstin,
+      navigateToDefaultTab: true,
+    });
+  };
+
+  const handleResetDemoCompany = (targetCmp: CompanyDetails) => {
+    if (!isSuperAdmin) return;
+    if (isDemoCompany(targetCmp) && targetCmp.id) {
+      removeDemoSandboxStore(targetCmp.id, targetCmp);
+    }
+    const modeKey = (targetCmp.demoIndustryPreset || targetCmp.industryPreset || 'GENERAL_RETAIL') as string;
+    handleApplyInPlaceIndustryMode(modeKey, {
+      includeSampleData: true,
+      includeMpGstin: false,
+      navigateToDefaultTab: false,
+    });
   };
 
   const handleDeleteCompany = (companyId: string) => {
@@ -6976,108 +7421,69 @@ export default function App() {
     setShowResetModal(true);
   };
 
-  const confirmResetDataNow = () => {
-    if (!requirePermission(rbac.canResetWorkspace, 'वर्कस्पेस रीसेट करना', 'reset workspace data')) return;
-    clearUserLocalData(sessionUser?.id);
-    try {
-      localStorage.removeItem(tallyBatchStorageKey);
-      localStorage.removeItem(externalBatchStorageKey);
-      localStorage.removeItem(`hv_company_initialized_${sessionUser?.id || 'default'}`);
-    } catch {
-      // ignore
-    }
-    clearPreImportSnapshot(sessionUser?.id);
-    setPreImportSnapshot(null);
-    setLastTallyImportBatch(null);
-    setLastExternalImportBatch(null);
-
-    const userEmail = sessionUser?.email || firebaseUser?.email || null;
-    const cleanWorkspace = createFreshAppData(
-      sessionUser ? `cmp_${sessionUser.id}` : 'cmp_1',
-      undefined,
-      userEmail,
-      { forceBlank: true }
-    );
-
-    // Preserve active license, user profiles & security PIN while wiping all business/demo/imported records
-    const preservedCleanData: AppData = {
-      ...cleanWorkspace,
-      license: data.license || cleanWorkspace.license,
-      userProfiles: data.userProfiles || cleanWorkspace.userProfiles,
-      activeUser: data.activeUser || cleanWorkspace.activeUser,
-      securityPin: data.securityPin ?? null,
-      pinRequired: Boolean(data.pinRequired),
-    };
-
-    setData(preservedCleanData);
-    saveAppData(preservedCleanData, sessionUser?.id);
-    setIsUnlocked(true);
-    setShowResetModal(false);
-    setToastMessage(
-      isHindi
-        ? '🧹 कार्यक्षेत्र 100% साफ़ खाली हो गया है — अब आप नई कंपनी या XML डेटा इम्पोर्ट कर सकते हैं!'
-        : '🧹 Workspace reset to 100% clean empty state — ready for ERP XML import or fresh setup!'
-    );
-    setTimeout(() => setToastMessage(null), 5000);
-  };
-
-  // Super Admin 1-click: wipe all [DEMO] sandboxes & re-initialize clean HisabVeda Infotech (MP - 23, Unregistered)
-  const handleResetAllDemoAndReinitClean = () => {
-    if (!isSuperAdmin) return;
-    if (!requirePermission(rbac.canResetWorkspace, 'सभी डेमो रीसेट करना', 'reset all demo data')) return;
-
+  const handleResetToCleanMasterProfile = () => {
+    const uid = sessionUser?.id || firebaseUser?.uid || null;
     const removedDemoCount = clearAllDemoSandboxStores();
     flushPendingAppDataSave();
-    clearUserLocalData(sessionUser?.id);
+    (data.companiesList || []).forEach((cmp) => {
+      if (cmp?.id) removeCompanyStoreFromLocalStorage(cmp.id, uid);
+    });
+    clearUserLocalData(uid);
     try {
       localStorage.removeItem(tallyBatchStorageKey);
       localStorage.removeItem(externalBatchStorageKey);
-      localStorage.removeItem(`hv_company_initialized_${sessionUser?.id || 'default'}`);
+      localStorage.setItem(`hv_company_initialized_${uid || 'default'}`, '1');
     } catch {
       // ignore
     }
-    clearPreImportSnapshot(sessionUser?.id);
+    clearPreImportSnapshot(uid);
     setPreImportSnapshot(null);
     setLastTallyImportBatch(null);
     setLastExternalImportBatch(null);
 
     const userEmail = sessionUser?.email || firebaseUser?.email || null;
-    const cleanCompanyId = sessionUser ? `cmp_${sessionUser.id}` : 'cmp_1';
-    const cleanWorkspace = createFreshAppData(
-      cleanCompanyId,
-      OFFICIAL_OWNER_COMPANY_NAME,
-      userEmail,
-      { forceBlank: true }
-    );
+    const cleanCompanyId = uid ? `cmp_${uid}` : 'cmp_1';
+    const preservedCleanData = createCleanMasterAppData(cleanCompanyId, userEmail, data);
 
-    const preservedCleanData: AppData = {
-      ...cleanWorkspace,
-      license: data.license || cleanWorkspace.license,
-      userProfiles: data.userProfiles || cleanWorkspace.userProfiles,
-      activeUser: data.activeUser || cleanWorkspace.activeUser,
-      securityPin: data.securityPin ?? null,
-      pinRequired: Boolean(data.pinRequired),
+    const baseCfg = buildAppConfigForCompany(DEFAULT_APP_CONFIG, preservedCleanData.company);
+    const cleanAppConfig: AppConfiguration = {
+      ...baseCfg,
+      enableBarcodePos: true,
+      enableRetailBarcodePos: true,
+      enableGstCompliance: true,
+      enableEwayBillEinvoice: true,
+      accountingWithoutInventory: false,
     };
-
-    const cleanAppConfig = buildAppConfigForCompany(DEFAULT_APP_CONFIG, preservedCleanData.company);
     saveAppConfig(cleanAppConfig);
     setAppConfig(cleanAppConfig);
 
-    setActiveCompanyId(cleanCompanyId, sessionUser?.id);
+    setActiveCompanyId(cleanCompanyId, uid);
     activeCompanyIdRef.current = cleanCompanyId;
     clearTransientCompanyViewState();
     setActiveTab('dashboard');
     setData(preservedCleanData);
-    saveAppData(preservedCleanData, sessionUser?.id, { immediate: true, suppressCloudEvent: true });
+    saveAppData(preservedCleanData, uid, { immediate: true, suppressCloudEvent: true });
     setIsUnlocked(true);
     setShowResetModal(false);
 
     setToastMessage(
       isHindi
-        ? `✅ ${removedDemoCount} [DEMO] सैंडबॉक्स साफ़ हुए और ${OFFICIAL_OWNER_COMPANY_NAME} (भोपाल, मध्य प्रदेश - 23, Unregistered) 100% खाली मूल स्थिति में रीसेट हो गया!`
-        : `✅ Cleared ${removedDemoCount} [DEMO] sandbox${removedDemoCount === 1 ? '' : 'es'} and restored clean ${OFFICIAL_OWNER_COMPANY_NAME} (Bhopal, MP - 23, Unregistered) baseline!`
+        ? `✅ ${removedDemoCount > 0 ? `${removedDemoCount} अतिरिक्त/डेमो प्रोफाइल हटाई गईं और ` : ''}एक साफ़ "${MASTER_COMPANY_DEFAULTS.name}" (भोपाल, मध्य प्रदेश - 23, Unregistered) मास्टर प्रोफाइल रीसेट हो गई!`
+        : `✅ Consolidated to a single clean ${MASTER_COMPANY_DEFAULTS.name} profile (Bhopal, MP - 23, Unregistered)${removedDemoCount > 0 ? ` and cleared ${removedDemoCount} demo sandbox(es)` : ''}!`
     );
-    setTimeout(() => setToastMessage(null), 6000);
+    setTimeout(() => setToastMessage(null), 5500);
+  };
+
+  const confirmResetDataNow = () => {
+    if (!requirePermission(rbac.canResetWorkspace, 'वर्कस्पेस रीसेट करना', 'reset workspace data')) return;
+    handleResetToCleanMasterProfile();
+  };
+
+  // Super Admin 1-click: wipe all [DEMO] sandboxes & re-initialize clean HisabVeda Infotech (Bhopal, MP - 23, Unregistered)
+  const handleResetAllDemoAndReinitClean = () => {
+    if (!isSuperAdmin) return;
+    if (!requirePermission(rbac.canResetWorkspace, 'सभी डेमो रीसेट करना', 'reset all demo data')) return;
+    handleResetToCleanMasterProfile();
   };
 
   // Load Sample Demo Data on demand (strictly Super Admin / Software Seller only)
@@ -8581,7 +8987,11 @@ export default function App() {
                 setInvoiceModalDefaultType('DELIVERY_CHALLAN');
                 setShowInvoiceModal(true);
               }}
-              onOpenBarcodePos={isNavTabEnabled('pos', appConfig) ? () => navigateToTab('pos') : undefined}
+              onOpenBarcodePos={
+                isNavTabEnabled('pos', appConfig) || !appConfig.accountingWithoutInventory
+                  ? () => navigateToTab('pos')
+                  : undefined
+              }
               onPrintInvoice={(inv) => setPrintInvoice(inv)}
               onDeleteInvoice={handleDeleteInvoice}
               onRecordPayment={handleRecordInvoicePayment}
@@ -9055,7 +9465,11 @@ export default function App() {
               onDeleteBatch={handleDeleteBatch}
               onWriteOffBatch={handleWriteOffBatch}
               onExecuteStockTransfer={handleExecuteStockTransfer}
-              onOpenBarcodePos={isNavTabEnabled('pos', appConfig) ? () => navigateToTab('pos') : undefined}
+              onOpenBarcodePos={
+                isNavTabEnabled('pos', appConfig) || !appConfig.accountingWithoutInventory
+                  ? () => navigateToTab('pos')
+                  : undefined
+              }
               onNavigateToPurchases={isNavTabEnabled('purchases', appConfig) ? () => navigateToTab('purchases') : undefined}
               onNavigateToSales={() => navigateToTab('invoices')}
               onOpenInvoice={(inv) => setPrintInvoice(inv)}
@@ -9539,7 +9953,8 @@ export default function App() {
           onSwitchCompany={handleSwitchCompany}
           onCreateNewCompany={handleCreateNewCompany}
           onDeleteCompany={handleDeleteCompany}
-          onResetSoleCompany={confirmResetDataNow}
+          onResetSoleCompany={handleResetToCleanMasterProfile}
+          onResetToCleanMasterProfile={handleResetToCleanMasterProfile}
           onResetDemoCompany={isSuperAdmin ? handleResetDemoCompany : undefined}
           onOpenQuickIndustryDemo={isSuperAdmin ? () => setShowQuickIndustryDemoModal(true) : undefined}
           onShiftFinancialYear={handleShiftFinancialYear}
@@ -9717,6 +10132,13 @@ export default function App() {
           onConfigSaved={() => {
             setAppConfig(loadAppConfig());
           }}
+          onApplyIndustryMode={(modeKey, opts) =>
+            handleApplyInPlaceIndustryMode(modeKey, {
+              includeSampleData: opts?.includeSampleData,
+              navigateToDefaultTab: true,
+            })
+          }
+          onResetToCleanMasterProfile={handleResetToCleanMasterProfile}
         />
       )}
 
@@ -9732,6 +10154,7 @@ export default function App() {
             onResetDemoCompany={handleResetDemoCompany}
             onDeleteDemoCompany={handleDeleteCompany}
             onSwitchToCompany={handleSwitchCompany}
+            onResetToCleanMasterProfile={handleResetToCleanMasterProfile}
             onClose={() => setShowQuickIndustryDemoModal(false)}
           />
         </React.Suspense>

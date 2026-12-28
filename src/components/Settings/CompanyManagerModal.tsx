@@ -61,6 +61,7 @@ interface CompanyManagerModalProps {
   onCreateNewCompany: (newCompany: CompanyDetails) => void;
   onDeleteCompany?: (companyId: string) => void;
   onResetSoleCompany?: () => void;
+  onResetToCleanMasterProfile?: () => void;
   onResetDemoCompany?: (company: CompanyDetails) => void;
   onOpenQuickIndustryDemo?: () => void;
   onShiftFinancialYear?: (newFYStart: string) => void;
@@ -80,6 +81,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   onCreateNewCompany,
   onDeleteCompany,
   onResetSoleCompany,
+  onResetToCleanMasterProfile,
   onResetDemoCompany,
   onOpenQuickIndustryDemo,
   onShiftFinancialYear,
@@ -92,6 +94,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
   const rbac = permissions || getRolePermissions(normalizeUserRole(activeUserRole));
   const [activeTab, setActiveTab] = useState<'LIST' | 'CREATE' | 'SHIFT_FY'>('LIST');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmMasterReset, setConfirmMasterReset] = useState(false);
 
   // Next FY default calculation (e.g. 2027-04-01)
   const currentFYYear = Number((data.company.financialYearStart || '2026-04-01').split('-')[0]) || 2026;
@@ -138,25 +141,25 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setDemoWithGst(withGst);
     setDemoIndustryPreset(preset);
     if (!enabled) return;
-    setName(DEFAULT_DEMO_COMPANY_DETAILS.name);
+    setName('HisabVeda Infotech');
     setTagline(DEFAULT_DEMO_COMPANY_DETAILS.tagline);
     setCountry('India');
     setCurrency('INR');
     setNumberFormat('INDIAN');
     setBusinessType('GENERAL');
     setIndustryPreset(preset);
-    setAddress(DEFAULT_DEMO_COMPANY_DETAILS.address);
-    setCity(DEFAULT_DEMO_COMPANY_DETAILS.city);
-    setPincode(DEFAULT_DEMO_COMPANY_DETAILS.pincode);
-    setState(DEFAULT_DEMO_COMPANY_DETAILS.state);
-    setStateCode(DEFAULT_DEMO_COMPANY_DETAILS.stateCode);
-    setPhone(DEFAULT_DEMO_COMPANY_DETAILS.phone);
-    setEmail(DEFAULT_DEMO_COMPANY_DETAILS.email);
+    setAddress('A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh');
+    setCity('Bhopal');
+    setPincode('462047');
+    setState('Madhya Pradesh');
+    setStateCode('23');
+    setPhone('+91 81899 55303');
+    setEmail('support@hisabveda.com');
     setGstEnabled(withGst);
     setGstRegistrationType(withGst ? 'REGULAR' : 'UNREGISTERED');
     setGstin(withGst ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpGstin : '');
     setPan(withGst ? DEFAULT_DEMO_COMPANY_DETAILS.sampleMpPan : '');
-    setEwayBillEnabled(withGst);
+    setEwayBillEnabled(true);
     setBatchGodownEnabled(preset === 'MEDICAL_PHARMACY' || preset === 'GENERAL_RETAIL');
   };
 
@@ -549,6 +552,83 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
         {/* TAB 1: Existing Companies */}
         {activeTab === 'LIST' && (
           <div className="space-y-3">
+            {/* 1-Click Clean Master Profile Consolidation Banner */}
+            {(onResetToCleanMasterProfile || onResetSoleCompany) && rbac.canManageCompanies && (
+              <div className="p-3.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 flex flex-col gap-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span className="font-extrabold text-xs text-[var(--text-primary)]">
+                        {isHindi
+                          ? 'सिंगल क्लीन मास्टर प्रोफाइल (HisabVeda Infotech)'
+                          : 'Master Profile Consolidation (HisabVeda Infotech)'}
+                      </span>
+                      {currentCompanies.length > 1 && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-500 border border-amber-500/30 text-[10px] font-bold">
+                          {currentCompanies.length - 1} Extra Profile(s)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {isHindi
+                        ? 'सभी डुप्लिकेट टेस्ट कंपनियाँ हटाएँ और केवल एक साफ़ HisabVeda Infotech (भोपाल, MP-23, Unregistered) रखें।'
+                        : 'Remove extra/duplicate test companies & keep only ONE clean HisabVeda Infotech (Bhopal, MP-23, Unregistered) with Tax Invoice, POS & e-Way tools enabled.'}
+                    </p>
+                  </div>
+
+                  {!confirmMasterReset && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmMasterReset(true)}
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>
+                        {isHindi
+                          ? 'क्लीन मास्टर प्रोफाइल रीसेट'
+                          : 'Reset to Clean Master Profile'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {confirmMasterReset && (
+                  <div className="pt-2 border-t border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <span className="text-[var(--text-primary)] font-semibold">
+                      {isHindi
+                        ? 'सभी डुप्लिकेट कंपनियाँ/डेमो डेटा हटाकर एक साफ़ HisabVeda Infotech (भोपाल, MP-23) सेट करें?'
+                        : 'Consolidate all duplicate/test companies into one clean HisabVeda Infotech (Bhopal, MP-23, Unregistered) profile?'}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmMasterReset(false)}
+                        className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold cursor-pointer"
+                      >
+                        {isHindi ? 'रद्द करें' : 'Cancel'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmMasterReset(false);
+                          if (onResetToCleanMasterProfile) {
+                            onResetToCleanMasterProfile();
+                          } else if (onResetSoleCompany) {
+                            onResetSoleCompany();
+                          }
+                          onClose();
+                        }}
+                        className="px-3.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold cursor-pointer"
+                      >
+                        {isHindi ? 'हाँ, मास्टर प्रोफाइल लागू करें' : 'Yes, Reset to Master Profile'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs text-[var(--text-muted)]">
                 {isHindi
@@ -566,7 +646,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                   className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition cursor-pointer whitespace-nowrap"
                 >
                   <Rocket className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'Launch Industry Demo' : 'Launch Industry Demo'}</span>
+                  <span>{isHindi ? '12-इंडस्ट्री डेमो मोड स्विच' : 'Switch 12-Industry Demo Mode'}</span>
                 </button>
               )}
             </div>
