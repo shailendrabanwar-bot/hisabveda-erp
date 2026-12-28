@@ -16,6 +16,12 @@ import {
 } from '../../utils/appUpdater';
 import { isElectronDesktopRuntime } from '../../utils/storage';
 import { DEFAULT_LIVE_BACKEND_URL, resolveApiUrl } from '../../utils/apiBase';
+import {
+  APP_VERSION,
+  LAST_ATTEMPTED_UPDATE_STORAGE_KEY,
+  compareSemver,
+  getDisplayAppVersion,
+} from '../../utils/version';
 
 interface SafeDesktopBridge {
   isDesktopApp?: boolean;
@@ -75,6 +81,34 @@ function formatSpeed(bps: number): string {
   return `${Math.round(bps / 1024)} KB/s`;
 }
 
+function isNewerVersion(
+  remoteVersion?: string | null,
+  currentVersion: string = APP_VERSION
+): boolean {
+  if (!remoteVersion || !String(remoteVersion).trim()) return false;
+  return compareSemver(String(remoteVersion).trim(), String(currentVersion).trim()) > 0;
+}
+
+function getRunningAppVersion(isDesktopRuntime: boolean): string {
+  if (isDesktopRuntime) {
+    const clean = getDisplayAppVersion().replace(/^v/i, '').trim();
+    if (clean) return clean;
+  }
+  return APP_VERSION;
+}
+
+function clearStaleUpdatePromptFlags(runningVersion: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const storedAttempted = localStorage.getItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+    if (storedAttempted && !isNewerVersion(storedAttempted, runningVersion)) {
+      localStorage.removeItem(LAST_ATTEMPTED_UPDATE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function fetchLiveVersionManifest(): Promise<LiveVersionPayload | null> {
   const urls = [`/version.json?t=${Date.now()}`, `./version.json?t=${Date.now()}`];
   for (const url of urls) {
@@ -111,6 +145,7 @@ function getDesktopBridge(): SafeDesktopBridge | undefined {
 
 export const UpdateNotificationModal: React.FC = () => {
   const isDesktop = isElectronDesktopRuntime();
+  const runningVersion = getRunningAppVersion(isDesktop);
 
   // Desktop Electron .exe user-confirmed state
   const [desktopStage, setDesktopStage] = useState<DesktopUpdateStage>('idle');
@@ -149,6 +184,7 @@ export const UpdateNotificationModal: React.FC = () => {
   // Restore & expire short-lived operator unlock flag after a user-confirmed update reload
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    clearStaleUpdatePromptFlags(runningVersion);
     let cleanupTimer: number | null = null;
     try {
       const flag = sessionStorage.getItem(PRESERVE_OPERATOR_UNLOCK_KEY);
@@ -193,6 +229,12 @@ export const UpdateNotificationModal: React.FC = () => {
     const cleanups: Array<() => void> = [];
 
     const offAvailable = bridge.onSafeUpdateAvailable?.((info: any) => {
+      if (info?.version && !isNewerVersion(String(info.version), runningVersion)) {
+        clearStaleUpdatePromptFlags(runningVersion);
+        setDesktopStage('idle');
+        setDesktopHidden(true);
+        return;
+      }
       const ver = info?.version ? `v${String(info.version).replace(/^v/i, '')}` : 'New Version';
       setDesktopVersion(ver);
       setDesktopNotes(typeof info?.releaseNotes === 'string' ? info.releaseNotes.trim() : '');
@@ -221,6 +263,12 @@ export const UpdateNotificationModal: React.FC = () => {
     if (typeof offProgress === 'function') cleanups.push(offProgress);
 
     const offDownloaded = bridge.onSafeUpdateDownloaded?.((info: any) => {
+      if (info?.version && !isNewerVersion(String(info.version), runningVersion)) {
+        clearStaleUpdatePromptFlags(runningVersion);
+        setDesktopStage('idle');
+        setDesktopHidden(true);
+        return;
+      }
       if (info?.version) {
         setDesktopVersion(`v${String(info.version).replace(/^v/i, '')}`);
       }
@@ -251,7 +299,7 @@ export const UpdateNotificationModal: React.FC = () => {
     return () => {
       cleanups.forEach((fn) => fn());
     };
-  }, [isDesktop]);
+  }, [isDesktop, runningVersion]);
 
   // 2. Global Lazy-Chunk Preload Error Guard (Both Web & Desktop — never abruptly reload or crash)
   useEffect(() => {
@@ -287,12 +335,36 @@ export const UpdateNotificationModal: React.FC = () => {
       lastWebCheckAtRef.current = now;
 
       try {
-        // Direct /version.json?t=${Date.now()} comparison against initialBuildTime
+        // Direct /version.json?t=${Date.now()} comparison against runningVersion and initialBuildTime
         const liveManifest = await fetchLiveVersionManifest();
         if (liveManifest) {
           const fetchedBuildTime = String(
             liveManifest.buildTime || liveManifest.builtAt || liveManifest.buildId || ''
           ).trim();
+          const remoteVersion = liveManifest.version ? String(liveManifest.version).trim() : '';
+
+          if (remoteVersion && !isNewerVersion(remoteVersion, runningVersion)) {
+            clearStaleUpdatePromptFlags(runningVersion);
+            if (fetchedBuildTime) {
+              initialBuildTimeRef.current = fetchedBuildTime;
+            }
+            if (!chunkPreloadDetected) {
+              setWebVersion(null);
+              setWebUpdateVisible(false);
+            }
+            return;
+          }
+
+          if (remoteVersion && isNewerVersion(remoteVersion, runningVersion)) {
+            const verTag = `v${remoteVersion.replace(/^v/i, '')}`;
+            const key = `${verTag}::${fetchedBuildTime || 'latest'}`;
+            currentWebKeyRef.current = key;
+            setWebVersion(verTag);
+            if (dismissedWebKeyRef.current !== key) {
+              setWebUpdateVisible(true);
+            }
+            return;
+          }
 
           if (isInitialMount && !initialBuildTimeRef.current && fetchedBuildTime) {
             initialBuildTimeRef.current = fetchedBuildTime;
@@ -301,12 +373,8 @@ export const UpdateNotificationModal: React.FC = () => {
             fetchedBuildTime &&
             fetchedBuildTime !== initialBuildTimeRef.current
           ) {
-            const verTag = liveManifest.version
-              ? `v${String(liveManifest.version).replace(/^v/i, '')}`
-              : null;
-            const key = `${verTag || 'update'}::${fetchedBuildTime}`;
+            const key = `update::${fetchedBuildTime}`;
             currentWebKeyRef.current = key;
-            if (verTag) setWebVersion(verTag);
             if (dismissedWebKeyRef.current !== key) {
               setWebUpdateVisible(true);
             }
@@ -331,12 +399,19 @@ export const UpdateNotificationModal: React.FC = () => {
         }
 
         const result = await checkForServerBuildUpdate(reg);
-        if (result.hasUpdate || reg?.waiting) {
+        if (result.latestVersion && !isNewerVersion(result.latestVersion, runningVersion)) {
+          clearStaleUpdatePromptFlags(runningVersion);
+          if (!chunkPreloadDetected) {
+            setWebVersion(null);
+            setWebUpdateVisible(false);
+          }
+          return;
+        }
+
+        if (result.hasUpdate && isNewerVersion(result.latestVersion, runningVersion)) {
           const key = `${result.latestVersion}::${result.serverBuildId || result.reason}`;
           currentWebKeyRef.current = key;
-          if (result.latestVersion) {
-            setWebVersion(result.latestVersion);
-          }
+          setWebVersion(result.latestVersion);
           if (dismissedWebKeyRef.current !== key) {
             setWebUpdateVisible(true);
           }
@@ -345,7 +420,7 @@ export const UpdateNotificationModal: React.FC = () => {
         // Non-fatal; never disrupt active customer session
       }
     },
-    [isDesktop, isHttpWebSession]
+    [isDesktop, isHttpWebSession, runningVersion, chunkPreloadDetected]
   );
 
   useEffect(() => {
@@ -353,19 +428,34 @@ export const UpdateNotificationModal: React.FC = () => {
 
     let mounted = true;
 
-    if (!isDesktop && isWebPwaRuntimeSupported()) {
-      void registerPwaUpdaterServiceWorker((reg) => {
+    const verifyAndShowSwUpdate = (reg: ServiceWorkerRegistration) => {
+      if (!mounted) return;
+      waitingSwRegRef.current = reg;
+      void fetchLiveVersionManifest().then((liveManifest) => {
         if (!mounted) return;
-        waitingSwRegRef.current = reg;
-        const key = currentWebKeyRef.current || 'sw-waiting';
+        const remoteVer = liveManifest?.version ? String(liveManifest.version).trim() : '';
+        if (!remoteVer || !isNewerVersion(remoteVer, runningVersion)) {
+          clearStaleUpdatePromptFlags(runningVersion);
+          return;
+        }
+        const verTag = `v${remoteVer.replace(/^v/i, '')}`;
+        const key = `${verTag}::sw-waiting`;
+        currentWebKeyRef.current = key;
+        setWebVersion(verTag);
         if (dismissedWebKeyRef.current !== key) {
           setWebUpdateVisible(true);
         }
+      });
+    };
+
+    if (!isDesktop && isWebPwaRuntimeSupported()) {
+      void registerPwaUpdaterServiceWorker((reg) => {
+        verifyAndShowSwUpdate(reg);
       }).then((reg) => {
         if (mounted && reg) {
           waitingSwRegRef.current = reg;
-          if (reg.waiting && dismissedWebKeyRef.current !== currentWebKeyRef.current) {
-            setWebUpdateVisible(true);
+          if (reg.waiting) {
+            verifyAndShowSwUpdate(reg);
           }
         }
       });
@@ -619,8 +709,11 @@ export const UpdateNotificationModal: React.FC = () => {
       </div>
     ) : null;
 
+  const desktopVersionAllowed =
+    !desktopVersion || desktopVersion === 'New Version' || isNewerVersion(desktopVersion, runningVersion);
+
   // Render Desktop Confirmation Modal / Card (unless a live chunk preload error needs immediate Confirm & Update)
-  if (isDesktop && desktopStage !== 'idle' && !desktopHidden && !chunkPreloadDetected) {
+  if (isDesktop && desktopStage !== 'idle' && !desktopHidden && !chunkPreloadDetected && desktopVersionAllowed) {
     const pct = Math.min(100, Math.max(0, Math.round(desktopProgress.percent || 0)));
     const speedLabel = formatSpeed(desktopProgress.bytesPerSecond);
 
@@ -772,8 +865,10 @@ export const UpdateNotificationModal: React.FC = () => {
     );
   }
 
+  const webVersionAllowed = chunkPreloadDetected || !webVersion || isNewerVersion(webVersion, runningVersion);
+
   // Render Web / Cloud / Desktop Live-Web Safe Prompt-Mode Card
-  if (webUpdateVisible) {
+  if (webUpdateVisible && webVersionAllowed) {
     return (
       <>
         {maintenanceBanner}

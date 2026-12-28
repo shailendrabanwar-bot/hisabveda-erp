@@ -198,6 +198,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [openHomeFaqIdx, setOpenHomeFaqIdx] = useState<number>(0);
   const [quickHelpOpen, setQuickHelpOpen] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
+  const megaMenuContainerRef = useRef<HTMLDivElement | null>(null);
+  const megaMenuPanelRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [siteTheme, setSiteTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('hv_website_theme_v1') === 'dark' ? 'dark' : 'light';
@@ -228,6 +231,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   }, []);
 
   const openLegalDoc = (docType: LegalDocType) => {
+    setOpenHeaderDropdown(null);
+    setMobileMenuOpen(false);
     setActiveLegalDoc(docType);
     if (typeof window === 'undefined') return;
     const targetUrl = docType ? LEGAL_DOC_PATHS[docType] : '/';
@@ -247,10 +252,28 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     const onPopState = () => {
+      setOpenHeaderDropdown(null);
+      setMobileMenuOpen(false);
       setActiveLegalDoc(resolveLegalDocFromLocation());
     };
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!openHeaderDropdown) return;
+    const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      const clickedHeader = headerRef.current?.contains(target) ?? false;
+      const clickedMegaBackdrop =
+        Boolean(megaMenuContainerRef.current?.contains(target)) &&
+        !(megaMenuPanelRef.current?.contains(target) ?? false);
+      if (!clickedHeader || clickedMegaBackdrop) {
         setOpenHeaderDropdown(null);
       }
     };
@@ -259,17 +282,46 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         setOpenHeaderDropdown(null);
       }
     };
-    window.addEventListener('popstate', onPopState);
-    window.addEventListener('hashchange', onPopState);
     document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick, { passive: true });
     document.addEventListener('keydown', handleEscapeKey);
     return () => {
-      window.removeEventListener('popstate', onPopState);
-      window.removeEventListener('hashchange', onPopState);
       document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
       document.removeEventListener('keydown', handleEscapeKey);
     };
-  }, []);
+  }, [openHeaderDropdown]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      const clickedHeader = headerRef.current?.contains(target) ?? false;
+      const clickedDrawer = mobileMenuRef.current?.contains(target) ?? false;
+      if (!clickedHeader && !clickedDrawer) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleEscapeKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick, { passive: true });
+    document.addEventListener('keydown', handleEscapeKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscapeKey);
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    setOpenHeaderDropdown(null);
+    setMobileMenuOpen(false);
+  }, [activePageSection, activeLegalDoc]);
 
   // Configurable Windows Desktop (.exe) installer state
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
@@ -1199,7 +1251,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               {onOpenCustomerPortal && (
                 <button
                   type="button"
-                  onClick={onOpenCustomerPortal}
+                  onClick={() => {
+                    setOpenHeaderDropdown(null);
+                    onOpenCustomerPortal();
+                  }}
                   className={`hidden md:inline-flex items-center gap-1 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     isSiteDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-indigo-700'
                   }`}
@@ -1369,7 +1424,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={(showBackToErp || isSignedInPortal) && onBackToErp ? onBackToErp : onLaunchDemo}
+              onClick={() => {
+                setOpenHeaderDropdown(null);
+                if ((showBackToErp || isSignedInPortal) && onBackToErp) {
+                  onBackToErp();
+                } else {
+                  onLaunchDemo();
+                }
+              }}
               className={`hidden sm:inline-flex px-3 lg:px-3.5 py-2 rounded-xl border text-xs font-bold transition-all items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 isSiteDark
                   ? 'bg-slate-900 hover:bg-slate-800 border-indigo-500/40 text-slate-100'
@@ -1386,7 +1448,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
             <button
               type="button"
-              onClick={handleTriggerDownloadClick}
+              onClick={() => {
+                setOpenHeaderDropdown(null);
+                handleTriggerDownloadClick();
+              }}
               className="hidden sm:inline-flex px-3.5 lg:px-4 py-2 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:via-violet-700 hover:to-purple-700 text-white hv-keep-white rounded-xl text-xs font-bold shadow-md shadow-indigo-500/20 hover:shadow-lg transition-all items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
@@ -1411,8 +1476,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
         {/* FULL-WIDTH 4-COLUMN MEGA MENU PANEL (Desktop lg+) */}
         {openHeaderDropdown && (
-          <div className="hidden lg:block absolute left-0 right-0 top-full pt-2 px-4 sm:px-6 z-50">
+          <div
+            ref={megaMenuContainerRef}
+            className="hidden lg:block absolute left-0 right-0 top-full pt-2 px-4 sm:px-6 z-50"
+          >
             <div
+              ref={megaMenuPanelRef}
               className={`max-w-6xl mx-auto rounded-2xl shadow-2xl border p-6 grid grid-cols-12 gap-6 ${
                 isSiteDark
                   ? 'bg-slate-900 border-slate-700 text-slate-100'
@@ -1913,6 +1982,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       {/* Mobile & Tablet Navigation Drawer (< lg) */}
       {mobileMenuOpen && (
         <div
+          ref={mobileMenuRef}
           className={`lg:hidden fixed inset-x-0 top-[88px] sm:top-[100px] max-h-[calc(100dvh-5.75rem)] overflow-y-auto backdrop-blur-md border-b shadow-2xl z-40 px-5 py-5 space-y-4 animate-in slide-in-from-top-2 duration-200 ${
             isSiteDark
               ? 'bg-slate-950/98 border-slate-800 text-slate-100'

@@ -162,16 +162,18 @@ export async function checkForServerBuildUpdate(
     const serverBuildId = payload.buildId ? String(payload.buildId).trim() : null;
     const releaseDate = formatBrandedReleaseDate(payload.builtAt);
 
-    const versionChanged =
-      Boolean(payload.version) &&
-      (compareSemver(payload.version!, APP_VERSION) > 0 || latestVersionTag !== APP_VERSION_TAG);
+    const versionOlder =
+      Boolean(payload.version) && compareSemver(payload.version!, APP_VERSION) < 0;
+    const versionNewer =
+      Boolean(payload.version) && compareSemver(payload.version!, APP_VERSION) > 0;
 
     const buildChanged =
+      !versionOlder &&
       Boolean(serverBuildId) &&
       APP_BUILD_ID !== 'dev' &&
       serverBuildId !== APP_BUILD_ID;
 
-    if (versionChanged) {
+    if (versionNewer) {
       return {
         hasUpdate: true,
         reason: 'version_mismatch',

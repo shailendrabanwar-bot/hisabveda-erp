@@ -695,7 +695,7 @@ function buildApp() {
 
   // 1. Health Check
   app.get('/api/health', (_req: Request, res: Response) => {
-    let version = '2.5.0';
+    let version = '2.6.6';
     try {
       const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
       if (pkg?.version) version = String(pkg.version);

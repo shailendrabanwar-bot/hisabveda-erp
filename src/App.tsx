@@ -7951,13 +7951,6 @@ export default function App() {
 
   const renderPwaUpdateBanner = () => (
     <>
-      <AppUpdateBanner
-        visible={pwaUpdater.showBanner}
-        latestVersion={pwaUpdater.latestVersion}
-        isUpdating={pwaUpdater.isUpdating}
-        onUpdateNow={() => void pwaUpdater.applyUpdateNow()}
-        onDismiss={pwaUpdater.dismissUpdate}
-      />
       <OfflineIndicator isHindi={isHindi} />
     </>
   );
