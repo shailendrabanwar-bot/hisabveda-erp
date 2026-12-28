@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem } from 'lucide-react';
-import { AppData, SalesInvoice, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason } from '../../types';
+import { AppData, SalesInvoice, SalesOrder, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -67,6 +67,11 @@ interface InvoiceFormModalProps {
   initialInvoiceType?: InvoiceType;
   onAddParty?: (party: PartyMaster) => void;
   onAddItem?: (item: ItemMaster) => void;
+  documentMode?: 'INVOICE' | 'SALES_ORDER';
+  editingSalesOrder?: SalesOrder | null;
+  existingSalesOrders?: SalesOrder[];
+  onSaveSalesOrder?: (so: SalesOrder) => void;
+  prefillFromSalesOrder?: SalesOrder | null;
 }
 
 export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
@@ -77,8 +82,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   editingInvoice,
   initialInvoiceType,
   onAddParty,
-  onAddItem
+  onAddItem,
+  documentMode = 'INVOICE',
+  editingSalesOrder,
+  existingSalesOrders,
+  onSaveSalesOrder,
+  prefillFromSalesOrder,
 }) => {
+  const isSalesOrderMode = documentMode === 'SALES_ORDER';
+  const allSalesOrdersForForm = existingSalesOrders || data.salesOrders || [];
+  const sourceOrder = isSalesOrderMode ? editingSalesOrder : prefillFromSalesOrder;
   const currency = data.company.currency;
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const forceZeroTaxByCompany = !taxProfile.shouldChargeGstOnSales;
@@ -108,34 +121,47 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     return 'UNREGISTERED';
   };
 
-  const resolvedInitialType: InvoiceType = editingInvoice
+  const resolvedInitialType: InvoiceType = isSalesOrderMode
+    ? (isSellerComposition ? 'EXEMPT' : 'TAX_INVOICE')
+    : editingInvoice
     ? (editingInvoice.invoiceType || 'TAX_INVOICE')
+    : prefillFromSalesOrder
+    ? (isSellerComposition ? 'EXEMPT' : 'TAX_INVOICE')
     : (initialInvoiceType || (isSellerComposition ? 'EXEMPT' : 'TAX_INVOICE'));
 
-  const nextInvNo = editingInvoice
+  const nextInvNo = isSalesOrderMode
+    ? (editingSalesOrder
+        ? editingSalesOrder.soNumber
+        : generateNextNumber('SO', allSalesOrdersForForm.map(so => ({ poNumber: so.soNumber }))))
+    : editingInvoice
     ? editingInvoice.invoiceNumber
     : generateNextNumber(resolvedInitialType === 'DELIVERY_CHALLAN' ? 'DC' : 'INV', data.invoices);
 
   const customerParties = data.parties.filter(p => p.type !== 'VENDOR');
-  const initialPartyId = editingInvoice ? editingInvoice.partyId : '';
-  const initialEditingParty = editingInvoice
-    ? data.parties.find(p => p.id === editingInvoice.partyId)
+  const initialPartyId = editingInvoice ? editingInvoice.partyId : (sourceOrder?.partyId || '');
+  const initialEditingParty = initialPartyId
+    ? data.parties.find(p => p.id === initialPartyId)
     : undefined;
 
   const [invoiceNumber, setInvoiceNumber] = useState(nextInvNo);
-  const [date, setDate] = useState(editingInvoice ? editingInvoice.date : defaultActiveDate);
+  const [date, setDate] = useState(
+    editingInvoice ? editingInvoice.date : (isSalesOrderMode && editingSalesOrder ? editingSalesOrder.date : defaultActiveDate)
+  );
   const [dueDate, setDueDate] = useState(() => {
     if (editingInvoice) return editingInvoice.dueDate;
+    if (isSalesOrderMode && editingSalesOrder?.expectedDeliveryDate) return editingSalesOrder.expectedDeliveryDate;
     const d = new Date(defaultActiveDate);
-    d.setDate(d.getDate() + 15);
+    d.setDate(d.getDate() + (isSalesOrderMode ? 7 : 15));
     return d.toISOString().split('T')[0];
   });
   const [invoiceType, setInvoiceType] = useState<InvoiceType>(resolvedInitialType);
   const [docTypeManuallySet, setDocTypeManuallySet] = useState<boolean>(
-    Boolean(editingInvoice || initialInvoiceType)
+    Boolean(editingInvoice || initialInvoiceType || isSalesOrderMode || prefillFromSalesOrder)
   );
   const godowns = ensureGodowns(data.godowns);
-  const [godownId, setGodownId] = useState<string>(() => editingInvoice?.godownId || resolveDefaultGodownId(godowns));
+  const [godownId, setGodownId] = useState<string>(
+    () => editingInvoice?.godownId || sourceOrder?.godownId || resolveDefaultGodownId(godowns)
+  );
   const [partyId, setPartyId] = useState(initialPartyId);
   const [partyGstType, setPartyGstType] = useState<PartyGstFormType>(() => {
     if (editingInvoice) {
@@ -144,19 +170,28 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         editingInvoice.partyGstin || initialEditingParty?.gstin
       );
     }
+    if (sourceOrder) {
+      return mapPartyCategoryToFormType(
+        sourceOrder.partyGstCategory || initialEditingParty?.gstCategory,
+        sourceOrder.partyGstin || initialEditingParty?.gstin
+      );
+    }
     return 'UNREGISTERED';
   });
   const [partyGstinInput, setPartyGstinInput] = useState<string>(() => {
-    if (editingInvoice) {
+    const src = editingInvoice || sourceOrder;
+    if (src) {
       const raw =
-        (editingInvoice.partyGstin && editingInvoice.partyGstin !== 'URP'
-          ? editingInvoice.partyGstin
+        (src.partyGstin && src.partyGstin !== 'URP'
+          ? src.partyGstin
           : initialEditingParty?.gstin) || '';
       return raw === 'URP' ? '' : raw.toUpperCase();
     }
     return '';
   });
-  const [notes, setNotes] = useState(editingInvoice ? (editingInvoice.notes || '') : '');
+  const [notes, setNotes] = useState(
+    editingInvoice ? (editingInvoice.notes || '') : (sourceOrder?.notes || '')
+  );
   const [amountPaid, setAmountPaid] = useState(editingInvoice ? editingInvoice.amountPaid : 0);
   const [showAdvanceOnInvoice, setShowAdvanceOnInvoice] = useState<boolean>(() =>
     editingInvoice ? Boolean(editingInvoice.showAdvanceOnInvoice ?? ((editingInvoice.amountPaid || 0) > 0)) : false
@@ -168,11 +203,15 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [confirmNegativeStock, setConfirmNegativeStock] = useState(false);
   const [confirmCreditOverride, setConfirmCreditOverride] = useState(false);
   const [priceTier, setPriceTier] = useState<PriceTier>('RETAIL');
-  const [dueDateManuallyEdited, setDueDateManuallyEdited] = useState<boolean>(Boolean(editingInvoice));
+  const [dueDateManuallyEdited, setDueDateManuallyEdited] = useState<boolean>(
+    Boolean(editingInvoice || editingSalesOrder)
+  );
   const [patientName, setPatientName] = useState<string>(editingInvoice?.patientName || '');
   const [patientAgeGender, setPatientAgeGender] = useState<string>(editingInvoice?.patientAgeGender || '');
   const [doctorName, setDoctorName] = useState<string>(editingInvoice?.doctorName || '');
-  const [salesperson, setSalesperson] = useState<string>(editingInvoice?.salesperson || '');
+  const [salesperson, setSalesperson] = useState<string>(
+    editingInvoice?.salesperson || sourceOrder?.salesperson || ''
+  );
   const salespersonSuggestions = React.useMemo(() => {
     const seen = new Map<string, string>();
     const addCandidate = (raw?: string) => {
@@ -187,8 +226,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     (data.invoices || []).forEach((inv) => {
       addCandidate(inv.salesperson);
     });
+    allSalesOrdersForForm.forEach((so) => {
+      addCandidate(so.salesperson);
+    });
     return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
-  }, [data.employees, data.invoices]);
+  }, [data.employees, data.invoices, allSalesOrdersForForm]);
 
   const appConfig = loadAppConfig();
   const [smartSettings, setSmartSettings] = useState<SmartControlCenterSettings>(() =>
@@ -457,6 +499,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const [items, setItems] = useState<InvoiceItem[]>(() => {
     if (editingInvoice && editingInvoice.items && editingInvoice.items.length > 0) {
       return editingInvoice.items;
+    }
+    if (sourceOrder && sourceOrder.items && sourceOrder.items.length > 0) {
+      return sourceOrder.items.map((it) => ({ ...it }));
     }
     return [
       {
@@ -848,13 +893,13 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     return calculatePartyOutstanding(selectedParty, data);
   }, [selectedParty, data]);
 
-  // Negative Stock Check (skipped cleanly in Accounting-Without-Inventory mode or Challan-converted invoices)
-  const negativeStockWarnings = (accountsOnly || editingInvoice?.skipStockDeduction)
+  // Negative Stock Check (skipped in Accounting-Without-Inventory, Sales Orders, or Challan-converted invoices)
+  const negativeStockWarnings = (accountsOnly || isSalesOrderMode || editingInvoice?.skipStockDeduction)
     ? []
     : evaluateCartNegativeStock(items, data.items, godowns, godownId, editingInvoice);
 
-  // Party Credit Limit & Overdue Bills Check (skipped for non-accounting Delivery Challans)
-  const partyCreditEval = selectedParty && invoiceType !== 'DELIVERY_CHALLAN'
+  // Party Credit Limit & Overdue Bills Check (skipped for non-accounting Delivery Challans & Sales Orders)
+  const partyCreditEval = selectedParty && invoiceType !== 'DELIVERY_CHALLAN' && !isSalesOrderMode
     ? evaluatePartyCreditAndOverdue(
         selectedParty,
         data,
@@ -876,34 +921,52 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       return;
     }
     if (!invoiceNumber.trim()) {
-      setValidationError(isHindi ? 'इनवॉइस नंबर आवश्यक है।' : 'Invoice Number is required.');
-      return;
-    }
-    const isDuplicate = data.invoices.some(
-      i => i.id !== editingInvoice?.id && i.invoiceNumber.trim().toLowerCase() === invoiceNumber.trim().toLowerCase()
-    );
-    if (isDuplicate) {
-      setValidationError(isHindi ? `इनवॉइस नंबर "${invoiceNumber}" पहले से मौजूद है।` : `Invoice Number "${invoiceNumber}" already exists.`);
-      return;
-    }
-    if (!isDateInFinancialYear(date, fyRange.fyStart)) {
       setValidationError(
-        isHindi
-          ? `अमान्य इनवॉइस तिथि (${date}): सेल इनवॉइस सक्रिय वित्तीय वर्ष ${fyRange.label} (${fyRange.displayRange}) के भीतर होना चाहिए।`
-          : `Out-of-FY Invoice Date (${date}): Sales Invoice must fall within active ${fyRange.label} (${fyRange.displayRange}).`
+        isSalesOrderMode
+          ? (isHindi ? 'सेल्स ऑर्डर नंबर आवश्यक है।' : 'Sales Order Number is required.')
+          : (isHindi ? 'इनवॉइस नंबर आवश्यक है।' : 'Invoice Number is required.')
       );
       return;
     }
-    if (isDateLockedByBooksLock(date, appConfig.booksLockDate)) {
-      setValidationError(
-        isHindi
-          ? `लेखा पुस्तकें लॉक हैं: ${appConfig.booksLockDate} या उससे पहले की तिथि में इनवॉइस दर्ज/संपादित नहीं किया जा सकता।`
-          : `Books Locked: Invoices dated on or before ${appConfig.booksLockDate} are frozen in Settings.`
+    if (isSalesOrderMode) {
+      const isDuplicateSo = allSalesOrdersForForm.some(
+        so => so.id !== editingSalesOrder?.id && so.soNumber.trim().toLowerCase() === invoiceNumber.trim().toLowerCase()
       );
-      return;
+      if (isDuplicateSo) {
+        setValidationError(isHindi ? `सेल्स ऑर्डर नंबर "${invoiceNumber}" पहले से मौजूद है।` : `Sales Order Number "${invoiceNumber}" already exists.`);
+        return;
+      }
+    } else {
+      const isDuplicate = data.invoices.some(
+        i => i.id !== editingInvoice?.id && i.invoiceNumber.trim().toLowerCase() === invoiceNumber.trim().toLowerCase()
+      );
+      if (isDuplicate) {
+        setValidationError(isHindi ? `इनवॉइस नंबर "${invoiceNumber}" पहले से मौजूद है।` : `Invoice Number "${invoiceNumber}" already exists.`);
+        return;
+      }
+      if (!isDateInFinancialYear(date, fyRange.fyStart)) {
+        setValidationError(
+          isHindi
+            ? `अमान्य इनवॉइस तिथि (${date}): सेल इनवॉइस सक्रिय वित्तीय वर्ष ${fyRange.label} (${fyRange.displayRange}) के भीतर होना चाहिए।`
+            : `Out-of-FY Invoice Date (${date}): Sales Invoice must fall within active ${fyRange.label} (${fyRange.displayRange}).`
+        );
+        return;
+      }
+      if (isDateLockedByBooksLock(date, appConfig.booksLockDate)) {
+        setValidationError(
+          isHindi
+            ? `लेखा पुस्तकें लॉक हैं: ${appConfig.booksLockDate} या उससे पहले की तिथि में इनवॉइस दर्ज/संपादित नहीं किया जा सकता।`
+            : `Books Locked: Invoices dated on or before ${appConfig.booksLockDate} are frozen in Settings.`
+        );
+        return;
+      }
     }
     if (dueDate && dueDate < date) {
-      setValidationError(isHindi ? 'नियत तिथि (Due Date) इनवॉइस तिथि से पहले की नहीं हो सकती।' : 'Payment Due Date cannot be earlier than Invoice Date.');
+      setValidationError(
+        isSalesOrderMode
+          ? (isHindi ? 'अपेक्षित डिलीवरी तिथि ऑर्डर तिथि से पहले की नहीं हो सकती।' : 'Expected Delivery Date cannot be earlier than Order Date.')
+          : (isHindi ? 'नियत तिथि (Due Date) इनवॉइस तिथि से पहले की नहीं हो सकती।' : 'Payment Due Date cannot be earlier than Invoice Date.')
+      );
       return;
     }
     if (partyGstType === 'REGULAR' || partyGstType === 'SEZ' || partyGstType === 'COMPOSITION') {
@@ -970,11 +1033,15 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       );
       return;
     }
-    if (invoiceType !== 'DELIVERY_CHALLAN' && grandTotal <= 0) {
+    if (!isSalesOrderMode && invoiceType !== 'DELIVERY_CHALLAN' && grandTotal <= 0) {
       setValidationError(isHindi ? 'इनवॉइस की कुल देय राशि ₹0 से अधिक होनी चाहिए।' : 'Grand Total must be greater than zero.');
       return;
     }
-    if (invoiceType !== 'DELIVERY_CHALLAN' && (amountPaid < 0 || amountPaid > grandTotal)) {
+    if (isSalesOrderMode && grandTotal <= 0) {
+      setValidationError(isHindi ? 'सेल्स ऑर्डर की कुल राशि ₹0 से अधिक होनी चाहिए।' : 'Sales Order Total must be greater than zero.');
+      return;
+    }
+    if (!isSalesOrderMode && invoiceType !== 'DELIVERY_CHALLAN' && (amountPaid < 0 || amountPaid > grandTotal)) {
       setValidationError(isHindi ? 'प्राप्त राशि 0 से कम या कुल देय राशि से अधिक नहीं हो सकती।' : 'Advance received cannot be negative or exceed Grand Total.');
       return;
     }
@@ -1084,6 +1151,48 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         ? preservedExtraLines
         : undefined;
 
+    if (isSalesOrderMode && onSaveSalesOrder) {
+      const salesOrderPayload: SalesOrder = {
+        id: editingSalesOrder ? editingSalesOrder.id : `so_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        docType: 'SALES_ORDER',
+        companyId: data.company.id,
+        soNumber: invoiceNumber.trim(),
+        date,
+        expectedDeliveryDate: dueDate || date,
+        partyId: selectedParty.id,
+        partyName: selectedParty.name,
+        partyGstin: partyGstType === 'UNREGISTERED' ? 'URP' : (effectivePartyGstin || 'URP'),
+        partyGstCategory: mapFormTypeToPartyCategory(partyGstType),
+        partyAddress: selectedParty.address,
+        partyState: selectedParty.state,
+        placeOfSupply: selectedParty.state,
+        isInterState,
+        godownId,
+        godownName: selectedGodown?.name || 'Main Godown',
+        salesperson: salesperson.trim() || undefined,
+        items: baseSanitized,
+        subtotal,
+        totalDiscount,
+        cgstAmount,
+        sgstAmount,
+        igstAmount,
+        cessAmount,
+        totalTax,
+        roundOff,
+        grandTotal,
+        status: editingSalesOrder?.status || 'OPEN',
+        convertedToInvoiceId: editingSalesOrder?.convertedToInvoiceId,
+        convertedToInvoiceNumber: editingSalesOrder?.convertedToInvoiceNumber,
+        referenceNo: referenceNo.trim() || undefined,
+        notes: notes.trim() || undefined,
+        termsOfDelivery: termsOfDelivery.trim() || undefined,
+        termsOfPayment: termsOfPayment.trim() || undefined,
+        createdAt: editingSalesOrder?.createdAt || new Date().toISOString(),
+      };
+      onSaveSalesOrder(salesOrderPayload);
+      return;
+    }
+
     const newInvoice: SalesInvoice = {
       id: editingInvoice ? editingInvoice.id : 'inv_' + Date.now(),
       invoiceNumber: invoiceNumber.trim(),
@@ -1158,6 +1267,8 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
       convertedToInvoiceNumber: editingInvoice?.convertedToInvoiceNumber,
       sourceChallanId: editingInvoice?.sourceChallanId,
       sourceChallanNumber: editingInvoice?.sourceChallanNumber,
+      sourceSalesOrderId: editingInvoice?.sourceSalesOrderId || prefillFromSalesOrder?.id,
+      sourceSalesOrderNumber: editingInvoice?.sourceSalesOrderNumber || prefillFromSalesOrder?.soNumber,
       skipStockDeduction: editingInvoice?.skipStockDeduction,
       patientName: patientName.trim() || undefined,
       patientAgeGender: patientAgeGender.trim() || undefined,
@@ -1190,7 +1301,11 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               <Receipt className="w-5 h-5 text-indigo-500 shrink-0" />
             )}
             <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-              {editingInvoice
+              {isSalesOrderMode
+                ? (editingSalesOrder
+                    ? (isHindi ? `सेल्स ऑर्डर अपडेट करें #${editingSalesOrder.soNumber}` : `Edit Sales Order #${editingSalesOrder.soNumber}`)
+                    : (isHindi ? 'नया सेल्स ऑर्डर बनाएँ' : 'Create New Sales Order'))
+                : editingInvoice
                 ? (invoiceType === 'DELIVERY_CHALLAN'
                     ? (isHindi ? `डिलीवरी चालान अपडेट करें #${editingInvoice.invoiceNumber}` : `Edit Delivery Challan #${editingInvoice.invoiceNumber}`)
                     : (isHindi ? 'सेल इनवॉइस अपडेट करें (Edit Invoice)' : `Edit Sales Invoice #${editingInvoice.invoiceNumber}`))
@@ -1293,8 +1408,16 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                {isHindi ? 'बिल / इनवॉइस प्रकार' : 'Document / Invoice Type'}
+                {isSalesOrderMode
+                  ? (isHindi ? 'दस्तावेज़ प्रकार' : 'Document Type')
+                  : (isHindi ? 'बिल / इनवॉइस प्रकार' : 'Document / Invoice Type')}
               </label>
+              {isSalesOrderMode ? (
+                <div className="w-full hv-pill-indigo border rounded-xl px-3 py-2 font-bold text-xs flex items-center justify-between">
+                  <span>{isHindi ? 'सेल्स ऑर्डर (Sales Order)' : 'Sales Order (Pre-Invoice)'}</span>
+                  <span className="text-[10px] uppercase tracking-wider opacity-80">Non-Posting</span>
+                </div>
+              ) : (
               <select
                 value={invoiceType}
                 disabled={Boolean(editingInvoice?.sourceChallanId || editingInvoice?.invoiceType === 'DELIVERY_CHALLAN')}
@@ -1329,27 +1452,28 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 {!isSellerComposition && <option value="EXPORT">Export / SEZ Invoice</option>}
                 <option value="NIL_RATED">Nil Rated Supply (0% GST)</option>
               </select>
-              {invoiceType === 'TAX_INVOICE' && partyGstType === 'UNREGISTERED' && (
+              )}
+              {!isSalesOrderMode && invoiceType === 'TAX_INVOICE' && partyGstType === 'UNREGISTERED' && (
                 <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
                   <span>B2C Tax Invoice → Routes to GSTR-1 Table 5/7 (B2C)</span>
                 </div>
               )}
-              {invoiceType === 'TAX_INVOICE' && partyGstType === 'REGULAR' && (
+              {!isSalesOrderMode && invoiceType === 'TAX_INVOICE' && partyGstType === 'REGULAR' && (
                 <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
                   <span>B2B Tax Invoice → Routes to GSTR-1 Table 4 (B2B)</span>
                 </div>
               )}
-              {invoiceType === 'TAX_INVOICE' && partyGstType === 'SEZ' && (
+              {!isSalesOrderMode && invoiceType === 'TAX_INVOICE' && partyGstType === 'SEZ' && (
                 <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-emerald border text-[11px] font-bold">
                   <span>SEZ / Export Tax Invoice → Routes to GSTR-1 Table 4 / 6</span>
                 </div>
               )}
-              {invoiceType === 'TAX_INVOICE' && partyGstType === 'COMPOSITION' && (
+              {!isSalesOrderMode && invoiceType === 'TAX_INVOICE' && partyGstType === 'COMPOSITION' && (
                 <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-amber border text-[11px] font-bold">
                   <span>Composition Party → Use Bill of Supply (Non-GST / Exempt)</span>
                 </div>
               )}
-              {isBillOfSupplyOrExempt && (
+              {!isSalesOrderMode && isBillOfSupplyOrExempt && (
                 <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hv-pill-amber border text-[11px] font-bold">
                   <span>Bill of Supply → Routes to GSTR-1 Table 8 (Exempt / Nil)</span>
                 </div>
@@ -1358,7 +1482,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                {invoiceType === 'DELIVERY_CHALLAN'
+                {isSalesOrderMode
+                  ? (isHindi ? 'सेल्स ऑर्डर नंबर (SO No.) *' : 'SO Number *')
+                  : invoiceType === 'DELIVERY_CHALLAN'
                   ? (isHindi ? 'चालान नंबर (Challan No.) *' : 'Challan Number *')
                   : (isHindi ? 'इनवॉइस नंबर' : 'Invoice Number')}
               </label>
@@ -1373,7 +1499,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
 
             <div>
               <label className="block text-[var(--text-secondary)] font-semibold mb-1">
-                {isHindi ? 'इनवॉइस तिथि' : 'Invoice Date'}
+                {isSalesOrderMode
+                  ? (isHindi ? 'ऑर्डर तिथि (Order Date)' : 'Order Date')
+                  : (isHindi ? 'इनवॉइस तिथि' : 'Invoice Date')}
               </label>
               <input
                 type="date"
@@ -1382,7 +1510,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                   const nextDate = e.target.value;
                   setDate(nextDate);
                   if (!dueDateManuallyEdited && nextDate) {
-                    setDueDate(computeDueDateFromCreditDays(nextDate, selectedParty?.creditDays, 15));
+                    setDueDate(computeDueDateFromCreditDays(nextDate, selectedParty?.creditDays, isSalesOrderMode ? 7 : 15));
                   }
                 }}
                 className="w-full hv-input border border-[var(--border-subtle)] rounded-xl px-3 py-2 focus:border-indigo-500 focus:outline-none"
@@ -1393,7 +1521,9 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-[var(--text-secondary)] font-semibold">
-                  {isHindi ? 'भुगतान नियत तिथि' : 'Payment Due Date'}
+                  {isSalesOrderMode
+                    ? (isHindi ? 'अपेक्षित डिलीवरी तिथि' : 'Expected Delivery Date')
+                    : (isHindi ? 'भुगतान नियत तिथि' : 'Payment Due Date')}
                 </label>
                 {selectedParty?.creditDays !== undefined && selectedParty.creditDays > 0 && (
                   <span className="text-[10px] font-bold hv-pill-indigo border px-1.5 py-0.5 rounded">
@@ -2527,7 +2657,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                 />
               </div>
 
-              {invoiceType === 'DELIVERY_CHALLAN' ? (
+              {isSalesOrderMode ? (
+                <div className="p-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-xs text-[var(--text-secondary)] space-y-1">
+                  <div className="font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                    <Receipt className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isHindi
+                        ? 'सेल्स ऑर्डर (Non-Accounting Pre-Invoice Order)'
+                        : 'Sales Order (Non-Accounting Order Book Entry)'}
+                    </span>
+                  </div>
+                  <p className="leading-relaxed">
+                    {isHindi
+                      ? 'यह सेल्स ऑर्डर खाते (Ledger), ट्रायल बैलेंस, स्टॉक या GST को प्रभावित नहीं करेगा। जब आप इसे "Convert to Sales Invoice" पर क्लिक करके इनवॉइस बनाएंगे, तभी लेखा प्रविष्टि और स्टॉक कटौती होगी।'
+                      : 'This Sales Order does not affect Ledger balances, Trial Balance, P&L, Stock, or GST until you click "Convert to Sales Invoice".'}
+                  </p>
+                </div>
+              ) : invoiceType === 'DELIVERY_CHALLAN' ? (
                 <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-[var(--text-secondary)] space-y-1">
                   <div className="font-bold text-amber-500 flex items-center gap-1.5">
                     <Truck className="w-4 h-4 shrink-0" />
@@ -3017,14 +3163,20 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={negativeStockPolicy === 'BLOCK' && negativeStockWarnings.length > 0}
-                className={`px-4 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg transition ${
-                  invoiceType === 'DELIVERY_CHALLAN'
+                disabled={!isSalesOrderMode && negativeStockPolicy === 'BLOCK' && negativeStockWarnings.length > 0}
+                className={`px-4 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white hv-keep-white font-bold rounded-xl shadow-lg transition cursor-pointer ${
+                  isSalesOrderMode
+                    ? 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
+                    : invoiceType === 'DELIVERY_CHALLAN'
                     ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
                     : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
                 }`}
               >
-                {invoiceType === 'DELIVERY_CHALLAN'
+                {isSalesOrderMode
+                  ? (editingSalesOrder
+                      ? (isHindi ? 'सेल्स ऑर्डर अपडेट करें' : 'Update Sales Order')
+                      : (isHindi ? 'सेल्स ऑर्डर सेव करें' : 'Save Sales Order'))
+                  : invoiceType === 'DELIVERY_CHALLAN'
                   ? (isHindi ? 'डिलीवरी चालान सेव एवं जारी करें' : 'Save Delivery Challan')
                   : (isHindi ? 'इनवॉइस सेव एवं जारी करें' : 'Save & Issue Invoice')}
               </button>

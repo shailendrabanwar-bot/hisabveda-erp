@@ -25,23 +25,28 @@ import {
   ExternalLink,
   Info,
   AlertCircle,
-  History
+  History,
+  ClipboardList,
+  UserCheck
 } from 'lucide-react';
 import { 
   AppData, 
-  SalesInvoice, 
+  SalesInvoice,
+  SalesOrder,
+  SalesOrderStatus,
   DebitCreditNote, 
   InvoiceStatus, 
   UserRole,
   DeliveryChallanStatus,
   DeliveryChallanReason
 } from '../../types';
-import { formatCurrency, saveAppData } from '../../utils/storage';
+import { formatCurrency, saveAppData, getStorageKey } from '../../utils/storage';
 import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/accounting';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
+import { InvoiceFormModal } from './InvoiceFormModal';
 
 interface InvoiceListProps {
   data: AppData;
@@ -95,12 +100,97 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const taxProfile = resolveCompanyTaxProfile(data.company);
   const ewayBillActive =
     taxProfile.country.toLowerCase() === 'india' || Boolean(taxProfile.ewayBillEnabled);
-  const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES'>('INVOICES');
+  const [activeSubTab, setActiveSubTab] = useState<'INVOICES' | 'SALES_ORDERS' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES'>('INVOICES');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
+  const [soStatusFilter, setSoStatusFilter] = useState<string>('ALL');
   const [challanStatusFilter, setChallanStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>(initialSearchQuery);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+  const [deletingSoId, setDeletingSoId] = useState<string | null>(null);
+
+  // Sales Orders state (stored on AppData.salesOrders inside existing storage key — zero ledger/GST/stock impact until converted)
+  const readSalesOrdersFromStorage = React.useCallback((fallbackOrders?: SalesOrder[]): SalesOrder[] => {
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem(getStorageKey()) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.salesOrders)) {
+          return parsed.salesOrders as SalesOrder[];
+        }
+      }
+    } catch {
+      // Ignore storage read errors and fall back to prop data
+    }
+    return Array.isArray(fallbackOrders) ? fallbackOrders : [];
+  }, []);
+
+  const [allSalesOrders, setAllSalesOrders] = useState<SalesOrder[]>(() =>
+    readSalesOrdersFromStorage(data.salesOrders)
+  );
+  const latestAllSalesOrdersRef = React.useRef<SalesOrder[]>(allSalesOrders);
+  const hasLocalSoMutationRef = React.useRef<boolean>(false);
+
+  React.useEffect(() => {
+    latestAllSalesOrdersRef.current = allSalesOrders;
+  }, [allSalesOrders]);
+
+  React.useEffect(() => {
+    if (Array.isArray(data.salesOrders) && data.salesOrders.length > 0 && !hasLocalSoMutationRef.current) {
+      setAllSalesOrders(data.salesOrders);
+      latestAllSalesOrdersRef.current = data.salesOrders;
+    }
+  }, [data.salesOrders]);
+
+  // Preserve locally saved salesOrders when App.tsx flushes a debounced save with stale state
+  React.useEffect(() => {
+    const handleExternalSave = (evt: Event) => {
+      const detail = (evt as CustomEvent<AppData | undefined>).detail;
+      if (!hasLocalSoMutationRef.current) {
+        if (detail && Array.isArray(detail.salesOrders)) {
+          setAllSalesOrders(detail.salesOrders);
+          latestAllSalesOrdersRef.current = detail.salesOrders;
+        }
+        return;
+      }
+      const savedOrders = detail?.salesOrders;
+      const desiredOrders = latestAllSalesOrdersRef.current;
+      if (!Array.isArray(savedOrders) || JSON.stringify(savedOrders) !== JSON.stringify(desiredOrders)) {
+        try {
+          const storageKey = getStorageKey();
+          const raw = localStorage.getItem(storageKey);
+          const latestSnapshot: AppData = raw ? { ...data, ...JSON.parse(raw), salesOrders: desiredOrders } : { ...data, salesOrders: desiredOrders };
+          saveAppData(latestSnapshot, undefined, { immediate: true, suppressCloudEvent: true });
+        } catch {
+          // Ignore storage merge errors
+        }
+      }
+    };
+    window.addEventListener('sna_data_saved', handleExternalSave);
+    return () => window.removeEventListener('sna_data_saved', handleExternalSave);
+  }, [data]);
+
+  const [showSoModal, setShowSoModal] = useState(false);
+  const [editingSo, setEditingSo] = useState<SalesOrder | null>(null);
+  const [soConvertSuccessBanner, setSoConvertSuccessBanner] = useState<{
+    soNumber: string;
+    invNo: string;
+    invId: string;
+  } | null>(null);
+
+  const persistSalesOrders = React.useCallback((nextOrders: SalesOrder[]) => {
+    hasLocalSoMutationRef.current = true;
+    latestAllSalesOrdersRef.current = nextOrders;
+    setAllSalesOrders(nextOrders);
+    try {
+      const storageKey = getStorageKey();
+      const raw = typeof window !== 'undefined' ? localStorage.getItem(storageKey) : null;
+      const baseSnapshot: AppData = raw ? { ...data, ...JSON.parse(raw) } : data;
+      saveAppData({ ...baseSnapshot, salesOrders: nextOrders }, undefined, { immediate: true });
+    } catch {
+      saveAppData({ ...data, salesOrders: nextOrders }, undefined, { immediate: true });
+    }
+  }, [data]);
 
   // Delivery Challan tracking & quick-edit modal states
   const [convertSuccessBanner, setConvertSuccessBanner] = useState<{
@@ -243,6 +333,37 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
     return { grandTotal };
   }, [filteredChallans]);
 
+  const companySalesOrders = useMemo(
+    () => allSalesOrders.filter((so) => !so.companyId || so.companyId === data.company.id),
+    [allSalesOrders, data.company.id]
+  );
+
+  const openSalesOrdersCount = useMemo(
+    () => companySalesOrders.filter((so) => so.status !== 'CONVERTED' && so.status !== 'CANCELLED').length,
+    [companySalesOrders]
+  );
+
+  const filteredSalesOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return companySalesOrders.filter((so) => {
+      if (soStatusFilter !== 'ALL' && so.status !== soStatusFilter) return false;
+      if (!q) return true;
+      return (
+        so.soNumber.toLowerCase().includes(q) ||
+        so.partyName.toLowerCase().includes(q) ||
+        (so.salesperson && so.salesperson.toLowerCase().includes(q)) ||
+        (so.convertedToInvoiceNumber && so.convertedToInvoiceNumber.toLowerCase().includes(q)) ||
+        (so.partyGstin && so.partyGstin.toLowerCase().includes(q))
+      );
+    });
+  }, [companySalesOrders, soStatusFilter, search]);
+
+  const filteredSalesOrderTotals = useMemo(() => {
+    let grandTotal = 0;
+    for (const so of filteredSalesOrders) grandTotal += Number(so.grandTotal) || 0;
+    return { grandTotal };
+  }, [filteredSalesOrders]);
+
   const filteredCreditNoteTotals = useMemo(() => {
     let totalTax = 0;
     let grandTotal = 0;
@@ -256,6 +377,12 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const invoiceTabs: ModuleHeaderTab[] = [
     { id: 'INVOICES', label: isHindi ? 'सेल इनवॉइस' : 'Sales Invoices', icon: Receipt, badge: regularInvoices.length },
     {
+      id: 'SALES_ORDERS',
+      label: isHindi ? 'सेल्स ऑर्डर' : 'Sales Orders',
+      icon: ClipboardList,
+      badge: companySalesOrders.length,
+    },
+    {
       id: 'DELIVERY_CHALLANS',
       label: isHindi ? 'डिलीवरी चालान' : 'Delivery Challans',
       icon: Truck,
@@ -267,7 +394,145 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const activeInvoiceFilterCount =
     (search.trim() ? 1 : 0) +
     (activeSubTab === 'INVOICES' && filterStatus !== 'ALL' ? 1 : 0) +
+    (activeSubTab === 'SALES_ORDERS' && soStatusFilter !== 'ALL' ? 1 : 0) +
     (activeSubTab === 'DELIVERY_CHALLANS' && challanStatusFilter !== 'ALL' ? 1 : 0);
+
+  // Sales Order handlers (strictly non-accounting until converted)
+  const handleSaveSalesOrder = (so: SalesOrder) => {
+    const exists = allSalesOrders.some((x) => x.id === so.id);
+    const nextOrders = exists
+      ? allSalesOrders.map((x) => (x.id === so.id ? so : x))
+      : [so, ...allSalesOrders];
+    persistSalesOrders(nextOrders);
+    setShowSoModal(false);
+    setEditingSo(null);
+    setActiveSubTab('SALES_ORDERS');
+  };
+
+  const handleDeleteSalesOrder = (soId: string) => {
+    if (!perms.canCreateEditTransactions) return;
+    const nextOrders = allSalesOrders.filter((x) => x.id !== soId);
+    persistSalesOrders(nextOrders);
+    setDeletingSoId(null);
+  };
+
+  const handlePrintSalesOrder = (so: SalesOrder) => {
+    const previewInvoice: SalesInvoice = {
+      id: so.id,
+      docType: 'SALES_ORDER',
+      invoiceNumber: so.soNumber,
+      date: so.date,
+      dueDate: so.expectedDeliveryDate || so.date,
+      invoiceType: 'PROFORMA',
+      godownId: so.godownId,
+      godownName: so.godownName,
+      partyId: so.partyId,
+      partyName: so.partyName,
+      partyGstin: so.partyGstin || 'URP',
+      partyGstCategory: so.partyGstCategory,
+      partyAddress: so.partyAddress,
+      partyState: so.partyState,
+      placeOfSupply: so.placeOfSupply || so.partyState,
+      isInterState: so.isInterState,
+      items: so.items || [],
+      subtotal: so.subtotal,
+      totalDiscount: so.totalDiscount || 0,
+      cgstAmount: so.cgstAmount,
+      sgstAmount: so.sgstAmount,
+      igstAmount: so.igstAmount,
+      cessAmount: so.cessAmount || 0,
+      totalTax: so.totalTax,
+      roundOff: so.roundOff || 0,
+      grandTotal: so.grandTotal,
+      amountPaid: 0,
+      paymentMode: 'CREDIT',
+      status: 'UNPAID',
+      salesperson: so.salesperson,
+      orderReferenceNo: so.soNumber,
+      orderDate: so.date,
+      termsOfDelivery: so.termsOfDelivery,
+      termsOfPayment: so.termsOfPayment,
+      notes: `SALES ORDER (${so.status}) • SO No: ${so.soNumber} • Expected Delivery: ${so.expectedDeliveryDate}${so.salesperson ? ` • Salesperson: ${so.salesperson}` : ''}${so.notes ? `\n${so.notes}` : ''}`,
+    };
+    onPrintInvoice(previewInvoice);
+  };
+
+  const handleConvertSalesOrderToInvoice = (so: SalesOrder) => {
+    if (!perms.canCreateEditTransactions) return;
+    if (so.status === 'CONVERTED' && so.convertedToInvoiceId) return;
+
+    const nextInvNumber = generateNextNumber('INV', data.invoices);
+    const todayIso = new Date().toISOString().split('T')[0];
+    const matchedParty = (data.parties || []).find((p) => p.id === so.partyId);
+    const creditDays = matchedParty?.creditDays && matchedParty.creditDays > 0 ? matchedParty.creditDays : 15;
+    const dueObj = new Date(todayIso);
+    dueObj.setDate(dueObj.getDate() + creditDays);
+    const nextDueDate = dueObj.toISOString().split('T')[0];
+
+    const newTaxInvoice: SalesInvoice = {
+      id: `inv_from_so_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      docType: 'INVOICE',
+      invoiceNumber: nextInvNumber,
+      invoiceType: 'TAX_INVOICE',
+      date: todayIso,
+      dueDate: nextDueDate,
+      godownId: so.godownId,
+      godownName: so.godownName,
+      partyId: so.partyId,
+      partyName: so.partyName,
+      partyGstin: so.partyGstin || matchedParty?.gstin || 'URP',
+      partyGstCategory: so.partyGstCategory || matchedParty?.gstCategory,
+      partyAddress: so.partyAddress || matchedParty?.address,
+      partyState: so.partyState || matchedParty?.state,
+      placeOfSupply: so.placeOfSupply || so.partyState || matchedParty?.state,
+      isInterState: so.isInterState,
+      items: (so.items || []).map((line) => ({ ...line })),
+      subtotal: so.subtotal,
+      totalDiscount: so.totalDiscount || 0,
+      cgstAmount: so.cgstAmount,
+      sgstAmount: so.sgstAmount,
+      igstAmount: so.igstAmount,
+      cessAmount: so.cessAmount || 0,
+      totalTax: so.totalTax,
+      roundOff: so.roundOff || 0,
+      grandTotal: so.grandTotal,
+      amountPaid: 0,
+      paymentMode: 'CREDIT',
+      status: 'UNPAID',
+      salesperson: so.salesperson,
+      orderReferenceNo: so.soNumber,
+      orderDate: so.date,
+      sourceSalesOrderId: so.id,
+      sourceSalesOrderNumber: so.soNumber,
+      termsOfDelivery: so.termsOfDelivery,
+      termsOfPayment: so.termsOfPayment,
+      notes: (so.notes ? `${so.notes}\n` : '') + `Tax Invoice converted from Sales Order #${so.soNumber} (Order Date: ${so.date}).`,
+    };
+
+    const updatedOrder: SalesOrder = {
+      ...so,
+      status: 'CONVERTED',
+      convertedToInvoiceId: newTaxInvoice.id,
+      convertedToInvoiceNumber: nextInvNumber,
+    };
+
+    const nextOrders = allSalesOrders.map((x) => (x.id === so.id ? updatedOrder : x));
+    persistSalesOrders(nextOrders);
+
+    if (onSaveInvoice) {
+      onSaveInvoice(newTaxInvoice, { autoPrint: false });
+    } else {
+      const updatedInvoices = [newTaxInvoice, ...data.invoices];
+      saveAppData({ ...data, invoices: updatedInvoices, salesOrders: nextOrders }, undefined, { immediate: true });
+      window.dispatchEvent(new Event('sna_data_saved'));
+    }
+
+    setSoConvertSuccessBanner({
+      soNumber: so.soNumber,
+      invNo: nextInvNumber,
+      invId: newTaxInvoice.id,
+    });
+  };
 
   // 1-Click Convert Delivery Challan to Tax Invoice handler
   const handleConvertChallanToInvoice = (challan: SalesInvoice) => {
@@ -452,7 +717,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
         tabs={invoiceTabs}
         activeTab={activeSubTab}
         onTabChange={(id) => {
-          setActiveSubTab(id as 'INVOICES' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES');
+          setActiveSubTab(id as 'INVOICES' | 'SALES_ORDERS' | 'DELIVERY_CHALLANS' | 'CREDIT_NOTES');
           setSelectedIds([]);
         }}
         isHindi={isHindi}
@@ -481,7 +746,19 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 <span>{isHindi ? 'e-Way JSON' : 'e-Way JSON'}</span>
               </button>
             )}
-            {activeSubTab === 'DELIVERY_CHALLANS' && perms.canCreateEditTransactions ? (
+            {activeSubTab === 'SALES_ORDERS' && perms.canCreateEditTransactions ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSo(null);
+                  setShowSoModal(true);
+                }}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'नया सेल्स ऑर्डर' : 'New Sales Order'}</span>
+              </button>
+            ) : activeSubTab === 'DELIVERY_CHALLANS' && perms.canCreateEditTransactions ? (
               <button
                 type="button"
                 onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
@@ -527,6 +804,8 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                   placeholder={
                     activeSubTab === 'INVOICES'
                       ? (isHindi ? 'इनवॉइस नं., ग्राहक या चालान...' : 'Invoice #, Customer, Challan...')
+                      : activeSubTab === 'SALES_ORDERS'
+                      ? (isHindi ? 'SO नं., ग्राहक या सेल्समैन...' : 'SO #, Customer, Salesperson...')
                       : activeSubTab === 'DELIVERY_CHALLANS'
                       ? (isHindi ? 'चालान #, वाहन नं., ट्रांसपोर्टर...' : 'Challan #, Vehicle, Party...')
                       : (isHindi ? 'क्रेडिट नोट #, इनवॉइस #, ग्राहक...' : 'Credit Note #, Invoice #, Party...')
@@ -551,6 +830,31 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                       onClick={() => setFilterStatus(st)}
                       className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
                         filterStatus === st
+                          ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                          : 'hv-elevated text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeSubTab === 'SALES_ORDERS' && (
+              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'सेल्स ऑर्डर स्थिति' : 'Order Status'}</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['ALL', 'OPEN', 'CONVERTED'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setSoStatusFilter(st)}
+                      className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                        soStatusFilter === st
                           ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
                           : 'hv-elevated text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] border border-[var(--border-primary)]'
                       }`}
@@ -610,6 +914,19 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 {perms.canCreateEditTransactions && (
                   <button
                     type="button"
+                    onClick={() => {
+                      setEditingSo(null);
+                      setShowSoModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isHindi ? '+ सेल्स ऑर्डर' : '+ Sales Order'}</span>
+                  </button>
+                )}
+                {perms.canCreateEditTransactions && (
+                  <button
+                    type="button"
                     onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
                     className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
                   >
@@ -647,6 +964,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                   onClick={() => {
                     setSearch('');
                     setFilterStatus('ALL');
+                    setSoStatusFilter('ALL');
                     setChallanStatusFilter('ALL');
                   }}
                   className="px-3 py-1 hv-elevated text-[var(--text-secondary)] border border-[var(--border-subtle)] rounded-lg font-bold cursor-pointer"
@@ -741,6 +1059,11 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 Status: {filterStatus}
               </span>
             )}
+            {activeSubTab === 'SALES_ORDERS' && soStatusFilter !== 'ALL' && (
+              <span className="hv-pill-indigo border px-2 py-0.5 rounded font-semibold">
+                Status: {soStatusFilter}
+              </span>
+            )}
             {activeSubTab === 'DELIVERY_CHALLANS' && challanStatusFilter !== 'ALL' && (
               <span className="hv-pill-amber border px-2 py-0.5 rounded font-semibold">
                 Status: {challanStatusFilter}
@@ -752,12 +1075,67 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             onClick={() => {
               setSearch('');
               setFilterStatus('ALL');
+              setSoStatusFilter('ALL');
               setChallanStatusFilter('ALL');
             }}
             className="text-rose-500 font-bold hover:underline cursor-pointer"
           >
             {isHindi ? 'फ़िल्टर हटाएँ' : 'Clear'}
           </button>
+        </div>
+      )}
+
+      {/* Sales Order 1-Click Conversion Success Banner */}
+      {soConvertSuccessBanner && (
+        <div className="bg-emerald-500/15 border border-emerald-500/40 rounded-xl p-2.5 px-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2 text-xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            <div>
+              <span className="font-bold text-[var(--text-primary)]">
+                {isHindi
+                  ? `सेल्स ऑर्डर ${soConvertSuccessBanner.soNumber} सफलतापूर्वक टैक्स इनवॉइस ${soConvertSuccessBanner.invNo} में बदल दिया गया!`
+                  : `Sales Order ${soConvertSuccessBanner.soNumber} converted to Tax Invoice ${soConvertSuccessBanner.invNo}!`}
+              </span>
+              <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                {isHindi
+                  ? 'ग्राहक, आइटम, GST और सेल्समैन जानकारी सुरक्षित रूप से इनवॉइस में कॉपी हो गई है।'
+                  : 'Customer, items, GST rates, and salesperson have been carried forward to the Tax Invoice.'}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const convertedInv = data.invoices.find((i) => i.id === soConvertSuccessBanner.invId);
+                if (convertedInv) onPrintInvoice(convertedInv);
+              }}
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'प्रिंट करें' : 'Print Invoice'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSubTab('INVOICES');
+                setSearch(soConvertSuccessBanner.invNo);
+                setSoConvertSuccessBanner(null);
+              }}
+              className="px-2.5 py-1 bg-[var(--bg-elevated)] hover:bg-[var(--hover-surface)] text-[var(--text-primary)] border border-[var(--border-primary)] rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'देखें' : 'View'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSoConvertSuccessBanner(null)}
+              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded cursor-pointer"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1288,6 +1666,353 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                           title="Edit"
                         >
                           <Edit3 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+      )}
+
+      {/* Sales Orders Tab Table & Mobile View */}
+      {activeSubTab === 'SALES_ORDERS' && (
+      <div className="hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm">
+        <div className="py-2.5 px-4 hv-elevated border-b border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-2 rounded-t-xl">
+          <div className="flex items-center gap-2">
+            <ClipboardList className="w-4 h-4 text-indigo-500" />
+            <h3 className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wider">
+              {isHindi ? 'सेल्स ऑर्डर बुक (Non-Accounting Pre-Invoice)' : 'Sales Orders Register (Pre-Invoice Tracking)'}
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+              {openSalesOrdersCount} {isHindi ? 'खुले (Open)' : 'Open'}
+            </span>
+            <span className="text-[var(--text-muted)]">•</span>
+            <span className="font-semibold text-[var(--text-muted)]">
+              {filteredSalesOrders.length} {isHindi ? 'कुल दिख रहे हैं' : 'Showing'}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="hidden md:table w-full text-left text-sm text-[var(--text-primary)]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th className="p-3">{isHindi ? 'SO नंबर' : 'SO Number'}</th>
+                <th className="p-3">{isHindi ? 'ऑर्डर तिथि' : 'Order Date'}</th>
+                <th className="p-3">{isHindi ? 'अपेक्षित डिलीवरी' : 'Expected Delivery'}</th>
+                <th className="p-3">{isHindi ? 'ग्राहक पार्टी' : 'Customer Party'}</th>
+                <th className="p-3">{isHindi ? 'सेल्समैन' : 'Salesperson'}</th>
+                <th className="p-3 text-right">{isHindi ? 'कुल ऑर्डर राशि' : 'Total Order Value'}</th>
+                <th className="p-3 text-center">{isHindi ? 'स्थिति' : 'Status'}</th>
+                <th className="p-3 text-right">{isHindi ? 'कार्रवाई' : 'Actions'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-primary)]">
+              {filteredSalesOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-[var(--text-muted)]">
+                    <ClipboardList className="w-9 h-9 mx-auto mb-2 opacity-60 text-indigo-500" />
+                    <p className="font-bold text-[var(--text-secondary)]">
+                      {isHindi ? 'कोई सेल्स ऑर्डर नहीं मिला।' : 'No Sales Orders Found'}
+                    </p>
+                    <p className="text-xs mt-1 max-w-md mx-auto">
+                      {isHindi
+                        ? 'ग्राहक ऑर्डर दर्ज करने के लिए "+ नया सेल्स ऑर्डर" पर क्लिक करें — इनवॉइस में कन्वर्ट करने तक यह लेजर या GST को प्रभावित नहीं करेगा।'
+                        : 'Click "+ New Sales Order" above to capture customer orders with salesperson tagging without affecting ledgers, stock, or GST until converted to a Tax Invoice.'}
+                    </p>
+                    {perms.canCreateEditTransactions && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSo(null);
+                          setShowSoModal(true);
+                        }}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white rounded-lg text-xs font-bold transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'पहला सेल्स ऑर्डर बनाएँ' : 'Create First Sales Order'}</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                filteredSalesOrders.map((so) => {
+                  const isConverted = so.status === 'CONVERTED';
+                  const isConfirmingDelete = deletingSoId === so.id;
+                  const rowActions: RowActionItem[] = [];
+                  if (!isConverted && perms.canCreateEditTransactions) {
+                    rowActions.push({
+                      id: 'convert',
+                      label: isHindi ? 'सेल इनवॉइस में बदलें' : 'Convert to Sales Invoice',
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                      variant: 'success',
+                      onClick: () => handleConvertSalesOrderToInvoice(so),
+                    });
+                    rowActions.push({
+                      id: 'edit',
+                      label: isHindi ? 'ऑर्डर एडिट करें' : 'Edit Order',
+                      icon: <Edit3 className="w-3.5 h-3.5" />,
+                      variant: 'warning',
+                      onClick: () => {
+                        setEditingSo(so);
+                        setShowSoModal(true);
+                      },
+                    });
+                  }
+                  if (perms.canExportData) {
+                    rowActions.push({
+                      id: 'print',
+                      label: isHindi ? 'प्रिंट / PDF' : 'Print / PDF',
+                      icon: <Printer className="w-3.5 h-3.5" />,
+                      variant: 'primary',
+                      onClick: () => handlePrintSalesOrder(so),
+                    });
+                  }
+                  if (perms.canCreateEditTransactions) {
+                    rowActions.push({
+                      id: 'delete',
+                      label: isHindi ? 'हटाएँ (Delete)' : 'Delete',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger',
+                      dividerBefore: true,
+                      onClick: () => setDeletingSoId(so.id),
+                    });
+                  }
+
+                  return (
+                    <tr key={so.id} className="hover:bg-[var(--hover-surface)] transition">
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSalesOrder(so)}
+                          className="font-bold font-mono text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer text-left"
+                        >
+                          {so.soNumber}
+                        </button>
+                        {so.convertedToInvoiceNumber && (
+                          <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            → {so.convertedToInvoiceNumber}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                        {so.date}
+                      </td>
+                      <td className="p-3 font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                        {so.expectedDeliveryDate || '—'}
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-[var(--text-primary)]">{so.partyName}</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {(so.items || []).length} {(so.items || []).length === 1 ? 'item' : 'items'}
+                          {so.partyGstin && so.partyGstin !== 'URP' ? ` • ${so.partyGstin}` : ''}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        {so.salesperson ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">
+                            <UserCheck className="w-3 h-3 shrink-0" />
+                            <span>{so.salesperson}</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[var(--text-muted)]">{isHindi ? 'डायरेक्ट' : 'Direct / Unassigned'}</span>
+                        )}
+                      </td>
+                      <td className="p-3 text-right font-mono tabular-nums font-bold text-[var(--text-primary)]">
+                        {formatCurrency(so.grandTotal, currency)}
+                      </td>
+                      <td className="p-3 text-center">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            isConverted
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {so.status}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {isConfirmingDelete ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSalesOrder(so.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white hv-keep-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {isHindi ? 'हटाएँ' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingSoId(null)}
+                              className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer"
+                            >
+                              {isHindi ? 'नहीं' : 'Cancel'}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {!isConverted && perms.canCreateEditTransactions && (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertSalesOrderToInvoice(so)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white text-[11px] font-bold transition cursor-pointer shadow-sm"
+                                title={isHindi ? 'टैक्स इनवॉइस में बदलें' : 'Convert to Sales Invoice'}
+                              >
+                                <ArrowRightLeft className="w-3 h-3" />
+                                <span>{isHindi ? 'इनवॉइस बनाएँ' : 'Convert'}</span>
+                              </button>
+                            )}
+                            <RowActionsMenu
+                              items={rowActions}
+                              label={isHindi ? 'एक्शन' : 'Actions'}
+                            />
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {filteredSalesOrders.length > 0 && (
+              <tfoot className="bg-[var(--bg-elevated)] border-t-2 border-[var(--border-primary)] font-bold text-xs">
+                <tr>
+                  <td colSpan={5} className="p-3 text-right text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isHindi ? `कुल योग (${filteredSalesOrders.length} ऑर्डर)` : `Total Order Value (${filteredSalesOrders.length} Orders)`}
+                  </td>
+                  <td className="p-3 text-right font-mono tabular-nums text-[var(--text-primary)] text-sm">
+                    {formatCurrency(filteredSalesOrderTotals.grandTotal, currency)}
+                  </td>
+                  <td colSpan={2} className="p-3" />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+
+          {/* Mobile Card View for Sales Orders */}
+          <div className="md:hidden divide-y divide-[var(--border-primary)] p-2">
+            {filteredSalesOrders.length === 0 ? (
+              <div className="p-8 text-center text-[var(--text-muted)] text-xs space-y-3">
+                <p>{isHindi ? 'कोई सेल्स ऑर्डर नहीं मिला।' : 'No sales orders found.'}</p>
+                {perms.canCreateEditTransactions && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSo(null);
+                      setShowSoModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'नया सेल्स ऑर्डर' : 'New Sales Order'}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              filteredSalesOrders.map((so) => {
+                const isConverted = so.status === 'CONVERTED';
+                return (
+                  <div
+                    key={`mob-so-${so.id}`}
+                    className="p-3.5 space-y-3 rounded-2xl mb-2.5 bg-[var(--bg-elevated)] border border-[var(--border-primary)]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSalesOrder(so)}
+                          className="font-bold text-sm font-mono text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer text-left"
+                        >
+                          {so.soNumber}
+                        </button>
+                        <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                          {so.date} → {so.expectedDeliveryDate || '—'}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                          isConverted
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
+                        }`}
+                      >
+                        {so.status}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-sm text-[var(--text-primary)]">{so.partyName}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                        {so.salesperson ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold">
+                            <UserCheck className="w-3 h-3" />
+                            {so.salesperson}
+                          </span>
+                        ) : (
+                          <span>Direct / Unassigned</span>
+                        )}
+                        {so.convertedToInvoiceNumber && (
+                          <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                            → {so.convertedToInvoiceNumber}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase">Total Order Value</span>
+                      <span className="text-sm font-black text-[var(--text-primary)]">{formatCurrency(so.grandTotal, currency)}</span>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1 flex-wrap">
+                      {!isConverted && perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => handleConvertSalesOrderToInvoice(so)}
+                          className="flex-1 min-h-[42px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowRightLeft className="w-4 h-4" />
+                          <span>Convert to Invoice</span>
+                        </button>
+                      )}
+                      {perms.canExportData && (
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSalesOrder(so)}
+                          className="min-h-[42px] px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl font-bold text-xs text-indigo-500 flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4" />
+                          <span>Print</span>
+                        </button>
+                      )}
+                      {!isConverted && perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSo(so);
+                            setShowSoModal(true);
+                          }}
+                          className="min-h-[42px] min-w-[42px] px-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl text-amber-500 flex items-center justify-center cursor-pointer"
+                          title="Edit Order"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {perms.canCreateEditTransactions && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSalesOrder(so.id)}
+                          className="min-h-[42px] min-w-[42px] px-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl text-rose-500 flex items-center justify-center cursor-pointer"
+                          title="Delete Order"
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -2120,6 +2845,23 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Sales Order Create / Edit Modal (reuses InvoiceFormModal with Salesperson tagging) */}
+      {showSoModal && (
+        <InvoiceFormModal
+          data={data}
+          isHindi={isHindi}
+          documentMode="SALES_ORDER"
+          editingSalesOrder={editingSo}
+          existingSalesOrders={companySalesOrders}
+          onSaveSalesOrder={handleSaveSalesOrder}
+          onSaveInvoice={() => {}}
+          onClose={() => {
+            setShowSoModal(false);
+            setEditingSo(null);
+          }}
+        />
       )}
     </div>
   );

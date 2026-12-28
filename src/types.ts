@@ -463,6 +463,9 @@ export interface SalesInvoice {
   sourceChallanNumber?: string;
   skipStockDeduction?: boolean;
   salesperson?: string;
+  docType?: 'INVOICE' | 'SALES_ORDER';
+  sourceSalesOrderId?: string;
+  sourceSalesOrderNumber?: string;
 }
 
 export type FoodDietaryType = 'VEG' | 'NON_VEG' | 'EGG';
@@ -750,6 +753,46 @@ export interface PurchaseOrder {
   grandTotal: number;
   status: 'PENDING' | 'APPROVED' | 'FULFILLED' | 'CANCELLED';
   notes?: string;
+}
+
+export type SalesOrderStatus = 'OPEN' | 'CONVERTED' | 'CANCELLED';
+
+export interface SalesOrder {
+  id: string;
+  docType?: 'SALES_ORDER';
+  companyId?: string;
+  soNumber: string;
+  date: string;
+  expectedDeliveryDate: string;
+  partyId: string;
+  partyName: string;
+  partyGstin?: string;
+  partyGstCategory?: PartyMaster['gstCategory'];
+  partyAddress?: string;
+  partyState?: string;
+  placeOfSupply?: string;
+  isInterState: boolean;
+  godownId?: string;
+  godownName?: string;
+  salesperson?: string;
+  items: InvoiceItem[];
+  subtotal: number;
+  totalDiscount?: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount?: number;
+  totalTax: number;
+  roundOff?: number;
+  grandTotal: number;
+  status: SalesOrderStatus;
+  convertedToInvoiceId?: string;
+  convertedToInvoiceNumber?: string;
+  referenceNo?: string;
+  notes?: string;
+  termsOfDelivery?: string;
+  termsOfPayment?: string;
+  createdAt?: string;
 }
 
 export interface PurchaseInvoice {
@@ -1564,6 +1607,7 @@ export interface AppData {
   items: ItemMaster[];
   parties: PartyMaster[];
   invoices: SalesInvoice[];
+  salesOrders?: SalesOrder[];
   purchaseOrders?: PurchaseOrder[];
   purchaseInvoices?: PurchaseInvoice[];
   vouchers: Voucher[];
