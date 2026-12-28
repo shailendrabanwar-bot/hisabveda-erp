@@ -324,6 +324,7 @@ const AuthScreen = lazyNamed(() => import('./components/Security/AuthScreen'), '
 const DebitCreditNoteModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNoteModal'), 'DebitCreditNoteModal');
 const DebitCreditNotePrintModal = lazyNamed(() => import('./components/Vouchers/DebitCreditNotePrintModal'), 'DebitCreditNotePrintModal');
 const MISReports = lazyNamed(() => import('./components/Reports/MISReports'), 'MISReports');
+const BusinessAnalyticsReports = lazyNamed(() => import('./components/Reports/BusinessAnalyticsReports'), 'BusinessAnalyticsReports');
 const CaAuditCenter = lazyNamed(() => import('./components/Reports/CaAuditCenter'), 'CaAuditCenter');
 const UtilitiesModule = lazyNamed(() => import('./components/Utilities/UtilitiesModule'), 'UtilitiesModule');
 const SoftwareUpdateModal = lazyNamed(() => import('./components/Settings/SoftwareUpdateModal'), 'SoftwareUpdateModal');
@@ -9207,6 +9208,18 @@ export default function App() {
                     setDebitCreditNoteDefaultType('DEBIT_NOTE');
                     setShowDebitCreditNoteModal(true);
                   }}
+                />
+              )}
+
+              {activeTab === 'analytics' && (
+                <BusinessAnalyticsReports
+                  data={fyData}
+                  masterData={data}
+                  activePeriodStart={activeFyRange.fyStart}
+                  activePeriodEnd={activeFyRange.fyEnd}
+                  isHindi={isHindi}
+                  activeUserRole={effectiveRole}
+                  permissions={rbac}
                 />
               )}
 

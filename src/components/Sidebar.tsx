@@ -30,7 +30,8 @@ import {
   MessageSquareHeart,
   Factory,
   Building2,
-  GraduationCap
+  GraduationCap,
+  BarChart3
 } from 'lucide-react';
 import { SnaLogo } from './SnaLogo';
 import { PWAInstallButton } from './Common/PWAInstallButton';
@@ -54,6 +55,7 @@ export type NavTab =
   | 'ledger'
   | 'statements'
   | 'mis-reports'
+  | 'analytics'
   | 'ca-audit'
   | 'budgeting'
   | 'audit'
@@ -373,6 +375,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: FileSpreadsheet,
       iconColor: 'text-cyan-400',
       shortcut: 'Alt+M'
+    },
+    {
+      id: 'analytics',
+      label: isHindi ? 'सेल्स व एजिंग एनालिटिक्स' : 'Sales & Aging Hub',
+      category: 'reports',
+      categoryLabelHindi: 'टैक्स, पेरोल व रिपोर्ट्स (Tax & Reports)',
+      categoryLabelEng: 'Tax, Payroll & Reports',
+      icon: BarChart3,
+      iconColor: 'text-violet-400'
     },
     {
       id: 'ca-audit',
