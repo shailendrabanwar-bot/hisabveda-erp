@@ -74,7 +74,7 @@ function sanitizeDesktopUpdateError(errOrMsg, fallback = 'Update service tempora
   return cleaned;
 }
 
-const UPDATE_TIMEOUT_MS = 15000;
+const UPDATE_TIMEOUT_MS = 60000;
 const MIN_INSTALLER_SIZE_BYTES = 50 * 1024 * 1024;
 const LIVE_WEB_PROBE_TIMEOUT_MS = 2500;
 const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/shailendrabanwar-bot/hisabveda-erp/releases/latest';
@@ -555,6 +555,7 @@ function resetDownloadStallWatchdog(reasonLabel) {
   clearDownloadStallWatchdog();
   downloadStallWatchdog = setTimeout(() => {
     downloadStallWatchdog = null;
+    if (!isBinaryDownloadActive) return;
     cancelActiveBinaryDownload();
     const resolvedFallback =
       latestResolvedReleaseInfo?.downloadUrl ||
@@ -564,11 +565,12 @@ function resetDownloadStallWatchdog(reasonLabel) {
       const errorPayload = {
         stalled: true,
         autoReloaded: false,
+        version: latestResolvedReleaseInfo?.version || '',
         fallbackUrl: resolvedFallback,
         downloadUrl: latestResolvedReleaseInfo?.downloadUrl || '',
         message:
           reasonLabel ||
-          'Update download stalled at 0% / 0 B/s for 15 seconds. Active workspace preserved — please retry when ready.',
+          'Update download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.',
       };
       mainWindow.webContents.send('hv:update-error', errorPayload);
       mainWindow.webContents.send('update:error', errorPayload);
@@ -640,10 +642,10 @@ function registerNativeDownloadManager() {
       const percent = totalBytes > 0 ? Math.min(99, (receivedBytes / totalBytes) * 100) : 0;
 
       if (receivedBytes > lastObservedTransferred) {
-        lastObservedPercent = percent;
+        lastObservedPercent = Math.max(lastObservedPercent, percent);
         lastObservedTransferred = receivedBytes;
         resetDownloadStallWatchdog(
-          'Installer download stalled (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+          'Installer download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.'
         );
       }
 
@@ -814,7 +816,7 @@ async function startStallGuardedBinaryDownload(explicitDownloadUrl) {
     startedAt: Date.now(),
   };
   resetDownloadStallWatchdog(
-    'Installer download stalled at 0% (0 B/s for 15s). Cancelled stalled download and triggered instant web reload.'
+    'Installer download timed out while connecting (60s). Active workspace preserved — please retry or download the setup manually.'
   );
 
   mainWindow.webContents.downloadURL(targetDownloadUrl);
@@ -864,15 +866,11 @@ autoUpdater.on('download-progress', (progressObj) => {
   const total = Number(progressObj?.total || 0);
   const bytesPerSecond = Number(progressObj?.bytesPerSecond || 0);
 
-  if (
-    bytesPerSecond > 0 &&
-    percent > 0 &&
-    (percent > lastObservedPercent || transferred > lastObservedTransferred)
-  ) {
-    lastObservedPercent = percent;
-    lastObservedTransferred = transferred;
+  if (transferred > lastObservedTransferred || percent > lastObservedPercent) {
+    lastObservedPercent = Math.max(lastObservedPercent, percent);
+    lastObservedTransferred = Math.max(lastObservedTransferred, transferred);
     resetDownloadStallWatchdog(
-      'Installer download stalled (0 B/s for 15s). Active workspace preserved — please retry when ready.'
+      'Installer download stopped receiving data for 60 seconds. Active workspace preserved — please retry or download the setup manually.'
     );
   }
 
@@ -2315,7 +2313,7 @@ function registerIpcHandlers() {
         lastObservedTransferred = 0;
         currentDownloadCancellationToken = new CancellationToken();
         resetDownloadStallWatchdog(
-          'Installer download stalled at 0% (0 B/s for 15s). Active workspace preserved — please retry when ready.'
+          'Installer download timed out while connecting (60s). Active workspace preserved — please retry or download the setup manually.'
         );
         void autoUpdater
           .downloadUpdate(currentDownloadCancellationToken)

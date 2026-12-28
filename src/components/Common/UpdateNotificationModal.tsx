@@ -125,6 +125,7 @@ export const UpdateNotificationModal: React.FC = () => {
   });
   const [desktopError, setDesktopError] = useState<string>('');
   const [desktopHidden, setDesktopHidden] = useState(false);
+  const lastProgressAtRef = useRef<number>(0);
 
   // Web / PWA live version polling + SW prompt-mode state
   const [webUpdateVisible, setWebUpdateVisible] = useState(false);
@@ -203,10 +204,16 @@ export const UpdateNotificationModal: React.FC = () => {
     if (typeof offAvailable === 'function') cleanups.push(offAvailable);
 
     const offProgress = bridge.onSafeUpdateProgress?.((prog: any) => {
+      const transferred = Number(prog?.transferred || 0);
+      const percent = Number(prog?.percent || 0);
+      if (transferred > 0 || percent > 0) {
+        lastProgressAtRef.current = Date.now();
+        setDesktopError('');
+      }
       setDesktopStage('downloading');
       setDesktopProgress({
-        percent: Number(prog?.percent || 0),
-        transferred: Number(prog?.transferred || 0),
+        percent,
+        transferred,
         total: Number(prog?.total || 0),
         bytesPerSecond: Number(prog?.bytesPerSecond || 0),
       });
@@ -220,6 +227,7 @@ export const UpdateNotificationModal: React.FC = () => {
       if (typeof info?.releaseNotes === 'string' && info.releaseNotes.trim()) {
         setDesktopNotes(info.releaseNotes.trim());
       }
+      lastProgressAtRef.current = Date.now();
       setDesktopProgress((prev) => ({ ...prev, percent: 100 }));
       setDesktopError('');
       setDesktopHidden(false);
@@ -228,6 +236,10 @@ export const UpdateNotificationModal: React.FC = () => {
     if (typeof offDownloaded === 'function') cleanups.push(offDownloaded);
 
     const offError = bridge.onSafeUpdateError?.((err: any) => {
+      // Ignore late stall errors if download bytes are actively flowing right now
+      if (err?.stalled && Date.now() - lastProgressAtRef.current < 5000) {
+        return;
+      }
       setDesktopError(
         String(err?.message || 'Update check or download failed. Your workspace is safe.')
       );
@@ -499,6 +511,7 @@ export const UpdateNotificationModal: React.FC = () => {
       (window as any).hisabvedaDesktop?.confirmDownloadUpdate ||
       bridge?.downloadUpdate;
     if (!fn) return;
+    lastProgressAtRef.current = 0;
     setDesktopError('');
     setDesktopStage('downloading');
     try {

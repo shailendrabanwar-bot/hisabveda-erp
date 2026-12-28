@@ -221,39 +221,51 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (desktopUpdateState.progress) {
       setDownloadProgress(desktopUpdateState.progress);
       if (
-        (desktopUpdateState.progress.percent || 0) > 0 &&
-        (desktopUpdateState.progress.bytesPerSecond || 0) > 0
+        (desktopUpdateState.progress.transferred || 0) > 0 ||
+        (desktopUpdateState.progress.percent || 0) > 0
       ) {
         setDownloadStalled(false);
         setUpdateFailed(false);
+        setStatusMessage(null);
       }
     }
     if (desktopUpdateState.downloaded) {
       setUpdateDownloaded(true);
       setDownloadStalled(false);
       setUpdateFailed(false);
+      setStatusMessage(null);
     }
     if (desktopUpdateState.error) {
       setStatusMessage(getSanitizedUpdateError(desktopUpdateState.error, isHindi));
+    } else if (desktopUpdateState.error === null && !desktopUpdateState.updateFailed) {
+      setStatusMessage(null);
     }
   }, [desktopUpdateState, isHindi]);
 
-  // 15-second stall watchdog if download stays at 0% or 0 B/s
+  // 60-second inactivity watchdog only while an actual download is actively in progress
   useEffect(() => {
-    if (!isDesktop || !updateAvailable || updateDownloaded || updateFailed) {
-      setDownloadStalled(false);
+    const isActivelyDownloading = Boolean(
+      isDesktop && updateAvailable && !updateDownloaded && !updateFailed && downloadProgress !== null
+    );
+    if (!isActivelyDownloading) {
+      if (!updateFailed) {
+        setDownloadStalled(false);
+      }
       return;
-    }
-    const pct = downloadProgress?.percent || 0;
-    const bps = downloadProgress?.bytesPerSecond || 0;
-    if (pct > 0 && bps > 0) {
-      setDownloadStalled(false);
     }
     const timer = window.setTimeout(() => {
       setDownloadStalled(true);
-    }, 15000);
+    }, 60000);
     return () => window.clearTimeout(timer);
-  }, [isDesktop, updateAvailable, updateDownloaded, updateFailed, downloadProgress?.percent, downloadProgress?.transferred, downloadProgress?.bytesPerSecond]);
+  }, [
+    isDesktop,
+    updateAvailable,
+    updateDownloaded,
+    updateFailed,
+    downloadProgress !== null,
+    downloadProgress?.percent,
+    downloadProgress?.transferred,
+  ]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -302,7 +314,17 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         bytesPerSecond: progress?.bytesPerSecond || 0,
       };
       setDownloadProgress(prog);
-      onSyncUpdateState?.({ progress: prog });
+      if ((prog.transferred || 0) > 0 || (prog.percent || 0) > 0) {
+        setDownloadStalled(false);
+        setUpdateFailed(false);
+        setStatusMessage(null);
+      }
+      onSyncUpdateState?.({
+        available: true,
+        updateFailed: false,
+        error: null,
+        progress: prog,
+      });
     });
     if (typeof offProgress === 'function') cleanups.push(offProgress);
 
@@ -316,10 +338,12 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         }
       }
       setUpdateDownloaded(true);
+      setDownloadStalled(false);
       setUpdateFailed(false);
+      setStatusMessage(null);
       setDownloadProgress((prev) => ({ ...(prev || {}), percent: 100 }));
       if (ver) setNewVersion(ver);
-      onSyncUpdateState?.({ downloaded: true, updateFailed: false, ...(ver ? { version: ver } : {}) });
+      onSyncUpdateState?.({ downloaded: true, updateFailed: false, error: null, ...(ver ? { version: ver } : {}) });
     });
     if (typeof offDownloaded === 'function') cleanups.push(offDownloaded);
 
@@ -337,10 +361,13 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     const offError = desktop?.onUpdateError?.((err: any) => {
       setChecking(false);
       setDownloadStalled(true);
+      setUpdateFailed(true);
       if (err?.downloadUrl) {
         setResolvedExeUrl(String(err.downloadUrl));
       }
-      setStatusMessage(getSanitizedUpdateError(err?.message, isHindi));
+      const cleanErr = getSanitizedUpdateError(err?.message, isHindi);
+      setStatusMessage(cleanErr);
+      onSyncUpdateState?.({ updateFailed: true, error: cleanErr });
     });
     if (typeof offError === 'function') cleanups.push(offError);
 
@@ -742,11 +769,11 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                   <span>
                     {updateFailed
                       ? (isHindi
-                          ? `अपडेट विफल (${newVersion || ''}) — मैन्युअल पुनः प्रयास आवश्यक`
-                          : `Update Failed (${newVersion || ''}) — Manual Retry Required`)
+                          ? `अपडेट विफल${newVersion ? ` (${newVersion})` : ''} — मैन्युअल पुनः प्रयास आवश्यक`
+                          : `Update Failed${newVersion ? ` (${newVersion})` : ''} — Manual Retry Required`)
                       : (isHindi
-                          ? `नया अपडेट ${newVersion || ''} डाउनलोड हो रहा है...`
-                          : `Software Update Available (${newVersion || ''}) — Downloading...`)}
+                          ? `नया अपडेट${newVersion ? ` ${newVersion}` : ''} डाउनलोड हो रहा है...`
+                          : `Software Update Available${newVersion ? ` (${newVersion})` : ''} — Downloading...`)}
                   </span>
                 </span>
                 <span className="font-mono font-bold tabular-nums">{percentRounded}%</span>
@@ -821,15 +848,15 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 {WINDOWS_ZIP_INSTALL_STEPS}
               </p>
 
-              {(downloadStalled || statusMessage) && (
+              {(downloadStalled || (updateFailed && statusMessage)) && (
                 <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-1.5">
                   <div className="flex items-start gap-2 text-amber-400 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       {statusMessage ||
                         (isHindi
-                          ? 'डाउनलोड 0% पर रुका हुआ है (15 सेकंड टाइमआउट)। तुरंत अपडेट के लिए ऊपर "Instant Update (Reload App)" पर क्लिक करें या ब्राउज़र से .zip सेटअप डाउनलोड करें।'
-                          : 'Download stalled at 0% / 0 KB/s (15s timeout). Click "Instant Update (Reload App)" above for a 2-second live sync, or download the Setup .zip directly in your browser.')}
+                          ? 'डाउनलोड में 60 सेकंड से कोई नया डेटा नहीं आया। तुरंत अपडेट के लिए ऊपर "Instant Update (Reload App)" पर क्लिक करें या ब्राउज़र से सेटअप डाउनलोड करें।'
+                          : 'Download stopped receiving data for 60s. Click "Instant Update (Reload App)" above for a 2-second live sync, or download the Setup directly in your browser.')}
                     </span>
                   </div>
                 </div>
