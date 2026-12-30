@@ -994,19 +994,18 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
     } else if (activeReport === 'OUTSTANDING') {
       if (outstandingSubTab === 'PARTY_WISE') {
         const headers = ['Party Name', 'Type', 'GSTIN', 'Phone', 'Opening Balance', 'Opening Dr/Cr', 'Total Invoiced', 'Total Paid', 'Current Outstanding', 'Closing Dr/Cr'];
-        const rows = filteredParties.map(p => {
-          const out = misPartyOutstandingsMap.get(p.id) || {
-            netBalance: Math.abs(p.openingBalance || 0),
-            balanceType: p.balanceType || 'DR',
-            signedBalance: 0,
-            totalInvoiced: 0,
-            totalPaid: 0,
-            pendingInvoicesCount: 0,
-          };
+        const rows = displayedPartySummaries.map(({ party: p, out }) => {
+          const isCustomerAdvance = p.type === 'CUSTOMER' && out.balanceType === 'CR' && out.netBalance > 0;
+          const isVendorAdvance = p.type === 'VENDOR' && out.balanceType === 'DR' && out.netBalance > 0;
+          const closingLabel = isCustomerAdvance
+            ? 'CR (Advance)'
+            : isVendorAdvance
+            ? 'DR (Advance)'
+            : out.balanceType;
           return [
             p.name, p.type, p.gstin || '', p.phone || '',
             Number(p.openingBalance || 0), p.balanceType || 'DR',
-            Number(out.totalInvoiced || 0), Number(out.totalPaid || 0), Number(out.netBalance || 0), out.balanceType
+            Number(out.totalInvoiced || 0), Number(out.totalPaid || 0), Number(out.netBalance || 0), closingLabel
           ];
         });
         exportToExcel('Party_Outstanding_Report', headers, rows, 'Party_Outstanding');
@@ -1193,20 +1192,19 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
               <tr><th>Party Name</th><th>Type</th><th>Phone</th><th class="text-right">Invoiced</th><th class="text-right">Paid/Recd</th><th class="text-right">Balance Due</th></tr>
             </thead>
             <tbody>
-              ${filteredParties.map(p => {
-                const out = misPartyOutstandingsMap.get(p.id) || {
-                  netBalance: Math.abs(p.openingBalance || 0),
-                  balanceType: p.balanceType || 'DR',
-                  signedBalance: 0,
-                  totalInvoiced: 0,
-                  totalPaid: 0,
-                  pendingInvoicesCount: 0,
-                };
+              ${displayedPartySummaries.map(({ party: p, out }) => {
+                const isCustomerAdvance = p.type === 'CUSTOMER' && out.balanceType === 'CR' && out.netBalance > 0;
+                const isVendorAdvance = p.type === 'VENDOR' && out.balanceType === 'DR' && out.netBalance > 0;
+                const closingLabel = isCustomerAdvance
+                  ? 'CR (Advance)'
+                  : isVendorAdvance
+                  ? 'DR (Advance)'
+                  : out.balanceType;
                 return `<tr>
                   <td><b>${p.name}</b></td><td>${p.type}</td><td>${p.phone || '-'}</td>
                   <td class="text-right font-mono">${formatCurrency(out.totalInvoiced, currency)}</td>
                   <td class="text-right font-mono">${formatCurrency(out.totalPaid, currency)}</td>
-                  <td class="text-right font-mono"><b>${formatCurrency(out.netBalance, currency)} ${out.balanceType}</b></td>
+                  <td class="text-right font-mono"><b>${formatCurrency(out.netBalance, currency)} ${closingLabel}</b></td>
                 </tr>`;
               }).join('')}
             </tbody>
@@ -1389,12 +1387,28 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
       pendingInvoicesCount: 0,
     },
   }));
-  const totalReceivableDR = partySummaries
-    .filter(x => x.out.balanceType === 'DR')
-    .reduce((s, x) => s + x.out.netBalance, 0);
-  const totalPayableCR = partySummaries
-    .filter(x => x.out.balanceType === 'CR')
-    .reduce((s, x) => s + x.out.netBalance, 0);
+  const debtorPartySummaries = partySummaries.filter(
+    (x) =>
+      x.party.type === 'CUSTOMER' ||
+      (x.party.type === 'BOTH' && x.out.balanceType === 'DR')
+  );
+  const creditorPartySummaries = partySummaries.filter(
+    (x) =>
+      x.party.type === 'VENDOR' ||
+      (x.party.type === 'BOTH' && x.out.balanceType === 'CR')
+  );
+  const totalReceivableDR = debtorPartySummaries.reduce(
+    (s, x) => s + (x.out.balanceType === 'DR' ? x.out.netBalance : -x.out.netBalance),
+    0
+  );
+  const totalPayableCR = creditorPartySummaries.reduce(
+    (s, x) => s + (x.out.balanceType === 'CR' ? x.out.netBalance : -x.out.netBalance),
+    0
+  );
+  const totalNetOutstanding = partySummaries.reduce(
+    (s, x) => s + (x.out.balanceType === 'DR' ? x.out.netBalance : -x.out.netBalance),
+    0
+  );
 
   const stockTotalUnits = misPeriodStockTotals.closingQty;
   const stockCostValue = misPeriodStockTotals.closingValue;
@@ -1470,10 +1484,18 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
 
   const displayedPartySummaries = useMemo(() => {
     if (outstandingCategory === 'DEBTORS') {
-      return partySummaries.filter((x) => x.out.balanceType === 'DR' || x.party.type === 'CUSTOMER');
+      return partySummaries.filter(
+        (x) =>
+          x.party.type === 'CUSTOMER' ||
+          (x.party.type === 'BOTH' && x.out.balanceType === 'DR')
+      );
     }
     if (outstandingCategory === 'CREDITORS') {
-      return partySummaries.filter((x) => x.out.balanceType === 'CR' || x.party.type === 'VENDOR');
+      return partySummaries.filter(
+        (x) =>
+          x.party.type === 'VENDOR' ||
+          (x.party.type === 'BOTH' && x.out.balanceType === 'CR')
+      );
     }
     return partySummaries;
   }, [partySummaries, outstandingCategory]);
@@ -2064,7 +2086,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 className="text-left py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 min-w-0 overflow-hidden shadow-xs transition cursor-pointer"
               >
                 <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'लेने योग्य (Debtor DR)' : 'Total Receivable (DR)'}</p>
-                <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 truncate">{formatCurrency(totalReceivableDR, currency)}</p>
+                <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 truncate">
+                  {formatCurrency(Math.abs(totalReceivableDR), currency)}
+                  {totalReceivableDR < 0 && <span className="text-[10px] ml-1 font-sans">({isHindi ? 'CR एडवांस' : 'CR Adv'})</span>}
+                </p>
               </button>
               <button
                 type="button"
@@ -2072,7 +2097,10 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                 className="text-left py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 min-w-0 overflow-hidden shadow-xs transition cursor-pointer"
               >
                 <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">{isHindi ? 'देने योग्य (Creditor CR)' : 'Total Payable (CR)'}</p>
-                <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300 truncate">{formatCurrency(totalPayableCR, currency)}</p>
+                <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300 truncate">
+                  {formatCurrency(Math.abs(totalPayableCR), currency)}
+                  {totalPayableCR < 0 && <span className="text-[10px] ml-1 font-sans">({isHindi ? 'DR एडवांस' : 'DR Adv'})</span>}
+                </p>
               </button>
               <button
                 type="button"
@@ -2194,7 +2222,11 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                           </td>
                           <td className="p-2.5 font-sans">
                             <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
-                              party.type === 'CUSTOMER' ? 'hv-pill-emerald' : 'hv-pill-rose'
+                              party.type === 'CUSTOMER'
+                                ? 'hv-pill-emerald'
+                                : party.type === 'BOTH'
+                                ? 'hv-pill-indigo'
+                                : 'hv-pill-rose'
                             }`}>
                               {party.type}
                             </span>
@@ -2204,11 +2236,27 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                           <td className="p-2.5 text-right">{formatCurrency(party.openingBalance, currency)} ({party.balanceType})</td>
                           <td className="p-2.5 text-right text-indigo-500">{formatCurrency(out.totalInvoiced, currency)}</td>
                           <td className="p-2.5 text-right text-emerald-500">{formatCurrency(out.totalPaid, currency)}</td>
-                          <td className={`p-2.5 text-right font-bold font-mono text-sm ${
-                            out.balanceType === 'DR' ? 'text-amber-500' : 'text-rose-500'
-                          }`}>
-                            {formatCurrency(out.netBalance, currency)} <span className="text-[10px] font-bold">({out.balanceType})</span>
-                          </td>
+                          {(() => {
+                            const isCustomerAdvance = party.type === 'CUSTOMER' && out.balanceType === 'CR' && out.netBalance > 0;
+                            const isVendorAdvance = party.type === 'VENDOR' && out.balanceType === 'DR' && out.netBalance > 0;
+                            const toneClass = isCustomerAdvance
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : isVendorAdvance
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : out.balanceType === 'DR'
+                              ? 'text-amber-500'
+                              : 'text-rose-500';
+                            const balLabel = isCustomerAdvance
+                              ? (isHindi ? 'CR (एडवांस)' : 'CR (Advance)')
+                              : isVendorAdvance
+                              ? (isHindi ? 'DR (एडवांस)' : 'DR (Advance)')
+                              : out.balanceType;
+                            return (
+                              <td className={`p-2.5 text-right font-bold font-mono text-sm whitespace-nowrap ${toneClass}`}>
+                                {formatCurrency(out.netBalance, currency)} <span className="text-[10px] font-bold">({balLabel})</span>
+                              </td>
+                            );
+                          })()}
                         </tr>
                       ))
                     )}
@@ -2223,12 +2271,36 @@ export const MISReports: React.FC<MISReportsProps> = ({ data: activeFyData, mast
                         <td className="p-2.5 text-right text-emerald-500">
                           {formatCurrency(displayedPartySummaries.reduce((s, x) => s + (x.out.totalPaid || 0), 0), currency)}
                         </td>
-                        <td className="p-2.5 text-right text-amber-500">
-                          {formatCurrency(
-                            displayedPartySummaries.reduce((s, x) => s + (x.out.balanceType === 'DR' ? x.out.netBalance : -x.out.netBalance), 0),
-                            currency
-                          )}
-                        </td>
+                        {(() => {
+                          const footVal =
+                            outstandingCategory === 'DEBTORS'
+                              ? totalReceivableDR
+                              : outstandingCategory === 'CREDITORS'
+                              ? totalPayableCR
+                              : totalNetOutstanding;
+                          const footLabel =
+                            outstandingCategory === 'DEBTORS'
+                              ? footVal >= 0
+                                ? 'DR'
+                                : (isHindi ? 'CR (एडवांस)' : 'CR (Advance)')
+                              : outstandingCategory === 'CREDITORS'
+                              ? footVal >= 0
+                                ? 'CR'
+                                : (isHindi ? 'DR (एडवांस)' : 'DR (Advance)')
+                              : footVal >= 0
+                              ? 'DR'
+                              : 'CR';
+                          const footColor =
+                            outstandingCategory === 'CREDITORS'
+                              ? 'text-rose-500'
+                              : 'text-amber-500';
+                          return (
+                            <td className={`p-2.5 text-right whitespace-nowrap ${footColor}`}>
+                              {formatCurrency(Math.abs(footVal), currency)}{' '}
+                              <span className="text-[10px] font-bold">({footLabel})</span>
+                            </td>
+                          );
+                        })()}
                       </tr>
                     </tfoot>
                   )}

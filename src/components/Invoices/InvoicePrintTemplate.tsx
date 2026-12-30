@@ -1533,108 +1533,110 @@ export const InvoicePrintTemplate: React.FC<InvoicePrintTemplateProps> = ({
             {printConfig.showHsnTaxBreakdown &&
               !printHeader.hideTaxColumns &&
               hsnSummary.rows.length > 0 && (
-                <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
-                  <div className="px-3.5 py-1.5 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between">
+                <div className="rounded-xl border border-slate-200 md:overflow-hidden print:overflow-hidden bg-white">
+                  <div className="rounded-t-xl px-2.5 md:px-3.5 print:px-3.5 py-1.5 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-700">
                       HSN / SAC Tax Summary
                     </span>
-                    <span className="text-[10px] text-slate-500 font-mono">
+                    <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
                       {invoice.isInterState ? 'IGST Supply' : 'CGST + SGST Supply'}
                     </span>
                   </div>
-                  <table className="w-full text-[11px] border-collapse">
-                    <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
-                      <tr>
-                        <th className="py-1.5 px-3 text-left">HSN/SAC</th>
-                        <th className="py-1.5 px-3 text-right">Taxable Value</th>
-                        {!invoice.isInterState ? (
-                          <>
-                            <th className="py-1.5 px-2.5 text-right">CGST</th>
-                            <th className="py-1.5 px-2.5 text-right">SGST / UTGST</th>
-                          </>
-                        ) : (
-                          <th className="py-1.5 px-2.5 text-right">IGST</th>
-                        )}
-                        {hsnSummary.totalCessAmount > 0 && (
-                          <th className="py-1.5 px-2.5 text-right">Cess</th>
-                        )}
-                        <th className="py-1.5 px-3 text-right">Total Tax</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {hsnSummary.rows.map((row) => (
-                        <tr key={`${row.hsn}-${row.taxRate}`} className="text-slate-800">
-                          <td className="py-1.5 px-3 font-mono font-semibold">{row.hsn}</td>
-                          <td className="py-1.5 px-3 text-right font-mono">
-                            {formatCurrency(row.taxableValue, currency)}
+                  <div className="w-full overflow-x-auto touch-pan-x print:overflow-visible">
+                    <table className="w-full text-[10px] md:text-[11px] print:text-[11px] border-collapse">
+                      <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-left whitespace-nowrap">HSN/SAC</th>
+                          <th className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right whitespace-nowrap">Taxable Value</th>
+                          {!invoice.isInterState ? (
+                            <>
+                              <th className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right whitespace-nowrap">CGST</th>
+                              <th className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right whitespace-nowrap">SGST / UTGST</th>
+                            </>
+                          ) : (
+                            <th className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right whitespace-nowrap">IGST</th>
+                          )}
+                          {hsnSummary.totalCessAmount > 0 && (
+                            <th className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right whitespace-nowrap">Cess</th>
+                          )}
+                          <th className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right whitespace-nowrap">Total Tax</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {hsnSummary.rows.map((row) => (
+                          <tr key={`${row.hsn}-${row.taxRate}`} className="text-slate-800">
+                            <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 font-mono font-semibold whitespace-nowrap">{row.hsn}</td>
+                            <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right font-mono whitespace-nowrap">
+                              {formatCurrency(row.taxableValue, currency)}
+                            </td>
+                            {!invoice.isInterState ? (
+                              <>
+                                <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                  <span className="text-slate-500 text-[9px] md:text-[10px] print:text-[10px] mr-1">
+                                    ({row.cgstRate}%)
+                                  </span>
+                                  {formatCurrency(row.cgstAmount, currency)}
+                                </td>
+                                <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                  <span className="text-slate-500 text-[9px] md:text-[10px] print:text-[10px] mr-1">
+                                    ({row.sgstRate}%)
+                                  </span>
+                                  {formatCurrency(row.sgstAmount, currency)}
+                                </td>
+                              </>
+                            ) : (
+                              <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                <span className="text-slate-500 text-[9px] md:text-[10px] print:text-[10px] mr-1">
+                                  ({row.igstRate}%)
+                                </span>
+                                {formatCurrency(row.igstAmount, currency)}
+                              </td>
+                            )}
+                            {hsnSummary.totalCessAmount > 0 && (
+                              <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                {formatCurrency(row.cessAmount, currency)}
+                              </td>
+                            )}
+                            <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                              {formatCurrency(row.totalTax, currency)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-slate-50 font-bold text-slate-900 border-t border-slate-200">
+                        <tr>
+                          <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-left uppercase text-[9.5px] md:text-[10px] print:text-[10px] text-slate-600 whitespace-nowrap">
+                            Total
+                          </td>
+                          <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right font-mono whitespace-nowrap">
+                            {formatCurrency(hsnSummary.totalTaxableValue, currency)}
                           </td>
                           {!invoice.isInterState ? (
                             <>
-                              <td className="py-1.5 px-2.5 text-right font-mono">
-                                <span className="text-slate-500 text-[10px] mr-1">
-                                  ({row.cgstRate}%)
-                                </span>
-                                {formatCurrency(row.cgstAmount, currency)}
+                              <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                {formatCurrency(invoice.cgstAmount || hsnSummary.totalCgstAmount, currency)}
                               </td>
-                              <td className="py-1.5 px-2.5 text-right font-mono">
-                                <span className="text-slate-500 text-[10px] mr-1">
-                                  ({row.sgstRate}%)
-                                </span>
-                                {formatCurrency(row.sgstAmount, currency)}
+                              <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                                {formatCurrency(invoice.sgstAmount || hsnSummary.totalSgstAmount, currency)}
                               </td>
                             </>
                           ) : (
-                            <td className="py-1.5 px-2.5 text-right font-mono">
-                              <span className="text-slate-500 text-[10px] mr-1">
-                                ({row.igstRate}%)
-                              </span>
-                              {formatCurrency(row.igstAmount, currency)}
+                            <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                              {formatCurrency(invoice.igstAmount || hsnSummary.totalIgstAmount, currency)}
                             </td>
                           )}
                           {hsnSummary.totalCessAmount > 0 && (
-                            <td className="py-1.5 px-2.5 text-right font-mono">
-                              {formatCurrency(row.cessAmount, currency)}
+                            <td className="py-1 px-1.5 md:py-1.5 md:px-2.5 print:py-1.5 print:px-2.5 text-right font-mono whitespace-nowrap">
+                              {formatCurrency(invoice.cessAmount || hsnSummary.totalCessAmount, currency)}
                             </td>
                           )}
-                          <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
-                            {formatCurrency(row.totalTax, currency)}
+                          <td className="py-1 px-1.5 md:py-1.5 md:px-3 print:py-1.5 print:px-3 text-right font-mono text-indigo-950 whitespace-nowrap">
+                            {formatCurrency(totalTaxAmount, currency)}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                    <tfoot className="bg-slate-50 font-bold text-slate-900 border-t border-slate-200">
-                      <tr>
-                        <td className="py-1.5 px-3 text-left uppercase text-[10px] text-slate-600">
-                          Total
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono">
-                          {formatCurrency(hsnSummary.totalTaxableValue, currency)}
-                        </td>
-                        {!invoice.isInterState ? (
-                          <>
-                            <td className="py-1.5 px-2.5 text-right font-mono">
-                              {formatCurrency(invoice.cgstAmount || hsnSummary.totalCgstAmount, currency)}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono">
-                              {formatCurrency(invoice.sgstAmount || hsnSummary.totalSgstAmount, currency)}
-                            </td>
-                          </>
-                        ) : (
-                          <td className="py-1.5 px-2.5 text-right font-mono">
-                            {formatCurrency(invoice.igstAmount || hsnSummary.totalIgstAmount, currency)}
-                          </td>
-                        )}
-                        {hsnSummary.totalCessAmount > 0 && (
-                          <td className="py-1.5 px-2.5 text-right font-mono">
-                            {formatCurrency(invoice.cessAmount || hsnSummary.totalCessAmount, currency)}
-                          </td>
-                        )}
-                        <td className="py-1.5 px-3 text-right font-mono text-indigo-950">
-                          {formatCurrency(totalTaxAmount, currency)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
               )}
           </div>
