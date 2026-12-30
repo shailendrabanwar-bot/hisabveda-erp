@@ -1104,6 +1104,29 @@ export default function App() {
   const [portalAuthMode, setPortalAuthMode] = useState<boolean>(() => isPortalRouteRequested());
   const [forceWebsiteView, setForceWebsiteView] = useState<boolean>(false);
 
+  const isStandalonePwaLaunch = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return (
+        window.matchMedia?.('(display-mode: standalone)').matches === true ||
+        (window.navigator as any)?.standalone === true
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const hasStoredAuthSession = (): boolean => {
+    try {
+      const raw = safeGetLocalStorage('sna_auth_session');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return Boolean(parsed && typeof parsed === 'object' && (parsed.id || parsed.email || parsed.phone));
+    } catch {
+      return false;
+    }
+  };
+
   const [showWebAuthScreen, setShowWebAuthScreen] = useState<boolean>(() => {
     if (isDesktopRuntime) return true;
     if (isPortalRouteRequested()) return true;
@@ -1114,6 +1137,20 @@ export default function App() {
       const normalizedPath =
         hashRoute ||
         (window.location.protocol === 'file:' ? '/' : window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/');
+      const params = new URLSearchParams(window.location.search);
+      const explicitAppMode =
+        params.get('mode') === 'app' ||
+        params.get('app') === '1' ||
+        params.get('login') === '1' ||
+        params.get('mode') === 'activate' ||
+        params.get('mode') === 'demo' ||
+        params.get('lan') === '1' ||
+        Boolean(params.get('key'));
+
+      if (explicitAppMode || normalizedPath === '/app' || normalizedPath.startsWith('/app/')) {
+        return true;
+      }
+
       if (
         [
           '/terms',
@@ -1133,33 +1170,9 @@ export default function App() {
       ) {
         return false;
       }
-      if (normalizedPath === '/' || normalizedPath === '') {
-        const params = new URLSearchParams(window.location.search);
-        if (
-          params.get('app') === '1' ||
-          params.get('login') === '1' ||
-          params.get('mode') === 'activate' ||
-          params.get('mode') === 'demo' ||
-          params.get('lan') === '1' ||
-          Boolean(params.get('key'))
-        ) {
-          return true;
-        }
-        return false;
-      }
-      const params = new URLSearchParams(window.location.search);
-      if (
-        normalizedPath === '/app' ||
-        params.get('app') === '1' ||
-        params.get('login') === '1' ||
-        params.get('mode') === 'activate' ||
-        params.get('mode') === 'demo' ||
-        params.get('lan') === '1' ||
-        Boolean(params.get('key'))
-      ) {
-        return true;
-      }
-      if (safeGetLocalStorage('sna_auth_session')) return true;
+
+      if (isStandalonePwaLaunch()) return true;
+      if (hasStoredAuthSession()) return true;
     } catch {
       // ignore URL/storage read failures
     }
@@ -1193,9 +1206,20 @@ export default function App() {
           hashRoute ||
           (window.location.protocol === 'file:' ? '/' : window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/');
         if (normalizedPath === '/' || normalizedPath === '') {
-          setShowWebAuthScreen(false);
-          setShowCustomerPortal(false);
-        } else if (normalizedPath === '/app') {
+          const urlParams = new URLSearchParams(window.location.search);
+          const directAppEntry =
+            isStandalonePwaLaunch() ||
+            urlParams.get('mode') === 'app' ||
+            urlParams.get('app') === '1' ||
+            urlParams.get('login') === '1' ||
+            hasStoredAuthSession();
+          if (directAppEntry) {
+            setShowWebAuthScreen(true);
+          } else {
+            setShowWebAuthScreen(false);
+            setShowCustomerPortal(false);
+          }
+        } else if (normalizedPath === '/app' || normalizedPath.startsWith('/app/')) {
           setShowWebAuthScreen(true);
         }
       }
