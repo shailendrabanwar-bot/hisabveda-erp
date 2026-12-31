@@ -19,7 +19,9 @@ import {
   X,
   ExternalLink,
   ShoppingBag,
-  UtensilsCrossed
+  UtensilsCrossed,
+  ShieldCheck,
+  ArrowRight
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -38,7 +40,7 @@ import { AppData, Currency, SalesInvoice, Voucher, PurchaseInvoice, UserRole } f
 import { formatCurrency } from '../utils/storage';
 import { RolePermissions, canAccessTab, getRolePermissions, normalizeUserRole } from '../utils/rbac';
 import { AppConfiguration, isNavTabEnabled, loadAppConfig } from '../utils/appConfig';
-import { getFinancialSummary, calculateAccountBalances, isBankAccount } from '../utils/accounting';
+import { getFinancialSummary, calculateAccountBalances, isBankAccount, isCashLedger, isBankLedger } from '../utils/accounting';
 import { getFinancialYearRange, getCurrentFinancialYearStart } from '../utils/fiscalYear';
 import { StatutoryDueDateAlerts } from './Tax/StatutoryDueDateAlerts';
 
@@ -78,6 +80,69 @@ export const Dashboard: React.FC<DashboardProps> = ({
     () => getFinancialYearRange(data.company.financialYearStart),
     [data.company.financialYearStart]
   );
+
+  // Live Statutory Compliance & Audit Applicability (Sec 44AB Tax Audit, GSTR-9, GSTR-9C)
+  const statutoryCompliance = useMemo(() => {
+    const ONE_CRORE = 1_00_00_000;
+    const TWO_CRORE = 2_00_00_000;
+    const FIVE_CRORE = 5_00_00_000;
+    const TEN_CRORE = 10_00_00_000;
+
+    const annualTurnover = Math.max(0, Number(summary.totalSales) || 0);
+
+    let cashFlowTotal = 0;
+    let bankFlowTotal = 0;
+    const cashAccIds = new Set<string>();
+    const bankAccIds = new Set<string>();
+
+    for (const bal of balancesMap.values()) {
+      const acc = bal.account;
+      if (!acc) continue;
+      const opDr = acc.balanceType === 'DR' ? (Number(acc.openingBalance) || 0) : 0;
+      const opCr = acc.balanceType === 'CR' ? (Number(acc.openingBalance) || 0) : 0;
+      const periodDr = Math.max(0, (Number(bal.debit) || 0) - opDr);
+      const periodCr = Math.max(0, (Number(bal.credit) || 0) - opCr);
+
+      if (isCashLedger(acc)) {
+        cashAccIds.add(acc.id);
+        cashFlowTotal += periodDr + periodCr;
+      } else if (isBankLedger(acc, data.accountGroups)) {
+        bankAccIds.add(acc.id);
+        bankFlowTotal += periodDr + periodCr;
+      }
+    }
+
+    for (const vch of data.vouchers || []) {
+      if (!vch || vch.type !== 'CONTRA' || (vch as any).isOptional || (vch as any).isCancelled) continue;
+      for (const line of vch.entries || []) {
+        if (!line || !line.accountId) continue;
+        const amt = (Number(line.debit) || 0) + (Number(line.credit) || 0);
+        if (cashAccIds.has(line.accountId)) {
+          cashFlowTotal = Math.max(0, cashFlowTotal - amt);
+        } else if (bankAccIds.has(line.accountId)) {
+          bankFlowTotal = Math.max(0, bankFlowTotal - amt);
+        }
+      }
+    }
+
+    const totalFlow = cashFlowTotal + bankFlowTotal;
+    const cashRatioPct = totalFlow > 0 ? Math.min(100, (cashFlowTotal / totalFlow) * 100) : 0;
+    const digitalRatioPct = totalFlow > 0 ? Math.max(0, 100 - cashRatioPct) : 100;
+    const isDigital95Plus = cashRatioPct <= 5;
+    const sec44abThreshold = isDigital95Plus ? TEN_CRORE : ONE_CRORE;
+
+    return {
+      annualTurnover,
+      totalFlow,
+      cashRatioPct,
+      digitalRatioPct,
+      isDigital95Plus,
+      sec44abThreshold,
+      isTaxAuditApplicable: annualTurnover > sec44abThreshold,
+      isGstr9Mandatory: annualTurnover > TWO_CRORE,
+      isGstr9cMandatory: annualTurnover > FIVE_CRORE,
+    };
+  }, [summary.totalSales, balancesMap, data.accountGroups, data.vouchers]);
 
   const purchaseBillsCount = useMemo(
     () => (data.purchaseInvoices || []).filter(p => p.status !== 'CANCELLED').length,
@@ -530,6 +595,144 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Statutory Return Due Date Alerts Banner */}
       <StatutoryDueDateAlerts isHindi={isHindi} activeFy="2026-27" onNavigateTab={onNavigateTab} compact={true} />
+
+      {/* Compact Statutory Compliance & Audit Applicability Widget */}
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-primary)] rounded-xl px-3 py-2 text-[var(--text-primary)] shadow-sm space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+              {isHindi ? 'ऑडिट व GST अनुपालन पात्रता' : 'Statutory Audit & GST Applicability'}
+            </span>
+            <span className="text-[11px] font-mono text-[var(--text-muted)]">
+              {fyRange.label}
+            </span>
+            <span aria-hidden="true" className="text-[var(--text-muted)] text-[11px] hidden sm:inline">·</span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
+              {isHindi ? 'टर्नओवर:' : 'Turnover:'}{' '}
+              <strong className="text-[var(--text-primary)]">
+                {formatCurrency(statutoryCompliance.annualTurnover, currency)}
+              </strong>
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold tabular-nums ${
+                statutoryCompliance.cashRatioPct > 5
+                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+              }`}
+            >
+              {isHindi ? 'कैश:' : 'Cash:'} {statutoryCompliance.cashRatioPct.toFixed(1)}%
+            </span>
+          </div>
+
+          {canAccessTab(effectiveRole, 'tax') && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('tax')}
+              className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              <span>{isHindi ? 'GST व ऑडिट विवरण' : 'Tax & Audit View'}</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-[var(--border-primary)]">
+          {/* 1. Sec 44AB Income Tax Audit */}
+          <button
+            type="button"
+            onClick={() => canAccessTab(effectiveRole, 'tax') && onNavigateTab('tax')}
+            className="text-left px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-indigo-400 transition cursor-pointer min-w-0"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[var(--text-muted)]">
+              <span className="truncate">{isHindi ? 'आयकर ऑडिट (Sec 44AB)' : 'Income Tax Audit (Sec 44AB)'}</span>
+              <span className="font-mono tabular-nums shrink-0">
+                {statutoryCompliance.isDigital95Plus ? '₹10 Cr' : '₹1 Cr'}
+              </span>
+            </div>
+            <div
+              className={`mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold ${
+                statutoryCompliance.isTaxAuditApplicable
+                  ? 'text-rose-600 dark:text-rose-300'
+                  : 'text-emerald-600 dark:text-emerald-300'
+              }`}
+            >
+              {statutoryCompliance.isTaxAuditApplicable ? (
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+              )}
+              <span className="truncate">
+                {statutoryCompliance.isTaxAuditApplicable
+                  ? (isHindi ? 'टैक्स ऑडिट लागू (Sec 44AB)' : 'Tax Audit Applicable (Sec 44AB)')
+                  : (isHindi ? 'छूट / वैकल्पिक (सीमा से कम)' : 'Exempt / Optional (Below Threshold)')}
+              </span>
+            </div>
+          </button>
+
+          {/* 2. GSTR-9 Annual Return */}
+          <button
+            type="button"
+            onClick={() => canAccessTab(effectiveRole, 'tax') && onNavigateTab('tax')}
+            className="text-left px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-indigo-400 transition cursor-pointer min-w-0"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[var(--text-muted)]">
+              <span className="truncate">{isHindi ? 'GSTR-9 वार्षिक (Sec 44)' : 'GSTR-9 Annual Return (Sec 44)'}</span>
+              <span className="font-mono tabular-nums shrink-0">&gt; ₹2 Cr</span>
+            </div>
+            <div
+              className={`mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold ${
+                statutoryCompliance.isGstr9Mandatory
+                  ? 'text-amber-600 dark:text-amber-300'
+                  : 'text-emerald-600 dark:text-emerald-300'
+              }`}
+            >
+              {statutoryCompliance.isGstr9Mandatory ? (
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+              )}
+              <span className="truncate">
+                {statutoryCompliance.isGstr9Mandatory
+                  ? (isHindi ? 'GSTR-9 अनिवार्य (> ₹2 Cr)' : 'GSTR-9 Mandatory (> ₹2 Cr)')
+                  : (isHindi ? 'वैकल्पिक / छूट (≤ ₹2 Cr)' : 'Optional / Exempt (≤ ₹2 Cr)')}
+              </span>
+            </div>
+          </button>
+
+          {/* 3. GSTR-9C Reconciliation Statement */}
+          <button
+            type="button"
+            onClick={() => canAccessTab(effectiveRole, 'tax') && onNavigateTab('tax')}
+            className="text-left px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-indigo-400 transition cursor-pointer min-w-0"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[var(--text-muted)]">
+              <span className="truncate">{isHindi ? 'GSTR-9C मिलान (Sec 35(5))' : 'GSTR-9C Reconciliation (Sec 35(5))'}</span>
+              <span className="font-mono tabular-nums shrink-0">&gt; ₹5 Cr</span>
+            </div>
+            <div
+              className={`mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold ${
+                statutoryCompliance.isGstr9cMandatory
+                  ? 'text-rose-600 dark:text-rose-300'
+                  : 'text-emerald-600 dark:text-emerald-300'
+              }`}
+            >
+              {statutoryCompliance.isGstr9cMandatory ? (
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+              )}
+              <span className="truncate">
+                {statutoryCompliance.isGstr9cMandatory
+                  ? (isHindi ? 'GSTR-9C स्व-प्रमाणित अनिवार्य (> ₹5 Cr)' : 'GSTR-9C Self-Certified Reconciliation Mandatory (> ₹5 Cr)')
+                  : (isHindi ? 'लागू नहीं (≤ ₹5 Cr)' : 'Not Applicable (≤ ₹5 Cr)')}
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
 
       {/* Compact Primary KPI Metrics Grid (2-Col on Mobile, 4-Col on Desktop) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
