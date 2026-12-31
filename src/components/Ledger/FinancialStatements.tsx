@@ -27,7 +27,7 @@ import {
   X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { Account, AppData, CompanyDetails, PurchaseInvoice, SalesInvoice, UserRole, Voucher } from '../../types';
+import { Account, AccountGroup, AppData, CompanyDetails, PurchaseInvoice, SalesInvoice, UserRole, Voucher } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../utils/rbac';
 import {
@@ -250,23 +250,88 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   }, [periodScope, fyRangeResult, fullSource, activeFyData, customFrom, customTo, activeCompanyId]);
 
   const data = rawPeriodData;
+  const closingStockStorageKey = `hv_manual_closing_stock_v1_${activeCompanyId || 'default'}`;
+  const [localClosingStockOverride, setLocalClosingStockOverride] = useState<{
+    companyId: string;
+    mode: 'AUTO' | 'MANUAL';
+    value?: number;
+  } | null>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(closingStockStorageKey) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.mode === 'AUTO' || parsed.mode === 'MANUAL')) {
+          return {
+            companyId: activeCompanyId || 'default',
+            mode: parsed.mode,
+            value: typeof parsed.value === 'number' && Number.isFinite(parsed.value) ? parsed.value : undefined,
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(closingStockStorageKey) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.mode === 'AUTO' || parsed.mode === 'MANUAL')) {
+          setLocalClosingStockOverride({
+            companyId: activeCompanyId || 'default',
+            mode: parsed.mode,
+            value: typeof parsed.value === 'number' && Number.isFinite(parsed.value) ? parsed.value : undefined,
+          });
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setLocalClosingStockOverride(null);
+  }, [closingStockStorageKey, activeCompanyId]);
+
   const autoComputedClosingStock = useMemo(
     () => calculateClosingStock({ ...data, company: { ...data.company, closingStockValuationMode: 'AUTO' } }),
     [data]
   );
-  const isManualClosingStock = data.company.closingStockValuationMode === 'MANUAL';
+
+  const activeLocalOverride =
+    localClosingStockOverride && localClosingStockOverride.companyId === (activeCompanyId || 'default')
+      ? localClosingStockOverride
+      : null;
+  const isManualClosingStock = activeLocalOverride
+    ? activeLocalOverride.mode === 'MANUAL'
+    : data.company.closingStockValuationMode === 'MANUAL';
 
   const applyClosingStockSetting = (mode: 'AUTO' | 'MANUAL', manualVal?: number) => {
-    const targetCompany = fullSource.company;
-    const nextComp: CompanyDetails = {
-      ...targetCompany,
-      closingStockValuationMode: mode,
-      manualClosingStock:
-        mode === 'MANUAL'
-          ? Math.round(((manualVal !== undefined && Number.isFinite(manualVal) ? manualVal : autoComputedClosingStock) || 0) * 100) / 100
-          : targetCompany.manualClosingStock,
+    const roundedManual =
+      mode === 'MANUAL'
+        ? Math.round(((manualVal !== undefined && Number.isFinite(manualVal) ? manualVal : autoComputedClosingStock) || 0) * 100) / 100
+        : undefined;
+    const nextLocal = {
+      companyId: activeCompanyId || 'default',
+      mode,
+      value: roundedManual,
     };
-    onUpdateCompany?.(nextComp);
+    setLocalClosingStockOverride(nextLocal);
+    try {
+      window.localStorage.setItem(closingStockStorageKey, JSON.stringify(nextLocal));
+    } catch {
+      // ignore storage errors
+    }
+    if (onUpdateCompany) {
+      const targetCompany = fullSource.company;
+      const nextComp: CompanyDetails = {
+        ...targetCompany,
+        closingStockValuationMode: mode,
+        manualClosingStock: mode === 'MANUAL' ? roundedManual : targetCompany.manualClosingStock,
+      };
+      onUpdateCompany(nextComp);
+    }
   };
 
   const statementPeriodLabel = useMemo(() => {
@@ -398,16 +463,73 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   const balancesMap = useMemo<Map<string, AccountBalance>>(() => calculateAccountBalances(data), [data]);
   const allMergedAccounts = useMemo(() => mergeAccountsWithBalancesMap(data, balancesMap), [data, balancesMap]);
-  const closingStock = useMemo(() => {
-    if (
-      isManualClosingStock &&
-      typeof data.company?.manualClosingStock === 'number' &&
-      Number.isFinite(data.company.manualClosingStock)
-    ) {
-      return Math.round(data.company.manualClosingStock * 100) / 100;
+
+  // Tally-style helper: detect tax/statutory ledgers so Net DR balances go to Current Assets (Tax Credits)
+  // and only Net CR balances stay under Current Liabilities -> Duties & Taxes.
+  const isTaxOrStatutoryLedger = (acc: Account, groups?: AccountGroup[]): boolean => {
+    if (!acc) return false;
+    const cat = getEffectiveAccountCategory(acc, groups);
+    if (cat !== 'ASSET' && cat !== 'LIABILITY') return false;
+    let groupNames = '';
+    if (groups && acc.parentGroupId) {
+      const g = groups.find((grp) => grp.id === acc.parentGroupId);
+      if (g) groupNames = `${g.name || ''} ${g.category || ''}`;
     }
+    const text = `${acc.name || ''} ${acc.mainGroup || ''} ${acc.subCategory || ''} ${groupNames}`.toLowerCase();
+    return /\b(duties|taxes|gst|cgst|sgst|igst|utgst|cess|tds|tcs|itc|vat|excise|customs|electronic credit|input tax|advance tax|tax credit)\b/.test(text);
+  };
+
+  const resolveTallyBsSide = (
+    acc: Account,
+    bal: AccountBalance | undefined,
+    groups?: AccountGroup[]
+  ): 'ASSET' | 'LIABILITY' | 'EQUITY' | null => {
+    if (isTaxOrStatutoryLedger(acc, groups)) {
+      const bType = bal ? bal.balanceType : acc.balanceType;
+      const net = bal ? bal.netBalance : Math.abs(Number(acc.openingBalance) || 0);
+      if (net > 0.005) {
+        return bType === 'DR' ? 'ASSET' : 'LIABILITY';
+      }
+    }
+    return resolveBalanceSheetSide(acc, bal, groups);
+  };
+
+  // Detect explicit "Closing Stock" ledger balance if item-level WAC valuation is zero
+  const closingStockLedgerInfo = useMemo(() => {
+    const closingAcc = allMergedAccounts.find((a) => {
+      if (a.isGroup) return false;
+      const nm = (a.name || '').toLowerCase().trim();
+      return nm === 'closing stock' || nm === 'closing inventory';
+    });
+    if (!closingAcc) return { id: null as string | null, amount: 0 };
+    const bal = balancesMap.get(closingAcc.id);
+    const amt = bal
+      ? (bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance)
+      : (closingAcc.balanceType === 'DR' ? (Number(closingAcc.openingBalance) || 0) : 0);
+    return {
+      id: closingAcc.id,
+      amount: Math.round(Math.max(0, amt) * 100) / 100,
+    };
+  }, [allMergedAccounts, balancesMap]);
+
+  const effectiveAutoClosingStock = useMemo(() => {
+    if (autoComputedClosingStock > 0.005) return autoComputedClosingStock;
+    if (closingStockLedgerInfo.amount > 0.005) return closingStockLedgerInfo.amount;
     return autoComputedClosingStock;
-  }, [isManualClosingStock, data.company?.manualClosingStock, autoComputedClosingStock]);
+  }, [autoComputedClosingStock, closingStockLedgerInfo.amount]);
+
+  const closingStock = useMemo(() => {
+    if (isManualClosingStock) {
+      if (activeLocalOverride && typeof activeLocalOverride.value === 'number' && Number.isFinite(activeLocalOverride.value)) {
+        return Math.round(activeLocalOverride.value * 100) / 100;
+      }
+      if (typeof data.company?.manualClosingStock === 'number' && Number.isFinite(data.company.manualClosingStock)) {
+        return Math.round(data.company.manualClosingStock * 100) / 100;
+      }
+    }
+    return effectiveAutoClosingStock;
+  }, [isManualClosingStock, activeLocalOverride, data.company?.manualClosingStock, effectiveAutoClosingStock]);
+
   const openingStock = useMemo(() => getEffectiveOpeningStock(data), [data]);
   const zeroDiffAudit = useMemo(
     () => auditBooksZeroDifference(data, { balancesMap, closingStock }),
@@ -451,7 +573,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       } else if (cat === 'EXPENSE') {
         exps.push(a);
       } else {
-        const bsSide = resolveBalanceSheetSide(a, balancesMap.get(a.id), groups);
+        const bsSide = resolveTallyBsSide(a, balancesMap.get(a.id), groups);
         if (bsSide === 'ASSET') assets.push(a);
         else if (bsSide === 'LIABILITY') liabs.push(a);
         else if (bsSide === 'EQUITY') equities.push(a);
@@ -530,7 +652,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         const periodCr = bal ? Math.max(0, Math.round((bal.credit - openingCr) * 100) / 100) : 0;
         const closingDr = bal && bal.balanceType === 'DR' ? bal.netBalance : 0;
         const closingCr = bal && bal.balanceType === 'CR' ? bal.netBalance : 0;
-        const effectiveSide = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+        const effectiveSide = resolveTallyBsSide(acc, bal, data.accountGroups) || effCatOf(acc);
         const signedAmount = getSignedLedgerAmount(bal, effectiveSide);
         return {
           account: acc,
@@ -610,12 +732,16 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const totalTbDebit = tbColumnTotals.closingDr;
   const totalTbCredit = tbColumnTotals.closingCr;
 
-  // 4. BALANCE SHEET TOTALS (Signed by natural category orientation)
+  // 4. BALANCE SHEET TOTALS (Signed by Tally-style BS side — Net DR Tax Credits on Assets side)
   const {
     fixedAssetsTotal,
     otherAssetsTotal,
+    debitTaxTotal,
+    nonTaxCurrentAssetsTotal,
     fixedAssetAccounts,
     otherAssetAccounts,
+    debitTaxAccounts,
+    nonTaxCurrentAssetAccounts,
     totalAssetsCalculated,
     totalCapitalEquity,
     nonCurrentLiabTotal,
@@ -626,22 +752,39 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   } = useMemo(() => {
     const groups = data.accountGroups;
     const catOf = (a: Account) => getEffectiveAccountCategory(a, groups);
-    const bsSideOf = (a: Account) => resolveBalanceSheetSide(a, balancesMap.get(a.id), groups) || catOf(a);
+    const bsSideOf = (a: Account) => resolveTallyBsSide(a, balancesMap.get(a.id), groups) || catOf(a);
     const invAcc = (data.accounts || []).find((a) => a.id === 'acc_inventory');
     const hasExplicitInvAccOpening = Boolean(invAcc && (invAcc.openingBalance || 0) !== 0);
     let fixedTot = 0;
     let otherTot = 0;
+    let taxDrTot = 0;
+    let nonTaxCurrTot = 0;
     const fixedAccs: Account[] = [];
     const otherAccs: Account[] = [];
+    const taxDrAccs: Account[] = [];
+    const nonTaxCurrAccs: Account[] = [];
     for (const acc of assetAccounts) {
       if (isEffectiveStockOpeningAccount(acc, data, hasExplicitInvAccOpening)) continue;
-      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
-      if (isFixedAssetLedger(acc, groups)) {
-        fixedTot += bal;
+      // Avoid double-counting an explicit "Closing Stock" ledger when its value is already in `closingStock`
+      if (closingStockLedgerInfo.id && acc.id === closingStockLedgerInfo.id) continue;
+      const bal = balancesMap.get(acc.id);
+      const isDrTax = isTaxOrStatutoryLedger(acc, groups);
+      const amt = isDrTax
+        ? (bal ? (bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance) : (acc.balanceType === 'DR' ? (Number(acc.openingBalance) || 0) : -(Number(acc.openingBalance) || 0)))
+        : getSignedLedgerAmount(bal, bsSideOf(acc));
+      if (isFixedAssetLedger(acc, groups) && !isDrTax) {
+        fixedTot += amt;
         fixedAccs.push(acc);
       } else {
-        otherTot += bal;
+        otherTot += amt;
         otherAccs.push(acc);
+        if (isDrTax && Math.abs(amt) > 0.005) {
+          taxDrTot += amt;
+          taxDrAccs.push(acc);
+        } else {
+          nonTaxCurrTot += amt;
+          nonTaxCurrAccs.push(acc);
+        }
       }
     }
 
@@ -659,12 +802,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     const nonCurrLiabAccs: Account[] = [];
     const currLiabAccs: Account[] = [];
     for (const acc of liabilityAccounts) {
-      const bal = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
+      const bal = balancesMap.get(acc.id);
+      const amt = getSignedLedgerAmount(bal, bsSideOf(acc));
       if (isNonCurrentLiabilityLedger(acc, groups)) {
-        nonCurrLiab += bal;
+        nonCurrLiab += amt;
         nonCurrLiabAccs.push(acc);
       } else {
-        currLiab += bal;
+        currLiab += amt;
         currLiabAccs.push(acc);
       }
     }
@@ -672,8 +816,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     return {
       fixedAssetsTotal: fixedTot,
       otherAssetsTotal: otherTot,
+      debitTaxTotal: taxDrTot,
+      nonTaxCurrentAssetsTotal: nonTaxCurrTot,
       fixedAssetAccounts: fixedAccs,
       otherAssetAccounts: otherAccs,
+      debitTaxAccounts: taxDrAccs,
+      nonTaxCurrentAssetAccounts: nonTaxCurrAccs,
       totalAssetsCalculated: totalAssets,
       totalCapitalEquity: totalCapEq,
       nonCurrentLiabTotal: nonCurrLiab,
@@ -682,7 +830,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       currentLiabAccounts: currLiabAccs,
       currentAssetsTotal: otherTot,
     };
-  }, [assetAccounts, liabilityAccounts, allBalancesList, balancesMap, closingStock, data]);
+  }, [assetAccounts, liabilityAccounts, allBalancesList, balancesMap, closingStock, closingStockLedgerInfo.id, data]);
 
   // Multi-Level Tally Tree Hierarchies (Group -> Sub-Group -> Parent Ledger -> Sub-Ledger / Party)
   const partyTreeMap = useMemo(() => computePartyTreeSummaries(data), [data]);
@@ -721,8 +869,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     [fixedAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const currentAssetTree = useMemo(
-    () => buildSubGroupHierarchy(otherAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Assets & Receivables', includeZero: showZeroBalanceLedgers, balanceSheetMode: true }),
-    [otherAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
+    () => buildSubGroupHierarchy(nonTaxCurrentAssetAccounts, data, balancesMap, partyTreeMap, { primaryGroupLabel: 'Current Assets & Receivables', includeZero: showZeroBalanceLedgers, balanceSheetMode: true }),
+    [nonTaxCurrentAssetAccounts, data, balancesMap, partyTreeMap, showZeroBalanceLedgers]
   );
   const tbPrimaryTree = useMemo(
     () => buildPrimaryGroupHierarchy(allMergedAccounts, data, balancesMap, partyTreeMap, { includeZero: !tbHideNilAccounts }),
@@ -1061,24 +1209,15 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
   const bsDifference = totalAssetsCalculated - totalLiabilitiesAndEquity;
 
-  // Strictly recomputed header reconciliation badge from the ACTIVE company's filtered TB & BS entries
+  // Strictly recomputed header reconciliation badge directly from the rendered TB & BS totals of the active company & FY
   const headerReconciliation = useMemo(() => {
     const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-    let allTbDr = 0;
-    let allTbCr = 0;
-    for (const acc of allMergedAccounts) {
-      if (acc.isGroup) continue;
-      const bal = balancesMap.get(acc.id);
-      const net = bal ? bal.netBalance : Math.abs(Number(acc.openingBalance) || 0);
-      const bType = bal ? bal.balanceType : acc.balanceType;
-      if (bType === 'DR') allTbDr += net;
-      else allTbCr += net;
-    }
-    const tbDr = r2(allTbDr);
-    const tbCr = r2(allTbCr);
+    const tbDr = r2(tbColumnTotals.closingDr);
+    const tbCr = r2(tbColumnTotals.closingCr);
     const tbDiff = r2(tbDr - tbCr);
     const bsAssets = r2(totalAssetsCalculated);
     const bsLiabEq = r2(totalLiabilitiesAndEquity);
+    const bsDisplay = Math.abs(bsAssets) > 0.005 ? bsAssets : Math.max(Math.abs(bsAssets), Math.abs(bsLiabEq));
     const bsDiff = r2(bsAssets - bsLiabEq);
     const openingDiff = r2(zeroDiffAudit.openingDiff);
     const suspenseBalance = r2(zeroDiffAudit.suspenseBalance);
@@ -1092,12 +1231,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       tbDiff,
       bsAssets,
       bsLiabEq,
+      bsDisplay,
       bsDiff,
       openingDiff,
       suspenseBalance,
       isVerified,
     };
-  }, [allMergedAccounts, balancesMap, totalAssetsCalculated, totalLiabilitiesAndEquity, zeroDiffAudit.openingDiff, zeroDiffAudit.suspenseBalance]);
+  }, [tbColumnTotals.closingDr, tbColumnTotals.closingCr, totalAssetsCalculated, totalLiabilitiesAndEquity, zeroDiffAudit.openingDiff, zeroDiffAudit.suspenseBalance]);
 
   const cashFlowResult = useMemo(
     () => calculateCashFlowStatement(data, { closingStockOverride: closingStock }),
@@ -1840,7 +1980,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           <span>
             BS:{' '}
             <strong className="text-[var(--text-primary)]">
-              {formatCurrency(headerReconciliation.bsAssets, currency)}
+              {formatCurrency(headerReconciliation.bsDisplay, currency)}
             </strong>
           </span>
           <span>
@@ -2282,7 +2422,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <ChevronRight className="w-3.5 h-3.5 opacity-75 group-hover:translate-x-0.5 transition-transform" />
                     </button>
                     <div className="flex items-center gap-2">
-                      {onUpdateCompany && !perms.isReadOnly && perms.canCreateEditVouchers && (
+                      {!perms.isReadOnly && (
                         <button
                           type="button"
                           onClick={() => {
@@ -2290,18 +2430,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             setEditingClosingStock(prev => !prev);
                           }}
                           className="text-[11px] font-bold px-2 py-0.5 rounded hv-pill-amber border cursor-pointer"
-                          title={isHindi ? 'मैनुअल क्लोजिंग स्टॉक ओवरराइड' : 'Toggle Auto / Manual Closing Stock'}
+                          title={isHindi ? 'मैनुअल क्लोजिंग स्टॉक ओवरराइड' : 'Edit / Override Closing Stock'}
                         >
-                          {isManualClosingStock ? (isHindi ? 'मैनुअल (बदलें)' : 'Manual (Edit)') : (isHindi ? 'ऑटो (बदलें)' : 'Auto (Override)')}
+                          {isManualClosingStock ? (isHindi ? 'मैनुअल (बदलें)' : 'Manual (Edit)') : (isHindi ? 'ओवरराइड' : 'Edit / Override')}
                         </button>
                       )}
                       <span className="font-mono">{formatCurrency(closingStock, currency)}</span>
                     </div>
                   </div>
-                  {editingClosingStock && onUpdateCompany && !perms.isReadOnly && perms.canCreateEditVouchers && (
+                  {editingClosingStock && !perms.isReadOnly && (
                     <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-2 pt-1 hv-elevated border-t border-[var(--border-primary)] text-xs">
                       <span className="text-[var(--text-muted)]">
-                        {isHindi ? `ऑटो स्टॉक: ${formatCurrency(autoComputedClosingStock, currency)}` : `Auto Stock Value: ${formatCurrency(autoComputedClosingStock, currency)}`}
+                        {isHindi ? `ऑटो स्टॉक: ${formatCurrency(effectiveAutoClosingStock, currency)}` : `Auto Stock Value: ${formatCurrency(effectiveAutoClosingStock, currency)}`}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <input
@@ -2793,31 +2933,162 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   )}
                 </div>
 
-                {/* 2. Closing Stock */}
-                <div
-                  onClick={() => setDetailModalPayload({
-                    kind: 'STOCK_VALUATION',
-                    stockType: 'CLOSING',
-                    title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
-                    subtitle: statementPeriodLabel
-                  })}
-                  className="flex justify-between items-center py-1.5 border hv-pill-emerald font-bold hover:brightness-110 px-2 rounded cursor-pointer transition group"
-                >
-                  <span className="flex items-center gap-1">
-                    <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
-                    <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                  </span>
-                  <span className="font-mono flex items-center gap-2">
-                    {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
-                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                        {((Math.abs(closingStock) / totalAssetsCalculated) * 100).toFixed(1)}%
+                {/* 2. Closing Stock (Exact Sync with Trading A/c + Inline Override) */}
+                <div className="rounded border border-emerald-500/35 overflow-hidden">
+                  <div className="flex justify-between items-center py-1.5 hv-pill-emerald font-bold px-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailModalPayload({
+                        kind: 'STOCK_VALUATION',
+                        stockType: 'CLOSING',
+                        title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
+                        subtitle: statementPeriodLabel
+                      })}
+                      className="flex items-center gap-1 text-left cursor-pointer hover:underline"
+                    >
+                      <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!perms.isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setClosingStockDraft(String(closingStock));
+                            setEditingClosingStock(prev => !prev);
+                          }}
+                          className="text-[10.5px] font-bold px-2 py-0.5 rounded hv-pill-amber border cursor-pointer whitespace-nowrap"
+                          title={isHindi ? 'मैनुअल क्लोजिंग स्टॉक ओवरराइड' : 'Edit / Override Closing Stock'}
+                        >
+                          {isManualClosingStock ? (isHindi ? 'मैनुअल (बदलें)' : 'Manual (Edit)') : (isHindi ? 'ओवरराइड' : 'Edit / Override')}
+                        </button>
+                      )}
+                      <span className="font-mono flex items-center gap-2">
+                        {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            {((Math.abs(closingStock) / totalAssetsCalculated) * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        <span>{formatCurrency(closingStock, currency)}</span>
                       </span>
-                    )}
-                    <span>{formatCurrency(closingStock, currency)}</span>
-                  </span>
+                    </div>
+                  </div>
+                  {editingClosingStock && !perms.isReadOnly && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 hv-elevated border-t border-[var(--border-primary)] text-xs">
+                      <span className="text-[var(--text-muted)]">
+                        {isHindi ? `ऑटो स्टॉक: ${formatCurrency(effectiveAutoClosingStock, currency)}` : `Auto Stock: ${formatCurrency(effectiveAutoClosingStock, currency)}`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={closingStockDraft}
+                          onChange={(e) => setClosingStockDraft(e.target.value)}
+                          placeholder="0.00"
+                          className="w-36 hv-input border border-amber-500/50 rounded px-2 py-1 text-right font-mono focus:outline-none focus:border-amber-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const parsed = parseFloat(closingStockDraft);
+                            if (Number.isFinite(parsed)) {
+                              applyClosingStockSetting('MANUAL', parsed);
+                              setEditingClosingStock(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold cursor-pointer"
+                        >
+                          {isHindi ? 'सहेजें' : 'Apply'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyClosingStockSetting('AUTO');
+                            setEditingClosingStock(false);
+                          }}
+                          className="px-2.5 py-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold cursor-pointer"
+                        >
+                          {isHindi ? 'ऑटो' : 'Use Auto'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* 3. Current Assets Tree */}
+                {/* 3. Tally-Style Duties & Taxes / Input GST / TDS Credits (Net DR Balances) */}
+                {debitTaxAccounts.length > 0 && (
+                  <div className="rounded-lg border border-sky-500/35 overflow-hidden">
+                    <div
+                      onClick={(e) => toggleTreeNode('pg_debit_tax_assets', e)}
+                      className="flex justify-between items-center py-1.5 px-2 text-sky-600 dark:text-sky-400 font-semibold bg-sky-500/10 hover:bg-sky-500/15 cursor-pointer transition"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {(viewMode === 'detailed' || expandedTreeNodes['pg_debit_tax_assets']) ? (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isHindi
+                            ? '3. ड्यूटी एवं टैक्स क्रेडिट (Input GST / TDS / TCS — DR)'
+                            : '3. Duties & Taxes / Tax Credits (Current Assets — DR)'}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openGroupDrilldown(
+                              isHindi ? 'ड्यूटी व टैक्स क्रेडिट (Current Assets — DR)' : 'Duties & Taxes / Tax Credits (Net Debit)',
+                              debitTaxAccounts,
+                              { metricLabel: 'Total Tax Credits (DR)', metricValue: debitTaxTotal }
+                            );
+                          }}
+                          className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/40 hover:bg-sky-500/20 cursor-pointer"
+                        >
+                          {isHindi ? 'डिटेल' : 'Drill'}
+                        </button>
+                        <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                          {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                            <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                              {((Math.abs(debitTaxTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                            </span>
+                          )}
+                          <span>{formatCurrency(debitTaxTotal, currency)}</span>
+                        </span>
+                      </div>
+                    </div>
+                    {(viewMode === 'detailed' || expandedTreeNodes['pg_debit_tax_assets']) && (
+                      <div className="divide-y divide-[var(--border-primary)] bg-[var(--bg-surface)] text-xs">
+                        {debitTaxAccounts.map((acc) => {
+                          const bal = balancesMap.get(acc.id);
+                          const amt = bal
+                            ? (bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance)
+                            : (acc.balanceType === 'DR' ? (Number(acc.openingBalance) || 0) : -(Number(acc.openingBalance) || 0));
+                          return (
+                            <button
+                              type="button"
+                              key={acc.id}
+                              onClick={() => openAccountStatement(acc)}
+                              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-sky-500/10 text-left cursor-pointer transition"
+                            >
+                              <span className="text-[var(--text-primary)] font-medium truncate pr-2">
+                                {acc.name}
+                              </span>
+                              <span className="font-mono font-semibold text-sky-600 dark:text-sky-400 shrink-0">
+                                {formatCurrency(amt, currency)} DR
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Current Assets Tree (Excl. Stock & Debit Tax Credits) */}
                 <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
                   <div
                     onClick={(e) => toggleTreeNode('pg_curr_assets', e)}
@@ -2829,7 +3100,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>3. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)</span>
+                      <span>
+                        {debitTaxAccounts.length > 0
+                          ? '4. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)'
+                          : '3. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)'}
+                      </span>
                     </span>
                     <div className="flex items-center gap-2">
                       <button
@@ -2838,8 +3113,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           e.stopPropagation();
                           openGroupDrilldown(
                             isHindi ? 'चालू संपत्तियाँ, बैंक, नकद व देनदार' : 'Current Assets, Bank, Cash & Receivables Breakdown',
-                            otherAssetAccounts,
-                            { metricLabel: 'Current Assets (Excl. Stock)', metricValue: currentAssetsTotal }
+                            nonTaxCurrentAssetAccounts,
+                            { metricLabel: 'Current Assets (Excl. Stock & Tax Credits)', metricValue: nonTaxCurrentAssetsTotal }
                           );
                         }}
                         className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
@@ -2849,10 +3124,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
                         {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
                           <span className="text-[11px] font-semibold text-indigo-500">
-                            {((Math.abs(currentAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                            {((Math.abs(nonTaxCurrentAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
                           </span>
                         )}
-                        <span>{formatCurrency(currentAssetsTotal, currency)}</span>
+                        <span>{formatCurrency(nonTaxCurrentAssetsTotal, currency)}</span>
                       </span>
                     </div>
                   </div>
