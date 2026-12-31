@@ -77,7 +77,9 @@ import {
   getAvailableFinancialYears,
   getCurrentFinancialYearStart,
   getFinancialYearRange,
-  normalizeDateISO
+  getFinancialYearStartForDate,
+  normalizeDateISO,
+  normalizeFYStartDate
 } from '../../utils/fiscalYear';
 import {
   buildPeriodicFinancialBreakdown,
@@ -139,8 +141,25 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       ? activeFyData.company.financialYearStart
       : getCurrentFinancialYearStart();
 
+  // Effective Financial Year where Opening Balances belong (strictly anchored to booksBeginningFrom / financialYearStart or earliest active tx FY)
+  const effectiveOpeningFyStart = useMemo(() => {
+    const booksBegRaw = fullSource.company?.booksBeginningFrom;
+    const booksBegFy = booksBegRaw ? getFinancialYearStartForDate(booksBegRaw) : null;
+    const companyFyRaw = fullSource.company?.financialYearStart;
+    const companyFyNorm = companyFyRaw ? normalizeFYStartDate(companyFyRaw) : ALL_FINANCIAL_YEARS;
+    const baseConfiguredFy =
+      booksBegFy ||
+      (companyFyNorm !== ALL_FINANCIAL_YEARS ? companyFyNorm : activeFyStartClean);
+
+    const earliestTxFy = availableFysAsc.find((fy) => fy.count > 0)?.fyStart;
+    if (earliestTxFy && earliestTxFy < baseConfiguredFy) {
+      return earliestTxFy;
+    }
+    return baseConfiguredFy;
+  }, [fullSource.company?.booksBeginningFrom, fullSource.company?.financialYearStart, activeFyStartClean, availableFysAsc]);
+
   const [periodScope, setPeriodScope] = useState<'ACTIVE_FY' | 'FY_RANGE' | 'CUSTOM_RANGE'>('ACTIVE_FY');
-  const [fromFyStart, setFromFyStart] = useState<string>(() => availableFysAsc[0]?.fyStart || activeFyStartClean);
+  const [fromFyStart, setFromFyStart] = useState<string>(() => effectiveOpeningFyStart);
   const [toFyStart, setToFyStart] = useState<string>(() => activeFyStartClean);
   const [customFrom, setCustomFrom] = useState<string>(() => earliestRecordDate);
   const [customTo, setCustomTo] = useState<string>(() => new Date().toISOString().split('T')[0]);
@@ -173,7 +192,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     if (prevCompanyIdRef.current !== activeCompanyId) {
       prevCompanyIdRef.current = activeCompanyId;
       setPeriodScope('ACTIVE_FY');
-      setFromFyStart(availableFysAsc[0]?.fyStart || activeFyStartClean);
+      setFromFyStart(effectiveOpeningFyStart);
       setToFyStart(activeFyStartClean);
       setCustomFrom(earliestRecordDate);
       setCustomTo(new Date().toISOString().split('T')[0]);
@@ -186,8 +205,9 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       setExpandedNodes(new Set());
       setDetailModalPayload(null);
       setDrillAccountTarget(null);
+      setTbShowEmptyPriorFys(false);
     }
-  }, [activeCompanyId, activeFyStartClean, availableFysAsc, earliestRecordDate, fullSource.company?.manualClosingStock]);
+  }, [activeCompanyId, activeFyStartClean, effectiveOpeningFyStart, earliestRecordDate, fullSource.company?.manualClosingStock]);
 
   // Smart Control Center Read-Only Display Settings
   const [smartControlSettings, setSmartControlSettings] = useState<SmartControlCenterSettings>(() =>
@@ -199,6 +219,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const [tbShowTransactions, setTbShowTransactions] = useState<boolean>(true);
   const [tbShowClosing, setTbShowClosing] = useState<boolean>(true);
   const [tbYearWise, setTbYearWise] = useState<boolean>(false);
+  const [tbShowEmptyPriorFys, setTbShowEmptyPriorFys] = useState<boolean>(false);
   const [tbColumnLayout, setTbColumnLayout] = useState<'SPLIT_6COL' | 'TALLY_HYBRID' | 'COMBINED_NET'>('SPLIT_6COL');
   const [tbOptionsOpen, setTbOptionsOpen] = useState<boolean>(false);
   const [tbHideNilAccounts, setTbHideNilAccounts] = useState<boolean>(() => {
@@ -1262,31 +1283,236 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   }, [tbAccountEntries]);
 
   // Year-Wise Trial Balance Columns (sorted chronologically ascending)
-  const yearWiseColumns = useMemo(() => {
-    if (!tbYearWise) return [];
-    const fyOptions = getAvailableFinancialYears(fullSource)
-      .filter(fy => !fy.isAllYears && fy.fyStart !== 'ALL')
-      .slice()
-      .sort((a, b) => a.fyStart.localeCompare(b.fyStart));
+  // Bind Opening Balances strictly to effectiveOpeningFyStart so empty prior FYs (< effectiveOpeningFyStart with 0 TX) remain ₹0.00.
+  const yearWiseMeta = useMemo(() => {
+    if (!tbYearWise) {
+      return {
+        allColumns: [] as Array<{
+          fyStart: string;
+          label: string;
+          shortLabel: string;
+          txCount: number;
+          isEmptyPrior: boolean;
+          balancesMap: Map<string, AccountBalance>;
+        }>,
+        visibleColumns: [] as Array<{
+          fyStart: string;
+          label: string;
+          shortLabel: string;
+          txCount: number;
+          isEmptyPrior: boolean;
+          balancesMap: Map<string, AccountBalance>;
+        }>,
+        hiddenEmptyPriorCount: 0,
+        cumulativeBalancesMap: new Map<string, AccountBalance>(),
+      };
+    }
 
-    const currentStartYear = Number(getFinancialYearRange(activeFyData.company.financialYearStart).fyStart.split('-')[0]);
-    return fyOptions
-      .filter(fy => {
-        const startYear = Number(fy.fyStart.split('-')[0]);
-        return fy.count > 0 || startYear <= currentStartYear;
-      })
-      .map(fy => {
-        const fyAppData = filterAppDataByFinancialYear(fullSource, fy.fyStart);
-        const fyBalances = calculateAccountBalances(fyAppData);
+    const activeStartYear = Number(activeFyStartClean.slice(0, 4)) || new Date().getFullYear();
+    const openingStartYear = Number(effectiveOpeningFyStart.slice(0, 4)) || activeStartYear;
+    const maxShownStartYear = Math.max(activeStartYear, openingStartYear);
+
+    const candidateFys = availableFysAsc.filter((fy) => {
+      const startYear = Number(fy.fyStart.slice(0, 4));
+      return fy.count > 0 || startYear <= maxShownStartYear;
+    });
+
+    const allColumns = candidateFys.map((fy) => {
+      const isEmptyPrior = fy.fyStart < effectiveOpeningFyStart && fy.count === 0;
+      if (isEmptyPrior) {
         return {
           fyStart: fy.fyStart,
           label: fy.label,
           shortLabel: fy.label.replace(/^FY\s*/i, ''),
-          txCount: fy.count,
-          balancesMap: fyBalances
+          txCount: 0,
+          isEmptyPrior: true,
+          balancesMap: new Map<string, AccountBalance>(),
         };
+      }
+      const fyAppData = filterAppDataByFinancialYear(fullSource, fy.fyStart);
+      const fyBalances = calculateAccountBalances(fyAppData);
+      return {
+        fyStart: fy.fyStart,
+        label: fy.label,
+        shortLabel: fy.label.replace(/^FY\s*/i, ''),
+        txCount: fy.count,
+        isEmptyPrior: false,
+        balancesMap: fyBalances,
+      };
+    });
+
+    const hiddenEmptyPriorCount = allColumns.filter((c) => c.isEmptyPrior).length;
+    const visibleColumns = tbShowEmptyPriorFys
+      ? allColumns
+      : allColumns.filter((c) => !c.isEmptyPrior);
+
+    // Cumulative closing balance across active financial years [firstActiveFy .. lastActiveFy]
+    // Counts Opening Balances strictly ONCE at effectiveOpeningFyStart + all transactions across active years.
+    const activeCols = allColumns.filter((c) => !c.isEmptyPrior);
+    let cumulativeBalancesMap: Map<string, AccountBalance>;
+    if (activeCols.length === 0) {
+      cumulativeBalancesMap = new Map<string, AccountBalance>();
+    } else if (activeCols.length === 1) {
+      cumulativeBalancesMap = activeCols[0].balancesMap;
+    } else {
+      const firstActiveFy = activeCols[0].fyStart;
+      const lastActiveFy = activeCols[activeCols.length - 1].fyStart;
+      const cumRangeData = filterAppDataByFYRange(fullSource, firstActiveFy, lastActiveFy).filtered;
+      cumulativeBalancesMap = calculateAccountBalances(cumRangeData);
+    }
+
+    return {
+      allColumns,
+      visibleColumns,
+      hiddenEmptyPriorCount,
+      cumulativeBalancesMap,
+    };
+  }, [
+    tbYearWise,
+    availableFysAsc,
+    activeFyStartClean,
+    effectiveOpeningFyStart,
+    fullSource,
+    tbShowEmptyPriorFys,
+  ]);
+
+  const yearWiseColumns = yearWiseMeta.visibleColumns;
+
+  const yearWiseTableModel = useMemo(() => {
+    if (!tbYearWise) {
+      return {
+        entries: [] as Array<{
+          account: Account;
+          cumClosingDr: number;
+          cumClosingCr: number;
+          cumSigned: number;
+        }>,
+        condensedGroups: [] as Array<{
+          groupName: string;
+          category: string;
+          accounts: Account[];
+          count: number;
+          cumDr: number;
+          cumCr: number;
+          cumSigned: number;
+        }>,
+        cumDrTotal: 0,
+        cumCrTotal: 0,
+      };
+    }
+
+    const cumMap = yearWiseMeta.cumulativeBalancesMap;
+    const cols = yearWiseMeta.visibleColumns;
+
+    const orderedAccounts = new Map<string, Account>();
+    cumMap.forEach((b, id) => {
+      if (b?.account) orderedAccounts.set(id, b.account);
+    });
+    for (const col of cols) {
+      col.balancesMap.forEach((b, id) => {
+        if (b?.account && !orderedAccounts.has(id)) {
+          orderedAccounts.set(id, b.account);
+        }
       });
-  }, [tbYearWise, fullSource, activeFyData.company.financialYearStart]);
+    }
+
+    let cumDrTotal = 0;
+    let cumCrTotal = 0;
+    cumMap.forEach((b) => {
+      if (b && b.netBalance > 0.001) {
+        if (b.balanceType === 'DR') cumDrTotal += b.netBalance;
+        else cumCrTotal += b.netBalance;
+      }
+    });
+
+    const resolveGroupName = (acc: Account) =>
+      acc.mainGroup ||
+      acc.subCategory ||
+      (acc.category === 'ASSET'
+        ? 'Current Assets'
+        : acc.category === 'LIABILITY'
+        ? 'Current Liabilities'
+        : acc.category === 'EQUITY'
+        ? 'Capital & Reserves'
+        : acc.category === 'REVENUE'
+        ? 'Sales & Revenues'
+        : 'Direct & Indirect Expenses');
+
+    const entries: Array<{
+      account: Account;
+      cumClosingDr: number;
+      cumClosingCr: number;
+      cumSigned: number;
+    }> = [];
+
+    orderedAccounts.forEach((acc, accId) => {
+      const cumBal = cumMap.get(accId);
+      const cumClosingDr = cumBal && cumBal.balanceType === 'DR' ? cumBal.netBalance : 0;
+      const cumClosingCr = cumBal && cumBal.balanceType === 'CR' ? cumBal.netBalance : 0;
+      const cumSigned = cumClosingDr - cumClosingCr;
+
+      let hasColActivity = false;
+      for (const col of cols) {
+        if (col.isEmptyPrior) continue;
+        const cb = col.balancesMap.get(accId);
+        if (cb && (cb.netBalance > 0.001 || cb.debit > 0.001 || cb.credit > 0.001)) {
+          hasColActivity = true;
+          break;
+        }
+      }
+
+      const hasCumActivity = Boolean(cumBal && (cumBal.netBalance > 0.001 || cumBal.debit > 0.001 || cumBal.credit > 0.001));
+      if (tbHideNilAccounts && !hasCumActivity && !hasColActivity) return;
+
+      entries.push({
+        account: acc,
+        cumClosingDr,
+        cumClosingCr,
+        cumSigned,
+      });
+    });
+
+    const grpMap = new Map<
+      string,
+      {
+        groupName: string;
+        category: string;
+        accounts: Account[];
+        count: number;
+        cumDr: number;
+        cumCr: number;
+        cumSigned: number;
+      }
+    >();
+
+    for (const e of entries) {
+      const grp = resolveGroupName(e.account);
+      if (!grpMap.has(grp)) {
+        grpMap.set(grp, {
+          groupName: grp,
+          category: e.account.category,
+          accounts: [],
+          count: 0,
+          cumDr: 0,
+          cumCr: 0,
+          cumSigned: 0,
+        });
+      }
+      const g = grpMap.get(grp)!;
+      g.accounts.push(e.account);
+      g.count += 1;
+      g.cumDr += e.cumClosingDr;
+      g.cumCr += e.cumClosingCr;
+      g.cumSigned += e.cumSigned;
+    }
+
+    return {
+      entries,
+      condensedGroups: Array.from(grpMap.values()),
+      cumDrTotal,
+      cumCrTotal,
+    };
+  }, [tbYearWise, yearWiseMeta, tbHideNilAccounts]);
 
   // Chronological Periodic Breakdown (Daily / Monthly / Quarterly / Yearly)
   const periodicRows = useMemo(() => {
@@ -3627,8 +3853,25 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 </button>
                 {tbYearWise && (
                   <span className="px-2 py-0.5 rounded-md text-[10px] font-bold hv-pill-emerald border">
-                    {isHindi ? 'वर्ष-वार चालू' : 'Year-Wise Active'}
+                    {isHindi
+                      ? `वर्ष-वार चालू (प्रारंभिक: ${getFinancialYearRange(effectiveOpeningFyStart).shortLabel})`
+                      : `Year-Wise Active (Op. Bal: ${getFinancialYearRange(effectiveOpeningFyStart).shortLabel})`}
                   </span>
+                )}
+                {tbYearWise && yearWiseMeta.hiddenEmptyPriorCount > 0 && (
+                  <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-primary)] text-[var(--text-primary)] cursor-pointer hover:border-indigo-500/40 select-none text-[11px] font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={tbShowEmptyPriorFys}
+                      onChange={(e) => setTbShowEmptyPriorFys(e.target.checked)}
+                      className="accent-indigo-500 rounded"
+                    />
+                    <span>
+                      {isHindi
+                        ? `खाली पिछले वर्ष दिखाएं (${yearWiseMeta.hiddenEmptyPriorCount})`
+                        : `Show Empty Prior FYs${!tbShowEmptyPriorFys ? ` (${yearWiseMeta.hiddenEmptyPriorCount} hidden)` : ''}`}
+                    </span>
+                  </label>
                 )}
               </div>
 
@@ -3746,7 +3989,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
           {tbYearWise ? (
             <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <table className="w-full text-left text-sm text-slate-900 dark:text-slate-100 min-w-[980px] tabular-nums">
+              <table className="w-full text-left text-sm text-slate-900 dark:text-slate-100 min-w-[780px] tabular-nums">
                 <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                   <tr>
                     {tbShowCodes && <th className="p-3">{viewMode === 'condensed' ? '#' : 'Code'}</th>}
@@ -3755,35 +3998,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     {yearWiseColumns.map(col => (
                       <th key={col.fyStart} className="p-3 text-right border-l border-[var(--border-primary)]">
                         <div>{col.shortLabel}</div>
-                        <div className="text-[9px] text-[var(--text-muted)] font-normal">({col.txCount} tx)</div>
+                        <div className="text-[9px] text-[var(--text-muted)] font-normal">
+                          ({col.txCount} tx){col.fyStart === effectiveOpeningFyStart ? ' • Op. Bal' : ''}
+                        </div>
                       </th>
                     ))}
-                    <th className="p-3 text-right border-l border-[var(--border-subtle)] text-emerald-500">Cumulative</th>
+                    <th className="p-3 text-right border-l border-[var(--border-subtle)] text-emerald-500">
+                      <div>Cumulative</div>
+                      <div className="text-[9px] text-[var(--text-muted)] font-normal">
+                        ({getFinancialYearRange(effectiveOpeningFyStart).shortLabel} Onwards)
+                      </div>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-primary)]">
                   {viewMode === 'condensed' ? (
-                    condensedTbGroups.map((g, idx) => {
-                      const cumSigned = g.dr - g.cr;
-                      const groupMatchedAccounts = tbAccountEntries
-                        .filter((entry) => {
-                          const grp = entry.account.mainGroup || entry.account.subCategory || (
-                            entry.account.category === 'ASSET' ? 'Current Assets' :
-                            entry.account.category === 'LIABILITY' ? 'Current Liabilities' :
-                            entry.account.category === 'EQUITY' ? 'Capital & Reserves' :
-                            entry.account.category === 'REVENUE' ? 'Sales & Revenues' :
-                            'Direct & Indirect Expenses'
-                          );
-                          return grp === g.groupName;
-                        })
-                        .map((e) => e.account);
+                    yearWiseTableModel.condensedGroups.map((g, idx) => {
                       return (
                         <tr
                           key={g.groupName}
                           onClick={() => openGroupDrilldown(
                             `${g.groupName} (${g.category})`,
-                            groupMatchedAccounts,
-                            { metricLabel: 'Net Group Balance', metricValue: Math.abs(cumSigned) }
+                            g.accounts,
+                            { metricLabel: 'Net Group Balance', metricValue: Math.abs(g.cumSigned) }
                           )}
                           className="hover:bg-[var(--hover-surface)] cursor-pointer transition group"
                         >
@@ -3793,20 +4030,18 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           </td>
                           <td className="p-3 text-[var(--text-muted)]">{g.category}</td>
                           {yearWiseColumns.map(col => {
-                            let grpSigned = 0;
-                            for (const entry of tbAccountEntries) {
-                              const grp = entry.account.mainGroup || entry.account.subCategory || (
-                                entry.account.category === 'ASSET' ? 'Current Assets' :
-                                entry.account.category === 'LIABILITY' ? 'Current Liabilities' :
-                                entry.account.category === 'EQUITY' ? 'Capital & Reserves' :
-                                entry.account.category === 'REVENUE' ? 'Sales & Revenues' :
-                                'Direct & Indirect Expenses'
+                            if (col.isEmptyPrior) {
+                              return (
+                                <td key={col.fyStart} className="p-3 text-right font-mono border-l border-[var(--border-primary)] text-[var(--text-muted)]">
+                                  {formatCurrency(0, currency)}
+                                </td>
                               );
-                              if (grp === g.groupName) {
-                                const b = col.balancesMap.get(entry.account.id);
-                                if (b) {
-                                  grpSigned += b.balanceType === 'DR' ? b.netBalance : -b.netBalance;
-                                }
+                            }
+                            let grpSigned = 0;
+                            for (const acc of g.accounts) {
+                              const b = col.balancesMap.get(acc.id);
+                              if (b) {
+                                grpSigned += b.balanceType === 'DR' ? b.netBalance : -b.netBalance;
                               }
                             }
                             return (
@@ -3821,16 +4056,19 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             );
                           })}
                           <td className="p-3 text-right font-mono font-bold border-l border-[var(--border-primary)]">
-                            <span className={cumSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}>
-                              {formatCurrency(Math.abs(cumSigned), currency)} {cumSigned >= 0 ? 'Dr' : 'Cr'}
-                            </span>
+                            {Math.abs(g.cumSigned) > 0.001 ? (
+                              <span className={g.cumSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}>
+                                {formatCurrency(Math.abs(g.cumSigned), currency)} {g.cumSigned >= 0 ? 'Dr' : 'Cr'}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">{formatCurrency(0, currency)}</span>
+                            )}
                           </td>
                         </tr>
                       );
                     })
                   ) : (
-                    tbAccountEntries.map(({ account, closingDr, closingCr }) => {
-                      const cumSigned = closingDr - closingCr;
+                    yearWiseTableModel.entries.map(({ account, cumSigned }) => {
                       return (
                         <tr
                           key={account.id}
@@ -3841,6 +4079,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           <td className="p-3 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500">{account.name}</td>
                           <td className="p-3 text-[var(--text-muted)]">{account.category}</td>
                           {yearWiseColumns.map(col => {
+                            if (col.isEmptyPrior) {
+                              return (
+                                <td key={col.fyStart} className="p-3 text-right font-mono border-l border-[var(--border-primary)] text-[var(--text-muted)]">
+                                  {formatCurrency(0, currency)}
+                                </td>
+                              );
+                            }
                             const b = col.balancesMap.get(account.id);
                             const amt = b?.netBalance || 0;
                             const isDr = (b?.balanceType || 'DR') === 'DR';
@@ -3855,9 +4100,13 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             );
                           })}
                           <td className="p-3 text-right font-mono font-bold border-l border-[var(--border-primary)]">
-                            <span className={cumSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}>
-                              {formatCurrency(Math.abs(cumSigned), currency)} {cumSigned >= 0 ? 'Dr' : 'Cr'}
-                            </span>
+                            {Math.abs(cumSigned) > 0.001 ? (
+                              <span className={cumSigned >= 0 ? 'text-emerald-500' : 'text-indigo-500'}>
+                                {formatCurrency(Math.abs(cumSigned), currency)} {cumSigned >= 0 ? 'Dr' : 'Cr'}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">{formatCurrency(0, currency)}</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -3878,14 +4127,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       });
                       return (
                         <td key={col.fyStart} className="p-3 text-right font-mono text-xs border-l border-[var(--border-subtle)]">
-                          <div className="text-emerald-500">Dr {formatCurrency(drSum, currency)}</div>
-                          <div className="text-indigo-500">Cr {formatCurrency(crSum, currency)}</div>
+                          <div className={col.isEmptyPrior ? 'text-[var(--text-muted)]' : 'text-emerald-500'}>Dr {formatCurrency(drSum, currency)}</div>
+                          <div className={col.isEmptyPrior ? 'text-[var(--text-muted)]' : 'text-indigo-500'}>Cr {formatCurrency(crSum, currency)}</div>
                         </td>
                       );
                     })}
                     <td className="p-3 text-right font-mono text-xs border-l border-[var(--border-subtle)]">
-                      <div className="text-emerald-500">Dr {formatCurrency(totalTbDebit, currency)}</div>
-                      <div className="text-indigo-500">Cr {formatCurrency(totalTbCredit, currency)}</div>
+                      <div className="text-emerald-500">Dr {formatCurrency(yearWiseTableModel.cumDrTotal, currency)}</div>
+                      <div className="text-indigo-500">Cr {formatCurrency(yearWiseTableModel.cumCrTotal, currency)}</div>
                     </td>
                   </tr>
                 </tfoot>
