@@ -250,12 +250,23 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     const nextPreset = rawPreset as IndustryPreset | '';
     setIndustryPreset(nextPreset);
     setCreateError(null);
-    if (!nextPreset || nextPreset === 'CUSTOM') return;
+    if (!nextPreset || nextPreset === 'CUSTOM') {
+      if (nextPreset === 'CUSTOM') {
+        setBusinessType('GENERAL');
+      }
+      return;
+    }
 
     const opt = getIndustryProfileOption(nextPreset);
     if (!opt) return;
 
-    setBusinessType(opt.defaultBusinessType);
+    const resolvedBusinessType: BusinessType =
+      nextPreset === 'RESTAURANT_CAFE' ||
+      nextPreset === 'HOTEL_RESORT' ||
+      opt.defaultBusinessType === 'RESTAURANT'
+        ? 'RESTAURANT'
+        : 'GENERAL';
+    setBusinessType(resolvedBusinessType);
     setBatchGodownEnabled(opt.defaultBatchGodown);
 
     if (isIndia) {
@@ -1104,14 +1115,14 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
                     {isHindi ? 'पंजीकरण प्रकार (Registration Type)' : 'Registration Type'}
                   </label>
                   <select
-                    value={gstRegistrationType}
+                    value={gstEnabled ? (gstRegistrationType === 'UNREGISTERED' ? 'REGULAR' : gstRegistrationType) : 'UNREGISTERED'}
                     onChange={(e) => handleRegTypeChange(e.target.value as CompanyGstRegistrationType)}
                     className="w-full hv-input border rounded-xl p-2.5 font-semibold focus:border-indigo-500 outline-none"
                   >
                     <option value="REGULAR">Registered - Regular (Tax Invoice)</option>
                     <option value="COMPOSITION">Registered - Composition Dealer (Bill of Supply)</option>
                     <option value="SEZ_EXPORT">Registered - SEZ / Export</option>
-                    <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
+                    {!gstEnabled && <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>}
                   </select>
                 </div>
 

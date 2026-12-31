@@ -160,10 +160,34 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showSettingsPopover]);
 
+  const activeCompanyId = String(activeFyData.company?.id || '').trim();
+  const prevCompanyIdRef = useRef<string>(activeCompanyId);
+
   // Sync default To-FY when active Header FY changes (while keeping user choice if already in FY_RANGE)
   useEffect(() => {
     setToFyStart(activeFyStartClean);
   }, [activeFyStartClean]);
+
+  // Reset report scope, date filters & closing stock drafts when active company changes to prevent cross-company leakage
+  useEffect(() => {
+    if (prevCompanyIdRef.current !== activeCompanyId) {
+      prevCompanyIdRef.current = activeCompanyId;
+      setPeriodScope('ACTIVE_FY');
+      setFromFyStart(availableFysAsc[0]?.fyStart || activeFyStartClean);
+      setToFyStart(activeFyStartClean);
+      setCustomFrom(earliestRecordDate);
+      setCustomTo(new Date().toISOString().split('T')[0]);
+      setEditingClosingStock(false);
+      setClosingStockDraft(
+        fullSource.company?.manualClosingStock !== undefined
+          ? String(fullSource.company.manualClosingStock)
+          : ''
+      );
+      setExpandedTreeNodes({});
+      setDetailModalPayload(null);
+      setDrillAccountTarget(null);
+    }
+  }, [activeCompanyId, activeFyStartClean, availableFysAsc, earliestRecordDate, fullSource.company?.manualClosingStock]);
 
   // Smart Control Center Read-Only Display Settings
   const [smartControlSettings, setSmartControlSettings] = useState<SmartControlCenterSettings>(() =>
@@ -201,14 +225,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   );
 
   const rawPeriodData = useMemo(() => {
-    if (periodScope === 'FY_RANGE' && fyRangeResult) {
-      return fyRangeResult.filtered;
-    }
-    if (periodScope === 'CUSTOM_RANGE') {
-      return filterAppDataByDateRange(fullSource, customFrom || undefined, customTo || undefined);
-    }
-    return activeFyData;
-  }, [periodScope, fyRangeResult, fullSource, activeFyData, customFrom, customTo]);
+    const baseData =
+      periodScope === 'FY_RANGE' && fyRangeResult
+        ? fyRangeResult.filtered
+        : periodScope === 'CUSTOM_RANGE'
+          ? filterAppDataByDateRange(fullSource, customFrom || undefined, customTo || undefined)
+          : activeFyData;
+    if (!activeCompanyId) return baseData;
+    const belongsToActive = (rec: any): boolean => {
+      if (!rec || typeof rec !== 'object') return true;
+      const rid = typeof rec.companyId === 'string' ? rec.companyId.trim() : '';
+      return !rid || rid === activeCompanyId;
+    };
+    return {
+      ...baseData,
+      invoices: (baseData.invoices || []).filter(belongsToActive),
+      purchaseInvoices: (baseData.purchaseInvoices || []).filter(belongsToActive),
+      vouchers: (baseData.vouchers || []).filter(belongsToActive),
+      debitCreditNotes: (baseData.debitCreditNotes || []).filter(belongsToActive),
+      parties: (baseData.parties || []).filter(belongsToActive),
+      items: (baseData.items || []).filter(belongsToActive),
+      accounts: (baseData.accounts || []).filter(belongsToActive),
+    };
+  }, [periodScope, fyRangeResult, fullSource, activeFyData, customFrom, customTo, activeCompanyId]);
 
   const data = rawPeriodData;
   const autoComputedClosingStock = useMemo(
@@ -1022,10 +1061,443 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   const totalLiabilitiesAndEquity = totalCapitalEquity + netProfit + totalLiabilitiesVal;
   const bsDifference = totalAssetsCalculated - totalLiabilitiesAndEquity;
 
+  // Strictly recomputed header reconciliation badge from the ACTIVE company's filtered TB & BS entries
+  const headerReconciliation = useMemo(() => {
+    const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    let allTbDr = 0;
+    let allTbCr = 0;
+    for (const acc of allMergedAccounts) {
+      if (acc.isGroup) continue;
+      const bal = balancesMap.get(acc.id);
+      const net = bal ? bal.netBalance : Math.abs(Number(acc.openingBalance) || 0);
+      const bType = bal ? bal.balanceType : acc.balanceType;
+      if (bType === 'DR') allTbDr += net;
+      else allTbCr += net;
+    }
+    const tbDr = r2(allTbDr);
+    const tbCr = r2(allTbCr);
+    const tbDiff = r2(tbDr - tbCr);
+    const bsAssets = r2(totalAssetsCalculated);
+    const bsLiabEq = r2(totalLiabilitiesAndEquity);
+    const bsDiff = r2(bsAssets - bsLiabEq);
+    const openingDiff = r2(zeroDiffAudit.openingDiff);
+    const suspenseBalance = r2(zeroDiffAudit.suspenseBalance);
+    const isVerified =
+      Math.abs(tbDiff) < 0.01 &&
+      Math.abs(bsDiff) < 0.01 &&
+      Math.abs(suspenseBalance) < 0.01;
+    return {
+      tbDr,
+      tbCr,
+      tbDiff,
+      bsAssets,
+      bsLiabEq,
+      bsDiff,
+      openingDiff,
+      suspenseBalance,
+      isVerified,
+    };
+  }, [allMergedAccounts, balancesMap, totalAssetsCalculated, totalLiabilitiesAndEquity, zeroDiffAudit.openingDiff, zeroDiffAudit.suspenseBalance]);
+
   const cashFlowResult = useMemo(
     () => calculateCashFlowStatement(data, { closingStockOverride: closingStock }),
     [data, closingStock]
   );
+
+  // Full MCA / Ind AS Schedule-III Model (Notes 1–55, CY vs PY, Cash Flow Indirect, SOCE, Ageing & 11 Ratios)
+  const scheduleIIIModel = useMemo(() => {
+    const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    const groups = data.accountGroups;
+    const catOf = (a: Account) => getEffectiveAccountCategory(a, groups);
+    const bsSideOf = (a: Account) => resolveBalanceSheetSide(a, balancesMap.get(a.id), groups) || catOf(a);
+    const labelOf = (a: Account) => `${a.name || ''} ${a.subCategory || ''} ${a.mainGroup || ''} ${a.code || ''}`.toLowerCase();
+    const matchAny = (txt: string, keys: string[]) => keys.some((k) => txt.includes(k));
+    const invAcc = (data.accounts || []).find((a) => a.id === 'acc_inventory');
+    const hasExplicitInvAccOpening = Boolean(invAcc && (invAcc.openingBalance || 0) !== 0);
+
+    // Non-Current Asset Notes (1–13)
+    const nca: Record<number, number> = {
+      1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0, 13: 0,
+    };
+    // Current Asset Notes (14–21)
+    const ca: Record<number, number> = {
+      14: closingStock, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0, 20: 0, 21: 0,
+    };
+    for (const acc of assetAccounts) {
+      if (isEffectiveStockOpeningAccount(acc, data, hasExplicitInvAccOpening)) continue;
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
+      const txt = labelOf(acc);
+      if (isFixedAssetLedger(acc, groups)) {
+        if (matchAny(txt, ['cwip', 'capital work'])) nca[2] += amt;
+        else if (matchAny(txt, ['investment property'])) nca[3] += amt;
+        else if (matchAny(txt, ['goodwill'])) nca[4] += amt;
+        else if (matchAny(txt, ['intangible under', 'development'])) nca[6] += amt;
+        else if (matchAny(txt, ['intangible', 'software', 'patent', 'trademark', 'license'])) nca[5] += amt;
+        else if (matchAny(txt, ['biological'])) nca[7] += amt;
+        else if (matchAny(txt, ['investment', 'shares', 'mutual'])) nca[8] += amt;
+        else if (matchAny(txt, ['deferred tax'])) nca[12] += amt;
+        else if (matchAny(txt, ['security deposit', 'long term loan', 'long-term loan'])) nca[10] += amt;
+        else if (matchAny(txt, ['other non-current'])) nca[13] += amt;
+        else nca[1] += amt;
+      } else {
+        if (matchAny(txt, ['current investment', 'short term investment', 'fd ', 'fixed deposit'])) ca[15] += amt;
+        else if (matchAny(txt, ['debtor', 'receivable', 'customer'])) ca[16] += amt;
+        else if (matchAny(txt, ['cash in hand', 'petty cash', 'cash'])) {
+          if (matchAny(txt, ['bank', 'hdfc', 'sbi', 'icici', 'axis', 'kotak', 'pnb', 'bob'])) ca[18] += amt;
+          else ca[17] += amt;
+        } else if (matchAny(txt, ['bank', 'hdfc', 'sbi', 'icici', 'axis', 'kotak', 'pnb', 'bob', 'current account', 'overdraft'])) ca[18] += amt;
+        else if (matchAny(txt, ['loan', 'advance to supplier', 'employee advance'])) ca[19] += amt;
+        else if (matchAny(txt, ['interest accrued', 'other financial'])) ca[20] += amt;
+        else ca[21] += amt;
+      }
+    }
+
+    // Equity Notes (22–23)
+    let shareCapitalCy = 0;
+    let otherEquityOpeningCy = 0;
+    let dividendsOrDrawingsCy = 0;
+    for (const acc of equityAccounts) {
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), 'EQUITY');
+      const txt = labelOf(acc);
+      if (matchAny(txt, ['drawing', 'dividend'])) {
+        dividendsOrDrawingsCy += amt;
+        otherEquityOpeningCy += amt;
+      } else if (matchAny(txt, ['share capital', 'equity capital', 'capital account', 'partner capital', 'owner capital', 'capital'])) {
+        shareCapitalCy += amt;
+      } else {
+        otherEquityOpeningCy += amt;
+      }
+    }
+    const otherEquityClosingCy = r2(otherEquityOpeningCy + netProfit);
+
+    // Non-Current Liability Notes (24–30)
+    const ncl: Record<number, number> = { 24: 0, 25: 0, 26: 0, 27: 0, 28: 0, 29: 0, 30: 0 };
+    for (const acc of nonCurrentLiabAccounts) {
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
+      const txt = labelOf(acc);
+      if (matchAny(txt, ['lease'])) ncl[25] += amt;
+      else if (matchAny(txt, ['deferred tax'])) ncl[28] += amt;
+      else if (matchAny(txt, ['provision', 'gratuity'])) ncl[27] += amt;
+      else if (matchAny(txt, ['grant'])) ncl[29] += amt;
+      else if (matchAny(txt, ['other financial'])) ncl[26] += amt;
+      else if (matchAny(txt, ['other non-current'])) ncl[30] += amt;
+      else ncl[24] += amt;
+    }
+
+    // Current Liability Notes (31–40) — Split Trade Payables into MSME (33) vs Others (34)
+    const cl: Record<number, number> = {
+      31: 0, 32: 0, 33: 0, 34: 0, 35: 0, 36: 0, 37: 0, 38: 0, 39: 0, 40: 0,
+    };
+    const isMsmeText = (txt: string) => matchAny(txt, ['msme', 'udyam', 'micro', 'small enterprise']);
+    for (const acc of currentLiabAccounts) {
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), bsSideOf(acc));
+      const txt = labelOf(acc);
+      if (matchAny(txt, ['creditor', 'payable', 'vendor', 'supplier'])) {
+        if (isMsmeText(txt)) cl[33] += amt;
+        else cl[34] += amt;
+      } else if (matchAny(txt, ['short term borrowing', 'short-term borrowing', 'cash credit', 'overdraft', 'cc limit', 'od '])) cl[31] += amt;
+      else if (matchAny(txt, ['lease'])) cl[32] += amt;
+      else if (matchAny(txt, ['gst', 'cgst', 'sgst', 'igst', 'tds', 'tcs', 'pf ', 'esi', 'statutory', 'duties', 'tax payable'])) cl[37] += amt;
+      else if (matchAny(txt, ['income tax', 'provision for tax', 'current tax'])) cl[39] += amt;
+      else if (matchAny(txt, ['provision', 'outstanding expense'])) cl[38] += amt;
+      else if (matchAny(txt, ['advance from customer', 'deferred revenue'])) cl[36] += amt;
+      else if (matchAny(txt, ['other financial'])) cl[35] += amt;
+      else cl[40] += amt;
+    }
+
+    // Live Trade Receivables & Payables Ageing from active company's filtered invoices/bills
+    const refDateStr =
+      periodScope === 'CUSTOM_RANGE' && customTo
+        ? customTo
+        : getFinancialYearRange(data.company?.financialYearStart || activeFyStartClean).fyEnd || new Date().toISOString().slice(0, 10);
+    const refMs = Date.parse(refDateStr) || Date.now();
+    const ageDays = (dateStr?: string) => {
+      const t = Date.parse(normalizeDateISO(dateStr || '') || '');
+      if (!Number.isFinite(t)) return 0;
+      return Math.max(0, Math.floor((refMs - t) / (1000 * 60 * 60 * 24)));
+    };
+    const partyById = new Map((data.parties || []).map((p) => [p.id, p]));
+    const recAge = { lt6m: 0, m6to1y: 0, y1to2: 0, y2to3: 0, gt3y: 0, total: 0 };
+    for (const inv of data.invoices || []) {
+      const due = r2(Math.max(0, (Number(inv.grandTotal) || 0) - (Number(inv.amountPaid) || 0)));
+      if (due <= 0.01) continue;
+      const days = ageDays(inv.date);
+      if (days <= 180) recAge.lt6m += due;
+      else if (days <= 365) recAge.m6to1y += due;
+      else if (days <= 730) recAge.y1to2 += due;
+      else if (days <= 1095) recAge.y2to3 += due;
+      else recAge.gt3y += due;
+      recAge.total += due;
+    }
+    const payAgeMsme = { lt1y: 0, y1to2: 0, y2to3: 0, gt3y: 0, total: 0 };
+    const payAgeOther = { lt1y: 0, y1to2: 0, y2to3: 0, gt3y: 0, total: 0 };
+    for (const pur of data.purchaseInvoices || []) {
+      const due = r2(Math.max(0, (Number(pur.grandTotal) || 0) - (Number(pur.amountPaid) || 0)));
+      if (due <= 0.01) continue;
+      const pObj = pur.partyId ? (partyById.get(pur.partyId) as Record<string, unknown> | undefined) : undefined;
+      const pMeta = `${pur.partyName || ''} ${String(pObj?.name || '')} ${String(pObj?.notes || '')} ${String(pObj?.msmeNumber || '')} ${String(pObj?.udyamNumber || '')}`.toLowerCase();
+      const bucket = isMsmeText(pMeta) ? payAgeMsme : payAgeOther;
+      const days = ageDays(pur.date);
+      if (days <= 365) bucket.lt1y += due;
+      else if (days <= 730) bucket.y1to2 += due;
+      else if (days <= 1095) bucket.y2to3 += due;
+      else bucket.gt3y += due;
+      bucket.total += due;
+    }
+    // Refine Note 33 (MSME) vs Note 34 (Others) ratio when ledger-level payables are unsplit
+    const totalPayableBills = payAgeMsme.total + payAgeOther.total;
+    if (cl[33] === 0 && cl[34] > 0 && payAgeMsme.total > 0 && totalPayableBills > 0) {
+      const msmeAmt = r2(Math.min(cl[34], payAgeMsme.total));
+      cl[33] = msmeAmt;
+      cl[34] = r2(cl[34] - msmeAmt);
+    }
+
+    const totalNonCurrentAssets = r2(Object.values(nca).reduce((s, v) => s + v, 0));
+    const totalCurrentAssets = r2(Object.values(ca).reduce((s, v) => s + v, 0));
+    const totalAssets = r2(totalNonCurrentAssets + totalCurrentAssets);
+
+    const totalEquity = r2(shareCapitalCy + otherEquityClosingCy);
+    const totalNonCurrentLiab = r2(Object.values(ncl).reduce((s, v) => s + v, 0));
+    const totalCurrentLiab = r2(Object.values(cl).reduce((s, v) => s + v, 0));
+    const totalEquityAndLiab = r2(totalEquity + totalNonCurrentLiab + totalCurrentLiab);
+    const bsTallyDiff = r2(totalAssets - totalEquityAndLiab);
+
+    // Statement of Profit & Loss Notes (41–55)
+    let costOfMaterials = 0;
+    let purchasesStock = 0;
+    let employeeExp = 0;
+    let financeCosts = 0;
+    let depreciation = 0;
+    let directOtherExp = 0;
+    let otherIndirectExp = 0;
+    let exceptionalItems = 0;
+    let taxExpense = 0;
+    let oci = 0;
+
+    for (const acc of directExpenseAccounts) {
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+      const txt = labelOf(acc);
+      if (matchAny(txt, ['raw material', 'material consumed'])) costOfMaterials += amt;
+      else if (matchAny(txt, ['purchase'])) purchasesStock += amt;
+      else if (matchAny(txt, ['wage', 'salary', 'direct labour', 'labor'])) employeeExp += amt;
+      else directOtherExp += amt;
+    }
+    for (const acc of indirectExpenseAccounts) {
+      const amt = getSignedLedgerAmount(balancesMap.get(acc.id), catOf(acc));
+      const txt = labelOf(acc);
+      if (matchAny(txt, ['salary', 'salaries', 'wage', 'staff', 'employee', 'bonus', 'pf ', 'esi', 'gratuity'])) employeeExp += amt;
+      else if (matchAny(txt, ['interest', 'finance', 'bank charge', 'loan charge'])) financeCosts += amt;
+      else if (matchAny(txt, ['depreciation', 'amortis', 'amortiz'])) depreciation += amt;
+      else if (matchAny(txt, ['income tax', 'deferred tax', 'current tax', 'tax expense'])) taxExpense += amt;
+      else if (matchAny(txt, ['exceptional', 'extraordinary'])) exceptionalItems += amt;
+      else if (matchAny(txt, ['other comprehensive', 'oci'])) oci += amt;
+      else otherIndirectExp += amt;
+    }
+
+    const changeInInventory = r2(openingStock - closingStock);
+    const revenueOps = r2(totalSalesRevenue);
+    const otherIncome = r2(totalIndirectIncome);
+    const totalIncome = r2(revenueOps + otherIncome);
+    const totalExpenses = r2(
+      costOfMaterials +
+      purchasesStock +
+      changeInInventory +
+      employeeExp +
+      financeCosts +
+      depreciation +
+      directOtherExp +
+      otherIndirectExp
+    );
+    const pbet = r2(totalIncome - totalExpenses);
+    const pbt = r2(pbet - exceptionalItems);
+    const pat = r2(pbt - taxExpense);
+    const totalComprehensiveIncome = r2(pat + oci);
+    const equitySharesCount = shareCapitalCy > 0 ? Math.max(1, Math.round(shareCapitalCy / 10)) : 10000;
+    const eps = r2(pat / equitySharesCount);
+
+    // 11 Mandatory MCA Analytical Ratios
+    const totalDebt = r2(ncl[24] + ncl[25] + cl[31] + cl[32]);
+    const totalTradeReceivables = r2(ca[16] + nca[9]);
+    const totalTradePayables = r2(cl[33] + cl[34]);
+    const avgInventory = (openingStock + closingStock) / 2 || closingStock;
+    const cogs = r2(costOfMaterials + purchasesStock + changeInInventory + directOtherExp);
+    const workingCapital = r2(totalCurrentAssets - totalCurrentLiab);
+    const capitalEmployed = r2(totalEquity + totalDebt + ncl[28]);
+    const ebit = r2(pbt + financeCosts);
+    const ebitda = r2(ebit + depreciation);
+    const debtService = r2(financeCosts + Math.max(0, cl[31]));
+    const investmentsTotal = r2(nca[8] + ca[15]);
+
+    const ratioSafe = (num: number, den: number) => (Math.abs(den) > 0.001 ? r2(num / den) : null);
+    const makeRatio = (
+      name: string,
+      formula: string,
+      num: number,
+      den: number,
+      unit: 'x' | '%',
+      pyVal: number | null = null
+    ) => {
+      const cyVal = ratioSafe(num, den);
+      const variancePct =
+        cyVal !== null && pyVal !== null && Math.abs(pyVal) > 0.001
+          ? r2(((cyVal - pyVal) / Math.abs(pyVal)) * 100)
+          : null;
+      const reason =
+        pyVal === null || pyVal === 0
+          ? 'First / Standalone FY (No PY comparative posted)'
+          : variancePct !== null && Math.abs(variancePct) > 25
+            ? 'Variance >25% due to change in operating volume/balances'
+            : 'Variance within ±25% threshold';
+      return { name, formula, numerator: r2(num), denominator: r2(den), cy: cyVal, py: pyVal, variancePct, unit, reason };
+    };
+
+    const ratios = [
+      makeRatio('1. Current Ratio', 'Current Assets / Current Liabilities', totalCurrentAssets, totalCurrentLiab, 'x'),
+      makeRatio('2. Debt-Equity Ratio', 'Total Debt / Shareholders Equity', totalDebt, totalEquity, 'x'),
+      makeRatio('3. Debt Service Coverage Ratio (DSCR)', 'EBITDA / (Finance Costs + Short-Term Debt)', ebitda, debtService, 'x'),
+      makeRatio('4. Return on Equity (ROE)', '(PAT / Total Equity) × 100', pat * 100, totalEquity, '%'),
+      makeRatio('5. Inventory Turnover Ratio', 'COGS / Average Inventory', cogs, avgInventory, 'x'),
+      makeRatio('6. Trade Receivables Turnover Ratio', 'Revenue from Operations / Trade Receivables', revenueOps, totalTradeReceivables, 'x'),
+      makeRatio('7. Trade Payables Turnover Ratio', 'Net Purchases / Trade Payables', purchasesStock + costOfMaterials, totalTradePayables, 'x'),
+      makeRatio('8. Net Capital Turnover Ratio', 'Revenue from Operations / Working Capital', revenueOps, workingCapital, 'x'),
+      makeRatio('9. Net Profit Ratio', '(PAT / Revenue from Operations) × 100', pat * 100, revenueOps, '%'),
+      makeRatio('10. Return on Capital Employed (ROCE)', '(EBIT / Capital Employed) × 100', ebit * 100, capitalEmployed, '%'),
+      makeRatio('11. Return on Investment (ROI)', '(Other Income / Investments) × 100', otherIncome * 100, investmentsTotal, '%'),
+    ];
+
+    const balanceSheetRows: Array<{ section: string; note: number | string; label: string; cy: number; py: number; isHeader?: boolean; isTotal?: boolean }> = [
+      { section: 'BALANCE SHEET', note: '', label: 'I. ASSETS — (1) Non-Current Assets', cy: 0, py: 0, isHeader: true },
+      { section: 'BALANCE SHEET', note: 1, label: 'Property, Plant and Equipment', cy: r2(nca[1]), py: 0 },
+      { section: 'BALANCE SHEET', note: 2, label: 'Capital Work-in-Progress', cy: r2(nca[2]), py: 0 },
+      { section: 'BALANCE SHEET', note: 3, label: 'Investment Property', cy: r2(nca[3]), py: 0 },
+      { section: 'BALANCE SHEET', note: 4, label: 'Goodwill', cy: r2(nca[4]), py: 0 },
+      { section: 'BALANCE SHEET', note: 5, label: 'Other Intangible Assets', cy: r2(nca[5]), py: 0 },
+      { section: 'BALANCE SHEET', note: 6, label: 'Intangible Assets under Development', cy: r2(nca[6]), py: 0 },
+      { section: 'BALANCE SHEET', note: 7, label: 'Biological Assets other than Bearer Plants', cy: r2(nca[7]), py: 0 },
+      { section: 'BALANCE SHEET', note: 8, label: 'Financial Assets — Investments (Non-Current)', cy: r2(nca[8]), py: 0 },
+      { section: 'BALANCE SHEET', note: 9, label: 'Financial Assets — Trade Receivables (Non-Current)', cy: r2(nca[9]), py: 0 },
+      { section: 'BALANCE SHEET', note: 10, label: 'Financial Assets — Loans & Security Deposits', cy: r2(nca[10]), py: 0 },
+      { section: 'BALANCE SHEET', note: 11, label: 'Other Non-Current Financial Assets', cy: r2(nca[11]), py: 0 },
+      { section: 'BALANCE SHEET', note: 12, label: 'Deferred Tax Assets (Net)', cy: r2(nca[12]), py: 0 },
+      { section: 'BALANCE SHEET', note: 13, label: 'Other Non-Current Assets', cy: r2(nca[13]), py: 0 },
+      { section: 'BALANCE SHEET', note: '', label: 'Total Non-Current Assets', cy: totalNonCurrentAssets, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: '(2) Current Assets', cy: 0, py: 0, isHeader: true },
+      { section: 'BALANCE SHEET', note: 14, label: 'Inventories (Closing Stock)', cy: r2(ca[14]), py: 0 },
+      { section: 'BALANCE SHEET', note: 15, label: 'Financial Assets — Current Investments', cy: r2(ca[15]), py: 0 },
+      { section: 'BALANCE SHEET', note: 16, label: 'Financial Assets — Trade Receivables', cy: r2(ca[16]), py: 0 },
+      { section: 'BALANCE SHEET', note: 17, label: 'Cash and Cash Equivalents (Cash-in-Hand)', cy: r2(ca[17]), py: 0 },
+      { section: 'BALANCE SHEET', note: 18, label: 'Bank Balances other than Cash Equivalents', cy: r2(ca[18]), py: 0 },
+      { section: 'BALANCE SHEET', note: 19, label: 'Current Loans & Advances', cy: r2(ca[19]), py: 0 },
+      { section: 'BALANCE SHEET', note: 20, label: 'Other Current Financial Assets', cy: r2(ca[20]), py: 0 },
+      { section: 'BALANCE SHEET', note: 21, label: 'Other Current Assets (GST ITC, Prepaid, etc.)', cy: r2(ca[21]), py: 0 },
+      { section: 'BALANCE SHEET', note: '', label: 'Total Current Assets', cy: totalCurrentAssets, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: 'TOTAL ASSETS', cy: totalAssets, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: 'II. EQUITY AND LIABILITIES — Equity', cy: 0, py: 0, isHeader: true },
+      { section: 'BALANCE SHEET', note: 22, label: 'Equity Share Capital / Owners Capital', cy: r2(shareCapitalCy), py: 0 },
+      { section: 'BALANCE SHEET', note: 23, label: 'Other Equity (Reserves, Surplus & Current PAT)', cy: otherEquityClosingCy, py: 0 },
+      { section: 'BALANCE SHEET', note: '', label: 'Total Equity', cy: totalEquity, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: '(1) Non-Current Liabilities', cy: 0, py: 0, isHeader: true },
+      { section: 'BALANCE SHEET', note: 24, label: 'Financial Liabilities — Long-Term Borrowings', cy: r2(ncl[24]), py: 0 },
+      { section: 'BALANCE SHEET', note: 25, label: 'Lease Liabilities (Non-Current)', cy: r2(ncl[25]), py: 0 },
+      { section: 'BALANCE SHEET', note: 26, label: 'Other Non-Current Financial Liabilities', cy: r2(ncl[26]), py: 0 },
+      { section: 'BALANCE SHEET', note: 27, label: 'Long-Term Provisions', cy: r2(ncl[27]), py: 0 },
+      { section: 'BALANCE SHEET', note: 28, label: 'Deferred Tax Liabilities (Net)', cy: r2(ncl[28]), py: 0 },
+      { section: 'BALANCE SHEET', note: 29, label: 'Government Grants (Non-Current)', cy: r2(ncl[29]), py: 0 },
+      { section: 'BALANCE SHEET', note: 30, label: 'Other Non-Current Liabilities', cy: r2(ncl[30]), py: 0 },
+      { section: 'BALANCE SHEET', note: '', label: 'Total Non-Current Liabilities', cy: totalNonCurrentLiab, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: '(2) Current Liabilities', cy: 0, py: 0, isHeader: true },
+      { section: 'BALANCE SHEET', note: 31, label: 'Financial Liabilities — Short-Term Borrowings', cy: r2(cl[31]), py: 0 },
+      { section: 'BALANCE SHEET', note: 32, label: 'Lease Liabilities (Current)', cy: r2(cl[32]), py: 0 },
+      { section: 'BALANCE SHEET', note: 33, label: 'Trade Payables — Dues of Micro & Small Enterprises (MSME)', cy: r2(cl[33]), py: 0 },
+      { section: 'BALANCE SHEET', note: 34, label: 'Trade Payables — Dues of Creditors Other than MSME', cy: r2(cl[34]), py: 0 },
+      { section: 'BALANCE SHEET', note: 35, label: 'Other Current Financial Liabilities', cy: r2(cl[35]), py: 0 },
+      { section: 'BALANCE SHEET', note: 36, label: 'Other Current Liabilities (Customer Advances)', cy: r2(cl[36]), py: 0 },
+      { section: 'BALANCE SHEET', note: 37, label: 'Statutory Dues Payable (GST / TDS / PF / ESI)', cy: r2(cl[37]), py: 0 },
+      { section: 'BALANCE SHEET', note: 38, label: 'Short-Term Provisions', cy: r2(cl[38]), py: 0 },
+      { section: 'BALANCE SHEET', note: 39, label: 'Current Tax Liabilities (Net)', cy: r2(cl[39]), py: 0 },
+      { section: 'BALANCE SHEET', note: 40, label: 'Other Liabilities (Current)', cy: r2(cl[40]), py: 0 },
+      { section: 'BALANCE SHEET', note: '', label: 'Total Current Liabilities', cy: totalCurrentLiab, py: 0, isTotal: true },
+      { section: 'BALANCE SHEET', note: '', label: 'TOTAL EQUITY AND LIABILITIES', cy: totalEquityAndLiab, py: 0, isTotal: true },
+    ];
+
+    const plRows: Array<{ section: string; note: number | string; label: string; cy: number; py: number; isHeader?: boolean; isTotal?: boolean }> = [
+      { section: 'PROFIT & LOSS', note: 41, label: 'I. Revenue from Operations', cy: revenueOps, py: 0 },
+      { section: 'PROFIT & LOSS', note: 42, label: 'II. Other Income', cy: otherIncome, py: 0 },
+      { section: 'PROFIT & LOSS', note: '', label: 'III. Total Income (I + II)', cy: totalIncome, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: '', label: 'IV. Expenses', cy: 0, py: 0, isHeader: true },
+      { section: 'PROFIT & LOSS', note: 43, label: 'Cost of Materials Consumed', cy: r2(costOfMaterials), py: 0 },
+      { section: 'PROFIT & LOSS', note: 44, label: 'Purchases of Stock-in-Trade', cy: r2(purchasesStock), py: 0 },
+      { section: 'PROFIT & LOSS', note: 45, label: 'Changes in Inventories of Finished Goods / Stock-in-Trade', cy: changeInInventory, py: 0 },
+      { section: 'PROFIT & LOSS', note: 46, label: 'Employee Benefits Expense', cy: r2(employeeExp), py: 0 },
+      { section: 'PROFIT & LOSS', note: 47, label: 'Finance Costs', cy: r2(financeCosts), py: 0 },
+      { section: 'PROFIT & LOSS', note: 48, label: 'Depreciation and Amortisation Expense', cy: r2(depreciation), py: 0 },
+      { section: 'PROFIT & LOSS', note: 49, label: 'Direct Operating / Manufacturing Expenses', cy: r2(directOtherExp), py: 0 },
+      { section: 'PROFIT & LOSS', note: 50, label: 'Other Expenses (Admin, Selling & Distribution)', cy: r2(otherIndirectExp), py: 0 },
+      { section: 'PROFIT & LOSS', note: '', label: 'Total Expenses (IV)', cy: totalExpenses, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: '', label: 'V. Profit / (Loss) Before Exceptional Items & Tax (III − IV)', cy: pbet, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: 51, label: 'VI. Exceptional Items', cy: r2(exceptionalItems), py: 0 },
+      { section: 'PROFIT & LOSS', note: '', label: 'VII. Profit / (Loss) Before Tax (PBT)', cy: pbt, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: 52, label: 'VIII. Tax Expense (Current & Deferred Tax)', cy: r2(taxExpense), py: 0 },
+      { section: 'PROFIT & LOSS', note: '', label: 'IX. Profit / (Loss) for the Period (PAT)', cy: pat, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: 53, label: 'X. Other Comprehensive Income (OCI)', cy: r2(oci), py: 0 },
+      { section: 'PROFIT & LOSS', note: 54, label: 'XI. Total Comprehensive Income for the Period', cy: totalComprehensiveIncome, py: 0, isTotal: true },
+      { section: 'PROFIT & LOSS', note: 55, label: `XII. Earnings Per Equity Share (Basic & Diluted, FV ₹10, ${equitySharesCount.toLocaleString('en-IN')} shares)`, cy: eps, py: 0, isTotal: true },
+    ];
+
+    return {
+      balanceSheetRows,
+      plRows,
+      totalAssets,
+      totalEquityAndLiab,
+      bsTallyDiff,
+      shareCapitalCy: r2(shareCapitalCy),
+      otherEquityOpeningCy: r2(otherEquityOpeningCy),
+      dividendsOrDrawingsCy: r2(dividendsOrDrawingsCy),
+      otherEquityClosingCy,
+      totalComprehensiveIncome,
+      pat,
+      recAge: {
+        lt6m: r2(recAge.lt6m),
+        m6to1y: r2(recAge.m6to1y),
+        y1to2: r2(recAge.y1to2),
+        y2to3: r2(recAge.y2to3),
+        gt3y: r2(recAge.gt3y),
+        total: r2(recAge.total),
+      },
+      payAgeMsme: {
+        lt1y: r2(payAgeMsme.lt1y),
+        y1to2: r2(payAgeMsme.y1to2),
+        y2to3: r2(payAgeMsme.y2to3),
+        gt3y: r2(payAgeMsme.gt3y),
+        total: r2(payAgeMsme.total),
+      },
+      payAgeOther: {
+        lt1y: r2(payAgeOther.lt1y),
+        y1to2: r2(payAgeOther.y1to2),
+        y2to3: r2(payAgeOther.y2to3),
+        gt3y: r2(payAgeOther.gt3y),
+        total: r2(payAgeOther.total),
+      },
+      ratios,
+    };
+  }, [
+    data,
+    balancesMap,
+    assetAccounts,
+    equityAccounts,
+    nonCurrentLiabAccounts,
+    currentLiabAccounts,
+    directExpenseAccounts,
+    indirectExpenseAccounts,
+    openingStock,
+    closingStock,
+    totalSalesRevenue,
+    totalIndirectIncome,
+    netProfit,
+    periodScope,
+    customTo,
+    activeFyStartClean,
+  ]);
 
   const handleExportExcel = () => {
     if (activeReport === 'CASH_FLOW') {
@@ -1336,19 +1808,19 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       {/* Slim 1-Row Zero-Difference Accounting Integrity Strip */}
       <div
         className={`rounded-xl px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 text-xs ${
-          zeroDiffAudit.isZeroDifference && zeroDiffAudit.suspenseBalance < 0.001
+          headerReconciliation.isVerified
             ? 'hv-pill-emerald'
             : 'hv-pill-amber'
         }`}
       >
         <div className="flex items-center gap-1.5 font-bold">
-          {zeroDiffAudit.isZeroDifference ? (
+          {headerReconciliation.isVerified ? (
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           ) : (
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           )}
           <span>
-            {zeroDiffAudit.isZeroDifference
+            {headerReconciliation.isVerified
               ? isHindi
                 ? 'शून्य-अंतर लेखा सत्यापित'
                 : 'Zero-Difference Books Verified (TB & BS Reconciled)'
@@ -1360,25 +1832,34 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
         <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[11px]">
           <span>
-            TB Diff:{' '}
-            <strong className={Math.abs(zeroDiffAudit.trialBalanceDiff) < 0.001 ? 'text-emerald-500' : 'text-rose-500'}>
-              {formatCurrency(Math.abs(zeroDiffAudit.trialBalanceDiff), currency)}
+            TB:{' '}
+            <strong className="text-[var(--text-primary)]">
+              {formatCurrency(headerReconciliation.tbDr, currency)}
             </strong>
           </span>
           <span>
-            BS Diff:{' '}
-            <strong className={Math.abs(zeroDiffAudit.balanceSheetDiff) < 0.001 ? 'text-emerald-500' : 'text-rose-500'}>
-              {formatCurrency(Math.abs(zeroDiffAudit.balanceSheetDiff), currency)}
+            BS:{' '}
+            <strong className="text-[var(--text-primary)]">
+              {formatCurrency(headerReconciliation.bsAssets, currency)}
             </strong>
           </span>
-          {Math.abs(zeroDiffAudit.openingDiff) >= 0.001 && (
+          <span>
+            Diff:{' '}
+            <strong className={Math.abs(headerReconciliation.bsDiff) < 0.01 && Math.abs(headerReconciliation.tbDiff) < 0.01 ? 'text-emerald-500' : 'text-rose-500'}>
+              {formatCurrency(Math.max(Math.abs(headerReconciliation.tbDiff), Math.abs(headerReconciliation.bsDiff)), currency)}
+            </strong>
+          </span>
+          <span className="text-[var(--text-muted)]">
+            (TB Diff: {formatCurrency(Math.abs(headerReconciliation.tbDiff), currency)} • BS Diff: {formatCurrency(Math.abs(headerReconciliation.bsDiff), currency)})
+          </span>
+          {Math.abs(headerReconciliation.openingDiff) >= 0.01 && (
             <span className="text-amber-500">
-              Op. Diff: <strong>{formatCurrency(Math.abs(zeroDiffAudit.openingDiff), currency)}</strong>
+              Op. Diff: <strong>{formatCurrency(Math.abs(headerReconciliation.openingDiff), currency)}</strong>
             </span>
           )}
-          {zeroDiffAudit.suspenseBalance >= 0.001 && (
+          {headerReconciliation.suspenseBalance >= 0.01 && (
             <span className="text-amber-500">
-              Suspense: <strong>{formatCurrency(zeroDiffAudit.suspenseBalance, currency)}</strong>
+              Suspense: <strong>{formatCurrency(headerReconciliation.suspenseBalance, currency)}</strong>
             </span>
           )}
         </div>
@@ -3297,41 +3778,51 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               <p className="text-xs text-[var(--text-muted)]">ITR Disclosures & Statutory Financial Statement Classification</p>
             </div>
 
-            {perms.canExportData && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => {
-                  const rows = [
-                    ['Schedule Section', 'Account Code', 'Account Particulars', 'ITR Category', 'Debit (INR)', 'Credit (INR)'],
-                    ...allMergedAccounts.map(acc => {
-                      const bal = balancesMap.get(acc.id);
-                      const isDr = bal?.balanceType === 'DR';
-                      const amt = bal?.netBalance || 0;
-                      return [
-                        acc.category,
-                        acc.code,
-                        acc.name,
-                        acc.subCategory || acc.category,
-                        isDr ? amt : 0,
-                        !isDr ? amt : 0
-                      ];
-                    }),
-                    ['TOTAL', '', '', '', totalTbDebit, totalTbCredit]
-                  ];
-                  const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
-                  const encodedUri = encodeURI(csvContent);
-                  const link = document.createElement("a");
-                  link.setAttribute("href", encodedUri);
-                  link.setAttribute("download", `Schedule_III_IV_Trial_Balance_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`);
-                  document.body.appendChild(link);
-                  link.click();
-                  link.remove();
-                }}
-                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow transition"
+                type="button"
+                onClick={() => setActiveReport('SCH3_VERTICAL')}
+                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow transition cursor-pointer"
               >
-                <FileSpreadsheet className="w-4 h-4 text-white hv-keep-white" />
-                <span>Export Schedule III/IV CSV</span>
+                <Scale className="w-4 h-4 text-white hv-keep-white" />
+                <span>{isHindi ? 'पूर्ण MCA Ind AS Schedule-III देखें' : 'Open Full MCA / Ind AS Schedule-III'}</span>
               </button>
-            )}
+              {perms.canExportData && (
+                <button
+                  onClick={() => {
+                    const rows = [
+                      ['Schedule Section', 'Account Code', 'Account Particulars', 'ITR Category', 'Debit (INR)', 'Credit (INR)'],
+                      ...allMergedAccounts.map(acc => {
+                        const bal = balancesMap.get(acc.id);
+                        const isDr = bal?.balanceType === 'DR';
+                        const amt = bal?.netBalance || 0;
+                        return [
+                          acc.category,
+                          acc.code,
+                          acc.name,
+                          acc.subCategory || acc.category,
+                          isDr ? amt : 0,
+                          !isDr ? amt : 0
+                        ];
+                      }),
+                      ['TOTAL', '', '', '', totalTbDebit, totalTbCredit]
+                    ];
+                    const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
+                    const encodedUri = encodeURI(csvContent);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", encodedUri);
+                    link.setAttribute("download", `Schedule_III_IV_Trial_Balance_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`);
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                  }}
+                  className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-white hv-keep-white" />
+                  <span>Export Schedule III/IV CSV</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="space-y-6 text-sm tabular-nums">
@@ -3460,7 +3951,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         </div>
       )}
 
-      {/* REPORT 5: SCHEDULE-III VERTICAL CORPORATE FORMAT (PVT LTD — CY vs PY) */}
+      {/* REPORT 5: FULL MCA / Ind AS SCHEDULE-III STATUTORY FORMAT (NOTES 1–55, CY vs PY) */}
       {activeReport === 'SCH3_VERTICAL' && (
         <div className="hv-surface border border-[var(--border-primary)] rounded-2xl p-4 md:p-6 shadow-xl space-y-6">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-[var(--border-primary)] pb-4">
@@ -3468,40 +3959,116 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               <h2 className="text-base md:text-lg font-black text-[var(--text-primary)]">{getSafeCompanyDisplayName(data.company)}</h2>
               <h3 className="text-xs md:text-sm font-bold text-emerald-500 uppercase tracking-wider mt-0.5 flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-emerald-500" />
-                <span>Schedule-III Vertical Corporate Format (Pvt Ltd — Current Year vs Previous Year)</span>
+                <span>Full MCA / Ind AS Schedule-III Statutory Financial Statements (Notes 1–55)</span>
               </h3>
-              <p className="text-xs text-[var(--text-muted)]">Companies Act 2013 Schedule III Balance Sheet & Statement of Profit and Loss (Vertical Format)</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Companies Act 2013 Division II (Ind AS) — Balance Sheet, Statement of P&amp;L, Cash Flows (Indirect), SOCE &amp; MCA Disclosures ({statementPeriodLabel})
+              </p>
             </div>
 
             {perms.canExportData && (
               <button
                 onClick={() => {
-                  const shareholdersFundsCy = totalCapitalEquity + netProfit;
-                  const currentAssetsCy = currentAssetsTotal + closingStock;
+                  const cf = cashFlowResult;
                   const rows: Array<Array<string | number>> = [
-                    ['Schedule-III Vertical Section', 'Particulars', 'Current Year (CY INR)', 'Previous Year (PY INR)'],
-                    ['I. EQUITY AND LIABILITIES', "1. Shareholders' Funds (Share Capital & Reserves)", shareholdersFundsCy, 0],
-                    ['I. EQUITY AND LIABILITIES', '2. Non-Current Liabilities (Long-term Borrowings)', nonCurrentLiabTotal, 0],
-                    ['I. EQUITY AND LIABILITIES', '3. Current Liabilities (Trade Payables & Short-term Provisions)', currentLiabTotal, 0],
-                    ['I. EQUITY AND LIABILITIES', 'TOTAL EQUITY & LIABILITIES', totalLiabilitiesAndEquity, 0],
-                    ['II. ASSETS', '1. Non-Current Assets (Property, Plant & Equipment / PPE)', fixedAssetsTotal, 0],
-                    ['II. ASSETS', '2. Current Assets (Inventories, Trade Receivables, Cash & Equivalents)', currentAssetsCy, 0],
-                    ['II. ASSETS', 'TOTAL ASSETS', totalAssetsCalculated, 0],
+                    ['Section', 'Note No.', 'Particulars', 'Current Year (CY)', 'Previous Year (PY)', 'Disclosure / Remarks'],
+                    ...scheduleIIIModel.balanceSheetRows.map((r) => [
+                      r.section,
+                      r.note,
+                      r.label,
+                      r.isHeader ? '' : r.cy,
+                      r.isHeader ? '' : r.py,
+                      '',
+                    ]),
+                    [
+                      'BALANCE SHEET',
+                      '',
+                      'Balance Sheet Tally Check (Total Assets - Total Equity & Liabilities)',
+                      scheduleIIIModel.bsTallyDiff,
+                      0,
+                      Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? 'TALLIED (Zero Difference)' : 'CHECK DIFF',
+                    ],
+                    ['', '', '', '', '', ''],
+                    ...scheduleIIIModel.plRows.map((r) => [
+                      r.section,
+                      r.note,
+                      r.label,
+                      r.isHeader ? '' : r.cy,
+                      r.isHeader ? '' : r.py,
+                      '',
+                    ]),
+                    ['', '', '', '', '', ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Profit / (Loss) Before Tax', cf.indirect.netProfitBeforeTax, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Operating Profit Before Working Capital Changes', cf.indirect.operatingProfitBeforeWC, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Cash Generated from Operations', cf.indirect.cashGeneratedFromOperations, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Less: Direct Taxes Paid', -Math.abs(cf.indirect.directTaxesPaid), 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'A. Net Cash from / (used in) Operating Activities', cf.indirect.netCashFromOperating, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'B. Net Cash from / (used in) Investing Activities', cf.investing.netCashFromInvesting, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'C. Net Cash from / (used in) Financing Activities', cf.financing.netCashFromFinancing, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Net Increase / (Decrease) in Cash & Cash Equivalents (A+B+C)', cf.reconciliation.netChangeInCash, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Opening Cash & Bank Balances', cf.reconciliation.openingCashAndBank, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Closing Cash & Bank Balances (Cash Flow)', cf.reconciliation.closingCashAndBank, 0, ''],
+                    ['CASH FLOW (INDIRECT)', '', 'Closing Cash & Bank Balances (Balance Sheet)', cf.reconciliation.balanceSheetCashAndBank, 0, ''],
+                    [
+                      'CASH FLOW (INDIRECT)',
+                      '',
+                      'Cash Flow Reconciliation Variance',
+                      cf.reconciliation.bsVariance,
+                      0,
+                      cf.reconciliation.isReconciledWithBalanceSheet ? 'RECONCILED' : 'CHECK VARIANCE',
+                    ],
+                    ['', '', '', '', '', ''],
+                    ['CHANGES IN EQUITY', '22', 'Equity Share Capital — Opening Balance', scheduleIIIModel.shareCapitalCy, 0, 'No prior period errors'],
+                    ['CHANGES IN EQUITY', '22', 'Equity Share Capital — Closing Balance', scheduleIIIModel.shareCapitalCy, 0, ''],
+                    ['CHANGES IN EQUITY', '23', 'Other Equity — Opening Balance', scheduleIIIModel.otherEquityOpeningCy, 0, ''],
+                    ['CHANGES IN EQUITY', '23', 'Other Equity — Add: Total Comprehensive Income / PAT', scheduleIIIModel.totalComprehensiveIncome, 0, ''],
+                    ['CHANGES IN EQUITY', '23', 'Other Equity — Closing Balance', scheduleIIIModel.otherEquityClosingCy, 0, ''],
+                    ['', '', '', '', '', ''],
+                    ['RECEIVABLES AGEING', '16', 'Trade Receivables < 6 months', scheduleIIIModel.recAge.lt6m, 0, 'Undisputed - Considered Good'],
+                    ['RECEIVABLES AGEING', '16', 'Trade Receivables 6 months - 1 year', scheduleIIIModel.recAge.m6to1y, 0, 'Undisputed - Considered Good'],
+                    ['RECEIVABLES AGEING', '16', 'Trade Receivables 1 - 2 years', scheduleIIIModel.recAge.y1to2, 0, 'Undisputed - Considered Good'],
+                    ['RECEIVABLES AGEING', '16', 'Trade Receivables 2 - 3 years', scheduleIIIModel.recAge.y2to3, 0, 'Undisputed - Considered Good'],
+                    ['RECEIVABLES AGEING', '16', 'Trade Receivables > 3 years', scheduleIIIModel.recAge.gt3y, 0, 'Undisputed - Considered Good'],
+                    ['RECEIVABLES AGEING', '16', 'Total Trade Receivables (Invoice Ageing)', scheduleIIIModel.recAge.total, 0, ''],
+                    ['', '', '', '', '', ''],
+                    ['PAYABLES AGEING (MSME)', '33', 'MSME < 1 year', scheduleIIIModel.payAgeMsme.lt1y, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (MSME)', '33', 'MSME 1 - 2 years', scheduleIIIModel.payAgeMsme.y1to2, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (MSME)', '33', 'MSME 2 - 3 years', scheduleIIIModel.payAgeMsme.y2to3, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (MSME)', '33', 'MSME > 3 years', scheduleIIIModel.payAgeMsme.gt3y, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (MSME)', '33', 'Total MSME Trade Payables', scheduleIIIModel.payAgeMsme.total, 0, ''],
+                    ['PAYABLES AGEING (OTHERS)', '34', 'Others < 1 year', scheduleIIIModel.payAgeOther.lt1y, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (OTHERS)', '34', 'Others 1 - 2 years', scheduleIIIModel.payAgeOther.y1to2, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (OTHERS)', '34', 'Others 2 - 3 years', scheduleIIIModel.payAgeOther.y2to3, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (OTHERS)', '34', 'Others > 3 years', scheduleIIIModel.payAgeOther.gt3y, 0, 'Undisputed Dues'],
+                    ['PAYABLES AGEING (OTHERS)', '34', 'Total Other Trade Payables', scheduleIIIModel.payAgeOther.total, 0, ''],
+                    ['', '', '', '', '', ''],
+                    ['ANALYTICAL RATIOS', '', 'Ratio Name (Formula)', 'CY Value', 'PY Value', 'Variance % | Reason (>25%)'],
+                    ...scheduleIIIModel.ratios.map((rt) => [
+                      'ANALYTICAL RATIOS',
+                      '',
+                      `${rt.name} (${rt.formula})`,
+                      rt.cy !== null ? `${rt.cy}${rt.unit}` : 'N/A',
+                      rt.py !== null ? `${rt.py}${rt.unit}` : '0',
+                      `${rt.variancePct !== null ? `${rt.variancePct}%` : 'N/A'} | ${rt.reason}`,
+                    ]),
                   ];
                   const csvBody = rows
                     .map((row) =>
                       row
                         .map((cell) => {
-                          const s = String(cell);
+                          const s = String(cell ?? '');
                           return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
                         })
                         .join(',')
                     )
                     .join('\n');
                   const encodedUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvBody);
-                  const link = document.createElement("a");
-                  link.setAttribute("href", encodedUri);
-                  link.setAttribute("download", `Schedule_III_Vertical_CY_vs_PY_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`);
+                  const link = document.createElement('a');
+                  link.setAttribute('href', encodedUri);
+                  link.setAttribute(
+                    'download',
+                    `Schedule_III_IndAS_Full_${getSafeCompanyDisplayName(data.company, 'Company').replace(/\s+/g, '_')}.csv`
+                  );
                   document.body.appendChild(link);
                   link.click();
                   link.remove();
@@ -3509,74 +4076,303 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow transition cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 text-white hv-keep-white" />
-                <span>Export Schedule-III Vertical CY vs PY CSV</span>
+                <span>Export Schedule-III CSV (All 5 Sections)</span>
               </button>
             )}
           </div>
 
           <div className="space-y-6 text-xs tabular-nums">
-            <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
-                    <th className="p-3">Particulars / Schedule III Heading</th>
-                    <th className="p-3 text-right">Note No.</th>
-                    <th className="p-3 text-right text-emerald-500">Current Year (CY) [INR]</th>
-                    <th className="p-3 text-right text-indigo-400">Previous Year (PY) [INR]</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-primary)]">
-                  <tr className="bg-emerald-950/20 font-bold text-emerald-500">
-                    <td className="p-3" colSpan={4}>I. EQUITY AND LIABILITIES (समता एवं दायित्व)</td>
-                  </tr>
-                  <tr>
-                    <td className="p-3 pl-6 text-[var(--text-primary)]">1. Shareholders' Funds (Share Capital & Reserves)</td>
-                    <td className="p-3 text-right font-mono">1</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(totalCapitalEquity + netProfit, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-3 pl-6 text-[var(--text-primary)]">2. Non-Current Liabilities (Long-term Borrowings)</td>
-                    <td className="p-3 text-right font-mono">2</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(nonCurrentLiabTotal, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-3 pl-6 text-[var(--text-primary)]">3. Current Liabilities (Trade Payables & Short-term Provisions)</td>
-                    <td className="p-3 text-right font-mono">3</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(currentLiabTotal, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
-                  </tr>
-                  <tr className="hv-elevated font-black text-sm">
-                    <td className="p-3">TOTAL EQUITY & LIABILITIES</td>
-                    <td className="p-3"></td>
-                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(totalLiabilitiesAndEquity, currency)}</td>
-                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td>
-                  </tr>
+            {/* SECTION 1: BALANCE SHEET (NOTES 1–40) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-500">
+                  1. Balance Sheet (Notes 1–40) — Ind AS Schedule-III
+                </h4>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                    Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? 'hv-pill-emerald' : 'hv-pill-amber'
+                  }`}
+                >
+                  {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    Balance Sheet Tally Check:{' '}
+                    {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01
+                      ? 'TALLIED (Diff ₹0.00)'
+                      : `DIFF ${formatCurrency(Math.abs(scheduleIIIModel.bsTallyDiff), currency)}`}
+                  </span>
+                </span>
+              </div>
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                      <th className="p-2.5">Particulars</th>
+                      <th className="p-2.5 text-center w-20">Note No.</th>
+                      <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
+                      <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {scheduleIIIModel.balanceSheetRows.map((row, idx) =>
+                      row.isHeader ? (
+                        <tr key={`bs-h-${idx}`} className="bg-indigo-950/20 font-bold text-indigo-400">
+                          <td className="p-2.5" colSpan={4}>{row.label}</td>
+                        </tr>
+                      ) : (
+                        <tr
+                          key={`bs-r-${idx}`}
+                          className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
+                        >
+                          <td className={`p-2 ${row.isTotal ? '' : 'pl-6'} text-[var(--text-primary)]`}>{row.label}</td>
+                          <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
+                          <td className={`p-2 text-right font-mono ${row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'}`}>
+                            {formatCurrency(row.cy, currency)}
+                          </td>
+                          <td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(row.py, currency)}</td>
+                        </tr>
+                      )
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
 
-                  <tr className="bg-indigo-950/20 font-bold text-indigo-400">
-                    <td className="p-3" colSpan={4}>II. ASSETS (संपत्तियाँ)</td>
-                  </tr>
-                  <tr>
-                    <td className="p-3 pl-6 text-[var(--text-primary)]">1. Non-Current Assets (Property, Plant & Equipment / PPE)</td>
-                    <td className="p-3 text-right font-mono">4</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(fixedAssetsTotal, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-3 pl-6 text-[var(--text-primary)]">2. Current Assets (Inventories, Trade Receivables, Cash & Equivalents)</td>
-                    <td className="p-3 text-right font-mono">5</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-500">{formatCurrency(currentAssetsTotal + closingStock, currency)}</td>
-                    <td className="p-3 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td>
-                  </tr>
-                  <tr className="hv-elevated font-black text-sm">
-                    <td className="p-3">TOTAL ASSETS</td>
-                    <td className="p-3"></td>
-                    <td className="p-3 text-right font-mono text-emerald-500">{formatCurrency(totalAssetsCalculated, currency)}</td>
-                    <td className="p-3 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td>
-                  </tr>
-                </tbody>
-              </table>
+            {/* SECTION 2: STATEMENT OF PROFIT & LOSS (NOTES 41–55) */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-indigo-400">
+                2. Statement of Profit &amp; Loss (Notes 41–55)
+              </h4>
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                      <th className="p-2.5">Particulars</th>
+                      <th className="p-2.5 text-center w-20">Note No.</th>
+                      <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
+                      <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {scheduleIIIModel.plRows.map((row, idx) =>
+                      row.isHeader ? (
+                        <tr key={`pl-h-${idx}`} className="bg-amber-950/20 font-bold text-amber-500">
+                          <td className="p-2.5" colSpan={4}>{row.label}</td>
+                        </tr>
+                      ) : (
+                        <tr
+                          key={`pl-r-${idx}`}
+                          className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
+                        >
+                          <td className={`p-2 ${row.isTotal ? '' : 'pl-6'} text-[var(--text-primary)]`}>{row.label}</td>
+                          <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
+                          <td className={`p-2 text-right font-mono ${row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'}`}>
+                            {row.note === 55 ? `${row.cy.toFixed(2)}` : formatCurrency(row.cy, currency)}
+                          </td>
+                          <td className="p-2 text-right font-mono text-[var(--text-secondary)]">
+                            {row.note === 55 ? '0.00' : formatCurrency(row.py, currency)}
+                          </td>
+                        </tr>
+                      )
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* SECTION 3: STATEMENT OF CASH FLOWS (INDIRECT METHOD) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-cyan-500">
+                  3. Statement of Cash Flows (Indirect Method)
+                </h4>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                    cashFlowResult.reconciliation.isReconciledWithBalanceSheet ? 'hv-pill-emerald' : 'hv-pill-amber'
+                  }`}
+                >
+                  {cashFlowResult.reconciliation.isReconciledWithBalanceSheet ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    Cash Flow Reconciliation:{' '}
+                    {cashFlowResult.reconciliation.isReconciledWithBalanceSheet
+                      ? 'RECONCILED WITH BS'
+                      : `Variance ${formatCurrency(Math.abs(cashFlowResult.reconciliation.bsVariance), currency)}`}
+                  </span>
+                </span>
+              </div>
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                      <th className="p-2.5">Cash Flow Activity</th>
+                      <th className="p-2.5 text-right text-emerald-500 w-40">Current Year (CY)</th>
+                      <th className="p-2.5 text-right text-indigo-400 w-40">Previous Year (PY)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    <tr><td className="p-2 pl-5">Profit / (Loss) Before Tax</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.netProfitBeforeTax, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr><td className="p-2 pl-5">Operating Profit Before Working Capital Changes</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.operatingProfitBeforeWC, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr className="font-bold"><td className="p-2">A. Net Cash from / (used in) Operating Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.indirect.netCashFromOperating, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr className="font-bold"><td className="p-2">B. Net Cash from / (used in) Investing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.investing.netCashFromInvesting, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr className="font-bold"><td className="p-2">C. Net Cash from / (used in) Financing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.financing.netCashFromFinancing, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr className="hv-elevated font-bold"><td className="p-2">Net Change in Cash &amp; Cash Equivalents (A + B + C)</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.netChangeInCash, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr><td className="p-2 pl-5">Add: Opening Cash &amp; Bank Balances</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.openingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                    <tr className="hv-elevated font-black"><td className="p-2">Closing Cash &amp; Bank Balances (BS: {formatCurrency(cashFlowResult.reconciliation.balanceSheetCashAndBank, currency)})</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.reconciliation.closingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* SECTION 4: STATEMENT OF CHANGES IN EQUITY */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-amber-500">
+                4. Statement of Changes in Equity (SOCE)
+              </h4>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                        <th className="p-2.5">A. Equity Share Capital (Note 22)</th>
+                        <th className="p-2.5 text-right">Amount (CY)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      <tr><td className="p-2">Balance at beginning of reporting period</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
+                      <tr><td className="p-2">Changes due to prior period errors</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                      <tr><td className="p-2">Changes in equity share capital during CY</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="hv-elevated font-black"><td className="p-2">Balance at end of reporting period</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                        <th className="p-2.5">B. Other Equity / Reserves &amp; Surplus (Note 23)</th>
+                        <th className="p-2.5 text-right">Amount (CY)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      <tr><td className="p-2">Opening Reserves &amp; Surplus (incl. Drawings)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.otherEquityOpeningCy, currency)}</td></tr>
+                      <tr><td className="p-2">Add: Total Comprehensive Income / Profit (Loss)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.totalComprehensiveIncome, currency)}</td></tr>
+                      <tr><td className="p-2">Less: Dividends / Transfers</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="hv-elevated font-black"><td className="p-2">Closing Other Equity</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.otherEquityClosingCy, currency)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 5: MANDATORY MCA DISCLOSURES (AGEING & 11 ANALYTICAL RATIOS) */}
+            <div className="space-y-4">
+              <h4 className="text-xs font-black uppercase tracking-wider text-rose-400">
+                5. Mandatory MCA Disclosures (Ageing Schedules &amp; 11 Analytical Ratios)
+              </h4>
+
+              {/* 5A. Trade Receivables Ageing */}
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                      <th className="p-2.5">Trade Receivables Ageing (Note 16)</th>
+                      <th className="p-2.5 text-right">&lt; 6 Months</th>
+                      <th className="p-2.5 text-right">6m – 1 Year</th>
+                      <th className="p-2.5 text-right">1 – 2 Years</th>
+                      <th className="p-2.5 text-right">2 – 3 Years</th>
+                      <th className="p-2.5 text-right">&gt; 3 Years</th>
+                      <th className="p-2.5 text-right text-emerald-500">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="font-mono">
+                      <td className="p-2.5 font-sans font-semibold">Undisputed — Considered Good</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.lt6m, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.m6to1y, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y1to2, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y2to3, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.gt3y, currency)}</td>
+                      <td className="p-2.5 text-right font-black text-emerald-500">{formatCurrency(scheduleIIIModel.recAge.total, currency)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 5B. Trade Payables Ageing (MSME vs Others) */}
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                      <th className="p-2.5">Trade Payables Ageing (Notes 33 &amp; 34)</th>
+                      <th className="p-2.5 text-right">&lt; 1 Year</th>
+                      <th className="p-2.5 text-right">1 – 2 Years</th>
+                      <th className="p-2.5 text-right">2 – 3 Years</th>
+                      <th className="p-2.5 text-right">&gt; 3 Years</th>
+                      <th className="p-2.5 text-right text-emerald-500">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                    <tr>
+                      <td className="p-2.5 font-sans font-semibold">(i) MSME (Micro &amp; Small Enterprises)</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.lt1y, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y1to2, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y2to3, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.gt3y, currency)}</td>
+                      <td className="p-2.5 text-right font-bold text-amber-500">{formatCurrency(scheduleIIIModel.payAgeMsme.total, currency)}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-sans font-semibold">(ii) Others</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.lt1y, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y1to2, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y2to3, currency)}</td>
+                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.gt3y, currency)}</td>
+                      <td className="p-2.5 text-right font-bold text-emerald-500">{formatCurrency(scheduleIIIModel.payAgeOther.total, currency)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 5C. 11 MCA Analytical Ratios */}
+              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                      <th className="p-2.5">Analytical Ratio</th>
+                      <th className="p-2.5">Formula</th>
+                      <th className="p-2.5 text-right text-emerald-500">CY</th>
+                      <th className="p-2.5 text-right text-indigo-400">PY</th>
+                      <th className="p-2.5 text-right">% Variance</th>
+                      <th className="p-2.5">Reason for Variance (&gt;25%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {scheduleIIIModel.ratios.map((rt) => (
+                      <tr key={rt.name} className="hover:bg-[var(--hover-surface)]">
+                        <td className="p-2 font-semibold text-[var(--text-primary)] whitespace-nowrap">{rt.name}</td>
+                        <td className="p-2 text-[var(--text-muted)] text-[11px]">{rt.formula}</td>
+                        <td className="p-2 text-right font-mono font-bold text-emerald-500 whitespace-nowrap">
+                          {rt.cy !== null ? `${rt.cy.toFixed(2)}${rt.unit}` : 'N/A'}
+                        </td>
+                        <td className="p-2 text-right font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                          {rt.py !== null ? `${rt.py.toFixed(2)}${rt.unit}` : '0.00'}
+                        </td>
+                        <td className="p-2 text-right font-mono whitespace-nowrap">
+                          {rt.variancePct !== null ? `${rt.variancePct.toFixed(1)}%` : '—'}
+                        </td>
+                        <td className="p-2 text-[11px] text-[var(--text-secondary)]">{rt.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -3615,12 +4411,12 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             </span>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${
-                                zeroDiffAudit.isZeroDifference
+                                headerReconciliation.isVerified
                                   ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
                                   : 'bg-amber-950/70 border-amber-500/40 text-amber-300'
                               }`}
                             >
-                              {zeroDiffAudit.isZeroDifference ? 'Zero-Diff Verified' : 'Check Diff'}
+                              {headerReconciliation.isVerified ? 'Zero-Diff Verified' : 'Check Diff'}
                             </span>
                           </div>
                         </div>

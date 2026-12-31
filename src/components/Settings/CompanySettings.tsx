@@ -253,7 +253,11 @@ export const CompanySettings: React.FC<CompanySettingsProps> = ({
       currency: p.currency,
       numberFormat: p.numberFormat,
       gstEnabled: p.gstEnabled,
-      gstRegistrationType: p.gstRegistrationType,
+      gstRegistrationType: p.gstEnabled
+        ? (p.gstRegistrationType === 'COMPOSITION' || p.gstRegistrationType === 'SEZ_EXPORT'
+            ? p.gstRegistrationType
+            : 'REGULAR')
+        : 'UNREGISTERED',
       compositionTaxRate: p.compositionTaxRate,
       cessEnabled: p.cessEnabled,
       ewayBillEnabled: p.ewayBillEnabled,
@@ -1449,10 +1453,7 @@ FOLDER CONTENTS:
                       setForm((prev) => ({
                         ...prev,
                         gstEnabled: true,
-                        gstRegistrationType:
-                          prev.gstRegistrationType === 'UNREGISTERED' || !prev.gstRegistrationType
-                            ? 'REGULAR'
-                            : prev.gstRegistrationType,
+                        gstRegistrationType: 'REGULAR',
                       }));
                     }}
                     className={`py-2 rounded-lg font-bold transition cursor-pointer ${
@@ -1488,7 +1489,13 @@ FOLDER CONTENTS:
                   {isHindi ? 'जीएसटी श्रेणी (GST Category) *' : 'GST Category *'}
                 </label>
                 <select
-                  value={form.gstRegistrationType || 'REGULAR'}
+                  value={
+                    form.gstEnabled === false
+                      ? 'UNREGISTERED'
+                      : (!form.gstRegistrationType || form.gstRegistrationType === 'UNREGISTERED'
+                          ? 'REGULAR'
+                          : form.gstRegistrationType)
+                  }
                   onChange={(e) => {
                     const reg = e.target.value as CompanyGstRegistrationType;
                     setProfileError(null);
@@ -1506,7 +1513,9 @@ FOLDER CONTENTS:
                   <option value="REGULAR">Registered - Regular (Tax Invoice)</option>
                   <option value="COMPOSITION">Registered - Composition Dealer (Bill of Supply)</option>
                   <option value="SEZ_EXPORT">Registered - SEZ / Export</option>
-                  <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
+                  {form.gstEnabled === false && (
+                    <option value="UNREGISTERED">Unregistered Dealer (Non-GST)</option>
+                  )}
                 </select>
               </div>
 
