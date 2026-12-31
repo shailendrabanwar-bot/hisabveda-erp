@@ -300,7 +300,9 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
   }, []);
 
   useEffect(() => {
-    focusScanInput();
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+      focusScanInput();
+    }
   }, [focusScanInput]);
 
   // Distinct item categories
@@ -2247,7 +2249,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
 
           {/* Ultra-Compact High-Contrast "Last Scanned Item" Spotlight Strip */}
-          <div className="shrink-0 w-full rounded-xl bg-slate-950 text-white border border-cyan-500/75 px-2.5 py-1.5 shadow-md space-y-1">
+          <div className={`${cart.length > 0 ? 'hidden md:block ' : ''}shrink-0 w-full rounded-xl bg-slate-950 text-white border border-cyan-500/75 px-2.5 py-1.5 shadow-md space-y-1`}>
             {lastScannedLine ? (() => {
               const spotEffTax = forceZeroTax ? 0 : (Number(lastScannedLine.taxRate) || 0);
               const spotEffCess = showCess ? (lastScannedLine.cessPercent || 0) : 0;
@@ -2277,7 +2279,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       <button
                         type="button"
                         onClick={handleRepeatLastItem}
-                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer"
+                        className="hidden md:inline-flex px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer"
                         title={isHindi ? 'मात्रा +1 दोहराएं [F3]' : 'Repeat Last Item +1 [F3]'}
                       >
                         F3 +1
@@ -2285,7 +2287,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       <button
                         type="button"
                         onClick={handleFocusLastQtyOrRate}
-                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[10px] font-mono font-bold cursor-pointer"
+                        className="hidden md:inline-flex px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[10px] font-mono font-bold cursor-pointer"
                         title={isHindi ? 'मात्रा / दर संपादित करें [F9]' : 'Edit Qty / Rate [F9]'}
                       >
                         F9 Qty
@@ -2334,7 +2336,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   <ScanBarcode className="w-3.5 h-3.5 text-cyan-400" />
                   <span>{isHindi ? 'अगले स्कैन के लिए तैयार...' : 'Ready for Next Barcode Scan...'}</span>
                 </div>
-                <div className="text-[11px] font-mono text-slate-400">
+                <div className="hidden md:block text-[11px] font-mono text-slate-400">
                   {isHindi ? 'F2 स्कैन • F3 +1' : 'F2 Scan • F3 Repeat'}
                 </div>
               </div>
@@ -2364,7 +2366,10 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                       title="Hold Bill [F4]"
                     >
                       <PauseCircle className="w-3 h-3" />
-                      <span>{isHindi ? 'होल्ड [F4]' : 'Hold [F4]'}</span>
+                      <span>
+                        {isHindi ? 'होल्ड' : 'Hold'}
+                        <span className="hidden md:inline"> [F4]</span>
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -2391,8 +2396,114 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-                <table className="w-full text-left text-[11px] border-collapse">
+              <>
+                {/* Mobile Scrollable Cart Items List (< 768px) */}
+                <div className="md:hidden max-h-44 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                  {cart.map((line) => {
+                    const master = (data.items || []).find((m) => m.id === line.itemId);
+                    const gross = line.quantity * line.rate;
+                    const taxable = gross * (1 - line.discountPercent / 100);
+                    const effTax = forceZeroTax ? 0 : (Number(line.taxRate) || 0);
+                    const effCess = showCess ? (line.cessPercent || 0) : 0;
+                    const net = taxable + (taxable * effTax) / 100 + (taxable * effCess) / 100;
+                    const unitRate = line.rate * (1 - line.discountPercent / 100);
+
+                    return (
+                      <div
+                        key={`mobile-${line.id}`}
+                        className="px-2.5 py-2 flex items-center justify-between gap-2 bg-[var(--bg-surface)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {line.itemName}
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                            {formatCurrency(unitRate, currency)} × {line.quantity} {line.unit}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="inline-flex items-center hv-input border border-[var(--border-subtle)] rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              aria-label={isHindi ? 'मात्रा घटाएं' : 'Decrease quantity'}
+                              onClick={() => {
+                                const nextQty = line.quantity - 1;
+                                setCart((prev) =>
+                                  prev
+                                    .map((x) => (x.id === line.id ? { ...x, quantity: nextQty } : x))
+                                    .filter((x) => x.quantity > 0)
+                                );
+                                if (nextQty <= 0 && lastScannedLineId === line.id) {
+                                  setLastScannedLineId(null);
+                                }
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="min-w-[24px] text-center text-[11px] font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                              {line.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={isHindi ? 'मात्रा बढ़ाएं' : 'Increase quantity'}
+                              onClick={() => {
+                                setLastScannedLineId(line.id);
+                                if (master && !accountsOnly && negativeStockPolicy === 'BLOCK') {
+                                  const avail = getItemStockInGodown(master, activeGodown?.id, godowns);
+                                  const totalAfter =
+                                    cart
+                                      .filter((l) => l.itemId === line.itemId)
+                                      .reduce((s, l) => s + (Number(l.quantity) || 0), 0) + 1;
+                                  if (totalAfter > avail + 0.0005) {
+                                    showBanner(
+                                      'err',
+                                      isHindi
+                                        ? `स्टॉक अवरुद्ध: "${master.name}" केवल ${avail} ${master.unit || 'PCS'} उपलब्ध है।`
+                                        : `Stock Blocked: "${master.name}" only has ${avail} ${master.unit || 'PCS'} in stock.`
+                                    );
+                                    return;
+                                  }
+                                }
+                                setCart((prev) =>
+                                  prev.map((x) =>
+                                    x.id === line.id ? { ...x, quantity: x.quantity + 1 } : x
+                                  )
+                                );
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="min-w-[58px] text-right font-mono font-black text-xs text-emerald-500 tabular-nums">
+                            {formatCurrency(net, currency)}
+                          </div>
+
+                          <button
+                            type="button"
+                            aria-label={isHindi ? 'आइटम हटाएं' : 'Remove item'}
+                            onClick={() => {
+                              setCart((prev) => prev.filter((x) => x.id !== line.id));
+                              if (lastScannedLineId === line.id) {
+                                setLastScannedLineId(null);
+                              }
+                            }}
+                            className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop High-Density Table (>= 768px) */}
+                <div className="hidden md:block flex-1 min-h-0 overflow-y-auto overflow-x-auto">
+                  <table className="w-full text-left text-[11px] border-collapse">
                   <thead className="sticky top-0 z-10 hv-elevated border-b border-[var(--border-primary)] text-[10px] uppercase font-bold text-[var(--text-muted)]">
                     <tr>
                       <th className="py-1 px-1.5 w-6 text-center">#</th>
@@ -2674,6 +2785,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
 
             {/* Compact Totals Strip */}
@@ -3009,13 +3121,16 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
             className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white hv-keep-white font-black px-4 py-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition cursor-pointer"
           >
             <Banknote className="w-4 h-4" />
-            <span>{isHindi ? 'चेकआउट [F10]' : 'Checkout & Print [F10]'}</span>
+            <span>
+              {isHindi ? 'चेकआउट' : 'Checkout & Print'}
+              <span className="hidden md:inline"> [F10]</span>
+            </span>
           </button>
         </div>
       </div>
 
       {/* Ultra-Compact Pinned Shortcut Legend Bar */}
-      <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl px-2.5 py-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+      <div className="hidden md:flex shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl px-2.5 py-1 flex-wrap items-center justify-between gap-1.5 text-[11px]">
         <div className="flex items-center gap-1 font-bold text-[var(--text-muted)] uppercase tracking-wider text-[10px]">
           <Keyboard className="w-3 h-3 text-cyan-500" />
           <span>{isHindi ? 'शॉर्टकट:' : 'Shortcuts:'}</span>

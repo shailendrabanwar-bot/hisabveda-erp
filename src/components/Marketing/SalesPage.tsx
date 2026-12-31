@@ -841,8 +841,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       editionHi: 'स्टार्टर सोलो बिलिंग',
       discountBadgeEn: 'Launch Offer · Save ₹1,500/Yr',
       discountBadgeHi: 'लॉन्च ऑफर · ₹1,500/वर्ष बचत',
-      priceNoteEn: '₹999 / Year + GST',
-      priceNoteHi: '₹999 / वर्ष + GST',
+      priceNoteEn: '₹999 /Year + GST',
+      priceNoteHi: '₹999 /वर्ष + GST',
       summaryEn: 'Fast counter billing with A4/Thermal print, barcode POS, UPI QR receipts, and free 1-click Vyapar (.vyp) data migration.',
       summaryHi: 'तेज़ काउंटर बिलिंग, A4/थर्मल प्रिंट, बारकोड POS, UPI QR रसीद और फ्री 1-क्लिक Vyapar (.vyp) डेटा इम्पोर्ट।',
       highlightsEn: ['Thermal 80mm & A4 GST Billing', 'Barcode Stock & Low-Stock Alerts', 'Free Vyapar .vyp / Excel Import'],
@@ -857,10 +857,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'ENTERPRISE',
       editionEn: 'Enterprise Multi-User',
       editionHi: 'एंटरप्राइज मल्टी-यूज़र',
-      discountBadgeEn: 'Launch Offer · Save ₹3,000/Yr',
-      discountBadgeHi: 'लॉन्च ऑफर · ₹3,000/वर्ष बचत',
-      priceNoteEn: '₹4,999 / Year + GST',
-      priceNoteHi: '₹4,999 / वर्ष + GST',
+      discountBadgeEn: 'Lifetime License · Save ₹4,000',
+      discountBadgeHi: 'लाइफटाइम लाइसेंस · ₹4,000 बचत',
+      priceNoteEn: '₹5,999 One-Time + GST',
+      priceNoteHi: '₹5,999 वन-टाइम + GST',
       summaryEn: 'Complete BOM recipes, raw-to-finished stock production, multi-godown tracking, job work challans, and E-Way Bill JSON exports.',
       summaryHi: 'BOM रेसिपी, रॉ-टू-फिनिश्ड प्रोडक्शन, मल्टी-गोदाम, जॉब वर्क चालान और E-Way Bill JSON एक्सपोर्ट।',
       highlightsEn: ['BOM & Wastage Costing Engine', 'Multi-Godown & Batch Tracking', '1 PC + 4 Staff/Mobile Sync Views'],
@@ -875,10 +875,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'BUSINESS',
       editionEn: 'Business Pro',
       editionHi: 'बिजनेस प्रो',
-      discountBadgeEn: 'Most Popular · Save ₹2,500/Yr',
-      discountBadgeHi: 'सबसे लोकप्रिय · ₹2,500/वर्ष बचत',
-      priceNoteEn: '₹2,499 / Year + GST',
-      priceNoteHi: '₹2,499 / वर्ष + GST',
+      discountBadgeEn: 'Most Popular · Save ₹3,500',
+      discountBadgeHi: 'सबसे लोकप्रिय · ₹3,500 बचत',
+      priceNoteEn: '₹3,499 One-Time + GST',
+      priceNoteHi: '₹3,499 वन-टाइम + GST',
       summaryEn: 'Built for B2B distributors & agencies with AI multi-page Tally PDF OCR, party aging dues, E-Way bills, and bank BRS reconciliation.',
       summaryHi: 'B2B डिस्ट्रीब्यूटर्स व एजेंसियों के लिए AI Tally PDF स्कैनर, उधारी एजिंग, E-Way बिल और ऑटो बैंक BRS।',
       highlightsEn: ['AI Multi-Page Tally PDF Scanner', 'E-Way Bill JSON & Transporter LR', 'Auto Bank Statement BRS Match'],
@@ -893,10 +893,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'BUSINESS',
       editionEn: 'Business Pro',
       editionHi: 'बिजनेस प्रो',
-      discountBadgeEn: 'Launch Offer · Save ₹2,500/Yr',
-      discountBadgeHi: 'लॉन्च ऑफर · ₹2,500/वर्ष बचत',
-      priceNoteEn: '₹2,499 / Year + GST',
-      priceNoteHi: '₹2,499 / वर्ष + GST',
+      discountBadgeEn: 'Most Popular · Save ₹3,500',
+      discountBadgeHi: 'सबसे लोकप्रिय · ₹3,500 बचत',
+      priceNoteEn: '₹3,499 One-Time + GST',
+      priceNoteHi: '₹3,499 वन-टाइम + GST',
       summaryEn: 'Toggle Pharmacy mode (Batch/Expiry/Salt/DL 20B) or clean Accounts-Only SAC service billing with recurring retainer invoices & TDS.',
       summaryHi: 'फार्मेसी मोड (बैच/एक्सपायरी/साल्ट/DL 20B) या बिना स्टॉक SAC सेवा बिलिंग, आवर्ती इनवॉइस व TDS के साथ।',
       highlightsEn: ['FEFO Batch, Expiry & Salt Search', 'Recurring SAC Billing & TDS', 'WhatsApp PDF Bills & UPI QR'],
@@ -911,10 +911,10 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       recommendedPlan: 'CUSTOM',
       editionEn: 'CA / Society / Custom Edition',
       editionHi: 'CA / सोसायटी / कस्टम एडिशन',
-      discountBadgeEn: 'Launch Offer · Save ₹4,000/Yr',
-      discountBadgeHi: 'लॉन्च ऑफर · ₹4,000/वर्ष बचत',
-      priceNoteEn: '₹9,999 / Year + GST',
-      priceNoteHi: '₹9,999 / वर्ष + GST',
+      discountBadgeEn: 'Lifetime License · Save ₹6,000',
+      discountBadgeHi: 'लाइफटाइम लाइसेंस · ₹6,000 बचत',
+      priceNoteEn: '₹9,999 One-Time + GST',
+      priceNoteHi: '₹9,999 वन-टाइम + GST',
       summaryEn: 'Unlimited isolated client workspaces, MCA Rule 11(g) Before/After Audit Trail, Tally XML import, and bulk RWA flat maintenance billing.',
       summaryHi: 'असीमित अलग-अलग क्लाइंट डेटा, MCA Rule 11(g) Before/After ऑडिट ट्रेल, Tally XML और बल्क RWA मेंटेनेंस बिलिंग।',
       highlightsEn: ['Unlimited Isolated Companies', 'MCA 11(g) Before/After Audit Diff', 'Bulk RWA Flat Bills & UPI QR'],
@@ -929,10 +929,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       lifetimePrice: 999,
       regularPrice: 2499,
       amcPrice: 999,
+      isLifetime: false,
       tag: isHindi ? 'सोलो दुकान व छोटे व्यापार हेतु' : 'For Solo Shops & Billing Counters',
       popular: false,
       badge: isHindi ? 'लॉन्च ऑफर' : 'Launch Offer',
       freeBonus: isHindi ? 'फ्री Vyapar .vyp / Excel इम्पोर्ट शामिल' : 'Free Vyapar .vyp / Excel Import',
+      subtext: isHindi
+        ? '15-दिन का फ्री ट्रायल • 1 डेस्कटॉप PC + 1 मोबाइल व्यू • A4 और थर्मल बिलिंग, स्टॉक, GSTR-1 & 3B'
+        : '15-Day Free Trial • 1 Desktop PC + 1 Mobile View • A4 & Thermal Billing, Stock, GSTR-1 & 3B',
       features: [
         isHindi ? '1 डेस्कटॉप PC + 1 मोबाइल व्यू (1 कंपनी)' : '1 Desktop PC + 1 Mobile View (1 Company)',
         isHindi ? 'A4, हाफ-पेज व थर्मल 80mm GST बिलिंग' : 'A4, Half-Page & Thermal 80mm Billing',
@@ -943,13 +947,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     },
     BUSINESS: {
       name: isHindi ? 'बिजनेस प्रो' : 'Business Pro',
-      lifetimePrice: 2499,
-      regularPrice: 4999,
-      amcPrice: 1499,
-      tag: isHindi ? 'बढ़ते व्यापार, मेडिकल & डिस्ट्रीब्यूटर' : 'For Growing Trades & Distributors',
+      lifetimePrice: 3499,
+      regularPrice: 6999,
+      amcPrice: 499,
+      isLifetime: true,
+      tag: isHindi ? 'सबसे लोकप्रिय (MOST POPULAR)' : 'MOST POPULAR',
       popular: true,
-      badge: isHindi ? 'सबसे लोकप्रिय' : 'Most Popular',
-      freeBonus: isHindi ? 'AI बिल स्कैनर + क्लाउड सिंक शामिल' : 'Includes AI Bill OCR & Cloud Sync',
+      badge: isHindi ? 'लाइफटाइम लाइसेंस + 1 वर्ष क्लाउड फ्री' : 'LIFETIME LICENSE + 1 YR CLOUD FREE',
+      freeBonus: isHindi ? 'लाइफटाइम लाइसेंस + 1 वर्ष क्लाउड सिंक फ्री' : 'Lifetime License + 1 Yr Cloud Sync Free',
+      subtext: isHindi
+        ? 'ऑफ़लाइन डेस्कटॉप लाइफटाइम फ्री चलता है; दूसरे वर्ष से वैकल्पिक ₹499/वर्ष क्लाउड सिंक व GST अपडेट'
+        : 'Offline Desktop works Lifetime free; optional ₹499/yr Cloud Sync & GST updates from Year 2',
       features: [
         isHindi ? '1 डेस्कटॉप PC + 2 मोबाइल व्यू (2 कंपनियाँ)' : '1 Desktop PC + 2 Mobile Views (2 Companies)',
         isHindi ? 'AI मल्टी-पेज Tally PDF बिल OCR स्कैनर' : 'AI Multi-Page Tally PDF Bill Scanner',
@@ -960,13 +968,17 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     },
     ENTERPRISE: {
       name: isHindi ? 'एंटरप्राइज मल्टी-यूज़र' : 'Enterprise Multi-User',
-      lifetimePrice: 4999,
-      regularPrice: 7999,
-      amcPrice: 1999,
-      tag: isHindi ? 'मल्टी-ब्रांच, मैन्युफैक्चरिंग & स्टाफ टीम' : 'For Multi-Branch & Manufacturing Teams',
+      lifetimePrice: 5999,
+      regularPrice: 9999,
+      amcPrice: 799,
+      isLifetime: true,
+      tag: isHindi ? 'मल्टी-यूज़र (MULTI-USER)' : 'MULTI-USER',
       popular: false,
-      badge: isHindi ? 'मल्टी-यूज़र' : 'Multi-User',
+      badge: isHindi ? 'लाइफटाइम लाइसेंस + 1 वर्ष क्लाउड फ्री' : 'LIFETIME LICENSE + 1 YR CLOUD FREE',
       freeBonus: isHindi ? 'BOM मैन्युफैक्चरिंग + पेरोल शामिल' : 'Includes BOM, Multi-Godown & Payroll',
+      subtext: isHindi
+        ? '1 PC + 4 स्टाफ के लिए लाइफटाइम लाइसेंस; दूसरे वर्ष से वैकल्पिक ₹799/वर्ष क्लाउड सर्वर'
+        : 'Lifetime License for 1 PC + 4 Staff; optional ₹799/yr Cloud Server from Year 2',
       features: [
         isHindi ? '1 डेस्कटॉप PC + 4 स्टाफ/मोबाइल व्यू (5 कंपनियाँ)' : '1 Desktop PC + 4 Staff/Mobile Views (5 Co.)',
         isHindi ? 'मैन्युफैक्चरिंग BOM, वेस्टेज व मल्टी-गोदाम' : 'Manufacturing BOM, Wastage & Godowns',
@@ -978,12 +990,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     CUSTOM: {
       name: isHindi ? 'CA / सोसायटी / कस्टम एडिशन' : 'CA / Society / Custom Edition',
       lifetimePrice: 9999,
-      regularPrice: 13999,
-      amcPrice: 2499,
-      tag: isHindi ? 'CA फर्म, हाउसिंग सोसायटी & एंटरप्राइज' : 'For CAs, Housing Societies & Custom Needs',
+      regularPrice: 15999,
+      amcPrice: 999,
+      isLifetime: true,
+      tag: isHindi ? 'अनलिमिटेड (UNLIMITED)' : 'UNLIMITED',
       popular: false,
-      badge: isHindi ? 'अनलिमिटेड' : 'Unlimited',
+      badge: isHindi ? 'लाइफटाइम लाइसेंस + 1 वर्ष क्लाउड फ्री' : 'LIFETIME LICENSE + 1 YR CLOUD FREE',
       freeBonus: isHindi ? 'प्राथमिकता सेटअप व माइग्रेशन सहायता' : 'Priority Onboarding & Migration Help',
+      subtext: isHindi
+        ? 'लाइफटाइम लाइसेंस; दूसरे वर्ष से वैकल्पिक ₹999/वर्ष क्लाउड व प्राथमिकता सपोर्ट'
+        : 'Lifetime License; optional ₹999/yr Cloud & Priority Support from Year 2',
       features: [
         isHindi ? '1 PC + 6 स्टाफ/ऑनलाइन व्यू (असीमित कंपनियाँ)' : '1 PC + 6 User Views (Unlimited Companies)',
         isHindi ? 'हाउसिंग सोसायटी (RWA) बल्क फ्लैट बिलिंग' : 'Housing Society (RWA) Bulk Flat Billing',
@@ -4705,7 +4721,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <td className="py-4 px-4 sm:px-6 bg-emerald-50/30 border-x border-emerald-100 font-bold text-emerald-800">
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{isHindi ? '₹999 / वर्ष + GST से शुरू (Pro ₹2,499 | Enterprise ₹4,999 | CA ₹9,999)' : 'Starting at ₹999 / Year + GST (Pro ₹2,499 | Enterprise ₹4,999)'}</span>
+                      <span>{isHindi ? '₹999/वर्ष से शुरू (Pro ₹3,499 One-Time | Enterprise ₹5,999 One-Time | CA ₹9,999 One-Time)' : 'Starter ₹999/Yr + GST · Lifetime: Pro ₹3,499 | Enterprise ₹5,999 | CA ₹9,999'}</span>
                     </div>
                   </td>
                   <td className="py-4 px-4 sm:px-6 text-slate-600">
@@ -4857,7 +4873,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               isSiteDark ? 'bg-indigo-950/70 border-indigo-800 text-indigo-300' : 'bg-indigo-50 border-indigo-200 text-indigo-700'
             }`}>
               <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>{isHindi ? 'पारदर्शी वार्षिक लॉन्च प्लान्स' : 'Transparent Annual Launch Plans'}</span>
+              <span>{isHindi ? 'पारदर्शी वार्षिक एवं लाइफटाइम लॉन्च प्लान्स' : 'Transparent Annual & Lifetime Launch Plans'}</span>
             </div>
             <h2 className={`text-2xl sm:text-4xl font-extrabold [text-wrap:balance] ${isSiteDark ? 'text-white' : 'text-slate-900'}`}>
               {isHindi ? 'हर भारतीय व्यापार के लिए सही प्लान चुनें' : 'Simple, Affordable Pricing for Every Indian Business'}
@@ -4944,16 +4960,25 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                           ₹{plan.lifetimePrice.toLocaleString('en-IN')}
                         </span>
                         <span className={`text-xs font-bold ${isSiteDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                          {isHindi ? '/वर्ष + GST' : '/Year + GST'}
+                          {plan.isLifetime
+                            ? (isHindi ? 'वन-टाइम + GST' : 'One-Time + GST')
+                            : (isHindi ? '/वर्ष + GST' : '/Year + GST')}
                         </span>
                       </div>
                       <div className={`text-xs font-mono tabular-nums line-through ${isSiteDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                        {isHindi ? `नियमित मूल्य ₹${plan.regularPrice.toLocaleString('en-IN')}/वर्ष` : `Regular ₹${plan.regularPrice.toLocaleString('en-IN')}/Year`}
+                        {plan.isLifetime
+                          ? (isHindi ? `नियमित मूल्य ₹${plan.regularPrice.toLocaleString('en-IN')}` : `Regular ₹${plan.regularPrice.toLocaleString('en-IN')}`)
+                          : (isHindi ? `नियमित मूल्य ₹${plan.regularPrice.toLocaleString('en-IN')}/वर्ष` : `Regular ₹${plan.regularPrice.toLocaleString('en-IN')}/Year`)}
                       </div>
                       <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${tierAccent.bonusCls}`}>
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{plan.freeBonus}</span>
                       </div>
+                      {plan.subtext && (
+                        <p className={`text-[11px] leading-snug font-medium pt-0.5 ${isSiteDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                          {plan.subtext}
+                        </p>
+                      )}
                     </div>
 
                     <div className={`border-t pt-4 space-y-2.5 ${isSiteDark ? 'border-slate-800' : 'border-slate-100'}`}>
@@ -5052,6 +5077,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     a: isHindi
                       ? 'प्रत्येक व्यापार का डेटा उसके सुरक्षित टेनेंट ID में पूरी तरह अलग रहता है। आप अपने दोनों काउंटर और मोबाइल PWA पर एक ही कंपनी अकाउंट से लाइव सिंक चला सकते हैं।'
                       : 'Every company runs inside a strictly tenant-isolated database—no external user can ever access your books. Sign in on Counter 1, Counter 2, and Mobile PWA for real-time sync.',
+                  },
+                  {
+                    q: isHindi ? 'लाइफटाइम लाइसेंस और वैकल्पिक क्लाउड रिन्यूअल कैसे काम करता है?' : 'How do Lifetime Licenses and optional Year 2 Cloud Sync work?',
+                    a: isHindi
+                      ? 'Business Pro (₹3,499 One-Time + GST), Enterprise (₹5,999 One-Time + GST) और CA / Society (₹9,999 One-Time + GST) में ऑफ़लाइन डेस्कटॉप लाइफटाइम फ्री चलता है और 1 वर्ष का क्लाउड फ्री मिलता है। दूसरे वर्ष से क्लाउड सिंक व अपडेट्स पूरी तरह वैकल्पिक हैं (₹499/yr Pro, ₹799/yr Enterprise, ₹999/yr CA)।'
+                      : 'Business Pro (₹3,499 One-Time + GST), Enterprise (₹5,999 One-Time + GST), and CA / Society (₹9,999 One-Time + GST) run Offline Desktop Lifetime free with 1 year of Cloud included. From Year 2, Cloud Sync & updates are completely optional (₹499/yr Pro, ₹799/yr Enterprise, ₹999/yr CA).',
                   },
                   {
                     q: isHindi ? 'क्या मैं कभी भी अपना पूरा डेटा एक्सपोर्ट या बैकअप ले सकता हूँ?' : 'Is there any data lock-in if I want to export backups?',
@@ -5817,9 +5848,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <div>
                     <div className="font-bold text-slate-900 text-sm">{plans[selectedPlan].name}</div>
                     <div className="text-xs text-slate-500">
-                      {isHindi
-                        ? 'वार्षिक लॉन्च प्लान · फ्री Vyapar .vyp व Tally XML डेटा इम्पोर्ट'
-                        : 'Annual Launch Plan · Free Vyapar .vyp & Tally XML Import'}
+                      {plans[selectedPlan].isLifetime
+                        ? (isHindi
+                            ? 'लाइफटाइम लाइसेंस + 1 वर्ष क्लाउड फ्री · फ्री Vyapar .vyp व Tally XML इम्पोर्ट'
+                            : 'Lifetime License + 1 Yr Cloud Free · Free Vyapar .vyp & Tally XML Import')
+                        : (isHindi
+                            ? 'वार्षिक लॉन्च प्लान · फ्री Vyapar .vyp व Tally XML डेटा इम्पोर्ट'
+                            : 'Annual Launch Plan · Free Vyapar .vyp & Tally XML Import')}
                     </div>
                   </div>
                   <div className="text-right">
@@ -5827,7 +5862,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       {formatCurrency(finalPrice, 'INR')}
                     </div>
                     <div className="text-[11px] text-emerald-700 font-semibold">
-                      {isHindi ? '/वर्ष + 18% GST' : '/Year + 18% GST'}
+                      {plans[selectedPlan].isLifetime
+                        ? (isHindi ? 'वन-टाइम + 18% GST' : 'One-Time + 18% GST')
+                        : (isHindi ? '/वर्ष + 18% GST' : '/Year + 18% GST')}
                     </div>
                   </div>
                 </div>
@@ -6000,7 +6037,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       </p>
                       <a
                         href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (Annual Plan - ₹${finalPrice}/Year + 18% GST). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
+                          `Hello HisabVeda Team, please share an instant payment link for ${currentPlanObj.name} (${currentPlanObj.isLifetime ? `Lifetime License - ₹${finalPrice} One-Time + 18% GST` : `Annual Plan - ₹${finalPrice}/Year + 18% GST`}). Name: ${buyerName || 'Customer'}, Business: ${businessName || 'N/A'}`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -6076,7 +6113,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         </p>
                         <a
                           href={`https://wa.me/918109955303?text=${encodeURIComponent(
-                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (Annual Plan - ₹${finalPrice}/Year + 18% GST).`
+                            `Hello HisabVeda Team, please send an instant payment link for ${currentPlanObj.name} (${currentPlanObj.isLifetime ? `Lifetime License - ₹${finalPrice} One-Time + 18% GST` : `Annual Plan - ₹${finalPrice}/Year + 18% GST`}).`
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -6250,7 +6287,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <>
                   <p>1. <strong className="text-slate-900">HisabVeda Infotech</strong> (<a href="https://hisabveda.com" className="text-indigo-600 underline">https://hisabveda.com</a>) develops HisabVeda ERP, providing GST Billing, Inventory, Accounting, Payroll, E-Invoicing, and AI Document Automation software built for Indian businesses.</p>
                   <p>2. We serve retail shops, wholesalers, distributors, schools &amp; coaching institutes, service providers, and Chartered Accountants with Hindi &amp; English bilingual ERP accessible on Windows Desktop (.zip Setup), Web Browser, and Mobile PWA.</p>
-                  <p>3. Transparent Annual Pricing (INR + 18% GST, all plans include a 15-Day Free Trial): Starter Solo Billing (₹999/Year, Regular ₹2,499/Year), Business Pro (₹2,499/Year, Regular ₹4,999/Year), Enterprise Multi-User (₹4,999/Year, Regular ₹7,999/Year), and CA / Society / Custom Edition (₹9,999/Year, Regular ₹13,999/Year).</p>
+                  <p>3. Transparent Pricing (INR + 18% GST, all plans include a 15-Day Free Trial): Starter Solo Billing (₹999/Year, Regular ₹2,499/Year), Business Pro (₹3,499 One-Time, Regular ₹6,999 — Lifetime License + 1 Yr Cloud Free; optional ₹499/yr from Year 2), Enterprise Multi-User (₹5,999 One-Time, Regular ₹9,999 — Lifetime License + 1 Yr Cloud Free; optional ₹799/yr from Year 2), and CA / Society / Custom Edition (₹9,999 One-Time, Regular ₹15,999 — Lifetime License + 1 Yr Cloud Free; optional ₹999/yr from Year 2).</p>
                 </>
               )}
 

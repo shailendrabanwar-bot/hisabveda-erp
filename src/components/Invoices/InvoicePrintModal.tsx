@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Printer, X, Download, Mail, Sliders, Loader2, CheckCircle2, MessageCircle } from 'lucide-react';
+import { Printer, X, Download, Mail, Sliders, Loader2, CheckCircle2, MessageCircle, Minus, Plus } from 'lucide-react';
 import { SalesInvoice, CompanyDetails, AppData } from '../../types';
 import { createBlankCompanyDetails, formatCurrency } from '../../utils/storage';
 import { AppConfiguration, loadAppConfig, saveAppConfig } from '../../utils/appConfig';
@@ -44,6 +44,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [showPrintFormatSelector, setShowPrintFormatSelector] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [mobileZoom, setMobileZoom] = useState<number>(1);
   const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [whatsappPhone, setWhatsappPhone] = useState<string>(() => {
     const matchedParty = (data?.parties || []).find(
@@ -162,7 +163,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className={`print-preview-dialog hv-surface border rounded-2xl w-full ${dialogMaxWidthClass} max-h-[92vh] flex flex-col shadow-2xl overflow-hidden`}>
+      <div className={`print-preview-dialog hv-surface border rounded-2xl w-full ${dialogMaxWidthClass} max-h-[92vh] flex flex-col shadow-2xl md:overflow-hidden print:overflow-hidden`}>
         {/* Modal Top Control Bar */}
         <div className="p-4 hv-elevated border-b flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
           <div className="flex items-center gap-2">
@@ -417,17 +418,65 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           </div>
         )}
 
+        {/* Compact Mobile-Only Zoom Controls */}
+        <div className="flex md:hidden items-center justify-between gap-2 px-3 py-1.5 hv-surface border-b text-xs shrink-0 no-print">
+          <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+            {isHindi ? 'ज़ूम (दो उंगलियों से पिंच करें)' : 'Zoom (Pinch or tap)'}
+          </span>
+          <div className="inline-flex items-center hv-canvas border rounded-lg p-0.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setMobileZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+              disabled={mobileZoom <= 0.5}
+              aria-label={isHindi ? 'ज़ूम आउट' : 'Zoom out'}
+              className="px-2 py-1 rounded hv-elevated text-[var(--text-primary)] disabled:opacity-40 cursor-pointer active:scale-95 transition"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileZoom(1)}
+              aria-label={isHindi ? 'ज़ूम रीसेट करें' : 'Reset zoom to 100%'}
+              className="min-w-[52px] px-2 py-1 rounded font-mono font-bold text-[11px] text-[var(--text-primary)] hover:bg-[var(--hover-surface)] cursor-pointer tabular-nums"
+            >
+              {Math.round(mobileZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileZoom((z) => Math.min(2, Math.round((z + 0.25) * 100) / 100))}
+              disabled={mobileZoom >= 2}
+              aria-label={isHindi ? 'ज़ूम इन' : 'Zoom in'}
+              className="px-2 py-1 rounded hv-elevated text-[var(--text-primary)] disabled:opacity-40 cursor-pointer active:scale-95 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
         {/* Scrollable Sheet Preview Area */}
-        <div className="overflow-y-auto overflow-x-auto flex-1 bg-[var(--bg-canvas)] py-3 px-2 sm:px-4">
-          <InvoicePrintTemplate
-            invoice={invoice}
-            company={company}
-            printConfig={printConfig}
-            showAdvanceDetails={showAdvanceDetails}
-            qrMode={qrMode}
-            onChangeQrMode={setQrMode}
-            isHindi={isHindi}
-          />
+        <div className="overflow-y-auto overflow-x-auto flex-1 bg-[var(--bg-canvas)] py-3 px-2 sm:px-4 touch-manipulation">
+          <div
+            className="md:!transform-none md:!w-auto print:!transform-none print:!w-auto"
+            style={
+              mobileZoom !== 1
+                ? {
+                    transform: `scale(${mobileZoom})`,
+                    transformOrigin: 'top left',
+                    width: `${100 / mobileZoom}%`,
+                  }
+                : undefined
+            }
+          >
+            <InvoicePrintTemplate
+              invoice={invoice}
+              company={company}
+              printConfig={printConfig}
+              showAdvanceDetails={showAdvanceDetails}
+              qrMode={qrMode}
+              onChangeQrMode={setQrMode}
+              isHindi={isHindi}
+            />
+          </div>
         </div>
       </div>
 
