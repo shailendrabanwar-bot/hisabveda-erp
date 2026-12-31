@@ -17,6 +17,7 @@ import {
   db,
   buildFirestoreErrorInfo,
   OperationType,
+  firestoreQuotaPaused,
   isFirestoreQuotaError,
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
@@ -74,9 +75,12 @@ export function logFirestoreError(
 ) {
   if (isFirestoreQuotaError(error)) {
     void pauseFirestoreForQuota();
+    return buildFirestoreErrorInfo(error, operationType, path);
   }
   const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (!firestoreQuotaPaused && !isFirestoreQuotaPaused()) {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  }
   return errInfo;
 }
 
@@ -160,6 +164,7 @@ let isApplyingRemoteChange = false;
 const lastPushedShardHashes = new Map<string, Map<string, string>>();
 const lastPushedShardManifest = new Map<string, Record<string, number>>();
 const lastPushedHeaderHashes = new Map<string, string>();
+const lastPushedPayloadHashes = new Map<string, string>();
 let lastSyncedMemberSignature = '';
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -176,6 +181,60 @@ function hashString(input: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return `${input.length}_${(h >>> 0).toString(36)}`;
+}
+
+/**
+ * Computes a deterministic JSON content hash for an AppData workspace snapshot,
+ * stripping volatile timestamps/sync metadata so identical data is never written twice.
+ */
+export function computeAppDataContentHash(data: AppData, companyId?: string): string {
+  try {
+    const resolvedId = String(companyId || data.company?.id || '').trim();
+    const stablePayload = {
+      companyId: resolvedId,
+      company: data.company
+        ? {
+            ...data.company,
+            id: resolvedId,
+          }
+        : null,
+      invoices: data.invoices || [],
+      purchaseOrders: data.purchaseOrders || [],
+      purchaseInvoices: data.purchaseInvoices || [],
+      vouchers: data.vouchers || [],
+      debitCreditNotes: data.debitCreditNotes || [],
+      parties: data.parties || [],
+      items: data.items || [],
+      accounts: data.accounts || [],
+      accountGroups: data.accountGroups || [],
+      bankStatements: data.bankStatements || [],
+      employees: data.employees || [],
+      payrolls: data.payrolls || [],
+      budgets: data.budgets || [],
+      stockAdjustments: data.stockAdjustments || [],
+      godowns: data.godowns || [],
+      itemBatches: data.itemBatches || [],
+      serialNumbers: data.serialNumbers || [],
+      stockTransfers: data.stockTransfers || [],
+      societySettings: data.societySettings || null,
+      societyWings: data.societyWings || [],
+      societyUnits: data.societyUnits || [],
+      societyMaintenanceHeads: data.societyMaintenanceHeads || [],
+      societyHeads: data.societyHeads || [],
+      societyBills: data.societyBills || [],
+      societyReceipts: data.societyReceipts || [],
+      societyNotices: data.societyNotices || [],
+      societyComplaints: data.societyComplaints || [],
+      userProfiles: sanitizeUserProfiles(data.userProfiles),
+      gstPortalData: data.gstPortalData || {},
+      pinRequired: Boolean(data.pinRequired),
+      securityPin: String(data.securityPin || '').slice(0, 20),
+      standardLedgersSeeded: Boolean(data.standardLedgersSeeded),
+    };
+    return hashString(JSON.stringify(stablePayload));
+  } catch {
+    return '';
+  }
 }
 
 function sanitizeForFirestore<T>(val: T): T {
@@ -1355,6 +1414,10 @@ function primeSyncCachesFromAppData(companyId: string, assembled: AppData, remot
       : seededManifest
   );
   lastPushedHeaderHashes.set(companyId, buildStableHeaderSignature(assembled, companyId, seededManifest));
+  const payloadHash = computeAppDataContentHash(assembled, assembled.company?.id || companyId);
+  if (payloadHash) {
+    lastPushedPayloadHashes.set(`${companyId}::${assembled.company?.id || companyId}`, payloadHash);
+  }
   recordSyncedSocietyBaseline(companyId, assembled);
 }
 
@@ -1559,7 +1622,7 @@ export async function deleteCompanyStoreFromCloud(targetCompanyId: string): Prom
  */
 export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
   if (isApplyingRemoteChange) return false;
-  if (isFirestoreQuotaPaused()) return false;
+  if (firestoreQuotaPaused || isFirestoreQuotaPaused()) return false;
 
   const currentUser = auth.currentUser;
   if (!currentUser) return false;
@@ -1578,6 +1641,13 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
     data.company?.id && String(data.company.id).trim()
       ? String(data.company.id).trim()
       : tenantCompanyId;
+  const payloadCacheKey = `${tenantCompanyId}::${activeCompanyId}`;
+  const payloadHash = computeAppDataContentHash(data, activeCompanyId);
+  if (payloadHash && lastPushedPayloadHashes.get(payloadCacheKey) === payloadHash) {
+    // Identical content already synced — skip all Firestore writes (including members doc)
+    return true;
+  }
+
   const isPrimaryCompanyActive = activeCompanyId === tenantCompanyId;
   let currentWritePath = `companies/${tenantCompanyId}`;
   const docRef = doc(db, 'companies', tenantCompanyId);
@@ -1799,6 +1869,9 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
       }
     }
 
+    if (payloadHash) {
+      lastPushedPayloadHashes.set(payloadCacheKey, payloadHash);
+    }
     return true;
   } catch (error) {
     logFirestoreError(error, OperationType.WRITE, currentWritePath);

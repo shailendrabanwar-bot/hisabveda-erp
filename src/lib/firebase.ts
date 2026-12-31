@@ -131,6 +131,7 @@ export const db: Firestore = initializedDb;
 export const FIREBASE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${resolvedFirebaseConfig.projectId}/firestore/databases/${resolvedFirebaseConfig.firestoreDatabaseId || '(default)'}/data?openUpgradeDialog=true`;
 
 const QUOTA_PAUSE_KEY = 'hv_firestore_quota_paused_day';
+export let firestoreQuotaPaused = false;
 let quotaPausedInMemory = false;
 
 function getUtcDayKey(): string {
@@ -156,12 +157,13 @@ export function isFirestoreQuotaError(error: unknown): boolean {
 }
 
 export function isFirestoreQuotaPaused(): boolean {
-  if (quotaPausedInMemory) return true;
+  if (firestoreQuotaPaused || quotaPausedInMemory) return true;
   if (typeof window === 'undefined') return false;
   try {
     const savedDay = sessionStorage.getItem(QUOTA_PAUSE_KEY);
     if (savedDay && savedDay === getUtcDayKey()) {
       quotaPausedInMemory = true;
+      firestoreQuotaPaused = true;
       return true;
     }
     if (savedDay && savedDay !== getUtcDayKey()) {
@@ -176,6 +178,7 @@ export function isFirestoreQuotaPaused(): boolean {
 export async function pauseFirestoreForQuota(): Promise<void> {
   const alreadyPaused = isFirestoreQuotaPaused();
   quotaPausedInMemory = true;
+  firestoreQuotaPaused = true;
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.setItem(QUOTA_PAUSE_KEY, getUtcDayKey());
@@ -183,6 +186,7 @@ export async function pauseFirestoreForQuota(): Promise<void> {
       // Ignore storage access errors
     }
     if (!alreadyPaused) {
+      console.warn('Firestore quota reached (resource-exhausted). Cloud writes paused for this session; falling back cleanly to localStorage.');
       window.dispatchEvent(new CustomEvent('sna_cloud_quota_exceeded'));
     }
   }
@@ -212,6 +216,7 @@ export async function enableFirestoreNetwork(): Promise<void> {
 
 export async function resumeFirestoreFromQuota(): Promise<void> {
   quotaPausedInMemory = false;
+  firestoreQuotaPaused = false;
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem(QUOTA_PAUSE_KEY);
@@ -282,10 +287,18 @@ export function handleFirestoreError(
   path: string | null
 ): never {
   if (isFirestoreQuotaError(error)) {
+    const wasPaused = isFirestoreQuotaPaused();
     void pauseFirestoreForQuota();
+    const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+    if (!wasPaused) {
+      console.warn('Firestore quota exceeded:', JSON.stringify(errInfo));
+    }
+    throw new Error(JSON.stringify(errInfo));
   }
   const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (!isFirestoreQuotaPaused()) {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 

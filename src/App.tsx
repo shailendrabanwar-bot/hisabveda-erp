@@ -359,7 +359,7 @@ import {
   AppShortcutDef,
   isEditableEventTarget
 } from './utils/keyboardShortcuts';
-import { pushAppDataToCloud, pullLatestFromCloud, pullCompanyStoreFromCloud, deleteCompanyStoreFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, CloudSyncStatus } from './utils/cloudSync';
+import { pushAppDataToCloud, pullLatestFromCloud, pullCompanyStoreFromCloud, deleteCompanyStoreFromCloud, subscribeToCloudSync, fetchActiveCloudLicenseForUser, syncActivatedLicenseToCloud, isCloudAuthVerifiedUser, computeAppDataContentHash, CloudSyncStatus } from './utils/cloudSync';
 import { getTrialStatus, getEditionEntitlements, syncServerClockFromApi, persistLicenseToAllLocalLayers, saveLicenseToDesktopPersistence, syncLicenseAcrossAllLayers, hydrateAndSyncDeterministicHardwareId } from './utils/license';
 import {
   buildDailySummaryPayload,
@@ -395,6 +395,7 @@ import {
   buildFirestoreErrorInfo,
   OperationType,
   testFirestoreConnection,
+  firestoreQuotaPaused,
   isFirestoreQuotaError,
   isFirestoreQuotaPaused,
   pauseFirestoreForQuota,
@@ -1957,13 +1958,14 @@ export default function App() {
     let cancelled = false;
     let unsub: (() => void) | null = null;
     const companyDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const companyLastContentHashes = new Map<string, string>();
 
     const clearAllDebounceTimers = () => {
       companyDebounceTimers.forEach((t) => clearTimeout(t));
       companyDebounceTimers.clear();
     };
 
-    if (isFirestoreQuotaPaused()) {
+    if (firestoreQuotaPaused || isFirestoreQuotaPaused()) {
       setCloudSyncStatus('error');
     } else {
       setCloudSyncStatus('syncing');
@@ -1980,25 +1982,35 @@ export default function App() {
     };
 
     const handleLocalDataSaved = (e: any) => {
-      if (getStorageMode(firebaseUser.uid) === 'local' || isFirestoreQuotaPaused()) return;
+      if (getStorageMode(firebaseUser.uid) === 'local' || firestoreQuotaPaused || isFirestoreQuotaPaused()) return;
       const savedDetail: AppData | undefined = e?.detail;
       if (!savedDetail) return;
-      // Scope debounce timer by company.id so switching companies never drops the outgoing company's push
+      // Scope debounce timer & content hash by company.id so switching companies never drops the outgoing company's push
       const targetKey = String(savedDetail.company?.id || tenantCompanyId).trim() || tenantCompanyId;
+      const contentHash = computeAppDataContentHash(savedDetail, targetKey);
+      if (contentHash && companyLastContentHashes.get(targetKey) === contentHash) {
+        return;
+      }
       const existingTimer = companyDebounceTimers.get(targetKey);
       if (existingTimer) clearTimeout(existingTimer);
       const timer = setTimeout(async () => {
         companyDebounceTimers.delete(targetKey);
-        if (!isFirestoreQuotaPaused()) {
-          const ok = await pushAppDataToCloud(savedDetail);
-          if (ok) {
-            setLastSyncTime(new Date().toLocaleTimeString());
-            setCloudSyncStatus('connected');
-          } else if (isFirestoreQuotaPaused()) {
-            setCloudSyncStatus('error');
-          }
+        if (firestoreQuotaPaused || isFirestoreQuotaPaused()) return;
+        const latestHash = computeAppDataContentHash(savedDetail, targetKey);
+        if (latestHash && companyLastContentHashes.get(targetKey) === latestHash) {
+          return;
         }
-      }, 1200);
+        const ok = await pushAppDataToCloud(savedDetail);
+        if (ok) {
+          if (latestHash) {
+            companyLastContentHashes.set(targetKey, latestHash);
+          }
+          setLastSyncTime(new Date().toLocaleTimeString());
+          setCloudSyncStatus('connected');
+        } else if (firestoreQuotaPaused || isFirestoreQuotaPaused()) {
+          setCloudSyncStatus('error');
+        }
+      }, 3000);
       companyDebounceTimers.set(targetKey, timer);
     };
 
@@ -2020,13 +2032,17 @@ export default function App() {
         if (enrichedRemote.company?.id) {
           activeCompanyIdRef.current = enrichedRemote.company.id;
           setActiveCompanyId(enrichedRemote.company.id, firebaseUser.uid);
+          const remoteHash = computeAppDataContentHash(enrichedRemote, enrichedRemote.company.id);
+          if (remoteHash) {
+            companyLastContentHashes.set(enrichedRemote.company.id, remoteHash);
+          }
         }
         saveAppData(enrichedRemote, firebaseUser.uid, { suppressCloudEvent: true });
         setData(enrichedRemote);
-      } else if (!isFirestoreQuotaPaused()) {
-        // Compute a verified local workspace directly from Firebase UID + Email before first cloud push
+      } else {
+        // Hydrate local workspace on mount WITHOUT automatically pushing full state to Firestore
         const localWorkspace = loadAppData(firebaseUser.uid, firebaseUser.email);
-        const initialPushData: AppData = {
+        const hydratedLocalData: AppData = {
           ...localWorkspace,
           company: {
             ...localWorkspace.company,
@@ -2034,13 +2050,16 @@ export default function App() {
           },
           license: resolveAuthoritativeLicense(localWorkspace.license),
         };
-        if (initialPushData.company?.id) {
-          activeCompanyIdRef.current = initialPushData.company.id;
-          setActiveCompanyId(initialPushData.company.id, firebaseUser.uid);
+        if (hydratedLocalData.company?.id) {
+          activeCompanyIdRef.current = hydratedLocalData.company.id;
+          setActiveCompanyId(hydratedLocalData.company.id, firebaseUser.uid);
+          const localHash = computeAppDataContentHash(hydratedLocalData, hydratedLocalData.company.id);
+          if (localHash) {
+            companyLastContentHashes.set(hydratedLocalData.company.id, localHash);
+          }
         }
-        saveAppData(initialPushData, firebaseUser.uid, { suppressCloudEvent: true });
-        setData(initialPushData);
-        await pushAppDataToCloud(initialPushData);
+        saveAppData(hydratedLocalData, firebaseUser.uid, { suppressCloudEvent: true });
+        setData(hydratedLocalData);
       }
 
       if (cancelled) return;
@@ -2065,10 +2084,16 @@ export default function App() {
             return;
           }
           const mergedIncoming = mergeStandardChartOfAccounts(incomingRemote);
-          setData({
+          const nextIncoming: AppData = {
             ...mergedIncoming,
             license: resolveAuthoritativeLicense(mergedIncoming.license),
-          });
+          };
+          const incomingKey = String(nextIncoming.company?.id || tenantCompanyId).trim() || tenantCompanyId;
+          const incomingHash = computeAppDataContentHash(nextIncoming, incomingKey);
+          if (incomingHash) {
+            companyLastContentHashes.set(incomingKey, incomingHash);
+          }
+          setData(nextIncoming);
           setLastSyncTime(new Date().toLocaleTimeString());
         },
         (status, time) => {
@@ -2677,43 +2702,8 @@ export default function App() {
         nowMs,
       });
 
-      // 2. Check 5 daily sync slots (10:30, 13:30, 16:30, 19:30, 22:00)
-      const dueSlot: DailySyncSlot | null = getDueDailySyncSlot(nowDate);
-      if (dueSlot && cur.companyConfigured && cur.allowMobileSync) {
-        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-        const canPushCloud =
-          isOnline &&
-          cur.storageMode !== 'local' &&
-          Boolean(cur.firebaseUser) &&
-          isCloudAuthVerifiedUser(cur.firebaseUser) &&
-          !isFirestoreQuotaPaused();
-
-        if (canPushCloud) {
-          const targetCmpId = cur.firebaseUser?.uid
-            ? `cmp_${cur.firebaseUser.uid}`
-            : (cur.companyId || 'default');
-          const summary = buildDailySummaryPayload(cur.fyData, {
-            companyId: targetCmpId,
-            fyLabel: cur.fyLabel,
-            deviceId: getOrGenerateMachineId(),
-            slot: dueSlot,
-            nowMs,
-          });
-          const pushed = await pushMobileDailySummaryToCloud(targetCmpId, summary);
-          if (pushed) {
-            markDailySyncSlotHandled(dueSlot, 'SYNCED', nowDate);
-            recordDailySyncNotification({ status: 'SYNCED', slot: dueSlot, atMs: nowMs });
-            setLastMobileSyncedAtMs(nowMs);
-          } else {
-            markDailySyncSlotHandled(dueSlot, 'SKIPPED_OFFLINE', nowDate);
-            recordDailySyncNotification({ status: 'SKIPPED_OFFLINE', slot: dueSlot, atMs: nowMs });
-          }
-        } else {
-          markDailySyncSlotHandled(dueSlot, 'SKIPPED_OFFLINE', nowDate);
-          recordDailySyncNotification({ status: 'SKIPPED_OFFLINE', slot: dueSlot, atMs: nowMs });
-        }
-      }
-
+      // Automatic background Firestore writes are disabled to prevent quota loops;
+      // local cache/expiry checks run safely while cloud sync triggers on explicit saves/manual sync only.
       setCustomerNotifications(listCustomerNotifications());
     };
 
@@ -3186,10 +3176,10 @@ export default function App() {
     }
   };
 
-  // Sync data to user-scoped localStorage only when authenticated (never during CA Read-Only Mode)
+  // Sync data to user-scoped localStorage only when authenticated (never trigger cloud writes from effect)
   useEffect(() => {
     if (sessionUser?.id && !isCaAuditorMode) {
-      saveAppData(data, sessionUser.id);
+      saveAppData(data, sessionUser.id, { suppressCloudEvent: true });
     }
   }, [data, sessionUser?.id, isCaAuditorMode]);
 
