@@ -153,7 +153,7 @@ export const CompanyManagerModal: React.FC<CompanyManagerModalProps> = ({
     setPincode('462047');
     setState('Madhya Pradesh');
     setStateCode('23');
-    setPhone('+91 81899 55303');
+    setPhone('+91 81099 55303');
     setEmail('support@hisabveda.com');
     setGstEnabled(withGst);
     setGstRegistrationType(withGst ? 'REGULAR' : 'UNREGISTERED');

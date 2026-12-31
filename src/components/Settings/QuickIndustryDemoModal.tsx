@@ -204,7 +204,7 @@ export const QuickIndustryDemoModal: React.FC<QuickIndustryDemoModalProps> = ({
               </span>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] leading-snug">
-              A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh (23) • +91 81899 55303 • support@hisabveda.com
+              A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh (23) • +91 81099 55303 • support@hisabveda.com
             </div>
           </div>
 
