@@ -1592,7 +1592,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
     : '';
 
   return (
-    <div className="h-[calc(100vh-88px)] flex flex-col overflow-hidden p-2 max-w-[1600px] mx-auto gap-1.5 font-sans">
+    <div className="min-h-[calc(100vh-88px)] md:h-[calc(100vh-88px)] flex flex-col overflow-y-auto pb-24 md:pb-2 md:overflow-hidden p-2 max-w-[1600px] mx-auto gap-1.5 font-sans">
       {/* Compact Top Counter Terminal Header */}
       <div className="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -1898,9 +1898,9 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
       )}
 
       {/* Main Single-Screen Split Workspace: Left Scanner + Catalog | Right Spotlight + Dense Cart + Express Pay */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2 overflow-hidden">
+      <div className="md:flex-1 md:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2 md:overflow-hidden">
         {/* LEFT PANEL */}
-        <div className="lg:col-span-5 xl:col-span-6 flex flex-col min-h-0 h-full gap-1.5 overflow-hidden">
+        <div className="lg:col-span-5 xl:col-span-6 flex flex-col md:min-h-0 md:h-full max-h-[55vh] md:max-h-none gap-1.5 md:overflow-hidden">
           {/* Compact Barcode Scan Input Bar */}
           <form
             onSubmit={handleScanSubmit}
@@ -2170,7 +2170,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
         </div>
 
         {/* RIGHT PANEL: Compact Customer + Last Scanned Spotlight + Dense 12-15 Row Cart + Express Settlement */}
-        <div className="lg:col-span-7 xl:col-span-6 flex flex-col min-h-0 h-full gap-1.5 overflow-hidden">
+        <div className="lg:col-span-7 xl:col-span-6 flex flex-col md:min-h-0 md:h-full gap-1.5 md:overflow-hidden">
           {/* Ultra-Compact Customer Strip */}
           <div className="shrink-0 hv-surface border border-[var(--border-primary)] rounded-xl p-2 shadow-sm space-y-1 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -2344,7 +2344,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
 
           {/* Active POS Cart (Internal Scrollable High-Density Table showing 12-15 items cleanly) */}
-          <div className="flex-1 min-h-0 hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div className="md:flex-1 md:min-h-0 hv-surface border border-[var(--border-primary)] rounded-xl shadow-sm md:overflow-hidden flex flex-col">
             <div className="shrink-0 px-2.5 py-1.5 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <ShoppingCart className="w-3.5 h-3.5 text-cyan-500" />
@@ -2397,8 +2397,8 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
               </div>
             ) : (
               <>
-                {/* Mobile Scrollable Cart Items List (< 768px) */}
-                <div className="md:hidden max-h-44 overflow-y-auto divide-y divide-[var(--border-primary)]">
+                {/* Mobile Scrollable Cart Items List (< 768px) — shows 4–5 items clearly at once */}
+                <div className="md:hidden max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-700/70">
                   {cart.map((line) => {
                     const master = (data.items || []).find((m) => m.id === line.itemId);
                     const gross = line.quantity * line.rate;
@@ -2411,13 +2411,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     return (
                       <div
                         key={`mobile-${line.id}`}
-                        className="px-2.5 py-2 flex items-center justify-between gap-2 bg-[var(--bg-surface)]"
+                        className="py-2.5 px-2 flex items-center justify-between gap-2 bg-[var(--bg-surface)]"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                        <div className="min-w-0 flex-1 pr-1">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug line-clamp-2">
                             {line.itemName}
                           </div>
-                          <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                             {formatCurrency(unitRate, currency)} × {line.quantity} {line.unit}
                           </div>
                         </div>
@@ -2438,11 +2438,11 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                                   setLastScannedLineId(null);
                                 }
                               }}
-                              className="w-7 h-7 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="min-w-[24px] text-center text-[11px] font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                            <span className="min-w-[26px] text-center text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
                               {line.quantity}
                             </span>
                             <button
@@ -2472,13 +2472,13 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                                   )
                                 );
                               }}
-                              className="w-7 h-7 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
+                              className="w-8 h-8 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] active:scale-95 cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
-                          <div className="min-w-[58px] text-right font-mono font-black text-xs text-emerald-500 tabular-nums">
+                          <div className="min-w-[60px] text-right font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums">
                             {formatCurrency(net, currency)}
                           </div>
 
@@ -2491,7 +2491,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                                 setLastScannedLineId(null);
                               }
                             }}
-                            className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 cursor-pointer"
+                            className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 cursor-pointer"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -2855,14 +2855,14 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                     key={m.id}
                     type="button"
                     onClick={() => setPaymentMethod(m.id)}
-                    className={`py-1 px-1.5 rounded-lg border flex items-center justify-center gap-1 transition cursor-pointer ${
+                    className={`py-1.5 sm:py-1 px-1 sm:px-1.5 rounded-lg border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-[10px] sm:text-[11px] transition cursor-pointer ${
                       active
                         ? 'bg-indigo-600 border-indigo-500 text-white hv-keep-white shadow'
                         : 'hv-elevated border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{m.label}</span>
+                    <span className="leading-tight">{m.label}</span>
                   </button>
                 );
               })}
@@ -3052,7 +3052,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
 
       {/* Pinned Supersized Checkout Total & Summary Footer */}
       <div className="shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 shadow-sm flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
-        <div className="grid grid-cols-3 gap-2 flex-1 min-w-0">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 w-full lg:flex-1 min-w-0">
           <div className="hv-elevated border border-[var(--border-primary)] rounded-lg px-2.5 py-1 min-w-0 flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] truncate">
               {isHindi ? 'कुल नग (Pcs)' : 'Total Qty'}
@@ -3096,9 +3096,9 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full lg:w-auto shrink-0">
           {/* High-Contrast Supersized Grand Total Display Box */}
-          <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-xl px-4 py-1 flex items-center gap-3 shadow">
+          <div className="bg-slate-950 text-white border-2 border-emerald-500/80 rounded-xl px-3 sm:px-4 py-1 flex items-center gap-3 shadow">
             <div className="text-left hidden sm:block">
               <div className="text-[9px] font-black uppercase tracking-wider text-slate-400 leading-none">
                 {isHindi ? 'कुल देय' : 'Net Total'}
@@ -3109,7 +3109,7 @@ export const BarcodePOSModule: React.FC<BarcodePOSModuleProps> = ({
                   : `${cart.length} ${isHindi ? 'आइटम' : 'items'} • ${paymentMethod}`}
               </div>
             </div>
-            <div className="text-3xl font-black font-mono tabular-nums text-emerald-400 leading-none">
+            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-emerald-400 leading-none">
               {formatCurrency(totals.grandTotal, currency)}
             </div>
           </div>
