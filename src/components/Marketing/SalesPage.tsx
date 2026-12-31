@@ -74,11 +74,15 @@ import {
   ArrowLeft,
   ChevronRight,
   Wallet,
-  Calculator
+  Calculator,
+  ExternalLink,
+  MoreVertical,
+  PlusCircle
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { SnaLogo } from '../SnaLogo';
 import { PWAInstallButton } from '../Common/PWAInstallButton';
+import { usePWAInstall, type BeforeInstallPromptEvent } from '../../hooks/usePWAInstall';
 import { initialSampleData } from '../../data/sampleData';
 import { formatCurrency } from '../../utils/storage';
 import {
@@ -446,6 +450,66 @@ export const SalesPage: React.FC<SalesPageProps> = ({
   const [dlSubmitting, setDlSubmitting] = useState(false);
   const [dlSubmittedThankYou, setDlSubmittedThankYou] = useState(false);
 
+  // Native Browser PWA Install Capture (avoids unsigned .exe Windows SmartScreen block)
+  const pwaInstall = usePWAInstall();
+  const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const [deferredPromptEvent, setDeferredPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppAlreadyInstalled, setIsAppAlreadyInstalled] = useState<boolean>(() => {
+    try {
+      if (typeof window === 'undefined') return false;
+      return (
+        Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [showVisualInstallModal, setShowVisualInstallModal] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      const promptEv = e as BeforeInstallPromptEvent;
+      deferredPromptRef.current = promptEv;
+      setDeferredPromptEvent(promptEv);
+    };
+    const handleAppInstalled = () => {
+      deferredPromptRef.current = null;
+      setDeferredPromptEvent(null);
+      setIsAppAlreadyInstalled(true);
+      setShowVisualInstallModal(false);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const isStandaloneOrInstalled = isAppAlreadyInstalled || pwaInstall.isInstalled;
+
+  const isInsidePreviewIframe = (() => {
+    try {
+      return typeof window !== 'undefined' && window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  const openWebAppUrl = (() => {
+    try {
+      if (typeof window === 'undefined') return '/?mode=app';
+      const u = new URL(window.location.href);
+      u.searchParams.set('mode', 'app');
+      return u.toString();
+    } catch {
+      return '/?mode=app';
+    }
+  })();
+
   const executeExeDownload = () => {
     setDownloadSuccessNotice(
       isHindi
@@ -465,16 +529,50 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     a.remove();
   };
 
-  const handleTriggerDownloadClick = (e?: React.MouseEvent) => {
+  const handleTriggerDownloadClick = async (e?: React.MouseEvent) => {
     if (e) e.preventDefault();
-    if (hasCapturedWebsiteLead()) {
-      executeExeDownload();
-      void logRepeatWebsiteDownloadIfOnline();
-    } else {
-      setDlError('');
-      setDlSubmittedThankYou(false);
-      setShowDownloadRegModal(true);
+
+    // 1. Trigger native browser 1-click "Install HisabVeda ERP?" dialog directly (zero SmartScreen .exe warning)
+    const directPrompt = deferredPromptRef.current || deferredPromptEvent;
+    if (directPrompt) {
+      try {
+        await directPrompt.prompt();
+        const choice = await directPrompt.userChoice;
+        deferredPromptRef.current = null;
+        setDeferredPromptEvent(null);
+        if (choice?.outcome === 'accepted') {
+          setIsAppAlreadyInstalled(true);
+          setDownloadSuccessNotice(
+            isHindi
+              ? 'बधाई हो! HisabVeda ERP आपके डिवाइस पर 1-क्लिक में इंस्टॉल हो रहा है — अब आप इसे सीधे डेस्कटॉप/होम स्क्रीन आइकन से खोल सकते हैं।'
+              : 'Success! HisabVeda ERP is being installed directly — launch it anytime from your Desktop or Home Screen icon.'
+          );
+          return;
+        }
+        setShowVisualInstallModal(true);
+        return;
+      } catch {
+        deferredPromptRef.current = null;
+        setDeferredPromptEvent(null);
+      }
     }
+
+    // 2. Also check early globally-captured prompt from usePWAInstall
+    if (pwaInstall.isInstallable) {
+      const accepted = await pwaInstall.install();
+      if (accepted) {
+        setIsAppAlreadyInstalled(true);
+        setDownloadSuccessNotice(
+          isHindi
+            ? 'बधाई हो! HisabVeda ERP आपके डिवाइस पर 1-क्लिक में इंस्टॉल हो रहा है।'
+            : 'Success! HisabVeda ERP is being installed directly on your device.'
+        );
+        return;
+      }
+    }
+
+    // 3. Visual fallback guide when already installed or browser prompt is unavailable
+    setShowVisualInstallModal(true);
   };
 
   const handleCloseDownloadModal = () => {
@@ -2155,7 +2253,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              <span>{isHindi ? 'ऐप डाउनलोड करें (.zip)' : 'Download App (.zip)'}</span>
+              <span>{isHindi ? 'ऐप इंस्टॉल करें' : 'Install App'}</span>
             </button>
             {onOpenCustomerPortal && (
               <button
@@ -2334,7 +2432,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   }`}
                 >
                   <Download className={`w-4 h-4 shrink-0 ${isSiteDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
-                  <span>{isHindi ? 'Windows ऐप डाउनलोड करें' : 'Download Windows App'}</span>
+                  <span>{isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें' : 'Install Desktop App'}</span>
                 </button>
 
                 <PWAInstallButton
@@ -3586,7 +3684,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   steps: isHindi
                     ? ['काउंटर 1, काउंटर 2 और मोबाइल PWA (Android/iOS) पर लाइव बिलिंग व स्टॉक सिंक चलाएँ।', 'पसंद न होने पर 1-क्लिक में Personal Device Local Mode चुनें — डेटा केवल आपके PC पर रहेगा।', 'Windows Desktop (.zip) में 30-दिन का ऑटो बैकअप रोटेशन और AES-256 लाइसेंस सुरक्षा शामिल है।']
                     : ['Sync Counter 1, Counter 2, and owner Mobile PWA live with strict tenant-isolated security.', 'Switch anytime to Personal Device Local Mode so accounting data never leaves your local PC.', 'Windows Desktop (.zip) adds permanent disk storage and automatic 30-day daily backup rotation.'],
-                  actionLabel: isHindi ? 'Windows डेस्कटॉप डाउनलोड करें' : 'Download Windows App',
+                  actionLabel: isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें' : 'Install Desktop App',
                   onAction: () => handleTriggerDownloadClick(),
                 },
               ].map((pillar, idx) => {
@@ -4426,7 +4524,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   className="w-full sm:w-auto px-4 sm:px-6 py-3.5 sm:py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2.5 whitespace-normal text-center leading-snug break-words cursor-pointer"
                 >
                   <Download className="w-5 h-5 shrink-0" />
-                  <span>{`Download Windows Setup (.zip) v${windowsExeVersion}`}</span>
+                  <span>{isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें (1-Click)' : 'Install Desktop App (1-Click)'}</span>
                 </button>
 
                 <PWAInstallButton
@@ -4465,16 +4563,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   </button>
                 </div>
 
-                <div className="mt-1 w-full max-w-md p-3 rounded-xl bg-sky-50/90 border border-sky-200/80 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5 text-left">
-                  <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                <div className="mt-1 w-full max-w-md p-3 rounded-xl bg-emerald-50/90 border border-emerald-200/80 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5 text-left">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <span>
                     {isHindi ? (
                       <>
-                        <strong className="text-slate-900">3-स्टेप इंस्टॉल गाइड:</strong> Download ZIP → Right-click &amp; Extract All → Run HisabVeda Setup.exe। यदि Windows SmartScreen दिखे, तो <strong className="text-slate-900">&apos;More info&apos; → &apos;Run anyway&apos;</strong> चुनें।
+                        <strong className="text-slate-900">100% सुरक्षित 1-क्लिक ब्राउज़र इंस्टॉल:</strong> कोई SmartScreen चेतावनी नहीं! Chrome या Edge में सीधे <strong>Install Desktop App</strong> दबाएँ और HisabVeda ERP तुरंत अपने डेस्कटॉप पर जोड़ें।
                       </>
                     ) : (
                       <>
-                        <strong className="text-slate-900">3-Step Install Guide:</strong> {WINDOWS_ZIP_INSTALL_STEPS}. If Windows SmartScreen appears, click &apos;More info&apos; → &apos;Run anyway&apos;.
+                        <strong className="text-slate-900">Safe 1-Click Browser Install:</strong> Zero Windows SmartScreen warnings! Click <strong>Install Desktop App</strong> in Chrome or Edge to add HisabVeda ERP directly to your desktop with automatic updates.
                       </>
                     )}
                   </span>
@@ -4546,12 +4644,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
                     <div className="font-bold text-emerald-700">
-                      {isHindi ? '1. ZIP डाउनलोड, Extract और Setup चलाएँ' : '1. Download ZIP, Extract & Run Setup'}
+                      {isHindi ? '1. 1-क्लिक ब्राउज़र इंस्टॉल (Zero SmartScreen)' : '1. 1-Click Browser Install (No SmartScreen)'}
                     </div>
                     <p className="text-slate-600 leading-relaxed">
                       {isHindi
-                        ? 'Download ZIP → Right-click & Extract All → Run HisabVeda Setup.exe (SmartScreen आने पर "More info → Run anyway" चुनें)।'
-                        : `${WINDOWS_ZIP_INSTALL_STEPS} (click "More info → Run anyway" if Windows SmartScreen prompts).`}
+                        ? 'Chrome/Edge में "Install Desktop App" दबाएँ या एड्रेस बार के Install (⊕) आइकन पर क्लिक करें — तुरंत डेस्कटॉप शॉर्टकट बन जाएगा।'
+                        : 'Click "Install Desktop App" in Chrome/Edge or the Install (⊕) icon in the address bar to launch HisabVeda ERP in its own desktop window.'}
                     </p>
                   </div>
 
@@ -5463,7 +5561,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-white hv-keep-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Download className="w-4 h-4 shrink-0" />
-                    <span>{isHindi ? 'Windows ऐप (.zip)' : 'Download Windows App'}</span>
+                    <span>{isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें' : 'Install Desktop App'}</span>
                   </button>
                   <button
                     type="button"
@@ -6548,6 +6646,191 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Visual Browser Install Fallback Guide Modal (No Unsigned .exe SmartScreen Warnings) */}
+      {showVisualInstallModal && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          onClick={() => setShowVisualInstallModal(false)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-md mx-auto max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl relative text-slate-800 box-border"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowVisualInstallModal(false)}
+              aria-label="Close install guide"
+              className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3 pr-8">
+              <img
+                src="/pwa-192x192.png"
+                alt="HisabVeda ERP"
+                className="w-11 h-11 rounded-xl bg-white border border-slate-200 p-0.5 shadow-sm shrink-0"
+              />
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-base text-slate-900 leading-tight">
+                  {isStandaloneOrInstalled
+                    ? isHindi
+                      ? 'HisabVeda ERP पहले से इंस्टॉल है!'
+                      : 'HisabVeda ERP Is Ready to Launch!'
+                    : isHindi
+                      ? '1-क्लिक में HisabVeda ERP इंस्टॉल करें'
+                      : 'Install HisabVeda ERP in 1 Click'}
+                </h3>
+                <p className="text-xs text-emerald-700 font-semibold mt-0.5">
+                  {isHindi
+                    ? 'सुरक्षित ब्राउज़र इंस्टॉल • कोई SmartScreen चेतावनी नहीं'
+                    : 'Safe browser install • Zero Windows SmartScreen warnings'}
+                </p>
+              </div>
+            </div>
+
+            {isStandaloneOrInstalled && (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  {isHindi
+                    ? 'ऐप पहले ही इंस्टॉल/एक्टिव है। नीचे दिए बटन से सीधे वेब ऐप खोलें।'
+                    : 'This app is already installed on your device. Tap below to open it right away.'}
+                </span>
+              </div>
+            )}
+
+            {/* Screenshot-Style Browser Address Bar Visual Guide */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                {isHindi ? 'तरीका 1: एड्रेस बार में Install (⊕) आइकन दबाएँ' : 'Option 1: Click Install (⊕) in Address Bar'}
+              </div>
+
+              <div className="rounded-lg border border-slate-300 bg-white shadow-sm overflow-hidden">
+                {/* Browser Top Bar Dots */}
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 border-b border-slate-200">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                  <span className="ml-2 text-[10px] font-semibold text-slate-500 truncate">Chrome / Edge</span>
+                </div>
+                {/* Address Bar Mockup */}
+                <div className="p-2 flex items-center gap-2">
+                  <div className="flex-1 flex items-center justify-between gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span className="text-[11px] font-mono text-slate-700 truncate">hisabveda.in</span>
+                    </div>
+                    <span
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-600 text-white shadow ring-4 ring-emerald-200 animate-pulse shrink-0"
+                      aria-hidden="true"
+                    >
+                      <PlusCircle className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <span className="p-1 text-slate-500 shrink-0" aria-hidden="true">
+                    <MoreVertical className="w-4 h-4" />
+                  </span>
+                </div>
+              </div>
+
+              {/* Arrow pointing directly to the Install (⊕) icon */}
+              <div className="flex items-start justify-end pr-6 -mt-1.5">
+                <div className="flex flex-col items-center">
+                  <svg
+                    viewBox="0 0 28 24"
+                    className="w-6 h-5 text-emerald-600 drop-shadow-sm"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M14 22V4M14 4L6 12M14 4L22 12"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span className="mt-0.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-extrabold shadow-sm whitespace-nowrap">
+                    {isHindi ? 'यहाँ Install (⊕) दबाएँ!' : 'Click Install (⊕) here!'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Option 2: Browser Menu Guide */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs text-slate-700">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                {isHindi ? 'तरीका 2: ब्राउज़र मेनू (⋮) से इंस्टॉल करें' : 'Option 2: Install via Browser Menu (⋮)'}
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </span>
+                <p className="leading-snug">
+                  {isHindi ? (
+                    <>ऊपर दाईं ओर <strong>3 डॉट्स (⋮)</strong> मेनू खोलें → <strong>Save &amp; Share / Apps</strong> → <strong>&quot;Install HisabVeda ERP&quot;</strong> चुनें।</>
+                  ) : (
+                    <>Click the <strong>3-dots menu (⋮)</strong> at the top right → <strong>Save &amp; Share / Apps</strong> → <strong>&quot;Install HisabVeda ERP&quot;</strong>.</>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
+                <p className="leading-snug">
+                  {isHindi ? (
+                    <><strong>Safari (iPhone / Mac):</strong> <strong>Share</strong> बटन दबाएँ → <strong>Add to Home Screen / Dock</strong> चुनें।</>
+                  ) : (
+                    <><strong>Safari (iPhone / Mac):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen / Dock</strong>.</>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {isInsidePreviewIframe && (
+              <a
+                href={openWebAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isHindi
+                    ? '1-क्लिक इंस्टॉल के लिए नई टैब में खोलें'
+                    : 'Open in New Tab for 1-Click Install'}
+                </span>
+              </a>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVisualInstallModal(false);
+                  if (onBackToErp) onBackToErp();
+                  else onLaunchDemo();
+                }}
+                className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Laptop className="w-4 h-4 shrink-0" />
+                <span>{isHindi ? 'अभी वेब ऐप खोलें' : 'Open Web App Now'}</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowVisualInstallModal(false)}
+                className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+              >
+                {isHindi ? 'बंद करें' : 'Close'}
+              </button>
+            </div>
           </div>
         </div>
       )}

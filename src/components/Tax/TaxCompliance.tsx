@@ -25,7 +25,11 @@ import {
   ClipboardCheck,
   BookOpenCheck,
   Lock,
-  X
+  X,
+  AlertTriangle,
+  Clock,
+  Landmark,
+  Banknote
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Account, AppData, GstPortalData, SalesInvoice, UserRole, Voucher } from '../../types';
@@ -121,7 +125,9 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const [localPostedTdsVouchers, setLocalPostedTdsVouchers] = useState<Voucher[]>(() => {
     try {
       const persisted = loadAppData();
-      return (persisted.vouchers || []).filter((v) => v.id.startsWith('vch_tds_'));
+      return (persisted.vouchers || []).filter(
+        (v) => v.id.startsWith('vch_tds_') || v.id.startsWith('vch_pmt06_')
+      );
     } catch {
       return [];
     }
@@ -696,6 +702,463 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
   const totalItcUtilized = (outputIgst - cashPayableIgst) + (outputCgst - cashPayableCgst) + (outputSgst - cashPayableSgst) + Math.min(totalOutwardCess, itcCess);
   const totalItcCarryForward = remItcIgst + remItcCgst + remItcSgst + Math.max(0, itcCess - totalOutwardCess);
 
+  // =====================================================================
+  // TABLE 5.1 — LATE FEE (SEC 47) & INTEREST (SEC 50 @ 18% p.a.)
+  // STRICTLY CASH LEDGER ONLY (PMT-06) — NEVER ADJUSTABLE AGAINST ITC
+  // =====================================================================
+  const r2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+  const toUtcMs = (iso?: string): number => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return NaN;
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+
+  const getDueDateAfterMonth = (year: number, monthIdx0: number, dueDay = 20): string => {
+    const nextMonth = monthIdx0 === 11 ? 0 : monthIdx0 + 1;
+    const nextYear = monthIdx0 === 11 ? year + 1 : year;
+    const lastDay = new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate();
+    const clampedDay = Math.min(Math.max(1, dueDay), lastDay);
+    return `${nextYear}-${String(nextMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+  };
+
+  const taxDueDay = useMemo(() => {
+    try {
+      const cfg = loadTaxRulesConfig();
+      const d = Number(cfg?.dueDates?.gstr3bMonthly);
+      return Number.isFinite(d) && d >= 1 && d <= 28 ? d : 20;
+    } catch {
+      return 20;
+    }
+  }, []);
+
+  // Derive canonical active GSTR-3B return month/year and previous return month/year
+  const t51PeriodInfo = useMemo(() => {
+    const now = new Date();
+    const fyStartYear =
+      effectiveFy !== 'ALL'
+        ? parseInt(effectiveFy.split('-')[0], 10) || now.getFullYear()
+        : now.getMonth() >= 3
+          ? now.getFullYear()
+          : now.getFullYear() - 1;
+
+    let refYear = now.getFullYear();
+    let refMonth = now.getMonth();
+    if (filingFrequency === 'MONTHLY') {
+      refMonth = selectedMonth;
+      refYear = selectedMonth >= 3 ? fyStartYear : fyStartYear + 1;
+    } else if (filingFrequency === 'QUARTERLY') {
+      if (selectedQuarter === 'Q1') { refMonth = 5; refYear = fyStartYear; }
+      else if (selectedQuarter === 'Q2') { refMonth = 8; refYear = fyStartYear; }
+      else if (selectedQuarter === 'Q3') { refMonth = 11; refYear = fyStartYear; }
+      else { refMonth = 2; refYear = fyStartYear + 1; }
+    } else {
+      // ALL period: default to the most recent completed calendar month
+      refMonth = now.getMonth() === 0 ? 11 : now.getMonth() - 1;
+      refYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    }
+
+    const prevMonth = refMonth === 0 ? 11 : refMonth - 1;
+    const prevYear = refMonth === 0 ? refYear - 1 : refYear;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    const currKey = `${refYear}-${String(refMonth + 1).padStart(2, '0')}`;
+    const prevKey = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}`;
+    const defaultDueDate = getDueDateAfterMonth(refYear, refMonth, taxDueDay);
+    const defaultPrevDueDate = getDueDateAfterMonth(prevYear, prevMonth, taxDueDay);
+
+    // Check if gstPortalData already contains a filed GSTR-3B record for the previous month
+    const filedList = effectiveData.gstPortalData?.filedReturns || [];
+    const prevFiled = filedList.find(
+      (r) =>
+        r.returnType === 'GSTR3B' &&
+        (r.periodKey === prevKey || r.periodKey === `${String(prevMonth + 1).padStart(2, '0')}${prevYear}`)
+    );
+
+    const companyKey = (effectiveData.company?.id || effectiveData.company?.gstin || effectiveData.company?.name || 'default')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_');
+
+    return {
+      currKey,
+      prevKey,
+      currLabel: `${monthNames[refMonth]} ${refYear}`,
+      prevLabel: `${monthNames[prevMonth]} ${prevYear}`,
+      defaultDueDate,
+      defaultPrevDueDate,
+      prevPortalFilingDate: prevFiled?.filingDate || '',
+      storageKey: `hv_gstr3b_t51_v1_${companyKey}_${currKey}`,
+    };
+  }, [effectiveFy, filingFrequency, selectedMonth, selectedQuarter, taxDueDay, effectiveData.gstPortalData?.filedReturns, effectiveData.company]);
+
+  type TurnoverSlab = 'UP_TO_1_5_CR' | '1_5_TO_5_CR' | 'ABOVE_5_CR';
+  const suggestedTurnoverSlab: TurnoverSlab = useMemo(() => {
+    const annualApprox = totalB2BSales * (filingFrequency === 'MONTHLY' ? 12 : filingFrequency === 'QUARTERLY' ? 4 : 1);
+    if (annualApprox <= 15000000) return 'UP_TO_1_5_CR';
+    if (annualApprox <= 50000000) return '1_5_TO_5_CR';
+    return 'ABOVE_5_CR';
+  }, [totalB2BSales, filingFrequency]);
+
+  const todayIsoStr = new Date().toISOString().split('T')[0];
+
+  const [t51DueDate, setT51DueDate] = useState<string>(t51PeriodInfo.defaultDueDate);
+  const [t51ActualFilingDate, setT51ActualFilingDate] = useState<string>(todayIsoStr);
+  const [t51IsNilReturn, setT51IsNilReturn] = useState<boolean>(false);
+  const [t51TurnoverSlab, setT51TurnoverSlab] = useState<TurnoverSlab>('UP_TO_1_5_CR');
+  const [t51PrevDueDate, setT51PrevDueDate] = useState<string>(t51PeriodInfo.defaultPrevDueDate);
+  const [t51PrevFilingDate, setT51PrevFilingDate] = useState<string>('');
+  const [t51PrevIsNilReturn, setT51PrevIsNilReturn] = useState<boolean>(false);
+  const [t51PrevLateFeePaid, setT51PrevLateFeePaid] = useState<boolean>(false);
+  const [t51Cpin, setT51Cpin] = useState<string>('');
+  const [t51ChallanDate, setT51ChallanDate] = useState<string>(todayIsoStr);
+  const [t51PaymentAccountId, setT51PaymentAccountId] = useState<string>('');
+  const [t51Feedback, setT51Feedback] = useState<{ type: 'success' | 'error'; message: string; voucherNumber?: string } | null>(null);
+
+  // Detect Bank / Cash ledgers for 1-click PMT-06 Challan posting
+  const t51BankCashAccounts = useMemo(() => {
+    const accounts = (effectiveData.accounts || []).filter((a) => !a.isGroup);
+    const matches = accounts.filter((a) => {
+      const txt = `${a.name} ${a.subCategory || ''} ${a.mainGroup || ''}`.toLowerCase();
+      return (
+        a.category === 'ASSET' &&
+        (txt.includes('bank') || txt.includes('cash') || txt.includes('hdfc') || txt.includes('icici') || txt.includes('sbi') || txt.includes('axis') || txt.includes('kotak') || txt.includes('pnb'))
+      );
+    });
+    return matches.length > 0 ? matches : accounts.filter((a) => a.category === 'ASSET');
+  }, [effectiveData.accounts]);
+
+  // Existing PMT-06 vouchers for current or previous period
+  const t51ExistingCurrChallan = useMemo(
+    () =>
+      (effectiveData.vouchers || []).find(
+        (v) =>
+          v.id.startsWith(`vch_pmt06_${t51PeriodInfo.currKey}_`) ||
+          (v.narration || '').includes(`[PMT-06:${t51PeriodInfo.currKey}]`)
+      ) || null,
+    [effectiveData.vouchers, t51PeriodInfo.currKey]
+  );
+
+  const t51ExistingPrevChallan = useMemo(
+    () =>
+      (effectiveData.vouchers || []).find(
+        (v) =>
+          v.id.startsWith(`vch_pmt06_${t51PeriodInfo.prevKey}_`) ||
+          (v.narration || '').includes(`[PMT-06:${t51PeriodInfo.prevKey}]`) ||
+          (v.narration || '').includes(`CF:${t51PeriodInfo.prevKey}`)
+      ) || null,
+    [effectiveData.vouchers, t51PeriodInfo.prevKey]
+  );
+
+  // Hydrate Table 5.1 state when active company or return period changes
+  useEffect(() => {
+    let saved: Partial<{
+      dueDate: string;
+      actualFilingDate: string;
+      isNil: boolean;
+      slab: TurnoverSlab;
+      prevDueDate: string;
+      prevFilingDate: string;
+      prevIsNil: boolean;
+      prevPaid: boolean;
+    }> = {};
+    try {
+      const raw = window.localStorage.getItem(t51PeriodInfo.storageKey);
+      if (raw) saved = JSON.parse(raw);
+    } catch {
+      saved = {};
+    }
+
+    setT51DueDate(saved.dueDate || t51PeriodInfo.defaultDueDate);
+    setT51ActualFilingDate(saved.actualFilingDate || todayIsoStr);
+    setT51IsNilReturn(
+      typeof saved.isNil === 'boolean' ? saved.isNil : totalOutputGST === 0 && totalAvailableITC === 0
+    );
+    setT51TurnoverSlab(saved.slab || suggestedTurnoverSlab);
+    setT51PrevDueDate(saved.prevDueDate || t51PeriodInfo.defaultPrevDueDate);
+    setT51PrevFilingDate(saved.prevFilingDate || t51PeriodInfo.prevPortalFilingDate || '');
+    setT51PrevIsNilReturn(Boolean(saved.prevIsNil));
+    setT51PrevLateFeePaid(Boolean(saved.prevPaid || t51ExistingPrevChallan));
+    setT51Feedback(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t51PeriodInfo.storageKey, t51PeriodInfo.defaultDueDate, t51PeriodInfo.defaultPrevDueDate, t51PeriodInfo.prevPortalFilingDate]);
+
+  // Persist Table 5.1 edits locally per company + period (does NOT touch Firestore sync)
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        t51PeriodInfo.storageKey,
+        JSON.stringify({
+          dueDate: t51DueDate,
+          actualFilingDate: t51ActualFilingDate,
+          isNil: t51IsNilReturn,
+          slab: t51TurnoverSlab,
+          prevDueDate: t51PrevDueDate,
+          prevFilingDate: t51PrevFilingDate,
+          prevIsNil: t51PrevIsNilReturn,
+          prevPaid: t51PrevLateFeePaid,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    t51PeriodInfo.storageKey,
+    t51DueDate,
+    t51ActualFilingDate,
+    t51IsNilReturn,
+    t51TurnoverSlab,
+    t51PrevDueDate,
+    t51PrevFilingDate,
+    t51PrevIsNilReturn,
+    t51PrevLateFeePaid,
+  ]);
+
+  useEffect(() => {
+    if (!t51PaymentAccountId && t51BankCashAccounts.length > 0) {
+      const preferredBank = t51BankCashAccounts.find((a) => /bank|hdfc|icici|sbi|axis|kotak|pnb/i.test(`${a.name} ${a.subCategory || ''}`));
+      setT51PaymentAccountId((preferredBank || t51BankCashAccounts[0]).id);
+    }
+  }, [t51BankCashAccounts, t51PaymentAccountId]);
+
+  // Compute Section 47 Late Fee & Section 50 Interest (18% p.a. on Net Cash Tax ONLY)
+  const table51 = useMemo(() => {
+    const dueMs = toUtcMs(t51DueDate);
+    const filingMs = toUtcMs(t51ActualFilingDate);
+    const delayDays =
+      Number.isFinite(dueMs) && Number.isFinite(filingMs) && filingMs > dueMs
+        ? Math.floor((filingMs - dueMs) / (1000 * 60 * 60 * 24))
+        : 0;
+
+    // Section 47 Late Fee (CGST + SGST only — zero IGST late fee)
+    const dailyTotalRate = t51IsNilReturn ? 20 : 50;
+    const dailyHalfRate = dailyTotalRate / 2;
+    const capTotal = t51IsNilReturn
+      ? 500
+      : t51TurnoverSlab === 'UP_TO_1_5_CR'
+        ? 2000
+        : t51TurnoverSlab === '1_5_TO_5_CR'
+          ? 5000
+          : 10000;
+    const capHalf = capTotal / 2;
+
+    const uncappedHalf = r2(delayDays * dailyHalfRate);
+    const currLateFeeCgst = r2(Math.min(uncappedHalf, capHalf));
+    const currLateFeeSgst = r2(Math.min(uncappedHalf, capHalf));
+    const isCapApplied = delayDays > 0 && uncappedHalf > capHalf;
+
+    // Previous-period automatic late filing detection & carry-forward into next month's Table 5.1
+    const prevDueMs = toUtcMs(t51PrevDueDate);
+    const prevFilingMs = toUtcMs(t51PrevFilingDate);
+    const prevDelayDays =
+      Number.isFinite(prevDueMs) && Number.isFinite(prevFilingMs) && prevFilingMs > prevDueMs
+        ? Math.floor((prevFilingMs - prevDueMs) / (1000 * 60 * 60 * 24))
+        : 0;
+    const prevHalfRate = t51PrevIsNilReturn ? 10 : 25;
+    const prevHalfCap = (
+      t51PrevIsNilReturn
+        ? 500
+        : t51TurnoverSlab === 'UP_TO_1_5_CR'
+          ? 2000
+          : t51TurnoverSlab === '1_5_TO_5_CR'
+            ? 5000
+            : 10000
+    ) / 2;
+    const prevRawLateFeeHalf = r2(Math.min(prevDelayDays * prevHalfRate, prevHalfCap));
+    const prevLateFeeDetected = prevDelayDays > 0;
+    const carryForwardActive = prevLateFeeDetected && !t51PrevLateFeePaid && !t51ExistingPrevChallan;
+    const cfLateFeeCgst = carryForwardActive ? prevRawLateFeeHalf : 0;
+    const cfLateFeeSgst = carryForwardActive ? prevRawLateFeeHalf : 0;
+
+    const totalLateFeeCgst = r2(currLateFeeCgst + cfLateFeeCgst);
+    const totalLateFeeSgst = r2(currLateFeeSgst + cfLateFeeSgst);
+    const totalLateFeeCash = r2(totalLateFeeCgst + totalLateFeeSgst);
+
+    // Section 50 Interest @ 18% p.a. STRICTLY on Net Cash Tax Payable (after ITC set-off)
+    const interestIgst = r2((cashPayableIgst * 0.18 * delayDays) / 365);
+    const interestCgst = r2((cashPayableCgst * 0.18 * delayDays) / 365);
+    const interestSgst = r2((cashPayableSgst * 0.18 * delayDays) / 365);
+    const interestCess = r2((cashPayableCess * 0.18 * delayDays) / 365);
+    const totalInterestCash = r2(interestIgst + interestCgst + interestSgst + interestCess);
+
+    const totalCashOnlyPayable = r2(totalInterestCash + totalLateFeeCash);
+
+    return {
+      delayDays,
+      dailyTotalRate,
+      dailyHalfRate,
+      capTotal,
+      isCapApplied,
+      currLateFeeCgst,
+      currLateFeeSgst,
+      prevDelayDays,
+      prevLateFeeDetected,
+      prevRawLateFeeHalf,
+      carryForwardActive,
+      cfLateFeeCgst,
+      cfLateFeeSgst,
+      totalLateFeeCgst,
+      totalLateFeeSgst,
+      totalLateFeeCash,
+      interestIgst,
+      interestCgst,
+      interestSgst,
+      interestCess,
+      totalInterestCash,
+      totalCashOnlyPayable,
+    };
+  }, [
+    t51DueDate,
+    t51ActualFilingDate,
+    t51IsNilReturn,
+    t51TurnoverSlab,
+    t51PrevDueDate,
+    t51PrevFilingDate,
+    t51PrevIsNilReturn,
+    t51PrevLateFeePaid,
+    t51ExistingPrevChallan,
+    cashPayableIgst,
+    cashPayableCgst,
+    cashPayableSgst,
+    cashPayableCess,
+  ]);
+
+  const handleRecordPmt06Challan = () => {
+    setT51Feedback(null);
+    if (!canEditGstPortal) {
+      setT51Feedback({
+        type: 'error',
+        message: isHindi
+          ? 'आपके यूज़र रोल को वाउचर दर्ज करने की अनुमति नहीं है।'
+          : 'Your user role does not have permission to post ledger vouchers.',
+      });
+      return;
+    }
+    if (table51.totalCashOnlyPayable <= 0) {
+      setT51Feedback({
+        type: 'error',
+        message: isHindi
+          ? 'कोई विलंब शुल्क या ब्याज देय नहीं है (₹0.00)।'
+          : 'No Late Fee or Interest is payable for this period (₹0.00).',
+      });
+      return;
+    }
+    const payAccount =
+      t51BankCashAccounts.find((a) => a.id === t51PaymentAccountId) || t51BankCashAccounts[0];
+    if (!payAccount) {
+      setT51Feedback({
+        type: 'error',
+        message: isHindi
+          ? 'कृपया भुगतान हेतु बैंक या कैश खाता चुनें।'
+          : 'Please select a Bank or Cash account to record the PMT-06 challan.',
+      });
+      return;
+    }
+
+    const existingAccounts = effectiveData.accounts || [];
+    let expAccount: Account | undefined = existingAccounts.find((a) => {
+      if (a.isGroup) return false;
+      const nm = (a.name || '').toLowerCase();
+      return (
+        a.category === 'EXPENSE' &&
+        (nm.includes('late fee') || nm.includes('gst interest') || nm.includes('gst penalty') || nm.includes('interest & late fee'))
+      );
+    });
+    let createdExpAccount: Account | null = null;
+    if (!expAccount) {
+      expAccount = {
+        id: 'acc_gst_late_fee_interest_exp',
+        code: '5490',
+        name: 'GST Late Fee & Interest (Sec 47/50)',
+        category: 'EXPENSE',
+        subCategory: 'Indirect Expense',
+        mainGroup: 'Indirect Expenses',
+        openingBalance: 0,
+        balanceType: 'DR',
+        isSystem: true,
+      };
+      createdExpAccount = expAccount;
+    }
+
+    const isCashMode = /cash|petty/i.test(`${payAccount.name} ${payAccount.subCategory || ''}`);
+    const amount = table51.totalCashOnlyPayable;
+    const cpinClean = t51Cpin.trim().toUpperCase();
+    const challanVoucherNo = `PMT06-${t51PeriodInfo.currKey.replace('-', '')}-${String(Date.now()).slice(-4)}`;
+    const cfTag = table51.carryForwardActive ? ` [CF:${t51PeriodInfo.prevKey}]` : '';
+    const narrationText = [
+      `[PMT-06:${t51PeriodInfo.currKey}]${cfTag} Cash Ledger Only (Non-ITC) GSTR-3B Table 5.1 Challan`,
+      cpinClean ? `CPIN: ${cpinClean}` : '',
+      `Sec 50 Int (18% p.a., ${table51.delayDays}d): IGST ${table51.interestIgst.toFixed(2)}, CGST ${table51.interestCgst.toFixed(2)}, SGST ${table51.interestSgst.toFixed(2)}, Cess ${table51.interestCess.toFixed(2)}`,
+      `Sec 47 Late Fee: CGST ${table51.totalLateFeeCgst.toFixed(2)}, SGST ${table51.totalLateFeeSgst.toFixed(2)}`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const voucher: Voucher = {
+      id: `vch_pmt06_${t51PeriodInfo.currKey}_${Date.now()}`,
+      voucherNumber: challanVoucherNo,
+      type: 'PAYMENT',
+      date: t51ChallanDate || todayIsoStr,
+      referenceNo: cpinClean || undefined,
+      partyName: 'GST Electronic Cash Ledger (PMT-06)',
+      paymentMode: isCashMode ? 'CASH' : 'BANK_TRANSFER',
+      bankAccountId: payAccount.id,
+      totalAmount: amount,
+      narration: narrationText,
+      entries: [
+        {
+          id: `je_pmt06_dr_${Date.now()}`,
+          accountId: expAccount.id,
+          accountName: expAccount.name,
+          accountCode: expAccount.code || '5490',
+          debit: amount,
+          credit: 0,
+          narration: `GSTR-3B Table 5.1 Late Fee & Interest (Cash Only - Non-ITC)`,
+        },
+        {
+          id: `je_pmt06_cr_${Date.now() + 1}`,
+          accountId: payAccount.id,
+          accountName: payAccount.name,
+          accountCode: payAccount.code || '',
+          debit: 0,
+          credit: amount,
+          narration: `Paid via ${payAccount.name} (PMT-06 Challan${cpinClean ? ` ${cpinClean}` : ''})`,
+        },
+      ],
+    };
+
+    setLocalPostedTdsVouchers((prev) =>
+      prev.some((v) => v.id === voucher.id) ? prev : [...prev, voucher]
+    );
+
+    if (onPostTdsVoucher) {
+      onPostTdsVoucher(voucher);
+    } else {
+      try {
+        const persisted = loadAppData();
+        if (createdExpAccount && !(persisted.accounts || []).some((a) => a.id === createdExpAccount!.id)) {
+          persisted.accounts = [...(persisted.accounts || []), createdExpAccount];
+        }
+        if (!(persisted.vouchers || []).some((v) => v.id === voucher.id)) {
+          persisted.vouchers = [...(persisted.vouchers || []), voucher];
+          saveAppData(persisted, undefined, { immediate: true });
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+
+    if (table51.carryForwardActive) {
+      setT51PrevLateFeePaid(true);
+    }
+    setT51Feedback({
+      type: 'success',
+      voucherNumber: voucher.voucherNumber,
+      message: isHindi
+        ? `PMT-06 कैश चालान (${formatCurrency(amount, currency)}) सफलतापूर्वक लेजर में दर्ज हुआ (वाउचर: ${voucher.voucherNumber})। ITC बैलेंस से कोई कटौती नहीं की गई।`
+        : `PMT-06 Cash Challan (${formatCurrency(amount, currency)}) posted to ledger as ${voucher.voucherNumber}. Zero deduction made from ITC.`,
+    });
+  };
+
   // Validate GSTIN Helper
   const validateGstinDetails = (gstinStr: string) => {
     const clean = (gstinStr || '').trim().toUpperCase();
@@ -848,6 +1311,20 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
               pad_cash: Number(cashPayableSgst.toFixed(2))
             }
           ]
+        },
+        intr_ltfee: {
+          intr_details: {
+            iamt: Number(table51.interestIgst.toFixed(2)),
+            camt: Number(table51.interestCgst.toFixed(2)),
+            samt: Number(table51.interestSgst.toFixed(2)),
+            csamt: Number(table51.interestCess.toFixed(2))
+          },
+          ltfee_details: {
+            iamt: 0,
+            camt: Number(table51.totalLateFeeCgst.toFixed(2)),
+            samt: Number(table51.totalLateFeeSgst.toFixed(2)),
+            csamt: 0
+          }
         }
       }
     };
@@ -915,6 +1392,21 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
     const wsInw = XLSX.utils.aoa_to_sheet(inwardRows);
     wsInw['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 36 }, { wch: 16 }];
     XLSX.utils.book_append_sheet(wb, wsInw, 'GSTR3B_Inward_Vouchers');
+
+    const t51Rows: (string | number)[][] = [
+      ['GSTR-3B TABLE 5.1 — INTEREST & LATE FEE (CASH LEDGER ONLY / PMT-06 — NON-ITC ADJUSTABLE)'],
+      ['Period', t51PeriodInfo.currLabel, 'Due Date', t51DueDate, 'Actual Filing Date', t51ActualFilingDate, 'Delayed Days', table51.delayDays],
+      ['Return Type', t51IsNilReturn ? 'Nil Return (Rs 20/day, cap Rs 500)' : 'Normal Return (Rs 50/day)', 'Turnover Slab', t51TurnoverSlab, 'Statutory Cap', table51.capTotal],
+      [],
+      ['Description', 'IGST', 'CGST', 'SGST', 'Cess', 'Total (Cash Only)'],
+      ['Interest u/s 50 (18% p.a. on Net Cash Tax)', table51.interestIgst, table51.interestCgst, table51.interestSgst, table51.interestCess, table51.totalInterestCash],
+      ['Current Period Late Fee u/s 47', 0, table51.currLateFeeCgst, table51.currLateFeeSgst, 0, round2(table51.currLateFeeCgst + table51.currLateFeeSgst)],
+      [`Carried Forward Late Fee (${t51PeriodInfo.prevLabel})`, 0, table51.cfLateFeeCgst, table51.cfLateFeeSgst, 0, round2(table51.cfLateFeeCgst + table51.cfLateFeeSgst)],
+      ['TOTAL TABLE 5.1 PAYABLE (CASH ONLY — PMT-06)', table51.interestIgst, round2(table51.interestCgst + table51.totalLateFeeCgst), round2(table51.interestSgst + table51.totalLateFeeSgst), table51.interestCess, table51.totalCashOnlyPayable],
+    ];
+    const ws51 = XLSX.utils.aoa_to_sheet(t51Rows);
+    ws51['!cols'] = [{ wch: 44 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws51, 'GSTR3B_Table_5_1_LateFee');
 
     XLSX.writeFile(wb, `GSTR3B_Filing_Summary_${(data.company.name || 'Company').replace(/\s+/g, '_')}_${periodCode}.xlsx`);
   };
@@ -1534,6 +2026,404 @@ export const TaxCompliance: React.FC<TaxComplianceProps> = ({
                 <span>CGST: {formatCurrency(remItcCgst, currency)}</span>
                 <span>SGST: {formatCurrency(remItcSgst, currency)}</span>
               </div>
+            </div>
+
+            {table51.totalCashOnlyPayable > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-rose-50/80 dark:bg-rose-950/30 border-t border-rose-200/80 dark:border-rose-800/60 text-[11px] text-rose-800 dark:text-rose-200">
+                <span className="inline-flex items-center gap-1.5 font-bold">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? `Table 5.1 विलंब शुल्क व ब्याज (${formatCurrency(table51.totalCashOnlyPayable, currency)}) ऊपर दिए गए ITC से नहीं काटा गया है — यह केवल कैश लेजर (PMT-06) से देय है।`
+                      : `Table 5.1 Late Fee & Interest (${formatCurrency(table51.totalCashOnlyPayable, currency)}) is NOT deducted from ITC above — payable via Cash Ledger (PMT-06) only.`}
+                  </span>
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* TABLE 5.1: LATE FEE (SEC 47) & INTEREST (SEC 50 @ 18% p.a.) — CASH LEDGER ONLY (NON-ITC) */}
+          <div className="hv-surface rounded-xl border-2 border-amber-300/80 dark:border-amber-700/70 divide-y divide-slate-200/80 dark:divide-slate-800 shadow-sm">
+            {/* Header */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3 bg-gradient-to-r from-amber-50/90 via-orange-50/60 to-rose-50/60 dark:from-amber-950/35 dark:via-slate-900 dark:to-rose-950/25 rounded-t-xl">
+              <div className="space-y-1">
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? '5.1 ब्याज एवं विलंब शुल्क (Late Fee & Interest Calculator — Sec 47 & 50)'
+                      : '5.1 Interest & Late Fee for Previous / Current Tax Period (Sec 47 & 50)'}
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {isHindi
+                    ? `अवधि: ${t51PeriodInfo.currLabel} • पिछला माह (${t51PeriodInfo.prevLabel}) बकाया लेट फीस ऑटो कैरी-फॉरवर्ड होती है`
+                    : `Active period: ${t51PeriodInfo.currLabel} • Automatically detects & carries forward unpaid previous-month (${t51PeriodInfo.prevLabel}) late fee`}
+                </p>
+              </div>
+
+              {/* Strict Non-ITC Statutory Badge */}
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 text-white hv-keep-white border border-rose-700 shadow-sm text-[10.5px] font-extrabold tracking-wide self-start lg:self-auto">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isHindi
+                    ? 'केवल कैश लेजर (PMT-06) — ITC से समायोजन संभव नहीं (Non-ITC)'
+                    : 'CASH LEDGER ONLY (PMT-06) — Cannot be adjusted against Input Tax Credit (ITC)'}
+                </span>
+              </div>
+            </div>
+
+            {/* Controls: Due Date, Filing Date, Nil Return Toggle, Turnover Slab */}
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  {isHindi ? 'GSTR-3B देय तिथि (Due Date)' : 'GSTR-3B Due Date (20th)'}
+                </label>
+                <input
+                  type="date"
+                  value={t51DueDate}
+                  onChange={(e) => setT51DueDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-white outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  {isHindi ? 'वास्तविक फाइलिंग तिथि (Actual Filing)' : 'Actual Filing Date'}
+                </label>
+                <input
+                  type="date"
+                  value={t51ActualFilingDate}
+                  onChange={(e) => setT51ActualFilingDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-white outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  {isHindi ? 'वार्षिक टर्नओवर कैप स्लैब (Sec 47)' : 'Turnover Cap Slab (Sec 47)'}
+                </label>
+                <select
+                  value={t51TurnoverSlab}
+                  onChange={(e) => setT51TurnoverSlab(e.target.value as TurnoverSlab)}
+                  disabled={t51IsNilReturn}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-amber-500 disabled:opacity-60"
+                >
+                  <option value="UP_TO_1_5_CR">
+                    {isHindi ? '₹1.5 करोड़ तक (Cap ₹2,000)' : 'Up to ₹1.5 Cr (Cap ₹2,000)'}
+                  </option>
+                  <option value="1_5_TO_5_CR">
+                    {isHindi ? '₹1.5 – ₹5 करोड़ (Cap ₹5,000)' : '₹1.5 – ₹5 Cr (Cap ₹5,000)'}
+                  </option>
+                  <option value="ABOVE_5_CR">
+                    {isHindi ? '₹5 करोड़ से अधिक (Cap ₹10,000)' : 'Above ₹5 Cr (Cap ₹10,000)'}
+                  </option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  {isHindi ? 'रिटर्न प्रकार व विलंब दिन' : 'Return Type & Delay Days'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setT51IsNilReturn((prev) => !prev)}
+                    className={`flex-1 py-2 px-2.5 rounded-lg border text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
+                      t51IsNilReturn
+                        ? 'bg-sky-600 text-white hv-keep-white border-sky-700'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                    }`}
+                  >
+                    {t51IsNilReturn ? 'Nil Return (₹20/d)' : 'Normal (₹50/d)'}
+                  </button>
+                  <span
+                    className={`px-2.5 py-2 rounded-lg font-mono font-black text-[11px] border whitespace-nowrap ${
+                      table51.delayDays > 0
+                        ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                    }`}
+                  >
+                    {table51.delayDays}d late
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Previous Month Auto-Detection & Unpaid Carry-Forward Row */}
+            <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-900/60 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 ${
+                      table51.carryForwardActive ? 'text-rose-600' : 'text-slate-400'
+                    }`}
+                  />
+                  <span>
+                    {isHindi
+                      ? `पिछला माह (${t51PeriodInfo.prevLabel}) लेट फाइलिंग व कैरी-फॉरवर्ड जांच:`
+                      : `Previous Period (${t51PeriodInfo.prevLabel}) Late-Filing & Carry-Forward Check:`}
+                  </span>
+                  {table51.prevLateFeeDetected ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${
+                        table51.carryForwardActive
+                          ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                          : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                      }`}
+                    >
+                      {table51.carryForwardActive
+                        ? `Carried Forward: ${formatCurrency(table51.cfLateFeeCgst + table51.cfLateFeeSgst, currency)} (${table51.prevDelayDays}d late)`
+                        : `Late by ${table51.prevDelayDays}d (Paid / Settled)`}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {isHindi ? 'कोई विलंब नहीं / तिथि चुनें' : 'On Time / No Carry-Forward'}
+                    </span>
+                  )}
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={t51PrevLateFeePaid || Boolean(t51ExistingPrevChallan)}
+                    disabled={Boolean(t51ExistingPrevChallan)}
+                    onChange={(e) => setT51PrevLateFeePaid(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>{isHindi ? 'पिछली लेट फीस पहले ही भुगतान हो चुकी है' : 'Previous-month late fee already paid'}</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 whitespace-nowrap">{isHindi ? 'पिछली देय:' : 'Prev Due:'}</span>
+                  <input
+                    type="date"
+                    value={t51PrevDueDate}
+                    onChange={(e) => setT51PrevDueDate(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 whitespace-nowrap">{isHindi ? 'फाइल तिथि:' : 'Prev Filed:'}</span>
+                  <input
+                    type="date"
+                    value={t51PrevFilingDate}
+                    onChange={(e) => setT51PrevFilingDate(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={t51PrevIsNilReturn}
+                    onChange={(e) => setT51PrevIsNilReturn(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>{isHindi ? 'पिछला माह Nil रिटर्न था (₹20/दिन)' : 'Previous period was Nil return (₹20/day)'}</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Table 5.1 Statutory Breakdown Grid */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider font-bold border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="p-3">Description (Cash Ledger Only — PMT-06)</th>
+                    <th className="p-3 text-right">IGST</th>
+                    <th className="p-3 text-right">CGST</th>
+                    <th className="p-3 text-right">SGST</th>
+                    <th className="p-3 text-right">Cess</th>
+                    <th className="p-3 text-right text-rose-700 dark:text-rose-300">Total (Cash)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 font-mono">
+                  <tr>
+                    <td className="p-3 font-sans">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        Interest u/s 50 (18% p.a. on Net Cash Tax)
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">
+                        Formula: Net Cash Tax ({formatCurrency(totalNetCashPayable, currency)}) × 18% × {table51.delayDays} ÷ 365 (ITC portion excluded)
+                      </div>
+                    </td>
+                    <td className="p-3 text-right">{formatCurrency(table51.interestIgst, currency)}</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.interestCgst, currency)}</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.interestSgst, currency)}</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.interestCess, currency)}</td>
+                    <td className="p-3 text-right font-bold text-slate-900 dark:text-white">
+                      {formatCurrency(table51.totalInterestCash, currency)}
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td className="p-3 font-sans">
+                      <div className="font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                        <span>Late Fee u/s 47 — Current Period ({t51PeriodInfo.currLabel})</span>
+                        {table51.isCapApplied && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-extrabold border border-amber-300/70">
+                            CAPPED AT {formatCurrency(table51.capTotal, currency)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">
+                        {t51IsNilReturn ? '₹10 CGST + ₹10 SGST' : '₹25 CGST + ₹25 SGST'} × {table51.delayDays} days (Statutory cap: {formatCurrency(table51.capTotal, currency)})
+                      </div>
+                    </td>
+                    <td className="p-3 text-right text-slate-400">—</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.currLateFeeCgst, currency)}</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.currLateFeeSgst, currency)}</td>
+                    <td className="p-3 text-right text-slate-400">—</td>
+                    <td className="p-3 text-right font-bold text-slate-900 dark:text-white">
+                      {formatCurrency(table51.currLateFeeCgst + table51.currLateFeeSgst, currency)}
+                    </td>
+                  </tr>
+
+                  <tr className={table51.carryForwardActive ? 'bg-rose-50/50 dark:bg-rose-950/20' : 'text-slate-500'}>
+                    <td className="p-3 font-sans">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        Carried-Forward Unpaid Late Fee ({t51PeriodInfo.prevLabel})
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">
+                        {table51.carryForwardActive
+                          ? `Auto carried forward from ${t51PeriodInfo.prevLabel} (${table51.prevDelayDays}d delayed)`
+                          : 'No unpaid previous-month late fee carried forward'}
+                      </div>
+                    </td>
+                    <td className="p-3 text-right text-slate-400">—</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.cfLateFeeCgst, currency)}</td>
+                    <td className="p-3 text-right">{formatCurrency(table51.cfLateFeeSgst, currency)}</td>
+                    <td className="p-3 text-right text-slate-400">—</td>
+                    <td className="p-3 text-right font-bold">
+                      {formatCurrency(table51.cfLateFeeCgst + table51.cfLateFeeSgst, currency)}
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr className="bg-amber-50 dark:bg-amber-950/40 border-t-2 border-amber-300 dark:border-amber-700 font-black font-mono text-xs">
+                    <td className="p-3 font-sans uppercase text-amber-900 dark:text-amber-200">
+                      Total Table 5.1 Cash Liability (PMT-06 Only • Non-ITC)
+                    </td>
+                    <td className="p-3 text-right text-amber-900 dark:text-amber-200">
+                      {formatCurrency(table51.interestIgst, currency)}
+                    </td>
+                    <td className="p-3 text-right text-amber-900 dark:text-amber-200">
+                      {formatCurrency(table51.interestCgst + table51.totalLateFeeCgst, currency)}
+                    </td>
+                    <td className="p-3 text-right text-amber-900 dark:text-amber-200">
+                      {formatCurrency(table51.interestSgst + table51.totalLateFeeSgst, currency)}
+                    </td>
+                    <td className="p-3 text-right text-amber-900 dark:text-amber-200">
+                      {formatCurrency(table51.interestCess, currency)}
+                    </td>
+                    <td className="p-3 text-right bg-rose-100 dark:bg-rose-900/50 text-rose-900 dark:text-rose-200 text-sm">
+                      {formatCurrency(table51.totalCashOnlyPayable, currency)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {/* 1-Click PMT-06 Cash Challan Posting Bar */}
+            <div className="p-4 bg-slate-50/70 dark:bg-slate-900/60 space-y-3 rounded-b-xl">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end text-xs">
+                <div className="md:col-span-4 space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <Landmark className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>{isHindi ? 'भुगतान बैंक / कैश खाता' : 'Payment Bank / Cash Account'}</span>
+                  </label>
+                  <select
+                    value={t51PaymentAccountId}
+                    onChange={(e) => setT51PaymentAccountId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                  >
+                    {t51BankCashAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({acc.subCategory || acc.category})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-3 space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300">
+                    {isHindi ? 'CPIN / चालान रेफ़रेंस (वैकल्पिक)' : 'Challan CPIN / Ref (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={t51Cpin}
+                    onChange={(e) => setT51Cpin(e.target.value)}
+                    placeholder="e.g. 26042300123456"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300">
+                    {isHindi ? 'भुगतान तिथि' : 'Challan Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={t51ChallanDate}
+                    onChange={(e) => setT51ChallanDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <button
+                    type="button"
+                    disabled={!canEditGstPortal || table51.totalCashOnlyPayable <= 0}
+                    onClick={handleRecordPmt06Challan}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white hv-keep-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Banknote className="w-4 h-4 shrink-0" />
+                    <span>{isHindi ? 'PMT-06 कैश चालान दर्ज करें' : 'Record PMT-06 Cash Challan'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {t51ExistingCurrChallan && !t51Feedback && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      PMT-06 Challan already recorded for {t51PeriodInfo.currLabel}:{' '}
+                      <strong className="font-mono">{t51ExistingCurrChallan.voucherNumber}</strong> (
+                      {formatCurrency(t51ExistingCurrChallan.totalAmount, currency)})
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDrillVoucherNo(t51ExistingCurrChallan.voucherNumber)}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-[11px] font-bold cursor-pointer hover:bg-emerald-100/70"
+                  >
+                    {isHindi ? 'वाउचर देखें' : 'Inspect Voucher'}
+                  </button>
+                </div>
+              )}
+
+              {t51Feedback && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border text-xs font-semibold ${
+                    t51Feedback.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-200'
+                  }`}
+                >
+                  <span>{t51Feedback.message}</span>
+                  {t51Feedback.voucherNumber && (
+                    <button
+                      type="button"
+                      onClick={() => setDrillVoucherNo(t51Feedback.voucherNumber!)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      {isHindi ? 'वाउचर प्रविष्टि देखें' : 'Inspect Voucher'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

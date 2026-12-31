@@ -139,7 +139,7 @@ import {
   pushTabHistory,
   resolveMobileBackAction,
 } from './utils/mobileBackNav';
-import { Repeat, X, CheckCircle2, ArrowLeft, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3, BadgeCheck } from 'lucide-react';
+import { Repeat, X, CheckCircle2, ArrowLeft, ArrowRight, RotateCcw, Sparkles, LayoutDashboard, Receipt, ShoppingBag, Package, Menu, AlertTriangle, Calendar, Download, Lock, Eye, FolderOpen, Users, Plus, BarChart3, BadgeCheck, Monitor, ExternalLink, MoreVertical, PlusCircle } from 'lucide-react';
 
 import type { AppTheme } from './components/Header';
 import type { NavTab } from './components/Sidebar';
@@ -147,6 +147,7 @@ import type { PayrollBatchSaveOptions } from './components/Payroll/PayrollManage
 import type { ConfigureSection } from './components/Settings/ConfigureSettingsModal';
 import type { DesktopUpdateState } from './components/Settings/SoftwareUpdateModal';
 import { useAppUpdater } from './hooks/useAppUpdater';
+import { usePWAInstall, type BeforeInstallPromptEvent } from './hooks/usePWAInstall';
 import { AppUpdateBanner } from './components/Common/AppUpdateBanner';
 import { PWAInstallButton } from './components/Common/PWAInstallButton';
 import { OfflineIndicator } from './components/Common/OfflineIndicator';
@@ -1651,6 +1652,92 @@ export default function App() {
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('connected');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Just now');
   const [showMobileModal, setShowMobileModal] = useState(false);
+
+  // Native Browser PWA Install Capture (prevents SmartScreen .exe warning from ERP top bar)
+  const erpPwaInstall = usePWAInstall();
+  const erpDeferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const [erpDeferredPrompt, setErpDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isErpAppInstalled, setIsErpAppInstalled] = useState<boolean>(() => {
+    try {
+      if (typeof window === 'undefined') return false;
+      return (
+        Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [showErpInstallGuideModal, setShowErpInstallGuideModal] = useState(false);
+  const [erpInstallBarDismissed, setErpInstallBarDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.sessionStorage?.getItem('hv_erp_top_install_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isDesktopRuntime) return;
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      const promptEv = e as BeforeInstallPromptEvent;
+      erpDeferredPromptRef.current = promptEv;
+      setErpDeferredPrompt(promptEv);
+    };
+    const onAppInstalled = () => {
+      erpDeferredPromptRef.current = null;
+      setErpDeferredPrompt(null);
+      setIsErpAppInstalled(true);
+      setShowErpInstallGuideModal(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, [isDesktopRuntime]);
+
+  const isErpStandaloneInstalled = isErpAppInstalled || erpPwaInstall.isInstalled;
+
+  const handleErpInstallAppClick = async () => {
+    const directPrompt = erpDeferredPromptRef.current || erpDeferredPrompt;
+    if (directPrompt) {
+      try {
+        await directPrompt.prompt();
+        const choice = await directPrompt.userChoice;
+        erpDeferredPromptRef.current = null;
+        setErpDeferredPrompt(null);
+        if (choice?.outcome === 'accepted') {
+          setIsErpAppInstalled(true);
+          return;
+        }
+        setShowErpInstallGuideModal(true);
+        return;
+      } catch {
+        erpDeferredPromptRef.current = null;
+        setErpDeferredPrompt(null);
+      }
+    }
+    if (erpPwaInstall.isInstallable) {
+      const accepted = await erpPwaInstall.install();
+      if (accepted) {
+        setIsErpAppInstalled(true);
+        return;
+      }
+    }
+    setShowErpInstallGuideModal(true);
+  };
+
+  const handleDismissErpInstallBar = () => {
+    setErpInstallBarDismissed(true);
+    try {
+      window.sessionStorage?.setItem('hv_erp_top_install_dismissed_v1', '1');
+    } catch {
+      // ignore sessionStorage errors
+    }
+  };
   const [customerNotifications, setCustomerNotifications] = useState<CustomerNotificationItem[]>(() =>
     listCustomerNotifications()
   );
@@ -8638,8 +8725,45 @@ export default function App() {
         <PWAInstallButton
           variant="banner"
           isHindi={isHindi}
-          onOpenFullSetup={() => setShowMobileModal(true)}
+          onOpenFullSetup={handleErpInstallAppClick}
         />
+      )}
+
+      {/* Compact Desktop ERP Top-Bar 1-Click Browser Install Strip (zero SmartScreen .exe prompt) */}
+      {!isDesktopRuntime && !isCaAuditorMode && !isErpStandaloneInstalled && !erpInstallBarDismissed && (
+        <div className="hidden md:flex items-center justify-between gap-3 px-4 py-1.5 bg-gradient-to-r from-emerald-600/12 via-teal-600/10 to-indigo-600/10 border-b border-emerald-500/30 text-xs shrink-0 no-print">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="/pwa-192x192.png"
+              alt="HisabVeda ERP"
+              className="w-5 h-5 rounded-md bg-white p-0.5 border border-emerald-400/40 shrink-0"
+            />
+            <span className="font-bold text-[var(--text-primary)] truncate">
+              {isHindi
+                ? 'HisabVeda ERP को 1-क्लिक में डेस्कटॉप ऐप के रूप में इंस्टॉल करें (कोई SmartScreen चेतावनी नहीं)'
+                : 'Install HisabVeda ERP as a Desktop App in 1 click (zero Windows SmartScreen warnings)'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleErpInstallAppClick}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-extrabold text-[11px] shadow-sm transition cursor-pointer whitespace-nowrap"
+            >
+              <Monitor className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHindi ? 'डेस्कटॉप ऐप इंस्टॉल करें' : 'Install Desktop App'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissErpInstallBar}
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] cursor-pointer"
+              aria-label="Dismiss install bar"
+              title={isHindi ? 'बंद करें' : 'Dismiss'}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* GitHub Releases Auto-Update Notification Banner */}
@@ -10024,6 +10148,179 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Visual Browser Install Fallback Guide Modal (ERP Header / Top Bar) */}
+      {showErpInstallGuideModal && (() => {
+        let inIframe = false;
+        let standaloneUrl = '/?mode=app';
+        try {
+          inIframe = typeof window !== 'undefined' && window.self !== window.top;
+        } catch {
+          inIframe = true;
+        }
+        try {
+          if (typeof window !== 'undefined') {
+            const u = new URL(window.location.href);
+            u.searchParams.set('mode', 'app');
+            standaloneUrl = u.toString();
+          }
+        } catch {
+          standaloneUrl = '/?mode=app';
+        }
+        return (
+          <div
+            className="fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+            onClick={() => setShowErpInstallGuideModal(false)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-2xl w-[95vw] sm:w-full max-w-md mx-auto max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl relative text-slate-800 box-border"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setShowErpInstallGuideModal(false)}
+                aria-label="Close install guide"
+                className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center gap-3 pr-8">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="HisabVeda ERP"
+                  className="w-11 h-11 rounded-xl bg-white border border-slate-200 p-0.5 shadow-sm shrink-0"
+                />
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-base text-slate-900 leading-tight">
+                    {isErpStandaloneInstalled
+                      ? isHindi
+                        ? 'HisabVeda ERP पहले से इंस्टॉल है!'
+                        : 'HisabVeda ERP Is Ready!'
+                      : isHindi
+                        ? '1-क्लिक में HisabVeda ERP इंस्टॉल करें'
+                        : 'Install HisabVeda ERP in 1 Click'}
+                  </h3>
+                  <p className="text-xs text-emerald-700 font-semibold mt-0.5">
+                    {isHindi
+                      ? 'सुरक्षित ब्राउज़र इंस्टॉल • कोई SmartScreen चेतावनी नहीं'
+                      : 'Safe browser install • Zero Windows SmartScreen warnings'}
+                  </p>
+                </div>
+              </div>
+
+              {isErpStandaloneInstalled && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    {isHindi
+                      ? 'ऐप पहले ही इंस्टॉल/एक्टिव है। नीचे दिए बटन से जारी रखें।'
+                      : 'HisabVeda ERP is already installed on this device.'}
+                  </span>
+                </div>
+              )}
+
+              {/* Screenshot-Style Browser Address Bar Visual Guide */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                  {isHindi ? 'तरीका 1: एड्रेस बार में Install (⊕) आइकन दबाएँ' : 'Option 1: Click Install (⊕) in Address Bar'}
+                </div>
+                <div className="rounded-lg border border-slate-300 bg-white shadow-sm overflow-hidden">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 border-b border-slate-200">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                    <span className="ml-2 text-[10px] font-semibold text-slate-500 truncate">Chrome / Edge</span>
+                  </div>
+                  <div className="p-2 flex items-center gap-2">
+                    <div className="flex-1 flex items-center justify-between gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span className="text-[11px] font-mono text-slate-700 truncate">hisabveda.in</span>
+                      </div>
+                      <span
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-600 text-white shadow ring-4 ring-emerald-200 animate-pulse shrink-0"
+                        aria-hidden="true"
+                      >
+                        <PlusCircle className="w-4 h-4" />
+                      </span>
+                    </div>
+                    <span className="p-1 text-slate-500 shrink-0" aria-hidden="true">
+                      <MoreVertical className="w-4 h-4" />
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-start justify-end pr-6 -mt-1.5">
+                  <div className="flex flex-col items-center">
+                    <svg viewBox="0 0 28 24" className="w-6 h-5 text-emerald-600 drop-shadow-sm" fill="none" aria-hidden="true">
+                      <path d="M14 22V4M14 4L6 12M14 4L22 12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span className="mt-0.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-extrabold shadow-sm whitespace-nowrap">
+                      {isHindi ? 'यहाँ Install (⊕) दबाएँ!' : 'Click Install (⊕) here!'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs text-slate-700">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                  {isHindi ? 'तरीका 2: ब्राउज़र मेनू (⋮) से इंस्टॉल करें' : 'Option 2: Install via Browser Menu (⋮)'}
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                  <p className="leading-snug">
+                    {isHindi
+                      ? <>ऊपर दाईं ओर <strong>3 डॉट्स (⋮)</strong> खोलें → <strong>Save &amp; Share / Apps</strong> → <strong>&quot;Install HisabVeda ERP&quot;</strong> चुनें।</>
+                      : <>Click the <strong>3-dots menu (⋮)</strong> → <strong>Save &amp; Share / Apps</strong> → <strong>&quot;Install HisabVeda ERP&quot;</strong>.</>}
+                  </p>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                  <p className="leading-snug">
+                    {isHindi
+                      ? <><strong>Safari (iPhone / Mac):</strong> <strong>Share</strong> दबाएँ → <strong>Add to Home Screen / Dock</strong> चुनें।</>
+                      : <><strong>Safari (iPhone / Mac):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen / Dock</strong>.</>}
+                  </p>
+                </div>
+              </div>
+
+              {inIframe && (
+                <a
+                  href={standaloneUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? '1-क्लिक इंस्टॉल के लिए नई टैब में खोलें' : 'Open in New Tab for 1-Click Install'}</span>
+                </a>
+              )}
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowErpInstallGuideModal(false)}
+                  className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Monitor className="w-4 h-4 shrink-0" />
+                  <span>{isHindi ? 'अभी वेब ऐप खोलें' : 'Open Web App Now'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowErpInstallGuideModal(false);
+                    setShowMobileModal(true);
+                  }}
+                  className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer whitespace-nowrap"
+                >
+                  {isHindi ? 'मोबाइल QR' : 'Mobile QR'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Early-Access Feedback & Review Modal */}
       {showFeedbackModal && (
