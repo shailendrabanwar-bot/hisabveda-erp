@@ -3,18 +3,14 @@ import {
   Activity,
   ArrowDownRight,
   ArrowUpRight,
-  Building2,
   CheckCircle2,
   ChevronRight,
   Download,
   FileSpreadsheet,
-  Landmark,
   Layers,
   Printer,
   ShieldCheck,
   Sparkles,
-  TrendingDown,
-  TrendingUp,
   Wallet,
   AlertTriangle,
 } from 'lucide-react';
@@ -254,9 +250,9 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
       : 'hv-pill-rose';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Toolbar Header */}
-      <div className="hv-surface rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="hv-surface rounded-2xl border p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2.5 rounded-xl hv-pill-indigo border shrink-0">
             <Activity className="w-5 h-5" />
@@ -362,56 +358,77 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
         </div>
       </div>
 
-      {/* AI Smart Cash Flow Insight Card */}
-      <div className="hv-surface rounded-2xl border p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg hv-pill-indigo border">
-              <Sparkles className="w-4 h-4" />
+      {/* Single-Row Compact KPI Summary Bar */}
+      <div className="hv-surface rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${healthBadgeClass}`}>
+              {isHindi ? insights.operatingCashHealth.labelHi : insights.operatingCashHealth.label}
+              {insights.operatingCashHealth.cashConversionRatio !== null
+                ? ` • ${insights.operatingCashHealth.cashConversionRatio.toFixed(0)}%`
+                : ''}
             </span>
-            <h3 className="text-sm font-bold text-[var(--text-primary)]">
-              {isHindi
-                ? 'AI स्मार्ट कैश फ्लो विश्लेषण (Smart Cash Flow Insights)'
-                : 'AI Smart Cash Flow Intelligence'}
-            </h3>
           </div>
-          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${healthBadgeClass}`}>
-            {isHindi ? insights.operatingCashHealth.labelHi : insights.operatingCashHealth.label}
-            {insights.operatingCashHealth.cashConversionRatio !== null
-              ? ` • ${insights.operatingCashHealth.cashConversionRatio.toFixed(0)}% ${
-                  isHindi ? 'रूपांतरण' : 'PBT-to-Cash'
-                }`
-              : ''}
-          </span>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* Card 1: Operating Cash Health */}
-          <div className="hv-canvas rounded-xl border p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {isHindi ? 'परिचालन नकद स्वास्थ्य' : 'Operating Cash Health'}
-            </div>
-            <div
-              className={`mt-1 text-lg font-bold font-mono tabular-nums ${
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {isHindi ? 'A. परिचालन:' : 'A. Operating:'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
                 cashFlow.summary.operatingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
               {formatCashFlowAmount(cashFlow.summary.operatingCash, currency)}
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isHindi
-                ? insights.operatingCashHealth.summaryHi
-                : insights.operatingCashHealth.summary}
-            </p>
+            </span>
           </div>
 
-          {/* Card 2: Working Capital Blockage */}
-          <div className="hv-canvas rounded-xl border p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {isHindi ? 'कार्यशील पूंजी प्रभाव (WC Blockage)' : 'Working Capital Impact'}
-            </div>
-            <div
-              className={`mt-1 text-lg font-bold font-mono tabular-nums ${
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {isHindi ? 'B. निवेश:' : 'B. Investing:'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
+                cashFlow.summary.investingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {formatCashFlowAmount(cashFlow.summary.investingCash, currency)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {isHindi ? 'C. वित्त:' : 'C. Financing:'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
+                cashFlow.summary.financingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {formatCashFlowAmount(cashFlow.summary.financingCash, currency)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {isHindi ? 'FCF:' : 'Free Cash:'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
+                insights.freeCashFlow.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {formatCashFlowAmount(insights.freeCashFlow.amount, currency)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg hv-canvas border border-[var(--border-subtle)] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {isHindi ? 'WC:' : 'WC Impact:'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
                 insights.workingCapitalBlockage.netWorkingCapitalChange >= 0
                   ? 'text-emerald-400'
                   : 'text-amber-400'
@@ -421,93 +438,22 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                 insights.workingCapitalBlockage.netWorkingCapitalChange,
                 currency
               )}
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isHindi
-                ? insights.workingCapitalBlockage.summaryHi
-                : insights.workingCapitalBlockage.summary}
-            </p>
-          </div>
-
-          {/* Card 3: Free Cash Flow */}
-          <div className="hv-canvas rounded-xl border p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {isHindi ? 'फ्री कैश फ्लो (OCF − CapEx)' : 'Free Cash Flow (OCF − CapEx)'}
-            </div>
-            <div
-              className={`mt-1 text-lg font-bold font-mono tabular-nums ${
-                insights.freeCashFlow.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {formatCashFlowAmount(insights.freeCashFlow.amount, currency)}
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isHindi ? insights.freeCashFlow.summaryHi : insights.freeCashFlow.summary}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* 4 Activity Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="hv-surface rounded-xl border p-3.5">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-semibold">
-            <span>{isHindi ? 'A. परिचालन (Operating)' : 'A. Operating Activities'}</span>
-            {cashFlow.summary.operatingCash >= 0 ? (
-              <TrendingUp className="w-4 h-4 text-emerald-400" />
-            ) : (
-              <TrendingDown className="w-4 h-4 text-rose-400" />
-            )}
-          </div>
-          <div
-            className={`mt-1.5 text-lg font-bold font-mono tabular-nums ${
-              cashFlow.summary.operatingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {formatCashFlowAmount(cashFlow.summary.operatingCash, currency)}
+            </span>
           </div>
         </div>
 
-        <div className="hv-surface rounded-xl border p-3.5">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-semibold">
-            <span>{isHindi ? 'B. निवेश (Investing)' : 'B. Investing Activities'}</span>
-            <Building2 className="w-4 h-4 text-sky-400" />
-          </div>
-          <div
-            className={`mt-1.5 text-lg font-bold font-mono tabular-nums ${
-              cashFlow.summary.investingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {formatCashFlowAmount(cashFlow.summary.investingCash, currency)}
-          </div>
-        </div>
-
-        <div className="hv-surface rounded-xl border p-3.5">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-semibold">
-            <span>{isHindi ? 'C. वित्तपोषण (Financing)' : 'C. Financing Activities'}</span>
-            <Landmark className="w-4 h-4 text-indigo-400" />
-          </div>
-          <div
-            className={`mt-1.5 text-lg font-bold font-mono tabular-nums ${
-              cashFlow.summary.financingCash >= 0 ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {formatCashFlowAmount(cashFlow.summary.financingCash, currency)}
-          </div>
-        </div>
-
-        <div className="hv-surface rounded-xl border p-3.5">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-semibold">
-            <span>{isHindi ? 'अंतिम नकद व बैंक शेष' : 'Closing Cash & Bank'}</span>
-            <Wallet className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[var(--text-primary)]">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hv-elevated border border-emerald-500/30 whitespace-nowrap shrink-0">
+          <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+            {isHindi ? 'अंतिम नकद:' : 'Closing Cash:'}
+          </span>
+          <span className="font-mono font-extrabold tabular-nums text-[var(--text-primary)]">
             {formatCashFlowAmount(reconciliation.closingCashAndBank, currency)}
-          </div>
-          <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5">
-            {isHindi ? 'शुद्ध बदलाव' : 'Net Flow (A+B+C)'}:{' '}
-            {formatCashFlowAmount(reconciliation.netChangeInCash, currency)}
-          </div>
+          </span>
+          <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+            ({isHindi ? 'शुद्ध' : 'Net'}:{' '}
+            {formatCashFlowAmount(reconciliation.netChangeInCash, currency)})
+          </span>
         </div>
       </div>
 

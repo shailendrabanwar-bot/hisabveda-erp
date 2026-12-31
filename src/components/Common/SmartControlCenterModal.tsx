@@ -19,6 +19,7 @@ import {
   Receipt,
   RotateCcw,
   Scale,
+  ScanBarcode,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -476,6 +477,8 @@ interface SmartControlCenterModalProps {
   onClose: () => void;
   isHindi: boolean;
   initialTab?: SmartControlTabId;
+  barcodePosEnabled?: boolean;
+  onToggleBarcodePos?: (nextEnabled?: boolean) => void;
   onSettingsChanged?: (settings: SmartControlCenterSettings) => void;
   onLaunchPayrollShortcut?: (action: PayrollShortcutAction, settings: SmartControlCenterSettings) => void;
   onOpenLegacyAdvanced?: () => void;
@@ -486,6 +489,8 @@ export const SmartControlCenterModal: React.FC<SmartControlCenterModalProps> = (
   onClose,
   isHindi,
   initialTab = 'billing',
+  barcodePosEnabled,
+  onToggleBarcodePos,
   onSettingsChanged,
   onLaunchPayrollShortcut,
   onOpenLegacyAdvanced,
@@ -624,6 +629,43 @@ export const SmartControlCenterModal: React.FC<SmartControlCenterModalProps> = (
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onToggleBarcodePos && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(barcodePosEnabled)}
+                onClick={() => {
+                  onToggleBarcodePos(!barcodePosEnabled);
+                  setStatusNotice(
+                    isHindi
+                      ? !barcodePosEnabled
+                        ? 'बारकोड POS बिलिंग चालू (ON) कर दी गई।'
+                        : 'बारकोड POS बिलिंग बंद (OFF) कर दी गई।'
+                      : !barcodePosEnabled
+                        ? 'Barcode POS Billing turned ON.'
+                        : 'Barcode POS Billing turned OFF.'
+                  );
+                }}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  barcodePosEnabled
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400/70 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                }`}
+                title={isHindi ? 'इंडस्ट्री मोड बदले बिना 1-क्लिक में Barcode POS चालू / बंद करें' : 'Turn Barcode POS Billing ON or OFF without changing industry mode'}
+              >
+                <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+                <span>POS:</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black ${
+                    barcodePosEnabled
+                      ? 'bg-emerald-600 text-white hv-keep-white'
+                      : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  {barcodePosEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
             <span className="hidden sm:inline-block text-xs font-mono text-slate-500 dark:text-slate-400 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
               F12
             </span>

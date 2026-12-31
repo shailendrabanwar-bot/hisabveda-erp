@@ -76,6 +76,8 @@ interface ConfigureSettingsModalProps {
   isSuperAdmin?: boolean;
   companyIndustryPreset?: IndustryPreset | string;
   companyIndustryType?: IndustryPreset | string;
+  barcodePosEnabled?: boolean;
+  onToggleBarcodePos?: (nextEnabled?: boolean) => void;
   onOpenAuditTrailViewer?: () => void;
   onLaunchPayrollShortcut?: (action: PayrollShortcutAction, settings: SmartControlCenterSettings) => void;
 }
@@ -92,6 +94,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
   isSuperAdmin = false,
   companyIndustryPreset,
   companyIndustryType,
+  barcodePosEnabled,
+  onToggleBarcodePos,
   onOpenAuditTrailViewer,
   onLaunchPayrollShortcut,
 }) => {
@@ -134,6 +138,8 @@ export const ConfigureSettingsModal: React.FC<ConfigureSettingsModalProps> = ({
         onClose={onClose}
         isHindi={isHindi}
         initialTab={mapSectionToSmartTab(initialSection)}
+        barcodePosEnabled={barcodePosEnabled}
+        onToggleBarcodePos={onToggleBarcodePos}
         onLaunchPayrollShortcut={onLaunchPayrollShortcut}
         onOpenLegacyAdvanced={() => setShowLegacyAdvanced(true)}
       />

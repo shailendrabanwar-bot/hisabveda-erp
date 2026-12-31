@@ -12,7 +12,6 @@ import {
   ArrowRight,
   ShieldCheck,
   AlertCircle,
-  Layers,
   ListTree,
   Calendar,
   Globe2,
@@ -970,6 +969,21 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       'pg_curr_assets',
       'pg_debit_tax_assets',
       'bs_closing_stock',
+      'sch34_part_eq_liab',
+      'sch34_grp_equity',
+      'sch34_grp_liab',
+      'sch34_part_assets',
+      'sch34_grp_fixed',
+      'sch34_grp_curr',
+      'sch34_closing_stock',
+      'sch3v_sec_1',
+      'sch3v_sec_2',
+      'sch3v_sec_3',
+      'sch3v_sec_4',
+      'sch3v_sec_5',
+      'sch3v_sec_5a',
+      'sch3v_sec_5b',
+      'sch3v_sec_5c',
     ];
     closingStockCategoryBreakdown.categories.forEach((cat) => {
       keys.push(`bs_cs_cat_${cat.id}`);
@@ -1022,15 +1036,15 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   const didHydrateDetailedRef = useRef(false);
   useEffect(() => {
-    if (!didHydrateDetailedRef.current && viewMode === 'detailed' && allExpandableNodeKeys.length > 0) {
+    if (!didHydrateDetailedRef.current && viewMode === 'detailed' && allExpandableKeysRef.current.length > 0) {
       didHydrateDetailedRef.current = true;
-      setExpandedNodes(new Set(allExpandableNodeKeys));
+      setExpandedNodes(new Set(allExpandableKeysRef.current));
     }
   }, [viewMode, allExpandableNodeKeys]);
 
   const expandAllTreeNodes = () => {
     setViewMode('detailed');
-    setExpandedNodes(new Set(allExpandableNodeKeys));
+    setExpandedNodes(new Set(allExpandableKeysRef.current));
   };
 
   const collapseAllTreeNodes = () => {
@@ -1762,6 +1776,17 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     activeFyStartClean,
   ]);
 
+  // Include dynamic Schedule-III Note header keys inside allExpandableKeysRef so Expand All expands every section & Note group
+  allExpandableKeysRef.current = [
+    ...allExpandableNodeKeys,
+    ...scheduleIIIModel.balanceSheetRows
+      .map((r, idx) => (r.isHeader ? `sch3v_bs_grp_${idx}` : null))
+      .filter((k): k is string => Boolean(k)),
+    ...scheduleIIIModel.plRows
+      .map((r, idx) => (r.isHeader ? `sch3v_pl_grp_${idx}` : null))
+      .filter((k): k is string => Boolean(k)),
+  ];
+
   const handleExportExcel = () => {
     if (activeReport === 'CASH_FLOW') {
       const wb = buildCashFlowExcelWorkbook(cashFlowResult, data, statementPeriodLabel);
@@ -1799,14 +1824,15 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
 
   const fsActiveOptionCount =
     (periodScope !== 'ACTIVE_FY' ? 1 : 0) +
-    (granularity !== 'SUMMARY' ? 1 : 0) +
-    (viewMode !== 'condensed' ? 1 : 0);
+    (granularity !== 'SUMMARY' ? 1 : 0);
+
+  const isExpandedAllActive = viewMode === 'detailed' && expandedNodes.size > 0;
 
   return (
     <div className="w-full space-y-3 pb-8">
       <ModuleHeaderBar
         title={isHindi ? 'वित्तीय विवरण' : 'Financial Statements'}
-        badge={`${statementPeriodLabel} · ${granularity} · ${viewMode === 'condensed' ? (isHindi ? 'संक्षिप्त' : 'Condensed') : (isHindi ? 'विस्तृत' : 'Detailed')}`}
+        badge={`${statementPeriodLabel} · ${granularity} · ${isExpandedAllActive ? (isHindi ? 'विस्तृत' : 'Detailed') : (isHindi ? 'संक्षिप्त' : 'Condensed')}`}
         tabs={statementTabs}
         activeTab={activeReport}
         onTabChange={(tabId) => setActiveReport(tabId as 'TRADING_PL' | 'BS' | 'TB' | 'CASH_FLOW' | 'SCH34' | 'SCH3_VERTICAL')}
@@ -1817,33 +1843,28 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         onViewOptionsOpenChange={setShowSettingsPopover}
         primaryActions={
           <div className="flex items-center gap-1.5">
-            {(activeReport === 'TRADING_PL' || activeReport === 'BS' || activeReport === 'TB') && (
-              <div className="hidden md:flex items-center hv-elevated p-0.5 rounded-lg border border-[var(--border-subtle)] text-xs shrink-0">
-                <button
-                  type="button"
-                  onClick={expandAllTreeNodes}
-                  className={`px-2 py-1 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
-                    viewMode === 'detailed' && expandedNodes.size > 0
-                      ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
-                      : 'text-indigo-500 hover:bg-indigo-500/10'
-                  }`}
-                  title={isHindi ? 'सभी 4 स्तर खोलें (Alt+F1)' : 'Expand all 4 hierarchy levels (Alt+F1)'}
-                >
-                  {isHindi ? 'सभी खोलें' : 'Expand All'}
-                </button>
-                <button
-                  type="button"
-                  onClick={collapseAllTreeNodes}
-                  className={`px-2 py-1 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
-                    expandedNodes.size === 0
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                  title={isHindi ? 'केवल मुख्य समूह दिखाएं' : 'Collapse back to Primary Groups'}
-                >
-                  {isHindi ? 'बंद करें' : 'Collapse All'}
-                </button>
-              </div>
+            {(activeReport === 'TRADING_PL' ||
+              activeReport === 'BS' ||
+              activeReport === 'TB' ||
+              activeReport === 'SCH34' ||
+              activeReport === 'SCH3_VERTICAL') && (
+              <button
+                type="button"
+                onClick={isExpandedAllActive ? collapseAllTreeNodes : expandAllTreeNodes}
+                className={`flex items-center gap-1.5 font-bold text-xs px-2.5 py-1.5 rounded-lg border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  isExpandedAllActive
+                    ? 'bg-indigo-600 text-white hv-keep-white border-indigo-500 shadow-sm'
+                    : 'hv-elevated text-indigo-500 border-[var(--border-subtle)] hover:bg-indigo-500/10'
+                }`}
+                title={isHindi ? 'सभी स्तर खोलें / बंद करें (Alt+F1)' : 'Expand All / Collapse All hierarchy levels (Alt+F1)'}
+              >
+                <ListTree className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isExpandedAllActive
+                    ? (isHindi ? 'बंद करें (Collapse All)' : 'Collapse All')
+                    : (isHindi ? 'सभी खोलें (Expand All)' : 'Expand All')}
+                </span>
+              </button>
             )}
             {perms.canExportData && (
               <button
@@ -1869,59 +1890,8 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         }
         viewOptionsContent={
           <div className="space-y-3 text-xs">
-            {/* 1. Condensed vs Detailed + Expand/Collapse */}
+            {/* 1. Statement Period Scope (F2) */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[var(--text-secondary)]">
-                  {isHindi ? 'विवरण स्तर (Alt+F1)' : 'View Density (Alt+F1)'}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={expandAllTreeNodes}
-                    className="px-2 py-0.5 rounded font-bold text-indigo-500 hover:bg-indigo-500/10 cursor-pointer text-[11px]"
-                  >
-                    {isHindi ? 'सभी खोलें' : 'Expand All'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={collapseAllTreeNodes}
-                    className="px-2 py-0.5 rounded font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer text-[11px]"
-                  >
-                    {isHindi ? 'बंद करें' : 'Collapse All'}
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 hv-elevated p-1 rounded-lg border border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  onClick={collapseAllTreeNodes}
-                  className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    viewMode === 'condensed'
-                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{isHindi ? 'संक्षिप्त' : 'Condensed'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={expandAllTreeNodes}
-                  className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    viewMode === 'detailed'
-                      ? 'bg-indigo-600 text-white hv-keep-white shadow'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <ListTree className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{isHindi ? 'विस्तृत' : 'Detailed'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 2. Statement Period Scope (F2) */}
-            <div className="space-y-1.5 pt-2 border-t border-[var(--border-primary)]">
               <div className="flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
                 <Calendar className="w-3.5 h-3.5 text-emerald-500" />
                 <span>{isHindi ? 'रिपोर्ट अवधि (F2)' : 'Statement Period Scope (F2)'}</span>
@@ -4377,128 +4347,341 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             </div>
           </div>
 
-          <div className="space-y-6 text-sm tabular-nums">
-            {/* PART 1: EQUITY AND LIABILITIES */}
-            <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
-              <h4 className="text-xs font-extrabold text-indigo-500 uppercase tracking-wider flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
-                <span>I. EQUITY AND LIABILITIES (समता एवं दायित्व)</span>
-                <span className="text-[10px] text-[var(--text-muted)] font-normal">Companies Act Schedule III Heading</span>
-              </h4>
+          <div className="space-y-4 text-sm tabular-nums">
+            {(() => {
+              const sch34EquityTotal = equityAccounts.reduce(
+                (s, acc) => s + getSignedLedgerAmount(balancesMap.get(acc.id), acc.category),
+                0
+              );
+              const sch34LiabTotal = liabilityAccounts.reduce((s, acc) => {
+                const bal = balancesMap.get(acc.id);
+                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                return s + getSignedLedgerAmount(bal, side);
+              }, 0);
+              const sch34FixedTotal = fixedAssetAccounts.reduce((s, acc) => {
+                const bal = balancesMap.get(acc.id);
+                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                return s + getSignedLedgerAmount(bal, side);
+              }, 0);
+              const sch34CurrOtherTotal = otherAssetAccounts.reduce((s, acc) => {
+                const bal = balancesMap.get(acc.id);
+                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                return s + getSignedLedgerAmount(bal, side);
+              }, 0);
+              const sch34CurrTotal = sch34CurrOtherTotal + closingStock;
+              const sch34EqLiabTotal = sch34EquityTotal + sch34LiabTotal;
+              const sch34AssetsTotal = sch34FixedTotal + sch34CurrTotal;
 
-              <div className="space-y-2">
-                <div className="font-bold text-amber-500 text-[11px] uppercase pt-1">1. Shareholders' Funds & Capital Accounts</div>
-                {equityAccounts.map(acc => {
-                  const bal = balancesMap.get(acc.id);
-                  const amt = getSignedLedgerAmount(bal, acc.category);
-                  return (
-                    <div
-                      key={acc.id}
-                      onClick={() => openAccountStatement(acc)}
-                      className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+              const part1Open = isNodeExpanded('sch34_part_eq_liab');
+              const grpEquityOpen = isNodeExpanded('sch34_grp_equity');
+              const grpLiabOpen = isNodeExpanded('sch34_grp_liab');
+              const part2Open = isNodeExpanded('sch34_part_assets');
+              const grpFixedOpen = isNodeExpanded('sch34_grp_fixed');
+              const grpCurrOpen = isNodeExpanded('sch34_grp_curr');
+              const closingStockOpen = isNodeExpanded('sch34_closing_stock');
+
+              return (
+                <>
+                  {/* PART 1: EQUITY AND LIABILITIES */}
+                  <div className="hv-elevated p-3 md:p-4 rounded-xl border border-[var(--border-primary)] space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={(e) => toggleTreeNode('sch34_part_eq_liab', e)}
+                      className={`w-full text-left text-xs font-extrabold text-indigo-500 uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer ${
+                        part1Open ? 'border-b border-[var(--border-primary)] pb-2' : ''
+                      }`}
                     >
-                      <span className="flex items-center gap-1">
-                        <span>[{acc.code}] {acc.name} ({acc.subCategory})</span>
-                        <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-indigo-500" />
+                      <span className="flex items-center gap-1.5">
+                        {part1Open ? (
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>I. EQUITY AND LIABILITIES (समता एवं दायित्व)</span>
                       </span>
-                      <span className="font-mono text-indigo-500 font-bold">
-                        {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'CR'}
+                      <span className="flex items-center gap-3 shrink-0">
+                        <span className="hidden sm:inline text-[10px] text-[var(--text-muted)] font-normal normal-case">
+                          {equityAccounts.length + liabilityAccounts.length} ledgers
+                        </span>
+                        <span className="font-mono text-indigo-500 font-black">
+                          {formatCurrency(Math.abs(sch34EqLiabTotal), currency)}
+                        </span>
                       </span>
-                    </div>
-                  );
-                })}
+                    </button>
 
-                <div className="font-bold text-amber-500 text-[11px] uppercase pt-2">2. Liabilities & Trade Payables</div>
-                {liabilityAccounts.map(acc => {
-                  const bal = balancesMap.get(acc.id);
-                  const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
-                  const amt = getSignedLedgerAmount(bal, side);
-                  return (
-                    <div
-                      key={acc.id}
-                      onClick={() => openAccountStatement(acc)}
-                      className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+                    {part1Open && (
+                      <div className="space-y-2 pl-2 border-l border-indigo-500/25 ml-1.5">
+                        {/* Group 1: Shareholders' Funds */}
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleTreeNode('sch34_grp_equity', e)}
+                            className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer transition text-left"
+                          >
+                            <span className="flex items-center gap-1.5 font-bold text-amber-500 text-[11px] uppercase">
+                              {grpEquityOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>1. Shareholders' Funds &amp; Capital Accounts ({equityAccounts.length})</span>
+                            </span>
+                            <span className="font-mono text-xs text-indigo-500 font-bold">
+                              {formatCurrency(Math.abs(sch34EquityTotal), currency)}
+                            </span>
+                          </button>
+                          {grpEquityOpen && (
+                            <div className="pl-4 border-l border-amber-500/25 ml-2.5 space-y-0.5">
+                              {equityAccounts.map((acc) => {
+                                const bal = balancesMap.get(acc.id);
+                                const amt = getSignedLedgerAmount(bal, acc.category);
+                                return (
+                                  <div
+                                    key={acc.id}
+                                    onClick={() => openAccountStatement(acc)}
+                                    className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+                                  >
+                                    <span className="flex items-center gap-1 min-w-0">
+                                      <span className="truncate">[{acc.code}] {acc.name} ({acc.subCategory})</span>
+                                      <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-indigo-500 shrink-0" />
+                                    </span>
+                                    <span className="font-mono text-indigo-500 font-bold shrink-0 ml-2">
+                                      {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'CR'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Group 2: Liabilities & Trade Payables */}
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleTreeNode('sch34_grp_liab', e)}
+                            className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer transition text-left"
+                          >
+                            <span className="flex items-center gap-1.5 font-bold text-amber-500 text-[11px] uppercase">
+                              {grpLiabOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>2. Liabilities &amp; Trade Payables ({liabilityAccounts.length})</span>
+                            </span>
+                            <span className="font-mono text-xs text-rose-500 font-bold">
+                              {formatCurrency(Math.abs(sch34LiabTotal), currency)}
+                            </span>
+                          </button>
+                          {grpLiabOpen && (
+                            <div className="pl-4 border-l border-rose-500/25 ml-2.5 space-y-0.5">
+                              {liabilityAccounts.map((acc) => {
+                                const bal = balancesMap.get(acc.id);
+                                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                                const amt = getSignedLedgerAmount(bal, side);
+                                return (
+                                  <div
+                                    key={acc.id}
+                                    onClick={() => openAccountStatement(acc)}
+                                    className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+                                  >
+                                    <span className="flex items-center gap-1 min-w-0">
+                                      <span className="truncate">[{acc.code}] {acc.name} ({acc.subCategory})</span>
+                                      <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-rose-500 shrink-0" />
+                                    </span>
+                                    <span className="font-mono text-rose-500 font-bold shrink-0 ml-2">
+                                      {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'CR'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* PART 2: ASSETS */}
+                  <div className="hv-elevated p-3 md:p-4 rounded-xl border border-[var(--border-primary)] space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={(e) => toggleTreeNode('sch34_part_assets', e)}
+                      className={`w-full text-left text-xs font-extrabold text-emerald-500 uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer ${
+                        part2Open ? 'border-b border-[var(--border-primary)] pb-2' : ''
+                      }`}
                     >
-                      <span className="flex items-center gap-1">
-                        <span>[{acc.code}] {acc.name} ({acc.subCategory})</span>
-                        <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-rose-500" />
+                      <span className="flex items-center gap-1.5">
+                        {part2Open ? (
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>II. ASSETS (परिसंपत्तियां)</span>
                       </span>
-                      <span className="font-mono text-rose-500 font-bold">
-                        {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'CR'}
+                      <span className="flex items-center gap-3 shrink-0">
+                        <span className="hidden sm:inline text-[10px] text-[var(--text-muted)] font-normal normal-case">
+                          {fixedAssetAccounts.length + otherAssetAccounts.length + 1} ledgers
+                        </span>
+                        <span className="font-mono text-emerald-500 font-black">
+                          {formatCurrency(Math.abs(sch34AssetsTotal), currency)}
+                        </span>
                       </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                    </button>
 
-            {/* PART 2: ASSETS */}
-            <div className="hv-elevated p-4 rounded-xl border border-[var(--border-primary)] space-y-3">
-              <h4 className="text-xs font-extrabold text-emerald-500 uppercase tracking-wider flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
-                <span>II. ASSETS (परिसंपत्तियां)</span>
-                <span className="text-[10px] text-[var(--text-muted)] font-normal">Schedule III Current & Non-Current Assets</span>
-              </h4>
+                    {part2Open && (
+                      <div className="space-y-2 pl-2 border-l border-emerald-500/25 ml-1.5">
+                        {/* Group 1: Non-Current Assets & Fixed Assets */}
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleTreeNode('sch34_grp_fixed', e)}
+                            className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer transition text-left"
+                          >
+                            <span className="flex items-center gap-1.5 font-bold text-emerald-500 text-[11px] uppercase">
+                              {grpFixedOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>1. Non-Current Assets &amp; Fixed Assets ({fixedAssetAccounts.length})</span>
+                            </span>
+                            <span className="font-mono text-xs text-emerald-500 font-bold">
+                              {formatCurrency(Math.abs(sch34FixedTotal), currency)}
+                            </span>
+                          </button>
+                          {grpFixedOpen && (
+                            <div className="pl-4 border-l border-emerald-500/25 ml-2.5 space-y-0.5">
+                              {fixedAssetAccounts.map((acc) => {
+                                const bal = balancesMap.get(acc.id);
+                                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                                const amt = getSignedLedgerAmount(bal, side);
+                                return (
+                                  <div
+                                    key={acc.id}
+                                    onClick={() => openAccountStatement(acc)}
+                                    className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+                                  >
+                                    <span className="flex items-center gap-1 min-w-0">
+                                      <span className="truncate">[{acc.code}] {acc.name} ({acc.subCategory || acc.category})</span>
+                                      <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500 shrink-0" />
+                                    </span>
+                                    <span className="font-mono text-emerald-500 font-bold shrink-0 ml-2">
+                                      {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'DR'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
 
-              <div className="space-y-2">
-                <div className="font-bold text-emerald-500 text-[11px] uppercase pt-1">1. Non-Current Assets & Fixed Assets</div>
-                {fixedAssetAccounts.map(acc => {
-                  const bal = balancesMap.get(acc.id);
-                  const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
-                  const amt = getSignedLedgerAmount(bal, side);
-                  return (
-                    <div
-                      key={acc.id}
-                      onClick={() => openAccountStatement(acc)}
-                      className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>[{acc.code}] {acc.name} ({acc.subCategory || acc.category})</span>
-                        <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                      </span>
-                      <span className="font-mono text-emerald-500 font-bold">
-                        {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'DR'}
-                      </span>
-                    </div>
-                  );
-                })}
+                        {/* Group 2: Current Assets */}
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleTreeNode('sch34_grp_curr', e)}
+                            className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer transition text-left"
+                          >
+                            <span className="flex items-center gap-1.5 font-bold text-emerald-500 text-[11px] uppercase">
+                              {grpCurrOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>2. Current Assets (Inventories, Receivables, Cash &amp; Bank) ({otherAssetAccounts.length + 1})</span>
+                            </span>
+                            <span className="font-mono text-xs text-emerald-500 font-bold">
+                              {formatCurrency(Math.abs(sch34CurrTotal), currency)}
+                            </span>
+                          </button>
+                          {grpCurrOpen && (
+                            <div className="pl-4 border-l border-emerald-500/25 ml-2.5 space-y-0.5">
+                              <div className="border-b border-[var(--border-primary)]">
+                                <div className="flex justify-between items-center py-1 px-2 text-xs text-emerald-500 font-bold hover:bg-[var(--hover-surface)] rounded transition">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => toggleTreeNode('sch34_closing_stock', e)}
+                                    className="flex items-center gap-1 text-left cursor-pointer"
+                                  >
+                                    {closingStockOpen ? (
+                                      <ChevronDown className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-3 h-3 shrink-0" />
+                                    )}
+                                    <span>Closing Inventories / Stock-in-Hand (अंतिम स्टॉक)</span>
+                                  </button>
+                                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDetailModalPayload({
+                                          kind: 'STOCK_VALUATION',
+                                          stockType: 'CLOSING',
+                                          title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
+                                          subtitle: statementPeriodLabel,
+                                        })
+                                      }
+                                      className="text-[10px] underline text-emerald-500/80 hover:text-emerald-400 cursor-pointer font-semibold"
+                                    >
+                                      {isHindi ? 'विवरण' : 'Details'}
+                                    </button>
+                                    <span className="font-mono">{formatCurrency(closingStock, currency)} DR</span>
+                                  </div>
+                                </div>
+                                {closingStockOpen && closingStockCategoryBreakdown.categories.length > 0 && (
+                                  <div className="pl-5 pb-1.5 space-y-0.5">
+                                    {closingStockCategoryBreakdown.categories.map((cat) => (
+                                      <div
+                                        key={cat.id}
+                                        className="flex justify-between items-center py-0.5 px-2 text-[11px] text-[var(--text-secondary)]"
+                                      >
+                                        <span>{cat.name} ({cat.items.length})</span>
+                                        <span className="font-mono">{formatCurrency(cat.totalValue, currency)}</span>
+                                      </div>
+                                    ))}
+                                    {Math.abs(closingStockCategoryBreakdown.adjustmentAmount) > 0.01 && (
+                                      <div className="flex justify-between items-center py-0.5 px-2 text-[11px] text-amber-500 italic">
+                                        <span>{isHindi ? 'समायोजन / मैनुअल स्टॉक' : 'Ledger / Physical Adjustment'}</span>
+                                        <span className="font-mono">
+                                          {formatCurrency(closingStockCategoryBreakdown.adjustmentAmount, currency)}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
 
-                <div className="font-bold text-emerald-500 text-[11px] uppercase pt-2">2. Current Assets (Inventories, Receivables, Cash & Bank)</div>
-                <div
-                  onClick={() => setDetailModalPayload({
-                    kind: 'STOCK_VALUATION',
-                    stockType: 'CLOSING',
-                    title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
-                    subtitle: statementPeriodLabel
-                  })}
-                  className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-emerald-500 font-bold hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
-                >
-                  <span className="flex items-center gap-1">
-                    <span>Closing Inventories / Stock-in-Hand (अंतिम स्टॉक)</span>
-                    <ChevronRight className="w-3.5 h-3.5 text-emerald-500/70" />
-                  </span>
-                  <span className="font-mono">{formatCurrency(closingStock, currency)} DR</span>
-                </div>
-                {otherAssetAccounts.map(acc => {
-                  const bal = balancesMap.get(acc.id);
-                  const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
-                  const amt = getSignedLedgerAmount(bal, side);
-                  return (
-                    <div
-                      key={acc.id}
-                      onClick={() => openAccountStatement(acc)}
-                      className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>[{acc.code}] {acc.name} ({acc.subCategory || acc.category})</span>
-                        <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500" />
-                      </span>
-                      <span className="font-mono text-emerald-500 font-bold">
-                        {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'DR'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                              {otherAssetAccounts.map((acc) => {
+                                const bal = balancesMap.get(acc.id);
+                                const side = resolveBalanceSheetSide(acc, bal, data.accountGroups) || effCatOf(acc);
+                                const amt = getSignedLedgerAmount(bal, side);
+                                return (
+                                  <div
+                                    key={acc.id}
+                                    onClick={() => openAccountStatement(acc)}
+                                    className="flex justify-between items-center py-1 border-b border-[var(--border-primary)] px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] rounded cursor-pointer transition group"
+                                  >
+                                    <span className="flex items-center gap-1 min-w-0">
+                                      <span className="truncate">[{acc.code}] {acc.name} ({acc.subCategory || acc.category})</span>
+                                      <ChevronRight className="w-3 h-3 text-[var(--text-muted)] group-hover:text-emerald-500 shrink-0" />
+                                    </span>
+                                    <span className="font-mono text-emerald-500 font-bold shrink-0 ml-2">
+                                      {formatCurrency(Math.abs(amt), currency)} {bal?.balanceType || 'DR'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -4633,116 +4816,225 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
             )}
           </div>
 
-          <div className="space-y-6 text-xs tabular-nums">
+          <div className="space-y-4 text-xs tabular-nums">
             {/* SECTION 1: BALANCE SHEET (NOTES 1–40) */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-500">
-                  1. Balance Sheet (Notes 1–40) — Ind AS Schedule-III
-                </h4>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
-                    Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? 'hv-pill-emerald' : 'hv-pill-amber'
-                  }`}
-                >
-                  {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+            <div className="space-y-2 hv-canvas rounded-xl border border-[var(--border-primary)] p-3">
+              <button
+                type="button"
+                onClick={(e) => toggleTreeNode('sch3v_sec_1', e)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
+                  {isNodeExpanded('sch3v_sec_1') ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" />
                   ) : (
-                    <AlertCircle className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-4 h-4 shrink-0" />
                   )}
-                  <span>
-                    Balance Sheet Tally Check:{' '}
-                    {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01
-                      ? 'TALLIED (Diff ₹0.00)'
-                      : `DIFF ${formatCurrency(Math.abs(scheduleIIIModel.bsTallyDiff), currency)}`}
+                  <span>1. Balance Sheet (Notes 1–40) — Ind AS Schedule-III</span>
+                </h4>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] font-bold text-[var(--text-secondary)]">
+                    Total Assets: {formatCurrency(scheduleIIIModel.totalAssets, currency)}
                   </span>
-                </span>
-              </div>
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
-                      <th className="p-2.5">Particulars</th>
-                      <th className="p-2.5 text-center w-20">Note No.</th>
-                      <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
-                      <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)]">
-                    {scheduleIIIModel.balanceSheetRows.map((row, idx) =>
-                      row.isHeader ? (
-                        <tr key={`bs-h-${idx}`} className="bg-indigo-950/20 font-bold text-indigo-400">
-                          <td className="p-2.5" colSpan={4}>{row.label}</td>
-                        </tr>
-                      ) : (
-                        <tr
-                          key={`bs-r-${idx}`}
-                          className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
-                        >
-                          <td className={`p-2 ${row.isTotal ? '' : 'pl-6'} text-[var(--text-primary)]`}>{row.label}</td>
-                          <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
-                          <td className={`p-2 text-right font-mono ${row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'}`}>
-                            {formatCurrency(row.cy, currency)}
-                          </td>
-                          <td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(row.py, currency)}</td>
-                        </tr>
-                      )
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
+                      Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? 'hv-pill-emerald' : 'hv-pill-amber'
+                    }`}
+                  >
+                    {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01 ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5" />
                     )}
-                  </tbody>
-                </table>
-              </div>
+                    <span>
+                      {Math.abs(scheduleIIIModel.bsTallyDiff) < 0.01
+                        ? 'TALLIED (₹0.00)'
+                        : `DIFF ${formatCurrency(Math.abs(scheduleIIIModel.bsTallyDiff), currency)}`}
+                    </span>
+                  </span>
+                </div>
+              </button>
+              {isNodeExpanded('sch3v_sec_1') && (
+                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                        <th className="p-2.5">Particulars</th>
+                        <th className="p-2.5 text-center w-20">Note No.</th>
+                        <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
+                        <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      {(() => {
+                        let currentGroupKey: string | null = null;
+                        return scheduleIIIModel.balanceSheetRows.map((row, idx) => {
+                          if (row.isHeader) {
+                            currentGroupKey = `sch3v_bs_grp_${idx}`;
+                            const grpOpen = isNodeExpanded(currentGroupKey);
+                            const gKey = currentGroupKey;
+                            return (
+                              <tr
+                                key={`bs-h-${idx}`}
+                                onClick={(e) => toggleTreeNode(gKey, e)}
+                                className="bg-indigo-950/20 hover:bg-indigo-950/35 font-bold text-indigo-400 cursor-pointer transition"
+                              >
+                                <td className="p-2.5" colSpan={4}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {grpOpen ? (
+                                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>{row.label}</span>
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          }
+                          const isGrandTotal =
+                            row.label === 'TOTAL ASSETS' || row.label === 'TOTAL EQUITY AND LIABILITIES';
+                          if (currentGroupKey && !isNodeExpanded(currentGroupKey) && !isGrandTotal) {
+                            return null;
+                          }
+                          return (
+                            <tr
+                              key={`bs-r-${idx}`}
+                              className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
+                            >
+                              <td className={`p-2 ${row.isTotal ? '' : 'pl-8'} text-[var(--text-primary)]`}>
+                                {row.label}
+                              </td>
+                              <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
+                              <td
+                                className={`p-2 text-right font-mono ${
+                                  row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {formatCurrency(row.cy, currency)}
+                              </td>
+                              <td className="p-2 text-right font-mono text-[var(--text-secondary)]">
+                                {formatCurrency(row.py, currency)}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* SECTION 2: STATEMENT OF PROFIT & LOSS (NOTES 41–55) */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-black uppercase tracking-wider text-indigo-400">
-                2. Statement of Profit &amp; Loss (Notes 41–55)
-              </h4>
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
-                      <th className="p-2.5">Particulars</th>
-                      <th className="p-2.5 text-center w-20">Note No.</th>
-                      <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
-                      <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)]">
-                    {scheduleIIIModel.plRows.map((row, idx) =>
-                      row.isHeader ? (
-                        <tr key={`pl-h-${idx}`} className="bg-amber-950/20 font-bold text-amber-500">
-                          <td className="p-2.5" colSpan={4}>{row.label}</td>
-                        </tr>
-                      ) : (
-                        <tr
-                          key={`pl-r-${idx}`}
-                          className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
-                        >
-                          <td className={`p-2 ${row.isTotal ? '' : 'pl-6'} text-[var(--text-primary)]`}>{row.label}</td>
-                          <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
-                          <td className={`p-2 text-right font-mono ${row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'}`}>
-                            {row.note === 55 ? `${row.cy.toFixed(2)}` : formatCurrency(row.cy, currency)}
-                          </td>
-                          <td className="p-2 text-right font-mono text-[var(--text-secondary)]">
-                            {row.note === 55 ? '0.00' : formatCurrency(row.py, currency)}
-                          </td>
-                        </tr>
-                      )
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="space-y-2 hv-elevated/40 rounded-xl border border-[var(--border-primary)] p-3">
+              <button
+                type="button"
+                onClick={(e) => toggleTreeNode('sch3v_sec_2', e)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <h4 className="text-xs font-black uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+                  {isNodeExpanded('sch3v_sec_2') ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>2. Statement of Profit &amp; Loss (Notes 41–55)</span>
+                </h4>
+                <span className="font-mono text-[11px] font-bold text-emerald-500">
+                  PAT: {formatCurrency(scheduleIIIModel.pat, currency)}
+                </span>
+              </button>
+              {isNodeExpanded('sch3v_sec_2') && (
+                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                        <th className="p-2.5">Particulars</th>
+                        <th className="p-2.5 text-center w-20">Note No.</th>
+                        <th className="p-2.5 text-right text-emerald-500 w-36">Current Year (CY)</th>
+                        <th className="p-2.5 text-right text-indigo-400 w-36">Previous Year (PY)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      {(() => {
+                        let currentGroupKey: string | null = null;
+                        return scheduleIIIModel.plRows.map((row, idx) => {
+                          if (row.isHeader) {
+                            currentGroupKey = `sch3v_pl_grp_${idx}`;
+                            const grpOpen = isNodeExpanded(currentGroupKey);
+                            const gKey = currentGroupKey;
+                            return (
+                              <tr
+                                key={`pl-h-${idx}`}
+                                onClick={(e) => toggleTreeNode(gKey, e)}
+                                className="bg-amber-950/20 hover:bg-amber-950/35 font-bold text-amber-500 cursor-pointer transition"
+                              >
+                                <td className="p-2.5" colSpan={4}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {grpOpen ? (
+                                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>{row.label}</span>
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          }
+                          if (row.isTotal && row.label === 'Total Expenses (IV)') {
+                            currentGroupKey = null;
+                          }
+                          if (currentGroupKey && !isNodeExpanded(currentGroupKey)) {
+                            return null;
+                          }
+                          return (
+                            <tr
+                              key={`pl-r-${idx}`}
+                              className={row.isTotal ? 'hv-elevated font-black' : 'hover:bg-[var(--hover-surface)]'}
+                            >
+                              <td className={`p-2 ${row.isTotal ? '' : 'pl-8'} text-[var(--text-primary)]`}>
+                                {row.label}
+                              </td>
+                              <td className="p-2 text-center font-mono text-[var(--text-muted)]">{row.note}</td>
+                              <td
+                                className={`p-2 text-right font-mono ${
+                                  row.isTotal ? 'text-emerald-500 font-black' : 'font-semibold text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {row.note === 55 ? `${row.cy.toFixed(2)}` : formatCurrency(row.cy, currency)}
+                              </td>
+                              <td className="p-2 text-right font-mono text-[var(--text-secondary)]">
+                                {row.note === 55 ? '0.00' : formatCurrency(row.py, currency)}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* SECTION 3: STATEMENT OF CASH FLOWS (INDIRECT METHOD) */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-black uppercase tracking-wider text-cyan-500">
-                  3. Statement of Cash Flows (Indirect Method)
+            <div className="space-y-2 hv-elevated/40 rounded-xl border border-[var(--border-primary)] p-3">
+              <button
+                type="button"
+                onClick={(e) => toggleTreeNode('sch3v_sec_3', e)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <h4 className="text-xs font-black uppercase tracking-wider text-cyan-500 flex items-center gap-1.5">
+                  {isNodeExpanded('sch3v_sec_3') ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>3. Statement of Cash Flows (Indirect Method)</span>
                 </h4>
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
                     cashFlowResult.reconciliation.isReconciledWithBalanceSheet ? 'hv-pill-emerald' : 'hv-pill-amber'
                   }`}
                 >
@@ -4752,179 +5044,277 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <AlertCircle className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    Cash Flow Reconciliation:{' '}
                     {cashFlowResult.reconciliation.isReconciledWithBalanceSheet
                       ? 'RECONCILED WITH BS'
                       : `Variance ${formatCurrency(Math.abs(cashFlowResult.reconciliation.bsVariance), currency)}`}
                   </span>
                 </span>
-              </div>
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
-                      <th className="p-2.5">Cash Flow Activity</th>
-                      <th className="p-2.5 text-right text-emerald-500 w-40">Current Year (CY)</th>
-                      <th className="p-2.5 text-right text-indigo-400 w-40">Previous Year (PY)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)]">
-                    <tr><td className="p-2 pl-5">Profit / (Loss) Before Tax</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.netProfitBeforeTax, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr><td className="p-2 pl-5">Operating Profit Before Working Capital Changes</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.operatingProfitBeforeWC, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr className="font-bold"><td className="p-2">A. Net Cash from / (used in) Operating Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.indirect.netCashFromOperating, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr className="font-bold"><td className="p-2">B. Net Cash from / (used in) Investing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.investing.netCashFromInvesting, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr className="font-bold"><td className="p-2">C. Net Cash from / (used in) Financing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.financing.netCashFromFinancing, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr className="hv-elevated font-bold"><td className="p-2">Net Change in Cash &amp; Cash Equivalents (A + B + C)</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.netChangeInCash, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr><td className="p-2 pl-5">Add: Opening Cash &amp; Bank Balances</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.openingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
-                    <tr className="hv-elevated font-black"><td className="p-2">Closing Cash &amp; Bank Balances (BS: {formatCurrency(cashFlowResult.reconciliation.balanceSheetCashAndBank, currency)})</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.reconciliation.closingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td></tr>
-                  </tbody>
-                </table>
-              </div>
+              </button>
+              {isNodeExpanded('sch3v_sec_3') && (
+                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-secondary)]">
+                        <th className="p-2.5">Cash Flow Activity</th>
+                        <th className="p-2.5 text-right text-emerald-500 w-40">Current Year (CY)</th>
+                        <th className="p-2.5 text-right text-indigo-400 w-40">Previous Year (PY)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-primary)]">
+                      <tr><td className="p-2 pl-5">Profit / (Loss) Before Tax</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.netProfitBeforeTax, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr><td className="p-2 pl-5">Operating Profit Before Working Capital Changes</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.indirect.operatingProfitBeforeWC, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="font-bold"><td className="p-2">A. Net Cash from / (used in) Operating Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.indirect.netCashFromOperating, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="font-bold"><td className="p-2">B. Net Cash from / (used in) Investing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.investing.netCashFromInvesting, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="font-bold"><td className="p-2">C. Net Cash from / (used in) Financing Activities</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.financing.netCashFromFinancing, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="hv-elevated font-bold"><td className="p-2">Net Change in Cash &amp; Cash Equivalents (A + B + C)</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.netChangeInCash, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr><td className="p-2 pl-5">Add: Opening Cash &amp; Bank Balances</td><td className="p-2 text-right font-mono">{formatCurrency(cashFlowResult.reconciliation.openingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-[var(--text-secondary)]">{formatCurrency(0, currency)}</td></tr>
+                      <tr className="hv-elevated font-black"><td className="p-2">Closing Cash &amp; Bank Balances (BS: {formatCurrency(cashFlowResult.reconciliation.balanceSheetCashAndBank, currency)})</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(cashFlowResult.reconciliation.closingCashAndBank, currency)}</td><td className="p-2 text-right font-mono text-indigo-400">{formatCurrency(0, currency)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* SECTION 4: STATEMENT OF CHANGES IN EQUITY */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-black uppercase tracking-wider text-amber-500">
-                4. Statement of Changes in Equity (SOCE)
-              </h4>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
-                        <th className="p-2.5">A. Equity Share Capital (Note 22)</th>
-                        <th className="p-2.5 text-right">Amount (CY)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-primary)]">
-                      <tr><td className="p-2">Balance at beginning of reporting period</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
-                      <tr><td className="p-2">Changes due to prior period errors</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
-                      <tr><td className="p-2">Changes in equity share capital during CY</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
-                      <tr className="hv-elevated font-black"><td className="p-2">Balance at end of reporting period</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
-                    </tbody>
-                  </table>
-                </div>
+            <div className="space-y-2 hv-elevated/40 rounded-xl border border-[var(--border-primary)] p-3">
+              <button
+                type="button"
+                onClick={(e) => toggleTreeNode('sch3v_sec_4', e)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <h4 className="text-xs font-black uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                  {isNodeExpanded('sch3v_sec_4') ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>4. Statement of Changes in Equity (SOCE)</span>
+                </h4>
+                <span className="font-mono text-[11px] font-bold text-amber-500">
+                  Closing Equity: {formatCurrency(scheduleIIIModel.shareCapitalCy + scheduleIIIModel.otherEquityClosingCy, currency)}
+                </span>
+              </button>
+              {isNodeExpanded('sch3v_sec_4') && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                          <th className="p-2.5">A. Equity Share Capital (Note 22)</th>
+                          <th className="p-2.5 text-right">Amount (CY)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)]">
+                        <tr><td className="p-2">Balance at beginning of reporting period</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
+                        <tr><td className="p-2">Changes due to prior period errors</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                        <tr><td className="p-2">Changes in equity share capital during CY</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                        <tr className="hv-elevated font-black"><td className="p-2">Balance at end of reporting period</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.shareCapitalCy, currency)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
 
-                <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
-                        <th className="p-2.5">B. Other Equity / Reserves &amp; Surplus (Note 23)</th>
-                        <th className="p-2.5 text-right">Amount (CY)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-primary)]">
-                      <tr><td className="p-2">Opening Reserves &amp; Surplus (incl. Drawings)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.otherEquityOpeningCy, currency)}</td></tr>
-                      <tr><td className="p-2">Add: Total Comprehensive Income / Profit (Loss)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.totalComprehensiveIncome, currency)}</td></tr>
-                      <tr><td className="p-2">Less: Dividends / Transfers</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
-                      <tr className="hv-elevated font-black"><td className="p-2">Closing Other Equity</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.otherEquityClosingCy, currency)}</td></tr>
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                          <th className="p-2.5">B. Other Equity / Reserves &amp; Surplus (Note 23)</th>
+                          <th className="p-2.5 text-right">Amount (CY)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)]">
+                        <tr><td className="p-2">Opening Reserves &amp; Surplus (incl. Drawings)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.otherEquityOpeningCy, currency)}</td></tr>
+                        <tr><td className="p-2">Add: Total Comprehensive Income / Profit (Loss)</td><td className="p-2 text-right font-mono">{formatCurrency(scheduleIIIModel.totalComprehensiveIncome, currency)}</td></tr>
+                        <tr><td className="p-2">Less: Dividends / Transfers</td><td className="p-2 text-right font-mono">{formatCurrency(0, currency)}</td></tr>
+                        <tr className="hv-elevated font-black"><td className="p-2">Closing Other Equity</td><td className="p-2 text-right font-mono text-emerald-500">{formatCurrency(scheduleIIIModel.otherEquityClosingCy, currency)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* SECTION 5: MANDATORY MCA DISCLOSURES (AGEING & 11 ANALYTICAL RATIOS) */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-black uppercase tracking-wider text-rose-400">
-                5. Mandatory MCA Disclosures (Ageing Schedules &amp; 11 Analytical Ratios)
-              </h4>
+            <div className="space-y-3 hv-elevated/40 rounded-xl border border-[var(--border-primary)] p-3">
+              <button
+                type="button"
+                onClick={(e) => toggleTreeNode('sch3v_sec_5', e)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <h4 className="text-xs font-black uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
+                  {isNodeExpanded('sch3v_sec_5') ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>5. Mandatory MCA Disclosures (Ageing Schedules &amp; 11 Analytical Ratios)</span>
+                </h4>
+                <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                  {scheduleIIIModel.ratios.length} Ratios • 2 Ageing Schedules
+                </span>
+              </button>
 
-              {/* 5A. Trade Receivables Ageing */}
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
-                      <th className="p-2.5">Trade Receivables Ageing (Note 16)</th>
-                      <th className="p-2.5 text-right">&lt; 6 Months</th>
-                      <th className="p-2.5 text-right">6m – 1 Year</th>
-                      <th className="p-2.5 text-right">1 – 2 Years</th>
-                      <th className="p-2.5 text-right">2 – 3 Years</th>
-                      <th className="p-2.5 text-right">&gt; 3 Years</th>
-                      <th className="p-2.5 text-right text-emerald-500">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="font-mono">
-                      <td className="p-2.5 font-sans font-semibold">Undisputed — Considered Good</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.lt6m, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.m6to1y, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y1to2, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y2to3, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.gt3y, currency)}</td>
-                      <td className="p-2.5 text-right font-black text-emerald-500">{formatCurrency(scheduleIIIModel.recAge.total, currency)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              {isNodeExpanded('sch3v_sec_5') && (
+                <div className="space-y-2.5 pl-2 border-l border-rose-500/25 ml-1.5">
+                  {/* 5A. Trade Receivables Ageing */}
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={(e) => toggleTreeNode('sch3v_sec_5a', e)}
+                      className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer text-[11px] font-bold text-[var(--text-primary)]"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {isNodeExpanded('sch3v_sec_5a') ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        )}
+                        <span>5A. Trade Receivables Ageing (Note 16)</span>
+                      </span>
+                      <span className="font-mono text-emerald-500">
+                        {formatCurrency(scheduleIIIModel.recAge.total, currency)}
+                      </span>
+                    </button>
+                    {isNodeExpanded('sch3v_sec_5a') && (
+                      <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                              <th className="p-2.5">Category</th>
+                              <th className="p-2.5 text-right">&lt; 6 Months</th>
+                              <th className="p-2.5 text-right">6m – 1 Year</th>
+                              <th className="p-2.5 text-right">1 – 2 Years</th>
+                              <th className="p-2.5 text-right">2 – 3 Years</th>
+                              <th className="p-2.5 text-right">&gt; 3 Years</th>
+                              <th className="p-2.5 text-right text-emerald-500">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr className="font-mono">
+                              <td className="p-2.5 font-sans font-semibold">Undisputed — Considered Good</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.lt6m, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.m6to1y, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y1to2, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.y2to3, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.recAge.gt3y, currency)}</td>
+                              <td className="p-2.5 text-right font-black text-emerald-500">{formatCurrency(scheduleIIIModel.recAge.total, currency)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
 
-              {/* 5B. Trade Payables Ageing (MSME vs Others) */}
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
-                      <th className="p-2.5">Trade Payables Ageing (Notes 33 &amp; 34)</th>
-                      <th className="p-2.5 text-right">&lt; 1 Year</th>
-                      <th className="p-2.5 text-right">1 – 2 Years</th>
-                      <th className="p-2.5 text-right">2 – 3 Years</th>
-                      <th className="p-2.5 text-right">&gt; 3 Years</th>
-                      <th className="p-2.5 text-right text-emerald-500">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)] font-mono">
-                    <tr>
-                      <td className="p-2.5 font-sans font-semibold">(i) MSME (Micro &amp; Small Enterprises)</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.lt1y, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y1to2, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y2to3, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.gt3y, currency)}</td>
-                      <td className="p-2.5 text-right font-bold text-amber-500">{formatCurrency(scheduleIIIModel.payAgeMsme.total, currency)}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2.5 font-sans font-semibold">(ii) Others</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.lt1y, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y1to2, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y2to3, currency)}</td>
-                      <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.gt3y, currency)}</td>
-                      <td className="p-2.5 text-right font-bold text-emerald-500">{formatCurrency(scheduleIIIModel.payAgeOther.total, currency)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                  {/* 5B. Trade Payables Ageing (MSME vs Others) */}
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={(e) => toggleTreeNode('sch3v_sec_5b', e)}
+                      className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer text-[11px] font-bold text-[var(--text-primary)]"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {isNodeExpanded('sch3v_sec_5b') ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-amber-500" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        )}
+                        <span>5B. Trade Payables Ageing — MSME vs Others (Notes 33 &amp; 34)</span>
+                      </span>
+                      <span className="font-mono text-amber-500">
+                        {formatCurrency(scheduleIIIModel.payAgeMsme.total + scheduleIIIModel.payAgeOther.total, currency)}
+                      </span>
+                    </button>
+                    {isNodeExpanded('sch3v_sec_5b') && (
+                      <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                              <th className="p-2.5">Category</th>
+                              <th className="p-2.5 text-right">&lt; 1 Year</th>
+                              <th className="p-2.5 text-right">1 – 2 Years</th>
+                              <th className="p-2.5 text-right">2 – 3 Years</th>
+                              <th className="p-2.5 text-right">&gt; 3 Years</th>
+                              <th className="p-2.5 text-right text-emerald-500">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-primary)] font-mono">
+                            <tr>
+                              <td className="p-2.5 font-sans font-semibold">(i) MSME (Micro &amp; Small Enterprises)</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.lt1y, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y1to2, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.y2to3, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeMsme.gt3y, currency)}</td>
+                              <td className="p-2.5 text-right font-bold text-amber-500">{formatCurrency(scheduleIIIModel.payAgeMsme.total, currency)}</td>
+                            </tr>
+                            <tr>
+                              <td className="p-2.5 font-sans font-semibold">(ii) Others</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.lt1y, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y1to2, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.y2to3, currency)}</td>
+                              <td className="p-2.5 text-right">{formatCurrency(scheduleIIIModel.payAgeOther.gt3y, currency)}</td>
+                              <td className="p-2.5 text-right font-bold text-emerald-500">{formatCurrency(scheduleIIIModel.payAgeOther.total, currency)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
 
-              {/* 5C. 11 MCA Analytical Ratios */}
-              <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
-                      <th className="p-2.5">Analytical Ratio</th>
-                      <th className="p-2.5">Formula</th>
-                      <th className="p-2.5 text-right text-emerald-500">CY</th>
-                      <th className="p-2.5 text-right text-indigo-400">PY</th>
-                      <th className="p-2.5 text-right">% Variance</th>
-                      <th className="p-2.5">Reason for Variance (&gt;25%)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-primary)]">
-                    {scheduleIIIModel.ratios.map((rt) => (
-                      <tr key={rt.name} className="hover:bg-[var(--hover-surface)]">
-                        <td className="p-2 font-semibold text-[var(--text-primary)] whitespace-nowrap">{rt.name}</td>
-                        <td className="p-2 text-[var(--text-muted)] text-[11px]">{rt.formula}</td>
-                        <td className="p-2 text-right font-mono font-bold text-emerald-500 whitespace-nowrap">
-                          {rt.cy !== null ? `${rt.cy.toFixed(2)}${rt.unit}` : 'N/A'}
-                        </td>
-                        <td className="p-2 text-right font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                          {rt.py !== null ? `${rt.py.toFixed(2)}${rt.unit}` : '0.00'}
-                        </td>
-                        <td className="p-2 text-right font-mono whitespace-nowrap">
-                          {rt.variancePct !== null ? `${rt.variancePct.toFixed(1)}%` : '—'}
-                        </td>
-                        <td className="p-2 text-[11px] text-[var(--text-secondary)]">{rt.reason}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  {/* 5C. 11 MCA Analytical Ratios */}
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={(e) => toggleTreeNode('sch3v_sec_5c', e)}
+                      className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-[var(--hover-surface)] cursor-pointer text-[11px] font-bold text-[var(--text-primary)]"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {isNodeExpanded('sch3v_sec_5c') ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-indigo-400" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                        )}
+                        <span>5C. 11 MCA Analytical Ratios</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                        {scheduleIIIModel.ratios.length} items
+                      </span>
+                    </button>
+                    {isNodeExpanded('sch3v_sec_5c') && (
+                      <div className="overflow-x-auto border border-[var(--border-primary)] rounded-xl">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="hv-elevated border-b border-[var(--border-primary)] text-[11px] font-bold">
+                              <th className="p-2.5">Analytical Ratio</th>
+                              <th className="p-2.5">Formula</th>
+                              <th className="p-2.5 text-right text-emerald-500">CY</th>
+                              <th className="p-2.5 text-right text-indigo-400">PY</th>
+                              <th className="p-2.5 text-right">% Variance</th>
+                              <th className="p-2.5">Reason for Variance (&gt;25%)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-primary)]">
+                            {scheduleIIIModel.ratios.map((rt) => (
+                              <tr key={rt.name} className="hover:bg-[var(--hover-surface)]">
+                                <td className="p-2 font-semibold text-[var(--text-primary)] whitespace-nowrap">{rt.name}</td>
+                                <td className="p-2 text-[var(--text-muted)] text-[11px]">{rt.formula}</td>
+                                <td className="p-2 text-right font-mono font-bold text-emerald-500 whitespace-nowrap">
+                                  {rt.cy !== null ? `${rt.cy.toFixed(2)}${rt.unit}` : 'N/A'}
+                                </td>
+                                <td className="p-2 text-right font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                                  {rt.py !== null ? `${rt.py.toFixed(2)}${rt.unit}` : '0.00'}
+                                </td>
+                                <td className="p-2 text-right font-mono whitespace-nowrap">
+                                  {rt.variancePct !== null ? `${rt.variancePct.toFixed(1)}%` : '—'}
+                                </td>
+                                <td className="p-2 text-[11px] text-[var(--text-secondary)]">{rt.reason}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -4975,49 +5365,24 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {/* Quick Condensed / Detailed Toggle */}
-                        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-xs">
-                          <button
-                            type="button"
-                            onClick={collapseAllTreeNodes}
-                            className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
-                              viewMode === 'condensed'
-                                ? 'bg-indigo-600 text-white shadow'
-                                : 'text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            {isHindi ? 'संक्षिप्त' : 'Condensed'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={expandAllTreeNodes}
-                            className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
-                              viewMode === 'detailed'
-                                ? 'bg-indigo-600 text-white shadow'
-                                : 'text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            {isHindi ? 'सभी लेजर (Detailed)' : 'Detailed (All Ledgers)'}
-                          </button>
-                        </div>
-
-                        {/* Expand All / Collapse All */}
-                        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-xs">
-                          <button
-                            type="button"
-                            onClick={expandAllTreeNodes}
-                            className="px-2.5 py-1.5 rounded-md font-bold text-indigo-300 hover:bg-indigo-500/20 transition cursor-pointer whitespace-nowrap"
-                          >
-                            {isHindi ? 'सभी खोलें' : 'Expand All'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={collapseAllTreeNodes}
-                            className="px-2.5 py-1.5 rounded-md font-bold text-slate-300 hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
-                          >
-                            {isHindi ? 'बंद करें' : 'Collapse All'}
-                          </button>
-                        </div>
+                        {/* Unified Expand All / Collapse All Toggle */}
+                        <button
+                          type="button"
+                          onClick={isExpandedAllActive ? collapseAllTreeNodes : expandAllTreeNodes}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold text-xs transition cursor-pointer whitespace-nowrap ${
+                            isExpandedAllActive
+                              ? 'bg-indigo-600 text-white border-indigo-500 shadow'
+                              : 'bg-slate-950 text-indigo-300 border-slate-700 hover:bg-indigo-500/20'
+                          }`}
+                          title={isHindi ? 'सभी स्तर खोलें / बंद करें (Alt+F1)' : 'Expand All / Collapse All hierarchy levels (Alt+F1)'}
+                        >
+                          <ListTree className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {isExpandedAllActive
+                              ? (isHindi ? 'बंद करें (Collapse All)' : 'Collapse All')
+                              : (isHindi ? 'सभी खोलें (Expand All)' : 'Expand All')}
+                          </span>
+                        </button>
 
                         {perms.canExportData && (
                           <>

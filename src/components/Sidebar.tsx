@@ -77,6 +77,8 @@ interface SidebarProps {
   mobileMenuOpen?: boolean;
   onToggleMobileMenu?: (open: boolean) => void;
   appConfig?: AppConfiguration;
+  barcodePosEnabled?: boolean;
+  onToggleBarcodePos?: (nextEnabled?: boolean) => void;
   onOpenFeaturesModal?: () => void;
   softwareVersion?: string;
   onOpenAdminLicenseGenerator?: () => void;
@@ -114,6 +116,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileMenuOpen: controlledOpen,
   onToggleMobileMenu,
   appConfig,
+  barcodePosEnabled,
+  onToggleBarcodePos,
   onOpenFeaturesModal,
   softwareVersion,
   onOpenAdminLicenseGenerator,
@@ -126,6 +130,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenFeedback
 }) => {
   const effectiveConfig = appConfig || loadAppConfig();
+  const isPosActive =
+    typeof barcodePosEnabled === 'boolean'
+      ? barcodePosEnabled
+      : Boolean(effectiveConfig.enableBarcodePos && !effectiveConfig.accountingWithoutInventory);
   const [internalOpen, setInternalOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(() => {
     try {
@@ -533,6 +541,56 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const showPosPill = item.id === 'pos' && Boolean(onToggleBarcodePos);
+              if (showPosPill) {
+                return (
+                  <div
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleTabClick(item.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleTabClick(item.id);
+                      }
+                    }}
+                    className={`w-full min-w-0 flex items-center justify-between gap-2 py-2 px-2.5 rounded-lg text-xs font-medium leading-normal transition-all cursor-pointer overflow-hidden box-border ${
+                      isActive ? 'mirror-btn-active' : 'mirror-btn text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-white/25 text-white shadow-inner'
+                          : 'bg-white/10 border border-white/15 ' + item.iconColor
+                      }`}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="truncate text-xs font-medium leading-normal text-white text-left">{item.label}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleBarcodePos?.(!isPosActive);
+                        }}
+                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border transition cursor-pointer ${
+                          isPosActive
+                            ? 'bg-emerald-500/30 text-emerald-100 border-emerald-400/60 hover:bg-rose-500/35 hover:text-rose-100 hover:border-rose-400/60'
+                            : 'bg-slate-700/70 text-slate-300 border-white/20 hover:bg-emerald-500/30 hover:text-emerald-100'
+                        }`}
+                        title={isHindi ? '1-क्लिक में Barcode POS चालू / बंद करें' : 'Turn Barcode POS ON / OFF in 1 click'}
+                      >
+                        {isPosActive ? 'ON' : 'OFF'}
+                      </button>
+                      {isActive && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
+                    </div>
+                  </div>
+                );
+              }
               return (
                 <button
                   key={item.id}
@@ -577,6 +635,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Naturally Scrollable Drawer Footer (unfixed so module list uses full viewport height) */}
             <div className="hv-sidebar-card mt-3 p-3 rounded-xl border border-[var(--border-sidebar)] text-xs text-center space-y-2 overflow-hidden">
+              {(onToggleBarcodePos || onOpenFeaturesModal) && (
+                <div className="flex items-center gap-1.5">
+                  {onToggleBarcodePos && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleBarcodePos(!isPosActive)}
+                      className={`flex-1 min-w-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold transition cursor-pointer ${
+                        isPosActive
+                          ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                          : 'bg-slate-800/70 hover:bg-slate-700/80 border-white/20 text-slate-200'
+                      }`}
+                      title={isHindi ? 'बारकोड POS बिलिंग 1-क्लिक में ऑन/ऑफ करें' : 'Toggle Barcode POS Billing ON/OFF in 1 click'}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+                        <span>POS:</span>
+                      </span>
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-black ${
+                        isPosActive ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500/35 text-rose-100'
+                      }`}>
+                        {isPosActive ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  )}
+                  {onOpenFeaturesModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenFeaturesModal();
+                      }}
+                      className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-[11px] transition cursor-pointer"
+                    >
+                      <ToggleRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                      <span className="truncate">{isHindi ? 'फीचर्स' : 'Modules'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
               <PWAInstallButton
                 variant="menu-item"
                 darkSurface={true}
@@ -672,6 +769,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const showPosPill = item.id === 'pos' && !desktopCollapsed && Boolean(onToggleBarcodePos);
+              if (showPosPill) {
+                return (
+                  <div
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleTabClick(item.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleTabClick(item.id);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl text-[12.5px] font-semibold leading-normal transition-all cursor-pointer ${
+                      isActive
+                        ? 'mirror-btn-active font-bold'
+                        : 'mirror-btn text-white hover:text-white'
+                    }`}
+                    title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
+                  >
+                    <div className="flex items-center min-w-0 gap-2">
+                      <div className={`p-1.5 rounded-lg shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white/10 border border-white/15 ' + item.iconColor
+                      }`}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="truncate leading-normal text-white">{item.label}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleBarcodePos?.(!isPosActive);
+                        }}
+                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border transition cursor-pointer ${
+                          isPosActive
+                            ? 'bg-emerald-500/30 text-emerald-100 border-emerald-400/60 hover:bg-rose-500/35 hover:text-rose-100 hover:border-rose-400/60'
+                            : 'bg-slate-700/70 text-slate-300 border-white/20 hover:bg-emerald-500/30 hover:text-emerald-100'
+                        }`}
+                        title={isHindi ? '1-क्लिक में Barcode POS चालू / बंद करें' : 'Turn Barcode POS ON / OFF in 1 click'}
+                      >
+                        {isPosActive ? 'ON' : 'OFF'}
+                      </button>
+                      {item.shortcut && (
+                        <kbd className={`text-[9.5px] font-mono font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap tracking-tight ${
+                          isActive
+                            ? 'bg-white/20 text-white border-white/30'
+                            : 'bg-white/10 text-slate-200 border-white/20'
+                        }`}>
+                          {item.shortcut}
+                        </kbd>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
               return (
                 <button
                   key={item.id}
@@ -803,25 +961,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </span>
                   </button>
                 )}
-                {onOpenFeaturesModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenFeaturesModal}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-[11px] transition cursor-pointer"
-                    title={isHindi ? 'POS, बिना इन्वेंटरी अकाउंटिंग व अन्य मॉड्यूल ऑन/ऑफ करें' : 'Enable / Disable POS, Accounts-Only & ERP Modules'}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <ToggleRight className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>{isHindi ? 'फीचर्स ऑन/ऑफ' : 'Modules On/Off'}</span>
-                    </span>
-                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold ${
-                      effectiveConfig.accountingWithoutInventory
-                        ? 'bg-amber-500/25 text-amber-200'
-                        : 'bg-emerald-500/25 text-emerald-200'
-                    }`}>
-                      {effectiveConfig.accountingWithoutInventory ? 'ACC ONLY' : 'FULL ERP'}
-                    </span>
-                  </button>
+                {(onOpenFeaturesModal || onToggleBarcodePos) && (
+                  <div className="flex items-center gap-1.5">
+                    {onToggleBarcodePos && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleBarcodePos(!isPosActive)}
+                        className={`px-2 py-1.5 rounded-xl border font-extrabold text-[10px] transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                          isPosActive
+                            ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                            : 'bg-slate-800/70 hover:bg-slate-700/80 border-white/20 text-slate-300'
+                        }`}
+                        title={isHindi ? 'बारकोड POS बिलिंग 1-क्लिक में ऑन/ऑफ करें' : 'Turn Barcode POS Billing ON or OFF in 1 click'}
+                      >
+                        <ScanBarcode className="w-3 h-3 shrink-0" />
+                        <span>POS:</span>
+                        <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-black ${
+                          isPosActive ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500/40 text-rose-100'
+                        }`}>
+                          {isPosActive ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    )}
+                    {onOpenFeaturesModal && (
+                      <button
+                        type="button"
+                        onClick={onOpenFeaturesModal}
+                        className="flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-[11px] transition cursor-pointer"
+                        title={isHindi ? 'POS, बिना इन्वेंटरी अकाउंटिंग व अन्य मॉड्यूल ऑन/ऑफ करें' : 'Enable / Disable POS, Accounts-Only & ERP Modules'}
+                      >
+                        <span className="flex items-center gap-1 truncate">
+                          <ToggleRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                          <span className="truncate">{isHindi ? 'मॉड्यूल्स' : 'Modules On/Off'}</span>
+                        </span>
+                        <span className={`px-1 py-0.2 rounded text-[8.5px] font-mono font-extrabold shrink-0 ${
+                          effectiveConfig.accountingWithoutInventory
+                            ? 'bg-amber-500/25 text-amber-200'
+                            : 'bg-emerald-500/25 text-emerald-200'
+                        }`}>
+                          {effectiveConfig.accountingWithoutInventory ? 'ACC' : 'ERP'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
                 <p className="font-bold text-amber-300 flex items-center justify-center gap-1.5">
                   <span>Hisabveda ERP Software</span>

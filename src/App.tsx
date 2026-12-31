@@ -858,20 +858,107 @@ export default function App() {
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfiguration>(() => loadAppConfig());
   const [posUserDisabled, setPosUserDisabled] = useState<boolean>(false);
+  const [posOverrideVersion, setPosOverrideVersion] = useState<number>(0);
+
+  const NON_POS_SPECIALIZED_PRESETS = useMemo(
+    () => new Set(['SERVICE_AGENCY', 'HOUSING_SOCIETY', 'SCHOOL_COACHING']),
+    []
+  );
+
+  const readPosManualOverride = (companyId?: string | null): 'on' | 'off' | null => {
+    try {
+      const raw = localStorage.getItem('hisabveda_pos_override_v1');
+      if (!raw) return null;
+      const map = JSON.parse(raw) as Record<string, 'on' | 'off'>;
+      const key = companyId || 'default';
+      return map[key] === 'on' || map[key] === 'off' ? map[key] : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writePosManualOverride = (companyId: string | null | undefined, val: 'on' | 'off' | null) => {
+    try {
+      const raw = localStorage.getItem('hisabveda_pos_override_v1');
+      const map: Record<string, 'on' | 'off'> = raw ? JSON.parse(raw) : {};
+      const key = companyId || 'default';
+      if (val) map[key] = val;
+      else delete map[key];
+      localStorage.setItem('hisabveda_pos_override_v1', JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const isBarcodePosAllowedForCompany = (
+    company?: { businessType?: string; industryPreset?: string; industryType?: string } | null
+  ): boolean => {
+    if (!company) return false;
+    const preset = String(company.industryPreset || company.industryType || '').toUpperCase();
+    if (company.businessType === 'RESTAURANT') return true;
+    if (!preset || preset === 'CUSTOM') return true;
+    if (NON_POS_SPECIALIZED_PRESETS.has(preset)) return false;
+    return true;
+  };
+
   const effectiveAppConfig = useMemo<AppConfiguration>(() => {
-    if (appConfig.accountingWithoutInventory || posUserDisabled) {
+    void posOverrideVersion;
+    if (appConfig.accountingWithoutInventory) {
       return appConfig;
     }
-    if (appConfig.enableBarcodePos && appConfig.enableRetailBarcodePos && appConfig.enableEwayBillEinvoice) {
+    const manualOverride = readPosManualOverride(data.company?.id);
+    const desiredPos =
+      manualOverride === 'on'
+        ? true
+        : manualOverride === 'off'
+          ? false
+          : !posUserDisabled && isBarcodePosAllowedForCompany(data.company);
+    if (
+      appConfig.enableBarcodePos === desiredPos &&
+      appConfig.enableRetailBarcodePos === desiredPos &&
+      appConfig.enableEwayBillEinvoice
+    ) {
       return appConfig;
     }
     return {
       ...appConfig,
-      enableBarcodePos: true,
-      enableRetailBarcodePos: true,
+      enableBarcodePos: desiredPos,
+      enableRetailBarcodePos: desiredPos,
       enableEwayBillEinvoice: true,
     };
-  }, [appConfig, posUserDisabled]);
+  }, [appConfig, posUserDisabled, posOverrideVersion, data.company, NON_POS_SPECIALIZED_PRESETS]);
+
+  const handleToggleBarcodePos = (nextEnabled?: boolean) => {
+    const currentPos = Boolean(
+      !effectiveAppConfig.accountingWithoutInventory &&
+        (effectiveAppConfig.enableBarcodePos || effectiveAppConfig.enableRetailBarcodePos)
+    );
+    const targetPos = typeof nextEnabled === 'boolean' ? nextEnabled : !currentPos;
+    writePosManualOverride(data.company?.id, targetPos ? 'on' : 'off');
+    setPosOverrideVersion((v) => v + 1);
+    setPosUserDisabled(!targetPos);
+    const nextCfg: AppConfiguration = {
+      ...appConfig,
+      enableBarcodePos: targetPos,
+      enableRetailBarcodePos: targetPos,
+      ...(targetPos ? { accountingWithoutInventory: false } : {}),
+    };
+    saveAppConfig(nextCfg);
+    setAppConfig(nextCfg);
+    if (!targetPos && activeTab === 'pos') {
+      setActiveTab('dashboard');
+    }
+    setToastMessage(
+      isHindi
+        ? targetPos
+          ? 'बारकोड POS बिलिंग चालू (ON) कर दी गई है।'
+          : 'बारकोड POS बिलिंग बंद (OFF) कर दी गई है।'
+        : targetPos
+          ? 'Barcode POS Billing turned ON.'
+          : 'Barcode POS Billing turned OFF.'
+    );
+    setTimeout(() => setToastMessage(null), 2600);
+  };
   const [manufacturingJournalTrigger, setManufacturingJournalTrigger] = useState<number>(0);
   const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false
@@ -3937,10 +4024,19 @@ export default function App() {
       loadAppConfig(),
       targetCompanyNormalized
     );
+    const switchedManualOverride = readPosManualOverride(targetCompanyNormalized.id);
+    const switchedAllowPos = baseSwitchedCfg.accountingWithoutInventory
+      ? false
+      : switchedManualOverride === 'on'
+        ? true
+        : switchedManualOverride === 'off'
+          ? false
+          : isBarcodePosAllowedForCompany(targetCompanyNormalized);
+    setPosUserDisabled(!switchedAllowPos);
     let nextCfg: AppConfiguration = {
       ...baseSwitchedCfg,
-      enableBarcodePos: baseSwitchedCfg.accountingWithoutInventory ? false : !posUserDisabled,
-      enableRetailBarcodePos: baseSwitchedCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableBarcodePos: switchedAllowPos,
+      enableRetailBarcodePos: switchedAllowPos,
       enableEwayBillEinvoice: true,
     };
     if (nextMode) {
@@ -4166,10 +4262,14 @@ export default function App() {
     const nextProfile = resolveCompanyTaxProfile(companyWithId);
     setActiveNumberFormat(nextProfile.numberFormat);
     const rawSyncedCompanyCfg = buildAppConfigForCompany(loadAppConfig(), companyWithId);
+    const createdAllowPos = rawSyncedCompanyCfg.accountingWithoutInventory
+      ? false
+      : isBarcodePosAllowedForCompany(companyWithId);
+    setPosUserDisabled(!createdAllowPos);
     const syncedCompanyCfg: AppConfiguration = {
       ...rawSyncedCompanyCfg,
-      enableBarcodePos: rawSyncedCompanyCfg.accountingWithoutInventory ? false : !posUserDisabled,
-      enableRetailBarcodePos: rawSyncedCompanyCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableBarcodePos: createdAllowPos,
+      enableRetailBarcodePos: createdAllowPos,
       enableEwayBillEinvoice: true,
     };
     saveAppConfig(syncedCompanyCfg);
@@ -6820,10 +6920,23 @@ export default function App() {
       Boolean(targetIndustry && targetIndustry !== 'CUSTOM' && targetIndustry !== latestCfg.industryPreset) ||
       Boolean(comp.businessType && comp.businessType !== data.company?.businessType);
     const baseNextCfg = industryChanged ? buildAppConfigForCompany(latestCfg, comp) : latestCfg;
+    if (industryChanged) {
+      writePosManualOverride(comp.id || data.company?.id, null);
+      setPosOverrideVersion((v) => v + 1);
+    }
+    const savedManualOverride = industryChanged ? null : readPosManualOverride(comp.id || data.company?.id);
+    const savedAllowPos = baseNextCfg.accountingWithoutInventory
+      ? false
+      : savedManualOverride === 'on'
+        ? true
+        : savedManualOverride === 'off'
+          ? false
+          : isBarcodePosAllowedForCompany(comp);
+    setPosUserDisabled(!savedAllowPos);
     const nextCfg: AppConfiguration = {
       ...baseNextCfg,
-      enableBarcodePos: baseNextCfg.accountingWithoutInventory ? false : !posUserDisabled,
-      enableRetailBarcodePos: baseNextCfg.accountingWithoutInventory ? false : !posUserDisabled,
+      enableBarcodePos: savedAllowPos,
+      enableRetailBarcodePos: savedAllowPos,
       enableEwayBillEinvoice: true,
       enableTds: typeof comp.tdsTcsEnabled === 'boolean' ? comp.tdsTcsEnabled : baseNextCfg.enableTds,
       enableTdsTcsAutomation:
@@ -9043,6 +9156,11 @@ export default function App() {
           mobileMenuOpen={isMobileDrawerOpen}
           onToggleMobileMenu={setIsMobileDrawerOpen}
           appConfig={effectiveAppConfig}
+          barcodePosEnabled={Boolean(
+            !effectiveAppConfig.accountingWithoutInventory &&
+              (effectiveAppConfig.enableBarcodePos || effectiveAppConfig.enableRetailBarcodePos)
+          )}
+          onToggleBarcodePos={handleToggleBarcodePos}
           onOpenFeaturesModal={() => openConfigureModal('features')}
           softwareVersion={getDisplayAppVersion()}
           isOwner={isOwner}
@@ -9756,7 +9874,13 @@ export default function App() {
               onResetToCleanWorkspace={handleResetSampleData}
               appConfig={effectiveAppConfig}
               onUpdateAppConfig={(nextCfg) => {
-                setPosUserDisabled(Boolean(!nextCfg.enableBarcodePos && !nextCfg.enableRetailBarcodePos));
+                const prevPos = Boolean(effectiveAppConfig.enableBarcodePos || effectiveAppConfig.enableRetailBarcodePos);
+                const nextPos = Boolean(nextCfg.enableBarcodePos || nextCfg.enableRetailBarcodePos);
+                if (prevPos !== nextPos) {
+                  writePosManualOverride(data.company?.id, nextPos ? 'on' : 'off');
+                  setPosOverrideVersion((v) => v + 1);
+                }
+                setPosUserDisabled(!nextPos);
                 saveAppConfig(nextCfg);
                 setAppConfig(nextCfg);
               }}
@@ -10387,12 +10511,26 @@ export default function App() {
           allowAllIndustryPresets={editionEntitlements.allowAllIndustryPresets}
           companyIndustryPreset={data.company?.industryPreset}
           companyIndustryType={data.company?.industryType}
+          barcodePosEnabled={Boolean(
+            !effectiveAppConfig.accountingWithoutInventory &&
+              (effectiveAppConfig.enableBarcodePos || effectiveAppConfig.enableRetailBarcodePos)
+          )}
+          onToggleBarcodePos={handleToggleBarcodePos}
           onUpgradePlan={() => {
             setShowConfigureModal(false);
             setShowLicenseModal(true);
           }}
           onConfigSaved={(cfg) => {
-            setPosUserDisabled(Boolean(!cfg.enableBarcodePos && !cfg.enableRetailBarcodePos));
+            const prevPreset = data.company?.industryPreset || data.company?.industryType;
+            const presetChanged = Boolean(cfg.industryPreset && cfg.industryPreset !== 'CUSTOM' && cfg.industryPreset !== prevPreset);
+            const nextPosEnabled = Boolean(cfg.enableBarcodePos || cfg.enableRetailBarcodePos);
+            if (presetChanged) {
+              writePosManualOverride(data.company?.id, null);
+            } else {
+              writePosManualOverride(data.company?.id, nextPosEnabled ? 'on' : 'off');
+            }
+            setPosOverrideVersion((v) => v + 1);
+            setPosUserDisabled(!nextPosEnabled);
             setAppConfig(cfg);
             if (cfg.industryPreset && cfg.industryPreset !== 'CUSTOM') {
               const currentPreset = data.company?.industryPreset || data.company?.industryType;
