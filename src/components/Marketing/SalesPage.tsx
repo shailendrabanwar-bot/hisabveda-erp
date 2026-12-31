@@ -5356,7 +5356,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   </h2>
                   <div className="flex items-center gap-2.5 font-mono text-base font-extrabold text-emerald-700 dark:text-emerald-400">
                     <PhoneCall className="w-5 h-5 shrink-0" />
-                    <span>+91 8109955303</span>
+                    <a href="tel:+918109955303" className="hover:underline">+91 81099 55303</a>
                   </div>
                   <div className={`text-sm ${isSiteDark ? 'text-slate-300' : 'text-slate-700'}`}>
                     <strong>Email:</strong>{' '}
@@ -5633,7 +5633,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             </div>
             <div className="flex items-center gap-2 text-white text-[#ffffff] hv-keep-white font-mono font-bold text-xs pt-0.5">
               <PhoneCall className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
-              <span className="text-white text-[#ffffff] hv-keep-white">+91 8109955303</span>
+              <a href="tel:+918109955303" className="text-white text-[#ffffff] hv-keep-white hover:underline">+91 81099 55303</a>
             </div>
             <div className="text-slate-200 text-[#e2e8f0]">
               Email:{' '}
@@ -6297,7 +6297,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                   <p><strong className="text-slate-900">Address:</strong> A3/401 Fortune Soumya Heritage, Behind IPS School, 11 Mile Misrod, Huzur, Bhopal - 462047, Madhya Pradesh</p>
                   <p><strong className="text-slate-900">Website:</strong> <a href="https://hisabveda.com" className="text-indigo-600 underline font-semibold">https://hisabveda.com</a></p>
                   <p><strong className="text-slate-900">Email:</strong> <a href="mailto:support@hisabveda.com" className="text-indigo-600 underline font-semibold">support@hisabveda.com</a></p>
-                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <span className="font-mono font-semibold text-slate-900">+91 8109955303</span></p>
+                  <p><strong className="text-slate-900">Phone / WhatsApp:</strong> <a href="tel:+918109955303" className="font-mono font-semibold text-slate-900 hover:underline">+91 81099 55303</a></p>
                   <p><strong className="text-slate-900">Support Hours:</strong> Mon–Sat, 10:00 AM – 6:30 PM IST.</p>
                 </div>
               )}
