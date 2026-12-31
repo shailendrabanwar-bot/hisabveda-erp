@@ -9268,6 +9268,7 @@ export default function App() {
                 else if (type === 'receipt') setShowReceiptModal(true);
                 else if (type === 'contra') setShowContraModal(true);
               }}
+              onSaveVoucher={handleSaveVoucher}
               onDeleteVoucher={handleDeleteVoucher}
               onDeleteBatchVouchers={handleDeleteBatchVouchers}
               onBulkReclassifyVouchers={handleBulkReclassifyVouchers}

@@ -34,7 +34,8 @@ import {
   Layers,
   Download,
   Sliders,
-  Loader2
+  Loader2,
+  Edit2
 } from 'lucide-react';
 import { AppData, Account, BankStatementLine, Voucher, UserRole, TempScanVaultRecord } from '../../types';
 import { formatCurrency } from '../../utils/storage';
@@ -68,6 +69,7 @@ import {
 } from '../../utils/tempScanVault';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import { AiComplianceCopilot } from '../Common/AiComplianceCopilot';
+import { VoucherEditModal } from '../Vouchers/VoucherList';
 
 interface BankReconciliationProps {
   data: AppData;
@@ -248,6 +250,7 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
   // Active Tab: RECONCILE | STATEMENT | BOOKS | REPORT
   const [activeTab, setActiveTab] = useState<'RECONCILE' | 'STATEMENT' | 'BOOKS' | 'REPORT'>('RECONCILE');
   const [drillVoucher, setDrillVoucher] = useState<Voucher | null>(null);
+  const [editingVoucher, setEditingVoucher] = useState<Voucher | null>(null);
   const [drillLine, setDrillLine] = useState<BankStatementLine | null>(null);
   const [showAiCopilot, setShowAiCopilot] = useState<boolean>(false);
   const [activeBankScans, setActiveBankScans] = useState<TempScanVaultRecord[]>(() =>
@@ -2202,7 +2205,20 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              {perms.canCreateEditVouchers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingVoucher(drillVoucher);
+                    setDrillVoucher(null);
+                  }}
+                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'वाउचर संपादित करें' : 'Edit Voucher'}</span>
+                </button>
+              )}
               {onNavigateTab && (
                 <button
                   type="button"
@@ -2278,16 +2294,31 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
                     <div className="font-bold text-emerald-800 dark:text-emerald-200">Matched Voucher: {linkedVoucher.voucherNumber}</div>
                     <div className="text-emerald-700 dark:text-emerald-300 truncate">{linkedVoucher.partyName || linkedVoucher.narration}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrillLine(null);
-                      setDrillVoucher(linkedVoucher);
-                    }}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg font-bold shrink-0 cursor-pointer"
-                  >
-                    Inspect →
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {perms.canCreateEditVouchers && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrillLine(null);
+                          setEditingVoucher(linkedVoucher);
+                        }}
+                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-extrabold cursor-pointer flex items-center gap-1"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>{isHindi ? 'संपादित' : 'Edit'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrillLine(null);
+                        setDrillVoucher(linkedVoucher);
+                      }}
+                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white rounded-lg font-bold shrink-0 cursor-pointer"
+                    >
+                      Inspect →
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -2304,6 +2335,25 @@ export const BankReconciliation: React.FC<BankReconciliationProps> = ({
           </div>
         );
       })()}
+
+      {/* Full Edit Voucher Modal (searchable Party & Ledger, Debit/Credit lines, preserve reconciliation) */}
+      {editingVoucher && (
+        <VoucherEditModal
+          voucher={editingVoucher}
+          data={data}
+          isHindi={isHindi}
+          onSave={(updated) => {
+            onQuickCreateBankChargeVoucher(updated);
+            setEditingVoucher(null);
+            setBrsAlert(
+              isHindi
+                ? `वाउचर ${updated.voucherNumber} सफलतापूर्वक अपडेट हो गया।`
+                : `Voucher ${updated.voucherNumber} updated successfully across Vouchers & Bank Reconciliation.`
+            );
+          }}
+          onClose={() => setEditingVoucher(null)}
+        />
+      )}
     </div>
   );
 };
