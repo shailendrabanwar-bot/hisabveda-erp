@@ -33,6 +33,7 @@ import { RolePermissions, getRolePermissions, normalizeUserRole } from '../../ut
 import {
   AccountBalance,
   auditBooksZeroDifference,
+  buildStockMovementSummaryMap,
   calculateAccountBalances,
   calculateClosingStock,
   getEffectiveAccountCategory,
@@ -183,7 +184,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
           ? String(fullSource.company.manualClosingStock)
           : ''
       );
-      setExpandedTreeNodes({});
+      setExpandedNodes(new Set());
       setDetailModalPayload(null);
       setDrillAccountTarget(null);
     }
@@ -382,12 +383,23 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
   }, []);
   const [showReportSettings, setShowReportSettings] = useState<boolean>(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
-  const [expandedTreeNodes, setExpandedTreeNodes] = useState<Record<string, boolean>>({});
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => new Set<string>());
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+  const allExpandableKeysRef = useRef<string[]>([]);
+
+  const isNodeExpanded = (nodeKey: string): boolean => expandedNodes.has(nodeKey);
 
   const toggleTreeNode = (nodeKey: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    setExpandedTreeNodes((prev) => ({ ...prev, [nodeKey]: !prev[nodeKey] }));
+    setExpandedNodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeKey)) {
+        next.delete(nodeKey);
+      } else {
+        next.add(nodeKey);
+      }
+      return next;
+    });
   };
 
   const activeReportTitle = useMemo(() => {
@@ -406,7 +418,11 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       if (isEditModalOpen) return;
       if (e.altKey && (e.key === 'F1' || e.code === 'F1')) {
         e.preventDefault();
-        setViewMode(prev => prev === 'condensed' ? 'detailed' : 'condensed');
+        setViewMode((prev) => {
+          const next = prev === 'condensed' ? 'detailed' : 'condensed';
+          setExpandedNodes(next === 'detailed' ? new Set(allExpandableKeysRef.current) : new Set());
+          return next;
+        });
       } else if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'F11') {
         e.preventDefault();
         setIsFullScreen((prev) => !prev);
@@ -877,52 +893,152 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
     [allMergedAccounts, data, balancesMap, partyTreeMap, tbHideNilAccounts]
   );
 
-  const expandAllTreeNodes = () => {
-    const next: Record<string, boolean> = {
-      pg_direct_exp: true,
-      pg_sales_rev: true,
-      pg_indirect_exp: true,
-      pg_indirect_rev: true,
-      pg_equity: true,
-      pg_noncurr_liab: true,
-      pg_curr_liab: true,
-      pg_fixed_assets: true,
-      pg_curr_assets: true,
+  // Category -> Item Closing Stock Valuation Breakdown (exact sync with Trading A/c & Balance Sheet)
+  const closingStockCategoryBreakdown = useMemo(() => {
+    const movementMap = buildStockMovementSummaryMap(data);
+    const byCat = new Map<string, {
+      id: string;
+      name: string;
+      totalQty: number;
+      totalValue: number;
+      items: Array<{
+        id: string;
+        name: string;
+        unit: string;
+        closingQty: number;
+        avgRate: number;
+        closingValue: number;
+      }>;
+    }>();
+
+    let itemsTotal = 0;
+    movementMap.forEach((row) => {
+      if (Math.abs(row.closingValue) <= 0.005 && Math.abs(row.closingQty) <= 0.0001) return;
+      const catName = (row.category || 'Primary / Uncategorized').trim() || 'Primary / Uncategorized';
+      const catId = catName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'primary';
+      const existing = byCat.get(catId) || {
+        id: catId,
+        name: catName,
+        totalQty: 0,
+        totalValue: 0,
+        items: [],
+      };
+      existing.totalQty += row.closingQty;
+      existing.totalValue = Math.round((existing.totalValue + row.closingValue) * 100) / 100;
+      existing.items.push({
+        id: row.item.id,
+        name: row.item.name,
+        unit: row.unit || 'PCS',
+        closingQty: row.closingQty,
+        avgRate: row.avgRate,
+        closingValue: row.closingValue,
+      });
+      byCat.set(catId, existing);
+      itemsTotal += row.closingValue;
+    });
+
+    itemsTotal = Math.round(itemsTotal * 100) / 100;
+    const categories = Array.from(byCat.values())
+      .map((cat) => ({
+        ...cat,
+        items: cat.items.slice().sort((a, b) => Math.abs(b.closingValue) - Math.abs(a.closingValue)),
+      }))
+      .sort((a, b) => Math.abs(b.totalValue) - Math.abs(a.totalValue));
+
+    const adjustmentAmount = Math.round((closingStock - itemsTotal) * 100) / 100;
+    const totalItemCount = categories.reduce((sum, c) => sum + c.items.length, 0);
+
+    return {
+      categories,
+      itemsTotal,
+      adjustmentAmount,
+      totalItemCount,
     };
-    const markSubGroups = (sgs: HierarchySubGroupNode[], prefix: string) => {
+  }, [data, closingStock]);
+
+  // Unified list of ALL expandable node keys across all 4 levels (BS, P&L, and TB)
+  const allExpandableNodeKeys = useMemo(() => {
+    const keys: string[] = [
+      'pg_direct_exp',
+      'pg_sales_rev',
+      'pg_indirect_exp',
+      'pg_indirect_rev',
+      'pg_equity',
+      'pg_noncurr_liab',
+      'pg_curr_liab',
+      'pg_fixed_assets',
+      'pg_curr_assets',
+      'pg_debit_tax_assets',
+      'bs_closing_stock',
+    ];
+    closingStockCategoryBreakdown.categories.forEach((cat) => {
+      keys.push(`bs_cs_cat_${cat.id}`);
+    });
+    const collectSubGroups = (sgs: HierarchySubGroupNode[], prefix: string) => {
       sgs.forEach((sg) => {
-        next[`${prefix}_${sg.id}`] = true;
+        const sgKey = `${prefix}_${sg.id}`;
+        keys.push(sgKey);
         sg.ledgers.forEach((l) => {
-          next[`${prefix}_${sg.id}_l_${l.id}`] = true;
+          keys.push(`${sgKey}_l_${l.id}`);
         });
       });
     };
-    markSubGroups(directExpTree, 'pl');
-    markSubGroups(salesTree, 'pl');
-    markSubGroups(indirectExpTree, 'pl');
-    markSubGroups(indirectRevTree, 'pl');
-    markSubGroups(equityTree, 'bs');
-    markSubGroups(nonCurrentLiabTree, 'bs');
-    markSubGroups(currentLiabTree, 'bs');
-    markSubGroups(fixedAssetTree, 'bs');
-    markSubGroups(currentAssetTree, 'bs');
+    collectSubGroups(directExpTree, 'pl');
+    collectSubGroups(salesTree, 'pl');
+    collectSubGroups(indirectExpTree, 'pl');
+    collectSubGroups(indirectRevTree, 'pl');
+    collectSubGroups(equityTree, 'bs');
+    collectSubGroups(nonCurrentLiabTree, 'bs');
+    collectSubGroups(currentLiabTree, 'bs');
+    collectSubGroups(fixedAssetTree, 'bs');
+    collectSubGroups(currentAssetTree, 'bs');
     tbPrimaryTree.forEach((pg) => {
-      next[`tb_${pg.id}`] = true;
+      const pgKey = `tb_${pg.id}`;
+      keys.push(pgKey);
       pg.subGroups.forEach((sg) => {
-        next[`tb_${pg.id}_${sg.id}`] = true;
+        const sgKey = `${pgKey}_${sg.id}`;
+        keys.push(sgKey);
         sg.ledgers.forEach((l) => {
-          next[`tb_${pg.id}_${sg.id}_l_${l.id}`] = true;
+          keys.push(`${sgKey}_l_${l.id}`);
         });
       });
     });
-    setExpandedTreeNodes(next);
+    return keys;
+  }, [
+    closingStockCategoryBreakdown.categories,
+    directExpTree,
+    salesTree,
+    indirectExpTree,
+    indirectRevTree,
+    equityTree,
+    nonCurrentLiabTree,
+    currentLiabTree,
+    fixedAssetTree,
+    currentAssetTree,
+    tbPrimaryTree,
+  ]);
+
+  allExpandableKeysRef.current = allExpandableNodeKeys;
+
+  const didHydrateDetailedRef = useRef(false);
+  useEffect(() => {
+    if (!didHydrateDetailedRef.current && viewMode === 'detailed' && allExpandableNodeKeys.length > 0) {
+      didHydrateDetailedRef.current = true;
+      setExpandedNodes(new Set(allExpandableNodeKeys));
+    }
+  }, [viewMode, allExpandableNodeKeys]);
+
+  const expandAllTreeNodes = () => {
+    setViewMode('detailed');
+    setExpandedNodes(new Set(allExpandableNodeKeys));
   };
 
   const collapseAllTreeNodes = () => {
-    setExpandedTreeNodes({});
+    setViewMode('condensed');
+    setExpandedNodes(new Set());
   };
 
-  // Helper to render inline expandable Tree Hierarchy inside Trading / P&L / Balance Sheet cards
+  // Helper to render inline expandable 4-level Tree Hierarchy inside Trading / P&L / Balance Sheet cards
   const renderTreeSubGroups = (
     subGroups: HierarchySubGroupNode[],
     prefix: string,
@@ -942,21 +1058,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
       <div className="space-y-1">
         {subGroups.map((sg) => {
           const sgKey = `${prefix}_${sg.id}`;
-          const isSgOpen = viewMode === 'detailed'
-            ? expandedTreeNodes[sgKey] !== false
-            : Boolean(expandedTreeNodes[sgKey]);
+          const isSgOpen = isNodeExpanded(sgKey);
           const sgPct = showBsPct && bsDenominator ? (Math.abs(sg.signedAmount) / bsDenominator) * 100 : null;
           return (
-            <div key={sgKey} className="rounded-lg border border-[var(--border-primary)]/60 overflow-hidden">
+            <div key={sgKey} className="rounded-lg border border-[var(--border-primary)]/70 overflow-hidden">
+              {/* Level 2: Sub-Group / Category */}
               <div
-                onClick={(e) => {
-                  if (viewMode === 'detailed' && expandedTreeNodes[sgKey] === undefined) {
-                    setExpandedTreeNodes((prev) => ({ ...prev, [sgKey]: false }));
-                  } else {
-                    toggleTreeNode(sgKey, e);
-                  }
-                }}
-                className="flex justify-between items-center py-1.5 px-2 bg-[var(--bg-elevated)]/60 hover:bg-[var(--hover-surface)] cursor-pointer transition text-xs font-bold"
+                onClick={(e) => toggleTreeNode(sgKey, e)}
+                className="flex justify-between items-center py-1.5 px-2 bg-[var(--bg-elevated)]/70 hover:bg-[var(--hover-surface)] cursor-pointer transition text-xs font-bold border-l-2 border-indigo-500/50"
               >
                 <span className="flex items-center gap-1.5 min-w-0">
                   {isSgOpen ? (
@@ -979,21 +1088,24 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 </span>
               </div>
 
+              {/* Level 3: Individual Ledgers */}
               {isSgOpen && (
-                <div className="pl-3 pr-1 py-1 space-y-0.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]/50">
-                  {sg.ledgers.map((l) => {
+                <div className="ml-3 pl-2.5 pr-1 py-1 space-y-0.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]/50 border-l-2 border-indigo-500/25">
+                  {sg.ledgers.map((l, lIdx) => {
                     const lKey = `${sgKey}_l_${l.id}`;
                     const hasChildren = l.children.length > 0;
-                    const isLOpen = Boolean(expandedTreeNodes[lKey]);
+                    const isLOpen = isNodeExpanded(lKey);
                     const lPct = showBsPct && bsDenominator ? (Math.abs(l.signedAmount) / bsDenominator) * 100 : null;
+                    const isLastLedger = lIdx === sg.ledgers.length - 1;
                     return (
                       <div key={lKey} className={stripeCls}>
                         <div
                           onClick={() => openAccountStatement(l.account)}
-                          className="flex justify-between items-center py-1 px-2 border-l-2 border-indigo-500/35 hover:bg-indigo-500/10 rounded-r cursor-pointer transition group text-xs"
+                          className="relative flex justify-between items-center py-1 px-2 hover:bg-indigo-500/10 rounded cursor-pointer transition group text-xs"
                         >
+                          <span className="absolute -left-2.5 top-1/2 w-2.5 border-t border-indigo-500/30 pointer-events-none" />
                           <span className="flex items-center gap-1.5 min-w-0">
-                            {hasChildren && (
+                            {hasChildren ? (
                               <button
                                 type="button"
                                 onClick={(e) => toggleTreeNode(lKey, e)}
@@ -1006,6 +1118,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                   <ChevronRight className="w-3 h-3" />
                                 )}
                               </button>
+                            ) : (
+                              <span className="text-[10px] text-[var(--text-muted)]/60 font-mono select-none w-3 text-center shrink-0">
+                                {isLastLedger ? '└' : '├'}
+                              </span>
                             )}
                             <span className="truncate text-[var(--text-secondary)] group-hover:text-indigo-500 font-medium">
                               {smartControlSettings.showAccountCodes && l.code ? `[${l.code}] ` : ''}
@@ -1017,7 +1133,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                               </span>
                             )}
                           </span>
-                          <span className={`font-mono tabular-nums font-semibold shrink-0 ml-2 flex items-center gap-2 ${l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
+                          <span className={`font-mono tabular-nums font-medium shrink-0 ml-2 flex items-center gap-2 ${l.signedAmount < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'}`}>
                             {lPct !== null && (
                               <span className="text-[10px] font-medium text-[var(--text-muted)]">
                                 {lPct.toFixed(1)}%
@@ -1027,9 +1143,10 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           </span>
                         </div>
 
+                        {/* Level 4: Sub-Ledgers / Party-wise Breakdown */}
                         {hasChildren && isLOpen && (
-                          <div className="pl-5 py-0.5 space-y-0.5">
-                            {l.children.map((ch: HierarchyChildNode) => (
+                          <div className="ml-4 pl-2.5 py-0.5 space-y-0.5 border-l border-dashed border-emerald-500/45">
+                            {l.children.map((ch: HierarchyChildNode, cIdx) => (
                               <div
                                 key={`${lKey}_${ch.id}`}
                                 onClick={() =>
@@ -1039,17 +1156,23 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                     preferredKind: ch.kind,
                                   })
                                 }
-                                className={`flex justify-between items-center py-1 px-2 border-l border-dashed border-emerald-500/45 hover:bg-emerald-500/10 rounded-r cursor-pointer transition text-[11px] ${stripeCls}`}
+                                className={`relative flex justify-between items-center py-0.5 px-2 hover:bg-emerald-500/10 rounded cursor-pointer transition text-[11px] ${stripeCls}`}
                               >
-                                <span className="truncate text-emerald-500 font-medium">
-                                  {ch.name}
+                                <span className="absolute -left-2.5 top-1/2 w-2 border-t border-dashed border-emerald-500/45 pointer-events-none" />
+                                <span className="truncate text-[var(--text-muted)] hover:text-emerald-500 font-normal flex items-center gap-1">
+                                  <span className="text-[10px] text-emerald-500/60 font-mono select-none">
+                                    {cIdx === l.children.length - 1 ? '└' : '├'}
+                                  </span>
+                                  <span className="truncate text-emerald-600 dark:text-emerald-400">
+                                    {ch.name}
+                                  </span>
                                   {smartControlSettings.showAccountCodes && ch.code ? (
-                                    <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1">
+                                    <span className="text-[10px] text-[var(--text-muted)] font-mono ml-0.5">
                                       ({ch.code})
                                     </span>
                                   ) : null}
                                 </span>
-                                <span className="font-mono tabular-nums text-[var(--text-secondary)] shrink-0 ml-2">
+                                <span className="font-mono tabular-nums text-[var(--text-muted)] shrink-0 ml-2">
                                   {formatCurrency(
                                     Math.max(ch.closingDr, ch.closingCr),
                                     currency
@@ -1694,6 +1817,34 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
         onViewOptionsOpenChange={setShowSettingsPopover}
         primaryActions={
           <div className="flex items-center gap-1.5">
+            {(activeReport === 'TRADING_PL' || activeReport === 'BS' || activeReport === 'TB') && (
+              <div className="hidden md:flex items-center hv-elevated p-0.5 rounded-lg border border-[var(--border-subtle)] text-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={expandAllTreeNodes}
+                  className={`px-2 py-1 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
+                    viewMode === 'detailed' && expandedNodes.size > 0
+                      ? 'bg-indigo-600 text-white hv-keep-white shadow-sm'
+                      : 'text-indigo-500 hover:bg-indigo-500/10'
+                  }`}
+                  title={isHindi ? 'सभी 4 स्तर खोलें (Alt+F1)' : 'Expand all 4 hierarchy levels (Alt+F1)'}
+                >
+                  {isHindi ? 'सभी खोलें' : 'Expand All'}
+                </button>
+                <button
+                  type="button"
+                  onClick={collapseAllTreeNodes}
+                  className={`px-2 py-1 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
+                    expandedNodes.size === 0
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                  title={isHindi ? 'केवल मुख्य समूह दिखाएं' : 'Collapse back to Primary Groups'}
+                >
+                  {isHindi ? 'बंद करें' : 'Collapse All'}
+                </button>
+              </div>
+            )}
             {perms.canExportData && (
               <button
                 type="button"
@@ -1734,10 +1885,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setViewMode('condensed');
-                      collapseAllTreeNodes();
-                    }}
+                    onClick={collapseAllTreeNodes}
                     className="px-2 py-0.5 rounded font-bold text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] cursor-pointer text-[11px]"
                   >
                     {isHindi ? 'बंद करें' : 'Collapse All'}
@@ -1747,10 +1895,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
               <div className="grid grid-cols-2 gap-1.5 hv-elevated p-1 rounded-lg border border-[var(--border-subtle)]">
                 <button
                   type="button"
-                  onClick={() => {
-                    setViewMode('condensed');
-                    collapseAllTreeNodes();
-                  }}
+                  onClick={collapseAllTreeNodes}
                   className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     viewMode === 'condensed'
                       ? 'bg-indigo-600 text-white hv-keep-white shadow'
@@ -1762,7 +1907,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setViewMode('detailed')}
+                  onClick={expandAllTreeNodes}
                   className={`px-2.5 py-1.5 rounded font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     viewMode === 'detailed'
                       ? 'bg-indigo-600 text-white hv-keep-white shadow'
@@ -2319,7 +2464,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-amber-500 font-semibold hv-elevated hover:bg-amber-500/15 cursor-pointer transition group"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_direct_exp']) ? (
+                      {isNodeExpanded('pg_direct_exp') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2344,7 +2489,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono font-bold">{formatCurrency(totalDirectExpenses, currency)}</span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_direct_exp']) && (
+                  {isNodeExpanded('pg_direct_exp') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(directExpTree, 'pl', 'text-amber-500')}
                     </div>
@@ -2375,7 +2520,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 cursor-pointer transition group"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_sales_rev']) ? (
+                      {isNodeExpanded('pg_sales_rev') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2400,7 +2545,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono font-bold">{formatCurrency(totalSalesRevenue, currency)}</span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_sales_rev']) && (
+                  {isNodeExpanded('pg_sales_rev') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(salesTree, 'pl', 'text-emerald-500')}
                     </div>
@@ -2553,7 +2698,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold hv-elevated hover:bg-rose-500/15 cursor-pointer transition group"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_exp']) ? (
+                      {isNodeExpanded('pg_indirect_exp') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2578,7 +2723,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono font-bold">{formatCurrency(totalIndirectExpenses, currency)}</span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_exp']) && (
+                  {isNodeExpanded('pg_indirect_exp') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(indirectExpTree, 'pl', 'text-rose-500')}
                     </div>
@@ -2618,7 +2763,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold hv-elevated hover:bg-emerald-500/15 cursor-pointer transition group"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_rev']) ? (
+                      {isNodeExpanded('pg_indirect_rev') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2643,7 +2788,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       <span className="font-mono font-bold">{formatCurrency(totalIndirectIncome, currency)}</span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_indirect_rev']) && (
+                  {isNodeExpanded('pg_indirect_rev') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(indirectRevTree, 'pl', 'text-emerald-500')}
                     </div>
@@ -2715,7 +2860,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-amber-500 font-bold bg-[var(--bg-surface)] hover:bg-amber-500/15 cursor-pointer transition"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_equity']) ? (
+                      {isNodeExpanded('pg_equity') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2747,7 +2892,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       </span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_equity']) && (
+                  {isNodeExpanded('pg_equity') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(equityTree, 'bs', 'text-amber-500', totalLiabilitiesAndEquity)}
                     </div>
@@ -2785,7 +2930,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 cursor-pointer transition"
                     >
                       <span className="flex items-center gap-1.5">
-                        {(viewMode === 'detailed' || expandedTreeNodes['pg_noncurr_liab']) ? (
+                        {isNodeExpanded('pg_noncurr_liab') ? (
                           <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                         ) : (
                           <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2817,7 +2962,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                         </span>
                       </div>
                     </div>
-                    {(viewMode === 'detailed' || expandedTreeNodes['pg_noncurr_liab']) && (
+                    {isNodeExpanded('pg_noncurr_liab') && (
                       <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                         {renderTreeSubGroups(nonCurrentLiabTree, 'bs', 'text-rose-500', totalLiabilitiesAndEquity)}
                       </div>
@@ -2832,7 +2977,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-rose-500 font-semibold bg-[var(--bg-surface)] hover:bg-rose-500/15 cursor-pointer transition"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_liab']) ? (
+                      {isNodeExpanded('pg_curr_liab') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2864,7 +3009,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       </span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_liab']) && (
+                  {isNodeExpanded('pg_curr_liab') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(currentLiabTree, 'bs', 'text-rose-500', totalLiabilitiesAndEquity)}
                     </div>
@@ -2894,7 +3039,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-bold bg-[var(--bg-surface)] hover:bg-emerald-500/15 cursor-pointer transition"
                   >
                     <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_fixed_assets']) ? (
+                      {isNodeExpanded('pg_fixed_assets') ? (
                         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -2926,217 +3071,353 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                       </span>
                     </div>
                   </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_fixed_assets']) && (
+                  {isNodeExpanded('pg_fixed_assets') && (
                     <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
                       {renderTreeSubGroups(fixedAssetTree, 'bs', 'text-emerald-500', totalAssetsCalculated)}
                     </div>
                   )}
                 </div>
 
-                {/* 2. Closing Stock (Exact Sync with Trading A/c + Inline Override) */}
-                <div className="rounded border border-emerald-500/35 overflow-hidden">
-                  <div className="flex justify-between items-center py-1.5 hv-pill-emerald font-bold px-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailModalPayload({
-                        kind: 'STOCK_VALUATION',
-                        stockType: 'CLOSING',
-                        title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
-                        subtitle: statementPeriodLabel
-                      })}
-                      className="flex items-center gap-1 text-left cursor-pointer hover:underline"
-                    >
-                      <span>2. Closing Stock Valuation (अंतिम स्टॉक मूल्यांकन)</span>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                    </button>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {!perms.isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setClosingStockDraft(String(closingStock));
-                            setEditingClosingStock(prev => !prev);
-                          }}
-                          className="text-[10.5px] font-bold px-2 py-0.5 rounded hv-pill-amber border cursor-pointer whitespace-nowrap"
-                          title={isHindi ? 'मैनुअल क्लोजिंग स्टॉक ओवरराइड' : 'Edit / Override Closing Stock'}
-                        >
-                          {isManualClosingStock ? (isHindi ? 'मैनुअल (बदलें)' : 'Manual (Edit)') : (isHindi ? 'ओवरराइड' : 'Edit / Override')}
-                        </button>
-                      )}
-                      <span className="font-mono flex items-center gap-2">
-                        {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
-                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                            {((Math.abs(closingStock) / totalAssetsCalculated) * 100).toFixed(1)}%
-                          </span>
-                        )}
-                        <span>{formatCurrency(closingStock, currency)}</span>
-                      </span>
-                    </div>
-                  </div>
-                  {editingClosingStock && !perms.isReadOnly && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 hv-elevated border-t border-[var(--border-primary)] text-xs">
-                      <span className="text-[var(--text-muted)]">
-                        {isHindi ? `ऑटो स्टॉक: ${formatCurrency(effectiveAutoClosingStock, currency)}` : `Auto Stock: ${formatCurrency(effectiveAutoClosingStock, currency)}`}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={closingStockDraft}
-                          onChange={(e) => setClosingStockDraft(e.target.value)}
-                          placeholder="0.00"
-                          className="w-36 hv-input border border-amber-500/50 rounded px-2 py-1 text-right font-mono focus:outline-none focus:border-amber-400"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const parsed = parseFloat(closingStockDraft);
-                            if (Number.isFinite(parsed)) {
-                              applyClosingStockSetting('MANUAL', parsed);
-                              setEditingClosingStock(false);
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold cursor-pointer"
-                        >
-                          {isHindi ? 'सहेजें' : 'Apply'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            applyClosingStockSetting('AUTO');
-                            setEditingClosingStock(false);
-                          }}
-                          className="px-2.5 py-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold cursor-pointer"
-                        >
-                          {isHindi ? 'ऑटो' : 'Use Auto'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Tally-Style Duties & Taxes / Input GST / TDS Credits (Net DR Balances) */}
-                {debitTaxAccounts.length > 0 && (
-                  <div className="rounded-lg border border-sky-500/35 overflow-hidden">
-                    <div
-                      onClick={(e) => toggleTreeNode('pg_debit_tax_assets', e)}
-                      className="flex justify-between items-center py-1.5 px-2 text-sky-600 dark:text-sky-400 font-semibold bg-sky-500/10 hover:bg-sky-500/15 cursor-pointer transition"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        {(viewMode === 'detailed' || expandedTreeNodes['pg_debit_tax_assets']) ? (
-                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span>
-                          {isHindi
-                            ? '3. ड्यूटी एवं टैक्स क्रेडिट (Input GST / TDS / TCS — DR)'
-                            : '3. Duties & Taxes / Tax Credits (Current Assets — DR)'}
-                        </span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openGroupDrilldown(
-                              isHindi ? 'ड्यूटी व टैक्स क्रेडिट (Current Assets — DR)' : 'Duties & Taxes / Tax Credits (Net Debit)',
-                              debitTaxAccounts,
-                              { metricLabel: 'Total Tax Credits (DR)', metricValue: debitTaxTotal }
-                            );
-                          }}
-                          className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/40 hover:bg-sky-500/20 cursor-pointer"
-                        >
-                          {isHindi ? 'डिटेल' : 'Drill'}
-                        </button>
-                        <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
-                          {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
-                            <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                              {((Math.abs(debitTaxTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
-                            </span>
-                          )}
-                          <span>{formatCurrency(debitTaxTotal, currency)}</span>
-                        </span>
-                      </div>
-                    </div>
-                    {(viewMode === 'detailed' || expandedTreeNodes['pg_debit_tax_assets']) && (
-                      <div className="divide-y divide-[var(--border-primary)] bg-[var(--bg-surface)] text-xs">
-                        {debitTaxAccounts.map((acc) => {
-                          const bal = balancesMap.get(acc.id);
-                          const amt = bal
-                            ? (bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance)
-                            : (acc.balanceType === 'DR' ? (Number(acc.openingBalance) || 0) : -(Number(acc.openingBalance) || 0));
-                          return (
-                            <button
-                              type="button"
-                              key={acc.id}
-                              onClick={() => openAccountStatement(acc)}
-                              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-sky-500/10 text-left cursor-pointer transition"
-                            >
-                              <span className="text-[var(--text-primary)] font-medium truncate pr-2">
-                                {acc.name}
-                              </span>
-                              <span className="font-mono font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-                                {formatCurrency(amt, currency)} DR
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Current Assets Tree (Excl. Stock & Debit Tax Credits) */}
-                <div className="rounded-lg border border-[var(--border-primary)] overflow-hidden">
-                  <div
-                    onClick={(e) => toggleTreeNode('pg_curr_assets', e)}
-                    className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-semibold bg-[var(--bg-surface)] hover:bg-emerald-500/15 cursor-pointer transition"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_assets']) ? (
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>
-                        {debitTaxAccounts.length > 0
-                          ? '4. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)'
-                          : '3. Current Assets, Bank, Cash & Receivables (चालू संपत्तियां व देनदार)'}
-                      </span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openGroupDrilldown(
-                            isHindi ? 'चालू संपत्तियाँ, बैंक, नकद व देनदार' : 'Current Assets, Bank, Cash & Receivables Breakdown',
-                            nonTaxCurrentAssetAccounts,
-                            { metricLabel: 'Current Assets (Excl. Stock & Tax Credits)', metricValue: nonTaxCurrentAssetsTotal }
-                          );
-                        }}
-                        className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
+                {/* 2. Current Assets (Tally-Style: Closing Stock + Debit Tax Credits + Sundry Debtors / Bank / Cash) */}
+                {(() => {
+                  const fullCurrentAssetsTotal = currentAssetsTotal + closingStock;
+                  const isCurrentAssetsOpen = isNodeExpanded('pg_curr_assets');
+                  const isClosingStockOpen = isNodeExpanded('bs_closing_stock');
+                  const isTaxCreditsOpen = isNodeExpanded('pg_debit_tax_assets');
+                  return (
+                    <div className="rounded-lg border border-emerald-500/35 overflow-hidden">
+                      {/* Level 1: Current Assets Primary Group */}
+                      <div
+                        onClick={(e) => toggleTreeNode('pg_curr_assets', e)}
+                        className="flex justify-between items-center py-1.5 px-2 text-emerald-500 font-bold bg-[var(--bg-surface)] hover:bg-emerald-500/15 cursor-pointer transition"
                       >
-                        {isHindi ? 'डिटेल' : 'Drill'}
-                      </button>
-                      <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
-                        {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
-                          <span className="text-[11px] font-semibold text-indigo-500">
-                            {((Math.abs(nonTaxCurrentAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                        <span className="flex items-center gap-1.5">
+                          {isCurrentAssetsOpen ? (
+                            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>2. Current Assets (चालू संपत्तियां — Stock, Tax Credits, Bank & Debtors)</span>
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openGroupDrilldown(
+                                isHindi ? 'चालू संपत्तियाँ, बैंक, नकद व देनदार' : 'Current Assets Breakdown (Excl. Closing Stock)',
+                                [...debitTaxAccounts, ...nonTaxCurrentAssetAccounts],
+                                { metricLabel: 'Total Current Assets (Incl. Closing Stock)', metricValue: fullCurrentAssetsTotal }
+                              );
+                            }}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
+                          >
+                            {isHindi ? 'डिटेल' : 'Drill'}
+                          </button>
+                          <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                            {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                              <span className="text-[11px] font-semibold text-indigo-500">
+                                {((Math.abs(fullCurrentAssetsTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                              </span>
+                            )}
+                            <span>{formatCurrency(fullCurrentAssetsTotal, currency)}</span>
                           </span>
-                        )}
-                        <span>{formatCurrency(nonTaxCurrentAssetsTotal, currency)}</span>
-                      </span>
+                        </div>
+                      </div>
+
+                      {isCurrentAssetsOpen && (
+                        <div className="p-1.5 space-y-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
+                          {/* Level 2: Closing Stock (Exact Sync with Trading A/c + Expandable Category/Item Breakdown + Inline Edit) */}
+                          <div className="rounded-lg border border-emerald-500/40 overflow-hidden">
+                            <div
+                              onClick={(e) => toggleTreeNode('bs_closing_stock', e)}
+                              className="flex flex-wrap justify-between items-center py-1.5 px-2 hv-pill-emerald font-bold gap-2 cursor-pointer border-l-2 border-emerald-500"
+                            >
+                              <span className="flex items-center gap-1.5 min-w-0 text-xs">
+                                {isClosingStockOpen ? (
+                                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {isHindi ? 'Closing Stock (अंतिम स्टॉक मूल्यांकन)' : 'Closing Stock (अंतिम स्टॉक)'}
+                                </span>
+                                <span className="text-[10px] font-mono font-normal opacity-80 shrink-0">
+                                  ({closingStockCategoryBreakdown.totalItemCount})
+                                </span>
+                                {isManualClosingStock && (
+                                  <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 shrink-0">
+                                    Manual
+                                  </span>
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {!perms.isReadOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setClosingStockDraft(String(closingStock));
+                                      setEditingClosingStock((prev) => !prev);
+                                    }}
+                                    className="text-[10px] font-bold px-2 py-0.5 rounded hv-pill-amber border cursor-pointer whitespace-nowrap"
+                                    title={isHindi ? 'मैनुअल क्लोजिंग स्टॉक ओवरराइड' : 'Edit / Override Closing Stock'}
+                                  >
+                                    {isManualClosingStock ? (isHindi ? 'बदलें' : 'Edit') : (isHindi ? 'ओवरराइड' : 'Edit')}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDetailModalPayload({
+                                      kind: 'STOCK_VALUATION',
+                                      stockType: 'CLOSING',
+                                      title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
+                                      subtitle: statementPeriodLabel,
+                                    });
+                                  }}
+                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-500/40 hover:bg-emerald-500/20 cursor-pointer"
+                                  title={isHindi ? 'पूर्ण स्टॉक मूल्यांकन रिपोर्ट' : 'Full Stock Valuation Modal'}
+                                >
+                                  {isHindi ? 'रिपोर्ट' : 'Report'}
+                                </button>
+                                <span className="font-mono text-xs flex items-center gap-1.5 ml-1">
+                                  {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                      {((Math.abs(closingStock) / totalAssetsCalculated) * 100).toFixed(1)}%
+                                    </span>
+                                  )}
+                                  <span>{formatCurrency(closingStock, currency)}</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            {editingClosingStock && !perms.isReadOnly && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 hv-elevated border-t border-[var(--border-primary)] text-xs">
+                                <span className="text-[var(--text-muted)]">
+                                  {isHindi
+                                    ? `ऑटो स्टॉक: ${formatCurrency(effectiveAutoClosingStock, currency)}`
+                                    : `Auto Stock: ${formatCurrency(effectiveAutoClosingStock, currency)}`}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={closingStockDraft}
+                                    onChange={(e) => setClosingStockDraft(e.target.value)}
+                                    placeholder="0.00"
+                                    className="w-36 hv-input border border-amber-500/50 rounded px-2 py-1 text-right font-mono focus:outline-none focus:border-amber-400"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const parsed = parseFloat(closingStockDraft);
+                                      if (Number.isFinite(parsed)) {
+                                        applyClosingStockSetting('MANUAL', parsed);
+                                        setEditingClosingStock(false);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white hv-keep-white font-bold cursor-pointer"
+                                  >
+                                    {isHindi ? 'सहेजें' : 'Apply'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      applyClosingStockSetting('AUTO');
+                                      setEditingClosingStock(false);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-semibold cursor-pointer"
+                                  >
+                                    {isHindi ? 'ऑटो' : 'Use Auto'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Level 3 & 4: Closing Stock Category -> Item Breakdown */}
+                            {isClosingStockOpen && (
+                              <div className="ml-3 pl-2.5 pr-1 py-1.5 space-y-1 bg-[var(--bg-surface)] border-t border-emerald-500/25 border-l-2 border-emerald-500/35 text-xs">
+                                {closingStockCategoryBreakdown.categories.length === 0 ? (
+                                  <div className="px-2 py-1 text-[11px] text-[var(--text-muted)] italic">
+                                    {Math.abs(closingStock) > 0.005
+                                      ? (isHindi
+                                        ? 'स्टॉक आइटम विवरण उपलब्ध नहीं — मैनुअल / लेज़र मूल्यांकन सक्रिय है।'
+                                        : 'No item-wise stock rows — showing manual / ledger Closing Stock value.')
+                                      : (isHindi
+                                        ? 'कोई अंतिम स्टॉक आइटम नहीं — टैली मूल्य दर्ज करने हेतु Edit दबाएं।'
+                                        : 'No closing stock valued — click Edit to enter a Tally Closing Stock figure.')}
+                                  </div>
+                                ) : (
+                                  closingStockCategoryBreakdown.categories.map((cat) => {
+                                    const catKey = `bs_cs_cat_${cat.id}`;
+                                    const isCatOpen = isNodeExpanded(catKey);
+                                    return (
+                                      <div key={catKey} className="rounded border border-[var(--border-primary)]/60 overflow-hidden">
+                                        {/* Level 3: Stock Category */}
+                                        <div
+                                          onClick={(e) => toggleTreeNode(catKey, e)}
+                                          className="relative flex justify-between items-center py-1 px-2 bg-[var(--bg-elevated)]/55 hover:bg-emerald-500/10 cursor-pointer transition font-semibold text-xs"
+                                        >
+                                          <span className="absolute -left-2.5 top-1/2 w-2.5 border-t border-emerald-500/30 pointer-events-none" />
+                                          <span className="flex items-center gap-1.5 min-w-0">
+                                            {isCatOpen ? (
+                                              <ChevronDown className="w-3 h-3 text-emerald-500 shrink-0" />
+                                            ) : (
+                                              <ChevronRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                                            )}
+                                            <span className="truncate text-[var(--text-primary)]">{cat.name}</span>
+                                            <span className="text-[10px] font-mono text-[var(--text-muted)] font-normal">
+                                              ({cat.items.length} {cat.items.length === 1 ? 'item' : 'items'})
+                                            </span>
+                                          </span>
+                                          <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0 ml-2">
+                                            {formatCurrency(cat.totalValue, currency)}
+                                          </span>
+                                        </div>
+
+                                        {/* Level 4: Individual Stock Items */}
+                                        {isCatOpen && (
+                                          <div className="ml-4 pl-2.5 pr-1 py-0.5 space-y-0.5 border-t border-[var(--border-primary)]/40 border-l border-dashed border-emerald-500/45 bg-[var(--bg-surface)]">
+                                            {cat.items.map((it, itIdx) => (
+                                              <div
+                                                key={`${catKey}_${it.id}`}
+                                                onClick={() =>
+                                                  setDetailModalPayload({
+                                                    kind: 'STOCK_VALUATION',
+                                                    stockType: 'CLOSING',
+                                                    title: isHindi ? 'अंतिम स्टॉक मूल्यांकन विवरण (Closing Stock Breakdown)' : 'Closing Stock Valuation Breakdown',
+                                                    subtitle: statementPeriodLabel,
+                                                  })
+                                                }
+                                                className="relative flex justify-between items-center py-0.5 px-2 hover:bg-emerald-500/10 rounded cursor-pointer transition text-[11px]"
+                                              >
+                                                <span className="absolute -left-2.5 top-1/2 w-2 border-t border-dashed border-emerald-500/45 pointer-events-none" />
+                                                <div className="min-w-0 pr-2 flex items-center gap-1">
+                                                  <span className="text-[10px] text-emerald-500/60 font-mono select-none">
+                                                    {itIdx === cat.items.length - 1 ? '└' : '├'}
+                                                  </span>
+                                                  <span className="truncate text-[var(--text-secondary)]">{it.name}</span>
+                                                  <span className="text-[10px] text-[var(--text-muted)] font-mono shrink-0">
+                                                    ({Number(it.closingQty.toFixed(2))} {it.unit} × {formatCurrency(it.avgRate, currency)})
+                                                  </span>
+                                                </div>
+                                                <span className="font-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                                                  {formatCurrency(it.closingValue, currency)}
+                                                </span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+
+                                {Math.abs(closingStockCategoryBreakdown.adjustmentAmount) > 0.005 && (
+                                  <div className="flex justify-between items-center px-2 py-1 rounded bg-amber-500/10 border border-amber-500/35 text-[11px]">
+                                    <span className="text-amber-700 dark:text-amber-300 font-semibold truncate pr-2">
+                                      {isManualClosingStock
+                                        ? (isHindi ? 'मैनुअल टैली ओवरराइड समायोजन (Adjustment)' : 'Manual Tally Override Adjustment')
+                                        : (isHindi ? 'क्लोजिंग स्टॉक लेज़र समायोजन' : 'Closing Stock Ledger Adjustment')}
+                                    </span>
+                                    <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                                      {closingStockCategoryBreakdown.adjustmentAmount >= 0 ? '+' : ''}
+                                      {formatCurrency(closingStockCategoryBreakdown.adjustmentAmount, currency)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Level 2: Tally-Style Duties & Taxes / Input GST / TDS Credits (Net DR Balances) */}
+                          {debitTaxAccounts.length > 0 && (
+                            <div className="rounded-lg border border-sky-500/35 overflow-hidden">
+                              <div
+                                onClick={(e) => toggleTreeNode('pg_debit_tax_assets', e)}
+                                className="flex justify-between items-center py-1.5 px-2 text-sky-600 dark:text-sky-400 font-bold bg-sky-500/10 hover:bg-sky-500/15 cursor-pointer transition text-xs border-l-2 border-sky-500"
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  {isTaxCreditsOpen ? (
+                                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span className="truncate">
+                                    {isHindi
+                                      ? 'Duties & Taxes / Tax Credits (Input GST / TDS / TCS — DR)'
+                                      : 'Duties & Taxes / Tax Credits (Input GST / TDS / TCS — DR)'}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-[var(--text-muted)] font-normal">
+                                    ({debitTaxAccounts.length})
+                                  </span>
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openGroupDrilldown(
+                                        isHindi ? 'ड्यूटी व टैक्स क्रेडिट (Current Assets — DR)' : 'Duties & Taxes / Tax Credits (Net Debit)',
+                                        debitTaxAccounts,
+                                        { metricLabel: 'Total Tax Credits (DR)', metricValue: debitTaxTotal }
+                                      );
+                                    }}
+                                    className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/40 hover:bg-sky-500/20 cursor-pointer"
+                                  >
+                                    {isHindi ? 'डिटेल' : 'Drill'}
+                                  </button>
+                                  <span className="font-mono text-[var(--text-primary)] flex items-center gap-2">
+                                    {smartControlSettings.showPercentShareInBalanceSheet && totalAssetsCalculated > 0.001 && (
+                                      <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                        {((Math.abs(debitTaxTotal) / totalAssetsCalculated) * 100).toFixed(1)}%
+                                      </span>
+                                    )}
+                                    <span>{formatCurrency(debitTaxTotal, currency)}</span>
+                                  </span>
+                                </div>
+                              </div>
+                              {isTaxCreditsOpen && (
+                                <div className="ml-3 pl-2.5 pr-1 py-1 space-y-0.5 bg-[var(--bg-surface)] border-t border-sky-500/25 border-l-2 border-sky-500/30 text-xs">
+                                  {debitTaxAccounts.map((acc, idx) => {
+                                    const bal = balancesMap.get(acc.id);
+                                    const amt = bal
+                                      ? (bal.balanceType === 'DR' ? bal.netBalance : -bal.netBalance)
+                                      : (acc.balanceType === 'DR' ? (Number(acc.openingBalance) || 0) : -(Number(acc.openingBalance) || 0));
+                                    return (
+                                      <button
+                                        type="button"
+                                        key={acc.id}
+                                        onClick={() => openAccountStatement(acc)}
+                                        className="relative w-full flex items-center justify-between px-2 py-1 hover:bg-sky-500/10 rounded text-left cursor-pointer transition"
+                                      >
+                                        <span className="absolute -left-2.5 top-1/2 w-2 border-t border-sky-500/30 pointer-events-none" />
+                                        <span className="text-[var(--text-secondary)] font-medium truncate pr-2 flex items-center gap-1.5">
+                                          <span className="text-[10px] text-sky-500/60 font-mono select-none">
+                                            {idx === debitTaxAccounts.length - 1 ? '└' : '├'}
+                                          </span>
+                                          <span className="truncate">{acc.name}</span>
+                                        </span>
+                                        <span className="font-mono font-semibold text-sky-600 dark:text-sky-400 shrink-0">
+                                          {formatCurrency(amt, currency)} DR
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Level 2+: Remaining Current Asset Sub-Groups (Sundry Debtors, Bank, Cash, etc.) */}
+                          {renderTreeSubGroups(currentAssetTree, 'bs', 'text-emerald-500', totalAssetsCalculated)}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  {(viewMode === 'detailed' || expandedTreeNodes['pg_curr_assets']) && (
-                    <div className="p-1.5 bg-[var(--bg-surface)] border-t border-[var(--border-primary)]">
-                      {renderTreeSubGroups(currentAssetTree, 'bs', 'text-emerald-500', totalAssetsCalculated)}
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
               <div className="flex justify-between text-xs font-extrabold text-[var(--text-primary)] pt-3 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 rounded-lg">
                 <span>Total Assets:</span>
@@ -3736,34 +4017,27 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                 <tbody className={`divide-y divide-[var(--border-primary)] ${smartControlSettings.stripeRowHighlighting ? '[&>tr:nth-child(even)]:bg-slate-50 dark:[&>tr:nth-child(even)]:bg-slate-800/35' : ''}`}>
                   {tbPrimaryTree.map((pg, idx) => {
                     const pgKey = `tb_${pg.id}`;
-                    const isPgOpen = viewMode === 'detailed'
-                      ? expandedTreeNodes[pgKey] !== false
-                      : Boolean(expandedTreeNodes[pgKey]);
+                    const isPgOpen = isNodeExpanded(pgKey);
                     return (
                       <React.Fragment key={pgKey}>
+                        {/* Level 1: Primary Group */}
                         <tr
-                          onClick={(e) => {
-                            if (viewMode === 'detailed' && expandedTreeNodes[pgKey] === undefined) {
-                              setExpandedTreeNodes((prev) => ({ ...prev, [pgKey]: false }));
-                            } else {
-                              toggleTreeNode(pgKey, e);
-                            }
-                          }}
-                          className="hover:bg-[var(--hover-surface)] cursor-pointer transition group bg-[var(--bg-elevated)]/40"
+                          onClick={(e) => toggleTreeNode(pgKey, e)}
+                          className="hover:bg-[var(--hover-surface)] cursor-pointer transition group bg-[var(--bg-elevated)]/60 border-l-2 border-indigo-500/60"
                         >
                           {tbShowCodes && <td className="p-3 font-mono font-bold text-[var(--text-muted)]">{idx + 1}</td>}
-                          <td className="p-3 font-bold text-[var(--text-primary)] flex items-center gap-2 group-hover:text-indigo-500">
+                          <td className="p-3 font-extrabold text-xs uppercase tracking-wide text-[var(--text-primary)] flex items-center gap-2 group-hover:text-indigo-500">
                             {isPgOpen ? (
                               <ChevronDown className="w-4 h-4 text-indigo-500 shrink-0" />
                             ) : (
                               <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                             )}
                             <span>{pg.name}</span>
-                            <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                            <span className="text-[10px] text-[var(--text-muted)] font-normal normal-case tracking-normal">
                               ({pg.subGroups.length} {isHindi ? 'सब-ग्रुप' : 'sub-groups'})
                             </span>
                           </td>
-                          <td className="p-3 text-[var(--text-muted)]">{pg.category}</td>
+                          <td className="p-3 text-xs text-[var(--text-muted)] font-semibold">{pg.category}</td>
                           {renderTbMetricCells(
                             pg.openingDr,
                             pg.openingCr,
@@ -3772,30 +4046,24 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                             pg.closingDr,
                             pg.closingCr,
                             'p-3',
-                            'font-bold'
+                            'font-extrabold'
                           )}
                         </tr>
 
                         {isPgOpen &&
                           pg.subGroups.map((sg) => {
                             const sgKey = `${pgKey}_${sg.id}`;
-                            const isSgOpen = viewMode === 'detailed'
-                              ? expandedTreeNodes[sgKey] !== false
-                              : Boolean(expandedTreeNodes[sgKey]);
+                            const isSgOpen = isNodeExpanded(sgKey);
                             return (
                               <React.Fragment key={sgKey}>
+                                {/* Level 2: Sub-Group / Category */}
                                 <tr
-                                  onClick={(e) => {
-                                    if (viewMode === 'detailed' && expandedTreeNodes[sgKey] === undefined) {
-                                      setExpandedTreeNodes((prev) => ({ ...prev, [sgKey]: false }));
-                                    } else {
-                                      toggleTreeNode(sgKey, e);
-                                    }
-                                  }}
+                                  onClick={(e) => toggleTreeNode(sgKey, e)}
                                   className="hover:bg-[var(--hover-surface)] cursor-pointer transition bg-[var(--bg-surface)]"
                                 >
-                                  {tbShowCodes && <td className="py-2.5 px-3 font-mono text-[10px] text-[var(--text-muted)]">Sub</td>}
-                                  <td className="py-2.5 px-3 pl-7 font-semibold text-indigo-500 flex items-center gap-1.5">
+                                  {tbShowCodes && <td className="py-2 px-3 font-mono text-[10px] text-[var(--text-muted)]">Sub</td>}
+                                  <td className="py-2 px-3 pl-7 font-bold text-xs text-indigo-500 flex items-center gap-1.5">
+                                    <span className="text-[var(--text-muted)]/50 font-mono select-none">├─</span>
                                     {isSgOpen ? (
                                       <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                                     ) : (
@@ -3804,7 +4072,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                     <span>{sg.name}</span>
                                     <span className="text-[10px] text-[var(--text-muted)] font-normal">({sg.ledgers.length})</span>
                                   </td>
-                                  <td className="py-2.5 px-3 text-xs text-[var(--text-muted)]">Sub-Group</td>
+                                  <td className="py-2 px-3 text-[11px] text-[var(--text-muted)]">Sub-Group</td>
                                   {renderTbMetricCells(
                                     sg.openingDr,
                                     sg.openingCr,
@@ -3812,24 +4080,29 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                     sg.periodCr,
                                     sg.closingDr,
                                     sg.closingCr,
-                                    'py-2.5 px-3',
+                                    'py-2 px-3',
                                     'font-semibold'
                                   )}
                                 </tr>
 
                                 {isSgOpen &&
-                                  sg.ledgers.map((l) => {
+                                  sg.ledgers.map((l, lIdx) => {
                                     const lKey = `${sgKey}_l_${l.id}`;
                                     const hasChildren = l.children.length > 0;
-                                    const isLOpen = Boolean(expandedTreeNodes[lKey]);
+                                    const isLOpen = isNodeExpanded(lKey);
+                                    const isLastLedger = lIdx === sg.ledgers.length - 1;
                                     return (
                                       <React.Fragment key={lKey}>
+                                        {/* Level 3: Individual Ledger */}
                                         <tr
                                           onClick={() => openAccountStatement(l.account)}
                                           className="hover:bg-indigo-500/10 cursor-pointer transition group text-xs"
                                         >
-                                          {tbShowCodes && <td className="py-2 px-3 font-mono font-bold text-indigo-500">{l.code}</td>}
-                                          <td className="py-2 px-3 pl-12 font-semibold text-[var(--text-primary)] group-hover:text-indigo-500 flex items-center gap-1.5">
+                                          {tbShowCodes && <td className="py-1.5 px-3 font-mono font-semibold text-indigo-500">{l.code}</td>}
+                                          <td className="py-1.5 px-3 pl-12 font-medium text-[var(--text-primary)] group-hover:text-indigo-500 flex items-center gap-1.5">
+                                            <span className="text-indigo-500/40 font-mono select-none">
+                                              {isLastLedger ? '└─' : '├─'}
+                                            </span>
                                             {hasChildren && (
                                               <button
                                                 type="button"
@@ -3851,7 +4124,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                               </span>
                                             )}
                                           </td>
-                                          <td className="py-2 px-3 text-[var(--text-muted)]">Ledger ({l.account.category})</td>
+                                          <td className="py-1.5 px-3 text-[11px] text-[var(--text-muted)]">Ledger ({l.account.category})</td>
                                           {renderTbMetricCells(
                                             l.openingDr,
                                             l.openingCr,
@@ -3859,14 +4132,15 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                             l.periodCr,
                                             l.closingDr,
                                             l.closingCr,
-                                            'py-2 px-3',
-                                            'font-bold'
+                                            'py-1.5 px-3',
+                                            'font-medium'
                                           )}
                                         </tr>
 
+                                        {/* Level 4: Sub-Ledger / Party Breakdown */}
                                         {hasChildren &&
                                           isLOpen &&
-                                          l.children.map((ch) => (
+                                          l.children.map((ch, cIdx) => (
                                             <tr
                                               key={`${lKey}_${ch.id}`}
                                               onClick={() =>
@@ -3878,11 +4152,14 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                               }
                                               className="bg-[var(--bg-elevated)]/30 hover:bg-emerald-500/10 cursor-pointer transition text-[11px]"
                                             >
-                                              {tbShowCodes && <td className="py-1.5 px-3 font-mono text-[var(--text-muted)]">{ch.code || '-'}</td>}
-                                              <td className="py-1.5 px-3 pl-16 text-emerald-500 font-medium">
-                                                └─ {ch.name}
+                                              {tbShowCodes && <td className="py-1 px-3 font-mono text-[var(--text-muted)]">{ch.code || '-'}</td>}
+                                              <td className="py-1 px-3 pl-[4.5rem] text-emerald-600 dark:text-emerald-400 font-normal">
+                                                <span className="text-emerald-500/60 font-mono mr-1.5 select-none">
+                                                  {cIdx === l.children.length - 1 ? '└─' : '├─'}
+                                                </span>
+                                                {ch.name}
                                               </td>
-                                              <td className="py-1.5 px-3 text-[var(--text-muted)]">
+                                              <td className="py-1 px-3 text-[10px] text-[var(--text-muted)]">
                                                 {ch.kind === 'PARTY' ? 'Party Sub-Ledger' : 'Sub-Ledger'}
                                               </td>
                                               {renderTbMetricCells(
@@ -3892,7 +4169,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                                                 ch.periodCr,
                                                 ch.closingDr,
                                                 ch.closingCr,
-                                                'py-1.5 px-3',
+                                                'py-1 px-3',
                                                 '',
                                                 'text-[var(--text-muted)]'
                                               )}
@@ -4702,10 +4979,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                         <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-xs">
                           <button
                             type="button"
-                            onClick={() => {
-                              setViewMode('condensed');
-                              collapseAllTreeNodes();
-                            }}
+                            onClick={collapseAllTreeNodes}
                             className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
                               viewMode === 'condensed'
                                 ? 'bg-indigo-600 text-white shadow'
@@ -4716,7 +4990,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setViewMode('detailed')}
+                            onClick={expandAllTreeNodes}
                             className={`px-2.5 py-1.5 rounded-md font-bold transition cursor-pointer whitespace-nowrap ${
                               viewMode === 'detailed'
                                 ? 'bg-indigo-600 text-white shadow'
@@ -4738,10 +5012,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setViewMode('condensed');
-                              collapseAllTreeNodes();
-                            }}
+                            onClick={collapseAllTreeNodes}
                             className="px-2.5 py-1.5 rounded-md font-bold text-slate-300 hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
                           >
                             {isHindi ? 'बंद करें' : 'Collapse All'}
@@ -5047,7 +5318,7 @@ export const FinancialStatements: React.FC<FinancialStatementsProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setViewMode('detailed');
+                        expandAllTreeNodes();
                         const cfg = loadAppConfig();
                         saveAppConfig({ ...cfg, defaultFinancialReportMode: 'detailed' });
                       }}
