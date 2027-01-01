@@ -44,11 +44,10 @@ import {
   validateLicenseKey,
 } from '../../utils/license';
 import { isElectronDesktopRuntime } from '../../utils/storage';
-import {
-  encryptAndStoreAdminPrivateKey,
-  decryptAndRetrieveAdminPrivateKey,
-  hasEncryptedAdminVaultKey,
-} from '../../utils/adminVault';
+import { auth, db } from '../../lib/firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { resolveApiUrl } from '../../utils/apiBase';
+import { hasEncryptedAdminVaultKey } from '../../utils/adminVault';
 
 interface AdminLicenseGeneratorModalProps {
   isOpen: boolean;
@@ -76,6 +75,172 @@ interface GeneratedLicenseBundle {
 }
 
 const SESSION_PRIVATE_KEY_STORAGE = 'hv_super_admin_signing_key_session';
+const LOCAL_ENCRYPTED_VAULT_KEY = 'hv_admin_encrypted_vault_v1';
+const ADMIN_VAULT_DOC_PATH = 'admin_vault/license_key';
+const VAULT_PBKDF2_ITERATIONS = 100_000;
+
+interface EncryptedVaultPayload {
+  ciphertext: string;
+  salt: string;
+  iv: string;
+  alg?: string;
+  iterations?: number;
+  updatedAtIso?: string;
+  adminEmail?: string;
+}
+
+function isValidVaultPayload(raw: unknown): raw is EncryptedVaultPayload {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    typeof obj.ciphertext === 'string' &&
+    obj.ciphertext.length > 0 &&
+    typeof obj.salt === 'string' &&
+    obj.salt.length > 0 &&
+    typeof obj.iv === 'string' &&
+    obj.iv.length > 0
+  );
+}
+
+async function deriveVaultAesKey(masterPin: string, salt: Uint8Array, iterations = VAULT_PBKDF2_ITERATIONS): Promise<CryptoKey> {
+  const keyMaterial = await window.crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(masterPin.trim()),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  return window.crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptPrivateKeyWithPin(
+  masterPin: string,
+  privateKey: string,
+  adminEmail?: string | null
+): Promise<EncryptedVaultPayload> {
+  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const aesKey = await deriveVaultAesKey(masterPin, salt, VAULT_PBKDF2_ITERATIONS);
+  const encryptedBuf = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    aesKey,
+    new TextEncoder().encode(privateKey.trim())
+  );
+
+  return {
+    ciphertext: bytesToBase64(new Uint8Array(encryptedBuf)),
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    alg: 'PBKDF2-SHA256-AES-256-GCM',
+    iterations: VAULT_PBKDF2_ITERATIONS,
+    updatedAtIso: new Date().toISOString(),
+    ...(adminEmail ? { adminEmail } : {}),
+  };
+}
+
+async function decryptVaultPayloadWithPin(masterPin: string, payload: EncryptedVaultPayload): Promise<string> {
+  const ciphertext = base64ToBytes(payload.ciphertext);
+  const salt = base64ToBytes(payload.salt);
+  const iv = base64ToBytes(payload.iv);
+  const iterations =
+    typeof payload.iterations === 'number' && payload.iterations >= 10_000
+      ? payload.iterations
+      : VAULT_PBKDF2_ITERATIONS;
+  const aesKey = await deriveVaultAesKey(masterPin, salt, iterations);
+  const decryptedBuf = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    aesKey,
+    ciphertext
+  );
+  return new TextDecoder().decode(decryptedBuf).trim();
+}
+
+function readLocalEncryptedVault(): EncryptedVaultPayload | null {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ENCRYPTED_VAULT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isValidVaultPayload(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalEncryptedVault(payload: EncryptedVaultPayload): void {
+  try {
+    window.localStorage.setItem(LOCAL_ENCRYPTED_VAULT_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+async function getFirebaseIdTokenSafe(): Promise<string | null> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return null;
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+async function saveEncryptedVaultToBackendEndpoint(payload: EncryptedVaultPayload): Promise<boolean> {
+  try {
+    const token = await getFirebaseIdTokenSafe();
+    const res = await fetch(resolveApiUrl('/api/admin/license-vault'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function readEncryptedVaultFromBackendEndpoint(): Promise<EncryptedVaultPayload | null> {
+  try {
+    const token = await getFirebaseIdTokenSafe();
+    const res = await fetch(resolveApiUrl('/api/admin/license-vault'), {
+      method: 'GET',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const candidate = json?.vault ?? json?.payload ?? json?.data ?? json;
+    return isValidVaultPayload(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readEncryptedVaultFromFirestoreSafe(): Promise<EncryptedVaultPayload | null> {
+  try {
+    const docSnap = await getDoc(doc(db, ADMIN_VAULT_DOC_PATH));
+    if (!docSnap.exists()) return null;
+    const data = docSnap.data();
+    return isValidVaultPayload(data) ? data : null;
+  } catch {
+    // Permission denied / offline falls back gracefully to API + encrypted localStorage
+    return null;
+  }
+}
 
 function toBase64Url(bytes: Uint8Array): string {
   return bytesToBase64(bytes)
@@ -145,10 +310,12 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   // 2FA & Vault state
   const [hasVaultKey, setHasVaultKey] = useState(false);
   const [vaultSetupMode, setVaultSetupMode] = useState(false);
+  const [isResetPinMode, setIsResetPinMode] = useState(false);
   const [setupMasterPin, setSetupMasterPin] = useState('');
   const [setupPrivateKey, setSetupPrivateKey] = useState('');
   const [setupError, setSetupError] = useState('');
   const [setupLoading, setSetupLoading] = useState(false);
+  const [vaultSavedNotice, setVaultSavedNotice] = useState('');
 
   // Step 1: Master PIN
   const [masterPinInput, setMasterPinInput] = useState('');
@@ -177,6 +344,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
   const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 3 | 5>(3);
   const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
+  const [trialDaysOverride, setTrialDaysOverride] = useState<null | 15 | 30>(null);
+  const [selectedPlanPresetId, setSelectedPlanPresetId] = useState<string>('BUSINESS_LIFETIME_3499');
   const [formError, setFormError] = useState('');
 
   // Generated result + copy feedback
@@ -192,9 +361,26 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     }
     if (prefillWhatsapp) setWhatsappNumber(prefillWhatsapp.trim());
 
-    void hasEncryptedAdminVaultKey().then((exists) => {
-      setHasVaultKey(exists);
-    });
+    const localExists = Boolean(readLocalEncryptedVault());
+    if (localExists) {
+      setHasVaultKey(true);
+    }
+
+    let cancelled = false;
+    void (async () => {
+      if (localExists) return;
+      const [firestoreExists, backendVault] = await Promise.all([
+        hasEncryptedAdminVaultKey().catch(() => false),
+        readEncryptedVaultFromBackendEndpoint().catch(() => null),
+      ]);
+      if (!cancelled) {
+        setHasVaultKey(Boolean(firestoreExists || backendVault));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp]);
 
   // Inactivity auto-lock (10 minutes)
@@ -220,25 +406,91 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
 
   if (!isOpen || isElectronRuntime) return null;
 
+  const openVaultSetupOrReset = (resetMode: boolean) => {
+    let existingSessionKey = decryptedKeyRef.current || '';
+    if (!existingSessionKey) {
+      try {
+        existingSessionKey = sessionStorage.getItem(SESSION_PRIVATE_KEY_STORAGE) || '';
+      } catch {
+        existingSessionKey = '';
+      }
+    }
+    setIsResetPinMode(resetMode);
+    setVaultSetupMode(true);
+    setSetupMasterPin('');
+    setSetupError('');
+    setUnlockError('');
+    if (existingSessionKey) {
+      setSetupPrivateKey(existingSessionKey);
+    }
+  };
+
   const handleSetupVault = async (e: React.FormEvent) => {
     e.preventDefault();
     setSetupError('');
     setSetupLoading(true);
     try {
-      if (setupMasterPin.length < 6) {
-        throw new Error('Master PIN must be at least 6 digits.');
+      const cleanPin = setupMasterPin.trim();
+      if (!/^\d{6}$/.test(cleanPin)) {
+        throw new Error('Master PIN must be exactly 6 digits.');
       }
-      const kp = parseEd25519PrivateKey(setupPrivateKey);
+      const cleanKey = setupPrivateKey.trim();
+      const kp = parseEd25519PrivateKey(cleanKey);
       if (bytesToBase64(kp.publicKey) !== expectedPublicKeyB64) {
         throw new Error('Private key does not match app LICENSE_PUBLIC_KEY.');
       }
-      await encryptAndStoreAdminPrivateKey(setupMasterPin, setupPrivateKey.trim());
+
+      // 1. Encrypt LICENSE_PRIVATE_KEY client-side with 6-digit PIN (PBKDF2 + AES-GCM)
+      const encryptedPayload = await encryptPrivateKeyWithPin(
+        cleanPin,
+        cleanKey,
+        auth.currentUser?.email || null
+      );
+
+      // 2. Always persist encrypted payload to encrypted localStorage fallback immediately
+      writeLocalEncryptedVault(encryptedPayload);
+
+      // 3. Attempt Firestore write — gracefully ignore Missing or insufficient permissions (or any permission error)
+      let firestoreSaved = false;
+      try {
+        if (auth.currentUser) {
+          await setDoc(doc(db, ADMIN_VAULT_DOC_PATH), encryptedPayload);
+          firestoreSaved = true;
+        }
+      } catch {
+        // Graceful fallback: do NOT block or show an error banner on Missing or insufficient permissions
+        firestoreSaved = false;
+      }
+
+      // 4. Save encrypted payload to backend endpoint (/api/admin/license-vault) cleanly
+      const backendSaved = await saveEncryptedVaultToBackendEndpoint(encryptedPayload);
+
+      // 5. Immediately unlock Generate License tab
+      decryptedKeyRef.current = cleanKey;
+      setUnlockedKeyPair(kp);
+      setAuthStep(3);
+      setModalTab('generator');
       setHasVaultKey(true);
       setVaultSetupMode(false);
+      setIsResetPinMode(false);
       setSetupPrivateKey('');
       setSetupMasterPin('');
+      setMasterPinInput('');
+      setUnlockError('');
+      try {
+        sessionStorage.setItem(SESSION_PRIVATE_KEY_STORAGE, cleanKey);
+      } catch {
+        // ignore
+      }
+      if (firestoreSaved) {
+        setVaultSavedNotice('Cloud Vault encrypted & saved — Generate License unlocked.');
+      } else if (backendSaved) {
+        setVaultSavedNotice('Vault encrypted & synced to Secure Server + Local Vault — Generate License unlocked.');
+      } else {
+        setVaultSavedNotice('Vault encrypted & saved locally — Generate License unlocked.');
+      }
     } catch (err: any) {
-      setSetupError(err?.message || 'Failed to encrypt and store vault key.');
+      setSetupError(err?.message || 'Failed to encrypt private key.');
     } finally {
       setSetupLoading(false);
     }
@@ -257,7 +509,47 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
         }
         rawKey = manualPrivateKeyInput.trim();
       } else {
-        rawKey = await decryptAndRetrieveAdminPrivateKey(masterPinInput);
+        const cleanPin = masterPinInput.trim();
+        if (!cleanPin) {
+          throw new Error('Enter 6-digit Master PIN.');
+        }
+
+        const localVault = readLocalEncryptedVault();
+        const [firestoreVault, backendVault] = await Promise.all([
+          readEncryptedVaultFromFirestoreSafe(),
+          readEncryptedVaultFromBackendEndpoint(),
+        ]);
+
+        const candidates = [localVault, backendVault, firestoreVault]
+          .filter((item): item is EncryptedVaultPayload => Boolean(item))
+          .sort((a, b) => {
+            const ta = a.updatedAtIso ? Date.parse(a.updatedAtIso) : 0;
+            const tb = b.updatedAtIso ? Date.parse(b.updatedAtIso) : 0;
+            return tb - ta;
+          });
+
+        if (candidates.length === 0) {
+          throw new Error('No encrypted vault key found. Click "+ Set up Cloud Vault" or "Reset PIN" to save your key.');
+        }
+
+        let decrypted = '';
+        for (const candidate of candidates) {
+          try {
+            const attempt = await decryptVaultPayloadWithPin(cleanPin, candidate);
+            const kpCheck = parseEd25519PrivateKey(attempt);
+            if (bytesToBase64(kpCheck.publicKey) === expectedPublicKeyB64) {
+              decrypted = attempt;
+              break;
+            }
+          } catch {
+            // Try next candidate
+          }
+        }
+
+        if (!decrypted) {
+          throw new Error('Incorrect Master PIN or corrupted encrypted vault key.');
+        }
+        rawKey = decrypted;
       }
 
       decryptedKeyRef.current = rawKey;
@@ -275,7 +567,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       }, 1000);
     } catch (err: any) {
       setIsDecryptingVault(false);
-      setUnlockError(err?.message || 'Failed to decrypt cloud vault. Check Master PIN.');
+      setUnlockError(err?.message || 'Failed to decrypt vault. Check Master PIN or Reset PIN.');
     }
   };
 
@@ -299,6 +591,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       if (!rawKey) throw new Error('Decrypted key session expired.');
       const kp = parseEd25519PrivateKey(rawKey);
       setUnlockedKeyPair(kp);
+      setVaultSavedNotice('');
       setAuthStep(3); // Fully Unlocked
       try {
         sessionStorage.setItem(SESSION_PRIVATE_KEY_STORAGE, rawKey);
@@ -319,6 +612,9 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     setGenerated(null);
     setUnlockError('');
     setTwoFactorError('');
+    setVaultSavedNotice('');
+    setVaultSetupMode(false);
+    setIsResetPinMode(false);
     try {
       sessionStorage.removeItem(SESSION_PRIVATE_KEY_STORAGE);
     } catch {
@@ -368,13 +664,17 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     const editionMeta = LICENSE_EDITION_METADATA[edition];
     const validityMeta = LICENSE_VALIDITY_METADATA[validityOption];
     const resolvedPlan = resolvePlanFromEditionAndValidity(edition, validityOption);
-    const editionBadge = formatLicenseEditionBadge(edition, validityOption, false);
+    const activeTrialDays = validityOption === 'TRIAL' && trialDaysOverride ? trialDaysOverride : null;
+    const editionBadge = activeTrialDays
+      ? `${editionMeta.label} — Trial Extension (${activeTrialDays} Days)`
+      : formatLicenseEditionBadge(edition, validityOption, false);
 
     const nowMs = Date.now();
+    const effectiveDays = activeTrialDays ?? validityMeta.validityDays;
     const expiresAtMs =
-      validityMeta.validityDays >= 9999
+      effectiveDays >= 9999
         ? Date.UTC(2099, 11, 31, 23, 59, 59, 999)
-        : nowMs + validityMeta.validityDays * 86400000;
+        : nowMs + effectiveDays * 86400000;
 
     const licenseId = `lic_${randomHexBytes(8)}`;
     const nonce = randomHexBytes(12);
@@ -424,6 +724,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       return;
     }
 
+    const expiryIsoDate = new Date(expiresAtMs).toISOString().split('T')[0];
     setGenerated({
       certificate,
       activationCode,
@@ -435,21 +736,26 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       maxDevices: maxDevicesTier,
       editionBadge,
       planLabel: editionBadge,
-      expiryLabel:
-        validityMeta.validityDays >= 9999
+      expiryLabel: activeTrialDays
+        ? `${expiryIsoDate} (${activeTrialDays}-Day Trial Extension)`
+        : effectiveDays >= 9999
           ? 'Lifetime (31 Dec 2099)'
-          : new Date(expiresAtMs).toISOString().split('T')[0],
+          : expiryIsoDate,
       issuedAtIso: new Date(nowMs).toISOString(),
     });
   };
 
   const buildCustomerDeliveryMessage = (item: GeneratedLicenseBundle) =>
     [
-      `🎉 *HisabVeda ERP Commercial License Activated*`,
+      item.validity === 'TRIAL'
+        ? `🎉 *HisabVeda ERP Trial Extension Unlocked*`
+        : `🎉 *HisabVeda ERP Commercial License Activated*`,
       ``,
       `*Business / Owner:* ${item.clientName}`,
       `*Edition & Plan:* ${item.editionBadge} (${item.maxDevices === 1 ? '1 Device' : `Up to ${item.maxDevices} Devices`})`,
-      `*1st Year Cloud Sync & Mobile View:* FREE for 365 Days`,
+      ...(item.validity === 'TRIAL'
+        ? []
+        : [`*1st Year Cloud Sync & Mobile View:* FREE for 365 Days`]),
       `*Valid Until:* ${item.expiryLabel}`,
       `*Machine ID:* ${item.hwid}`,
       ``,
@@ -612,23 +918,29 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   <div className="hv-pill-indigo border rounded-2xl p-4 text-xs space-y-1.5">
                     <div className="font-bold flex items-center gap-2">
                       <Sparkles className="w-4 h-4" />
-                      <span>One-Time Encrypted Key Setup in Cloud Vault</span>
+                      <span>
+                        {isResetPinMode
+                          ? 'Reset 6-Digit Master PIN & Re-Encrypt Vault'
+                          : 'One-Time Encrypted Key Setup in Cloud Vault'}
+                      </span>
                     </div>
                     <p className="text-[var(--text-secondary)] leading-relaxed">
-                      Encrypt your private key once using a 6-digit Master PIN. It will be securely stored in your encrypted HisabVeda Secure Cloud Vault so you can unlock it from any mobile or PC.
+                      {isResetPinMode
+                        ? 'Enter a new 6-digit Admin Master PIN and verify your Master LICENSE_PRIVATE_KEY to re-encrypt the vault with AES-GCM and unlock Generate License immediately.'
+                        : 'Encrypt your private key once using a 6-digit Master PIN. It is protected with Web Crypto AES-GCM / PBKDF2 and saved cleanly across Secure Cloud Vault, backend API, and encrypted local storage.'}
                     </p>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                      Create 6-Digit Admin Master PIN
+                      {isResetPinMode ? 'New 6-Digit Admin Master PIN' : 'Create 6-Digit Admin Master PIN'}
                     </label>
                     <input
                       type="password"
                       maxLength={6}
                       value={setupMasterPin}
                       onChange={(e) => setSetupMasterPin(e.target.value.replace(/\D/g, ''))}
-                      placeholder="e.g., 748965"
+                      placeholder="••••••"
                       className="w-full hv-input border rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none focus:border-indigo-500 tracking-widest text-center text-lg"
                       required
                     />
@@ -658,7 +970,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setVaultSetupMode(false)}
+                      onClick={() => {
+                        setVaultSetupMode(false);
+                        setIsResetPinMode(false);
+                        setSetupError('');
+                      }}
                       className="px-4 py-2.5 rounded-xl text-xs font-bold hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] cursor-pointer"
                     >
                       Cancel
@@ -669,7 +985,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white hv-keep-white font-extrabold py-2.5 px-4 rounded-xl text-xs shadow-md transition cursor-pointer"
                     >
                       {setupLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                      <span>Encrypt &amp; Save to Cloud Vault</span>
+                      <span>
+                        {isResetPinMode
+                          ? 'Save New PIN & Unlock Generator'
+                          : 'Encrypt & Save to Cloud Vault'}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -678,20 +998,29 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   <div className="hv-pill-amber border rounded-2xl p-4 text-xs space-y-1.5">
                     <div className="font-bold flex items-center gap-2">
                       <Lock className="w-4 h-4 text-amber-500" />
-                      <span>{hasVaultKey ? 'Cloud Vault Locked — Enter Master PIN' : 'No Cloud Vault Found — Set Up or Paste Key'}</span>
+                      <span>{hasVaultKey ? 'Vault Locked — Enter Master PIN' : 'No Vault Found — Set Up or Paste Key'}</span>
                     </div>
                     <p className="text-[var(--text-secondary)] leading-relaxed">
                       {hasVaultKey
-                        ? 'Enter your 6-digit Admin Master PIN to decrypt the signing key from HisabVeda Secure Cloud Vault.'
-                        : 'You can set up a secure cloud vault or paste your private key manually.'}
+                        ? 'Enter your 6-digit Admin Master PIN to decrypt your signing key from the PIN-encrypted vault.'
+                        : 'Set up your 6-digit Master PIN vault once or paste your private key manually.'}
                     </p>
                   </div>
 
                   {!fallbackManualMode && hasVaultKey ? (
                     <div>
-                      <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                        6-Digit Admin Master PIN
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-secondary)]">
+                          6-Digit Admin Master PIN
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => openVaultSetupOrReset(true)}
+                          className="text-xs font-bold text-indigo-500 hover:underline cursor-pointer"
+                        >
+                          Reset PIN
+                        </button>
+                      </div>
                       <input
                         type="password"
                         maxLength={6}
@@ -733,13 +1062,21 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    {!hasVaultKey && !fallbackManualMode && (
+                    {!hasVaultKey && !fallbackManualMode ? (
                       <button
                         type="button"
-                        onClick={() => setVaultSetupMode(true)}
+                        onClick={() => openVaultSetupOrReset(false)}
                         className="text-xs font-bold text-indigo-500 hover:underline cursor-pointer"
                       >
                         + Set up Cloud Vault
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openVaultSetupOrReset(true)}
+                        className="text-xs font-bold text-indigo-500 hover:underline cursor-pointer"
+                      >
+                        Reset PIN / Re-Encrypt Key
                       </button>
                     )}
                     {hasVaultKey && (
@@ -871,7 +1208,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
               <div className="flex items-center justify-between hv-pill-emerald border rounded-xl px-3.5 py-2 text-xs">
                 <span className="flex items-center gap-2 font-bold">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>2FA Verified &amp; Signing Key Unlocked</span>
+                  <span>{vaultSavedNotice || '2FA Verified & Signing Key Unlocked'}</span>
                 </span>
                 <span className="font-mono text-[10px] hidden sm:inline">
                   {expectedPublicKeyB64.slice(0, 14)}...
@@ -941,6 +1278,110 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                   </div>
                 </div>
 
+                {/* Quick Commercial Plans & Trial Extension Presets */}
+                <div>
+                  <label className="block text-xs font-bold text-[var(--text-secondary)] mb-2 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>
+                      {isHindi
+                        ? 'त्वरित प्लान और ट्रायल एक्सटेंशन चुनें (Plans & Trial Extension)'
+                        : 'Quick Plan & Trial Extension Presets'}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'TRIAL_EXT_15',
+                          title: 'Trial Extension (15 Days)',
+                          sub: 'Unlock Expired Machine ID',
+                          edition: 'BUSINESS' as LicenseEdition,
+                          validity: 'TRIAL' as LicenseValidity,
+                          trialDays: 15 as const,
+                          devices: 1 as const,
+                          tone: 'amber',
+                        },
+                        {
+                          id: 'TRIAL_EXT_30',
+                          title: 'Trial Extension (30 Days)',
+                          sub: '1 Month Full Evaluation',
+                          edition: 'BUSINESS' as LicenseEdition,
+                          validity: 'TRIAL' as LicenseValidity,
+                          trialDays: 30 as const,
+                          devices: 1 as const,
+                          tone: 'amber',
+                        },
+                        {
+                          id: 'STARTER_ANNUAL_999',
+                          title: 'Starter · ₹999/Yr',
+                          sub: '1 PC + Owner Mobile View',
+                          edition: 'STARTER' as LicenseEdition,
+                          validity: 'ANNUAL' as LicenseValidity,
+                          trialDays: null,
+                          devices: 1 as const,
+                          tone: 'indigo',
+                        },
+                        {
+                          id: 'BUSINESS_LIFETIME_3499',
+                          title: 'Business Pro · ₹3,499 Lifetime',
+                          sub: 'All Presets + AI OCR + 1 Yr Cloud',
+                          edition: 'BUSINESS' as LicenseEdition,
+                          validity: 'LIFETIME' as LicenseValidity,
+                          trialDays: null,
+                          devices: 3 as const,
+                          tone: 'indigo',
+                        },
+                        {
+                          id: 'ENTERPRISE_LIFETIME_5999',
+                          title: 'Enterprise · ₹5,999 Lifetime',
+                          sub: 'Multi-User + BOM + Payroll',
+                          edition: 'ENTERPRISE' as LicenseEdition,
+                          validity: 'LIFETIME' as LicenseValidity,
+                          trialDays: null,
+                          devices: 3 as const,
+                          tone: 'indigo',
+                        },
+                        {
+                          id: 'CA_LIFETIME_9999',
+                          title: 'CA / Society · ₹9,999 Lifetime',
+                          sub: 'Unlimited Books + Up to 5 Devices',
+                          edition: 'ENTERPRISE' as LicenseEdition,
+                          validity: 'LIFETIME' as LicenseValidity,
+                          trialDays: null,
+                          devices: 5 as const,
+                          tone: 'indigo',
+                        },
+                      ] as const
+                    ).map((preset) => {
+                      const isActive = selectedPlanPresetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPlanPresetId(preset.id);
+                            setEdition(preset.edition);
+                            setValidityOption(preset.validity);
+                            setTrialDaysOverride(preset.trialDays);
+                            setMaxDevicesTier(preset.devices);
+                            setFormError('');
+                          }}
+                          className={`text-left px-3 py-2 rounded-xl border text-xs transition cursor-pointer ${
+                            isActive
+                              ? preset.tone === 'amber'
+                                ? 'hv-pill-amber font-bold shadow-sm'
+                                : 'hv-pill-indigo font-bold shadow-sm'
+                              : 'bg-[var(--bg-elevated)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          <div className="leading-tight text-[var(--text-primary)]">{preset.title}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] font-normal mt-0.5">{preset.sub}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5 flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-indigo-500" />
@@ -951,6 +1392,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     onChange={(e) => {
                       const nextEd = e.target.value as LicenseEdition;
                       setEdition(nextEd);
+                      setSelectedPlanPresetId('');
                       if (nextEd === 'ENTERPRISE') {
                         setMaxDevicesTier(3);
                       } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
@@ -962,13 +1404,13 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none cursor-pointer"
                   >
                     <option value="STARTER">
-                      Starter Edition (1 PC, 1 Owner Mobile View 1 Yr Free, 5-Time Daily Sync)
+                      Starter Edition — ₹999/Yr (1 PC, 1 Owner Mobile View 1 Yr Free, 5-Time Daily Sync)
                     </option>
                     <option value="BUSINESS">
-                      Business Pro Edition (All 7 Industry Presets, AI Scanner, Owner + 2 Staff Views 1 Yr Free)
+                      Business Pro Edition — ₹3,499 Lifetime (All 7 Industry Presets, AI Scanner, Owner + 2 Staff Views)
                     </option>
                     <option value="ENTERPRISE">
-                      Enterprise &amp; CA Suite (3 PCs, CA Audit, Multi-Device Sync, Unlimited Client Books)
+                      Enterprise &amp; CA Suite — ₹5,999 / ₹9,999 Lifetime (Multi-Device Sync, BOM, Payroll, Unlimited Client Books)
                     </option>
                   </select>
                 </div>
@@ -978,22 +1420,27 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     <CalendarClock className="w-3.5 h-3.5 text-amber-500" />
                     <span>{isHindi ? 'लाइसेंस वैधता (License Validity)' : 'License Validity'}</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {(
                       [
-                        { id: 'TRIAL', title: '7-Day Trial', sub: '7 Days Evaluation' },
-                        { id: 'ANNUAL', title: 'Annual (1 Year)', sub: '365 Days Commercial' },
-                        { id: 'THREE_YEARS', title: '3 Years License', sub: '1095 Days Commercial' },
-                        { id: 'LIFETIME', title: 'Lifetime License', sub: 'Perpetual Validity' },
+                        { id: 'TRIAL_7', validity: 'TRIAL' as const, trialDays: null, title: '7-Day Trial', sub: '7 Days Evaluation' },
+                        { id: 'TRIAL_15', validity: 'TRIAL' as const, trialDays: 15 as const, title: 'Trial Extension (15 Days)', sub: '15 Days Unlock Extension' },
+                        { id: 'TRIAL_30', validity: 'TRIAL' as const, trialDays: 30 as const, title: 'Trial Extension (30 Days)', sub: '30 Days Unlock Extension' },
+                        { id: 'ANNUAL', validity: 'ANNUAL' as const, trialDays: null, title: 'Annual (₹999/Yr)', sub: '365 Days Commercial' },
+                        { id: 'THREE_YEARS', validity: 'THREE_YEARS' as const, trialDays: null, title: '3 Years License', sub: '1095 Days Commercial' },
+                        { id: 'LIFETIME', validity: 'LIFETIME' as const, trialDays: null, title: 'Lifetime License', sub: '₹3,499 / ₹5,999 / ₹9,999' },
                       ] as const
                     ).map((opt) => {
-                      const selected = validityOption === opt.id;
+                      const selected =
+                        validityOption === opt.validity && trialDaysOverride === opt.trialDays;
                       return (
                         <label
                           key={opt.id}
                           className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition ${
                             selected
-                              ? 'hv-pill-indigo font-bold shadow-sm'
+                              ? opt.trialDays
+                                ? 'hv-pill-amber font-bold shadow-sm'
+                                : 'hv-pill-indigo font-bold shadow-sm'
                               : 'bg-[var(--bg-elevated)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'
                           }`}
                         >
@@ -1001,7 +1448,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                             type="radio"
                             name="hv-admin-plan-validity"
                             checked={selected}
-                            onChange={() => setValidityOption(opt.id)}
+                            onChange={() => {
+                              setValidityOption(opt.validity);
+                              setTrialDaysOverride(opt.trialDays);
+                              setSelectedPlanPresetId('');
+                            }}
                             className="text-indigo-500"
                           />
                           <div>
