@@ -261,8 +261,8 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
         id: lic.id,
         type: 'success',
         text: isHindi
-          ? '✅ डिवाइस रिसेट सफल! पुराने सभी डिवाइस permanently revoked हो गए और license_version अपडेट हो गया।'
-          : '✅ Device reset successful! All old bound devices permanently revoked and version incremented.',
+          ? '✅ डिवाइस रिसेट सफल! पुराने बाइंडिंग व revoked IDs साफ़ हो गए और license_version अपडेट हो गया — ग्राहक अब पुनः सक्रिय कर सकता है।'
+          : '✅ Device reset successful! Bound devices and revoked HWIDs cleared, version incremented — customer can now reactivate.',
       });
       await loadAllRegistryData();
     } catch (err: any) {
@@ -306,12 +306,21 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
       );
 
       let cloudLicenseSynced = false;
-      for (const lic of matchingLicenses) {
+
+      if (matchingLicenses.length > 0) {
+        const sortedMatches = [...matchingLicenses].sort((a, b) => {
+          const ta = a.updatedAtIso ? Date.parse(a.updatedAtIso) : a.activatedAt || 0;
+          const tb = b.updatedAtIso ? Date.parse(b.updatedAtIso) : b.activatedAt || 0;
+          return tb - ta;
+        });
+        const latestLicense = sortedMatches[0];
         try {
-          await updateDoc(doc(db, 'licenses', lic.id), {
+          await updateDoc(doc(db, 'licenses', latestLicense.id), {
             status: 'ACTIVE',
             expiresAtMs: extendedUntilMs,
             expiresAtIso: extendedUntilIso,
+            revokedMachineIds: [],
+            boundDevices: normHwid ? [normHwid] : [],
             updatedAtMs: nowMs,
             updatedAtIso: nowIso,
           });
@@ -319,55 +328,23 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
         } catch {
           // Non-fatal if rules restrict or offline
         }
-      }
+      } else {
+        // 2. Only create a fresh 15-day Trial Extension HV-LIC-V3 record in Firestore /licenses
+        //    when the customer has no existing license document yet.
+        let signedTrialCert = '';
+        const targetHwid = normHwid || 'ANY_HARDWARE_ID';
+        const licenseId = `lic_trial15_${customer.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20)}_${nowMs}`;
 
-      // 2. Issue & sync a fresh 15-day Trial Extension HV-LIC-V3 record to Firestore /licenses
-      //    so the customer logs in immediately without hitting the License Key wall.
-      let signedTrialCert = '';
-      const targetHwid = normHwid || 'ANY_HARDWARE_ID';
-      const licenseId = `lic_trial15_${customer.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20)}_${nowMs}`;
-
-      try {
-        const sessionKey = window.sessionStorage.getItem(SESSION_PRIVATE_KEY_STORAGE) || '';
-        const kp = sessionKey ? parseSessionEd25519Key(sessionKey) : null;
-        if (kp && bytesToBase64(kp.publicKey) === getConfiguredPublicKeyB64()) {
-          const payload = {
-            v: 3,
-            app: 'HISABVEDA_ERP',
-            licenseId,
-            clientName: displayLabel,
-            gstinOrReg: 'UNREGISTERED',
-            hwid: targetHwid,
-            plan: 'TRIAL',
-            edition: 'BUSINESS',
-            validity: 'TRIAL',
-            mode: 'MULTI_USER',
-            maxSeats: 5,
-            maxDevices: 3,
-            issuedAtMs: nowMs,
-            expiresAtMs: extendedUntilMs,
-            serverTimeMs: nowMs,
-            nonce: randomHexBytes(12),
-          };
-          const payloadB64Url = toBase64Url(utf8ToBytes(JSON.stringify(payload)));
-          const unsignedToken = `HV-LIC-V3.${payloadB64Url}`;
-          const sigBytes = nacl.sign.detached(utf8ToBytes(unsignedToken), kp.secretKey);
-          signedTrialCert = `${unsignedToken}.${toBase64Url(sigBytes)}`;
-        }
-      } catch {
-        signedTrialCert = '';
-      }
-
-      if (!signedTrialCert) {
         try {
-          const issueRes = await fetch(resolveApiUrl('/api/license/issue'), {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-            },
-            body: JSON.stringify({
+          const sessionKey = window.sessionStorage.getItem(SESSION_PRIVATE_KEY_STORAGE) || '';
+          const kp = sessionKey ? parseSessionEd25519Key(sessionKey) : null;
+          if (kp && bytesToBase64(kp.publicKey) === getConfiguredPublicKeyB64()) {
+            const payload = {
+              v: 3,
+              app: 'HISABVEDA_ERP',
+              licenseId,
               clientName: displayLabel,
+              gstinOrReg: 'UNREGISTERED',
               hwid: targetHwid,
               plan: 'TRIAL',
               edition: 'BUSINESS',
@@ -375,55 +352,88 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
               mode: 'MULTI_USER',
               maxSeats: 5,
               maxDevices: 3,
-              validityDays: 15,
-            }),
-          });
-          if (issueRes.ok) {
-            const issueJson = await issueRes.json();
-            if (typeof issueJson?.certificate === 'string' && issueJson.certificate.startsWith('HV-LIC-V3.')) {
-              signedTrialCert = issueJson.certificate;
-            }
+              issuedAtMs: nowMs,
+              expiresAtMs: extendedUntilMs,
+              serverTimeMs: nowMs,
+              nonce: randomHexBytes(12),
+            };
+            const payloadB64Url = toBase64Url(utf8ToBytes(JSON.stringify(payload)));
+            const unsignedToken = `HV-LIC-V3.${payloadB64Url}`;
+            const sigBytes = nacl.sign.detached(utf8ToBytes(unsignedToken), kp.secretKey);
+            signedTrialCert = `${unsignedToken}.${toBase64Url(sigBytes)}`;
           }
         } catch {
-          // Graceful fallback when server signing key is not configured
+          signedTrialCert = '';
         }
-      }
 
-      if (signedTrialCert) {
-        try {
-          const trialDocPayload: Record<string, any> = {
-            id: licenseId,
-            ownerUid: customer.id,
-            licenseSerial: licenseId,
-            licenseKey: signedTrialCert,
-            ed25519Certificate: signedTrialCert,
-            registeredOwner: displayLabel.slice(0, 160),
-            machineFingerprintHash: targetHwid.slice(0, 128),
-            planTier: 'BUSINESS_PRO',
-            licenseType: 'TRIAL',
-            licenseEdition: 'BUSINESS',
-            licenseValidity: 'TRIAL',
-            licenseMode: 'MULTI_USER',
-            status: 'ACTIVE',
-            maxDevices: 3,
-            maxSeats: 5,
-            boundDevices: normHwid ? [normHwid] : [],
-            ...(customer.email ? { ownerEmail: customer.email.trim().toLowerCase().slice(0, 200) } : {}),
-            ...(customer.phone ? { ownerPhone: customer.phone.trim().slice(0, 30) } : {}),
-            ...(customer.companyId ? { companyId: customer.companyId.slice(0, 140) } : {}),
-            trialStartDate: nowIso.slice(0, 40),
-            activatedAtIso: nowIso.slice(0, 40),
-            activatedAt: nowMs,
-            issuedAtMs: nowMs,
-            expiresAtMs: extendedUntilMs,
-            expiresAtIso: extendedUntilIso.slice(0, 40),
-            updatedAtMs: nowMs,
-            updatedAtIso: nowIso.slice(0, 40),
-          };
-          await setDoc(doc(db, 'licenses', licenseId), trialDocPayload);
-          cloudLicenseSynced = true;
-        } catch {
-          // Fallback cleanly if permission denied
+        if (!signedTrialCert) {
+          try {
+            const issueRes = await fetch(resolveApiUrl('/api/license/issue'), {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+              },
+              body: JSON.stringify({
+                clientName: displayLabel,
+                hwid: targetHwid,
+                plan: 'TRIAL',
+                edition: 'BUSINESS',
+                validity: 'TRIAL',
+                mode: 'MULTI_USER',
+                maxSeats: 5,
+                maxDevices: 3,
+                validityDays: 15,
+              }),
+            });
+            if (issueRes.ok) {
+              const issueJson = await issueRes.json();
+              if (typeof issueJson?.certificate === 'string' && issueJson.certificate.startsWith('HV-LIC-V3.')) {
+                signedTrialCert = issueJson.certificate;
+              }
+            }
+          } catch {
+            // Graceful fallback when server signing key is not configured
+          }
+        }
+
+        if (signedTrialCert) {
+          try {
+            const trialDocPayload: Record<string, any> = {
+              id: licenseId,
+              ownerUid: customer.id,
+              licenseSerial: licenseId,
+              licenseKey: signedTrialCert,
+              ed25519Certificate: signedTrialCert,
+              registeredOwner: displayLabel.slice(0, 160),
+              machineFingerprintHash: targetHwid.slice(0, 128),
+              planTier: 'BUSINESS_PRO',
+              licenseType: 'TRIAL',
+              licenseEdition: 'BUSINESS',
+              licenseValidity: 'TRIAL',
+              licenseMode: 'MULTI_USER',
+              status: 'ACTIVE',
+              maxDevices: 3,
+              maxSeats: 5,
+              boundDevices: normHwid ? [normHwid] : [],
+              revokedMachineIds: [],
+              ...(customer.email ? { ownerEmail: customer.email.trim().toLowerCase().slice(0, 200) } : {}),
+              ...(customer.phone ? { ownerPhone: customer.phone.trim().slice(0, 30) } : {}),
+              ...(customer.companyId ? { companyId: customer.companyId.slice(0, 140) } : {}),
+              trialStartDate: nowIso.slice(0, 40),
+              activatedAtIso: nowIso.slice(0, 40),
+              activatedAt: nowMs,
+              issuedAtMs: nowMs,
+              expiresAtMs: extendedUntilMs,
+              expiresAtIso: extendedUntilIso.slice(0, 40),
+              updatedAtMs: nowMs,
+              updatedAtIso: nowIso.slice(0, 40),
+            };
+            await setDoc(doc(db, 'licenses', licenseId), trialDocPayload);
+            cloudLicenseSynced = true;
+          } catch {
+            // Fallback cleanly if permission denied
+          }
         }
       }
 

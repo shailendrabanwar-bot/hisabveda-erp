@@ -2911,26 +2911,13 @@ export async function approveLicenseDeviceResetAsAdmin(params: {
       throw new Error(`License record "${cleanId}" not found in Firestore.`);
     }
     const data = snap.data() || {};
-    const existingBound = Array.isArray(data.boundDevices)
-      ? data.boundDevices.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
-      : [];
-    const existingReg = Array.isArray(data.registeredDevices)
-      ? data.registeredDevices.map((d: any) => String(d?.machineId || '').trim().toUpperCase()).filter(Boolean)
-      : [];
-    const existingRevoked = Array.isArray(data.revokedMachineIds)
-      ? data.revokedMachineIds.map((m: any) => String(m || '').trim().toUpperCase()).filter(Boolean)
-      : [];
-
-    const nextRevoked = Array.from(
-      new Set([...existingRevoked, ...existingBound, ...existingReg].filter((m) => m && m !== 'ANY_HARDWARE_ID'))
-    );
     const nextVersion = Number(data.licenseVersion || 1) + 1;
 
     const updatePayload: Record<string, any> = {
       boundDevices: [],
       registeredDevices: [],
       licenseVersion: nextVersion,
-      revokedMachineIds: nextRevoked,
+      revokedMachineIds: [],
       lastResetAtIso: nowIso,
       lastResetReason: cleanReason,
       resetByAdmin: (params.adminIdentity || 'shailendrabanwar@gmail.com').trim(),
