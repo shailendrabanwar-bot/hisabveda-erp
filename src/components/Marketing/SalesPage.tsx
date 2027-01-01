@@ -510,29 +510,44 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     }
   })();
 
+  const openErpWorkspaceDirectly = () => {
+    setShowVisualInstallModal(false);
+    setShowDownloadRegModal(false);
+    if (onBackToErp) {
+      onBackToErp();
+      return;
+    }
+    try {
+      if (window.history?.pushState) {
+        window.history.pushState({ mode: 'app' }, '', '/?mode=app');
+      }
+    } catch {
+      // ignore history errors
+    }
+    if (onLaunchDemo) {
+      onLaunchDemo();
+      return;
+    }
+    try {
+      window.location.assign('/?mode=app');
+    } catch {
+      // ignore navigation errors
+    }
+  };
+
   const executeExeDownload = () => {
     setDownloadSuccessNotice(
       isHindi
-        ? `धन्यवाद! आपका HisabVeda Windows Desktop v${windowsExeVersion} (${latestAssetName}) डाउनलोड शुरू हो गया है — इंस्टॉल करने पर 15-दिन का फ्री ट्रायल अपने आप सक्रिय होगा।`
-        : `Thank You! Your HisabVeda Windows Desktop v${windowsExeVersion} (${latestAssetName}) download is starting — your 15-day Free Trial activates automatically upon launch.`
+        ? 'HisabVeda ERP सीधे खुल रहा है (/?mode=app) — 1-क्लिक इंस्टॉल के लिए ब्राउज़र के Install (⊕) आइकन पर क्लिक करें।'
+        : 'Opening HisabVeda ERP workspace (/?mode=app) — click Install (⊕) in your browser address bar to pin the app in 1 click.'
     );
-    const a = document.createElement('a');
-    a.href = directInstallerDownloadUrl;
-    if (hasDirectExe) {
-      a.download = latestAssetName;
-    } else {
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-    }
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    openErpWorkspaceDirectly();
   };
 
   const handleTriggerDownloadClick = async (e?: React.MouseEvent) => {
     if (e) e.preventDefault();
 
-    // 1. Trigger native browser 1-click "Install HisabVeda ERP?" dialog directly (zero SmartScreen .exe warning)
+    // 1. Trigger native browser 1-click "Install HisabVeda ERP?" dialog directly (zero .exe links)
     const directPrompt = deferredPromptRef.current || deferredPromptEvent;
     if (directPrompt) {
       try {
@@ -544,8 +559,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
           setIsAppAlreadyInstalled(true);
           setDownloadSuccessNotice(
             isHindi
-              ? 'बधाई हो! HisabVeda ERP आपके डिवाइस पर 1-क्लिक में इंस्टॉल हो रहा है — अब आप इसे सीधे डेस्कटॉप/होम स्क्रीन आइकन से खोल सकते हैं।'
-              : 'Success! HisabVeda ERP is being installed directly — launch it anytime from your Desktop or Home Screen icon.'
+              ? 'बधाई हो! HisabVeda ERP आपके डिवाइस पर 1-क्लिक में इंस्टॉल हो रहा है — अब आप इसे सीधे डेस्कटॉप/होम स्क्रीन से खोल सकते हैं।'
+              : 'Success! HisabVeda ERP is installing in 1 click — launch it anytime from your Desktop or Home Screen icon.'
           );
           return;
         }
@@ -571,7 +586,23 @@ export const SalesPage: React.FC<SalesPageProps> = ({
       }
     }
 
-    // 3. Visual fallback guide when already installed or browser prompt is unavailable
+    // 3. If already installed as standalone app, open the ERP workspace directly (/?mode=app)
+    if (isStandaloneOrInstalled) {
+      setDownloadSuccessNotice(
+        isHindi
+          ? 'HisabVeda ERP पहले से इंस्टॉल है — सीधे ERP वर्कस्पेस (/?mode=app) खुल रहा है।'
+          : 'HisabVeda ERP is already installed — opening ERP workspace (/?mode=app) directly.'
+      );
+      openErpWorkspaceDirectly();
+      return;
+    }
+
+    // 4. Browser prompt unavailable (already installed in browser or Safari/iframe): show 1-step instruction + direct ERP launch
+    setDownloadSuccessNotice(
+      isHindi
+        ? '1-स्टेप इंस्टॉल: ब्राउज़र एड्रेस बार में Install (⊕) या मेनू (⋮ → Install App) दबाएँ, या सीधे नीचे से ERP खोलें (/?mode=app)।'
+        : '1-Step Install: Click Install (⊕) in your browser address bar (or ⋮ → Install App), or launch the ERP workspace (/?mode=app) directly below.'
+    );
     setShowVisualInstallModal(true);
   };
 
@@ -6489,25 +6520,25 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                     <span>
                       {isHindi
-                        ? 'धन्यवाद! आपका डाउनलोड शुरू हो रहा है...'
-                        : 'Thank You! Your download is starting...'}
+                        ? 'धन्यवाद! आपका HisabVeda ERP ऐप तैयार है...'
+                        : 'Thank You! Your HisabVeda ERP workspace is ready...'}
                     </span>
                   </div>
                   <p className="leading-relaxed text-emerald-800">
                     {isHindi
-                      ? `फ़ाइल: ${latestAssetName} (v${windowsExeVersion})। ZIP फ़ाइल को Extract करके HisabVeda Setup.exe चलाएँ — आपका 15-दिन का फ्री ट्रायल अपने आप सक्रिय हो जाएगा।`
-                      : `Installer: ${latestAssetName} (v${windowsExeVersion}). Extract the ZIP archive and run HisabVeda Setup.exe — your 15-day Free Trial activates automatically on launch.`}
+                      ? 'सीधे 15-दिन का फ्री ट्रायल शुरू करने के लिए नीचे Open ERP Workspace दबाएँ या ब्राउज़र के Install (⊕) आइकन से पिन करें।'
+                      : 'Click Open ERP Workspace (/?mode=app) below to launch your 15-day Free Trial immediately, or click Install (⊕) in your browser address bar.'}
                   </p>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <button
                     type="button"
-                    onClick={executeExeDownload}
+                    onClick={openErpWorkspaceDirectly}
                     className="flex-1 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl transition shadow cursor-pointer flex items-center justify-center gap-2"
                   >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>{isHindi ? 'डाउनलोड न शुरू हो तो यहाँ क्लिक करें' : 'Click Here if Download Did Not Start'}</span>
+                    <Laptop className="w-4 h-4 shrink-0" />
+                    <span>{isHindi ? 'ERP वर्कस्पेस खोलें (/?mode=app)' : 'Open ERP Workspace (/?mode=app)'}</span>
                   </button>
                   <button
                     type="button"
@@ -6693,16 +6724,32 @@ export const SalesPage: React.FC<SalesPageProps> = ({
               </div>
             </div>
 
-            {isStandaloneOrInstalled && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
+              <div className="flex items-start gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  {isHindi
-                    ? 'ऐप पहले ही इंस्टॉल/एक्टिव है। नीचे दिए बटन से सीधे वेब ऐप खोलें।'
-                    : 'This app is already installed on your device. Tap below to open it right away.'}
+                  {isStandaloneOrInstalled
+                    ? isHindi
+                      ? 'ऐप पहले से इंस्टॉल है! नीचे क्लिक करके सीधे ERP वर्कस्पेस खोलें।'
+                      : 'Already installed! Click below to launch the ERP workspace (/?mode=app) immediately.'
+                    : isHindi
+                      ? '1-स्टेप निर्देश: यदि ऐप पहले से इंस्टॉल है तो नीचे से सीधे ERP खोलें, या ब्राउज़र एड्रेस बार में Install (⊕) दबाएँ।'
+                      : '1-Step Guide: Already installed? Open the ERP workspace directly below — or click Install (⊕) in Chrome/Edge address bar to pin it in 1 click.'}
                 </span>
               </div>
-            )}
+              <a
+                href="/?mode=app"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openErpWorkspaceDirectly();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Laptop className="w-4 h-4 shrink-0" />
+                <span>{isHindi ? 'अभी ERP वर्कस्पेस खोलें (/?mode=app)' : 'Open ERP Workspace Now (/?mode=app)'}</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </a>
+            </div>
 
             {/* Screenshot-Style Browser Address Bar Visual Guide */}
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
@@ -6812,12 +6859,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  setShowVisualInstallModal(false);
-                  if (onBackToErp) onBackToErp();
-                  else onLaunchDemo();
-                }}
-                className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                onClick={openErpWorkspaceDirectly}
+                className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Laptop className="w-4 h-4 shrink-0" />
                 <span>{isHindi ? 'अभी वेब ऐप खोलें' : 'Open Web App Now'}</span>

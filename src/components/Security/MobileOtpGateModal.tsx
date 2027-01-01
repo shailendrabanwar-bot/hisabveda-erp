@@ -13,17 +13,18 @@ import {
   Laptop,
   LogOut,
   Eye,
+  ArrowRight,
 } from 'lucide-react';
 import { ConfirmationResult } from 'firebase/auth';
 import {
   clearFirebaseRecaptchaVerifier,
+  completeTrialWithoutOtp,
   detectVerificationDeviceType,
   formatFirebasePhoneAuthError,
   getActiveVerificationMachineId,
   isValidIndianMobile,
   normalizeIndianMobile,
   requestMobileOtp,
-  shouldFallbackToDemoOtpForEnvironment,
   startFirebasePhoneOtp,
   VerifiedMobileLocalState,
   verifyMobileOtpAndTrackLead,
@@ -85,23 +86,20 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
     return () => window.clearInterval(timer);
   }, [resendCooldownSec]);
 
-  const handleSendOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setErrorMsg('');
-    setInfoMsg('');
-    setDemoOtpBanner('');
+  const [isSkippingOtp, setIsSkippingOtp] = useState(false);
 
+  const validateOnboardingInputs = (): { cleanName: string; cleanBiz: string; cleanPhone: string } | null => {
     const cleanName = fullName.trim();
     const cleanBiz = businessName.trim();
     const cleanPhone = normalizeIndianMobile(phone);
 
     if (cleanName.length < 2) {
       setErrorMsg(isHindi ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your Full Name.');
-      return;
+      return null;
     }
     if (cleanBiz.length < 2) {
       setErrorMsg(isHindi ? 'कृपया अपनी फर्म / बिज़नेस का नाम दर्ज करें।' : 'Please enter your Business / Firm Name.');
-      return;
+      return null;
     }
     if (!isValidIndianMobile(cleanPhone)) {
       setErrorMsg(
@@ -109,11 +107,62 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
           ? 'कृपया 10 अंकों का मान्य भारतीय मोबाइल नंबर (+91) दर्ज करें।'
           : 'Please enter a valid 10-digit Indian mobile number (+91).'
       );
-      return;
+      return null;
     }
+    return { cleanName, cleanBiz, cleanPhone };
+  };
+
+  const unlockDirectTrial = async (
+    cleanName: string,
+    cleanBiz: string,
+    cleanPhone: string,
+    sourceLabel: string
+  ) => {
+    clearFirebaseRecaptchaVerifier('hv-otp-recaptcha-container');
+    const saved = await completeTrialWithoutOtp({
+      fullName: cleanName,
+      businessName: cleanBiz,
+      phone: cleanPhone,
+      source: sourceLabel,
+      deviceType,
+      machineId,
+    });
+    onVerified(saved);
+  };
+
+  const handleContinueWithoutOtp = async () => {
+    if (isSending || isVerifying || isSkippingOtp) return;
+    setErrorMsg('');
+    setInfoMsg('');
+    const valid = validateOnboardingInputs();
+    if (!valid) return;
+
+    setIsSkippingOtp(true);
+    try {
+      await unlockDirectTrial(
+        valid.cleanName,
+        valid.cleanBiz,
+        valid.cleanPhone,
+        'Direct 15-Day Trial (Skipped SMS OTP)'
+      );
+    } finally {
+      setIsSkippingOtp(false);
+    }
+  };
+
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    setDemoOtpBanner('');
+
+    const valid = validateOnboardingInputs();
+    if (!valid) return;
+    const { cleanName, cleanBiz, cleanPhone } = valid;
 
     setIsSending(true);
     try {
+      clearFirebaseRecaptchaVerifier('hv-otp-recaptcha-container');
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const isPackagedExeFileOrigin =
         isDesktop && typeof window !== 'undefined' && window.location?.protocol === 'file:';
@@ -135,11 +184,20 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
           return;
         } catch (fbErr: any) {
           firebaseConfirmationRef.current = null;
-          if (!shouldFallbackToDemoOtpForEnvironment(fbErr, isDesktop)) {
+          clearFirebaseRecaptchaVerifier('hv-otp-recaptcha-container');
+          const errCode = String(fbErr?.code || '').toLowerCase();
+          if (errCode === 'auth/invalid-phone-number') {
             setErrorMsg(formatFirebasePhoneAuthError(fbErr, isHindi));
             return;
           }
-          // Desktop EXE fallback when offline or reCAPTCHA domain verification is unavailable
+          // SMS quota / reCAPTCHA / network / domain errors: seamlessly unlock 15-day Free Trial instead of blocking!
+          await unlockDirectTrial(
+            cleanName,
+            cleanBiz,
+            cleanPhone,
+            `15-Day Trial Auto-Unlocked (SMS Fallback: ${errCode || 'recaptcha/network'})`
+          );
+          return;
         }
       }
 
@@ -152,8 +210,11 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
       });
 
       if (!res.success) {
-        setErrorMsg(
-          sanitizeUserErrorMessage(res.error, isHindi ? 'OTP नहीं भेजा जा सका। कृपया पुनः प्रयास करें।' : 'Unable to send OTP. Please try again.')
+        await unlockDirectTrial(
+          cleanName,
+          cleanBiz,
+          cleanPhone,
+          '15-Day Trial Auto-Unlocked (OTP Gateway Unavailable)'
         );
         return;
       }
@@ -175,6 +236,13 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
             : `6-digit verification OTP sent to ${res.maskedPhone || `+91 ${cleanPhone}`}.`
         );
       }
+    } catch {
+      await unlockDirectTrial(
+        cleanName,
+        cleanBiz,
+        cleanPhone,
+        '15-Day Trial Auto-Unlocked (OTP Fallback)'
+      );
     } finally {
       setIsSending(false);
     }
@@ -376,22 +444,36 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
             </div>
 
             {step === 'enter' ? (
-              <div className="space-y-3 pt-1">
+              <div className="space-y-2.5 pt-1">
                 <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span>
                     {isHindi
-                      ? 'HisabVeda Secure Cloud के माध्यम से +91 पर रियल SMS OTP भेजा जाएगा।'
-                      : 'Live SMS OTP will be sent to +91 via HisabVeda Cloud Mobile Verification.'}
+                      ? 'SMS OTP वैकल्पिक है — OTP न मिलने पर नीचे से सीधे 15-दिन का फ्री ट्रायल शुरू करें।'
+                      : 'Optional SMS OTP check — or click below to enter your 15-Day Free Trial immediately.'}
                   </span>
                 </p>
                 <button
                   type="submit"
-                  disabled={isSending}
+                  disabled={isSending || isSkippingOtp}
                   className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                   <span>{isSending ? (isHindi ? 'OTP भेजा जा रहा है...' : 'Sending OTP...') : (isHindi ? 'OTP भेजें (Send OTP)' : 'Send OTP')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSending || isSkippingOtp}
+                  onClick={() => void handleContinueWithoutOtp()}
+                  className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  {isSkippingOtp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 shrink-0" />}
+                  <span>
+                    {isHindi
+                      ? '15-दिन के फ्री ट्रायल में जाएँ (SMS OTP छोड़ें) →'
+                      : 'Continue to 15-Day Free Trial (Skip SMS OTP) →'}
+                  </span>
+                  {!isSkippingOtp && <ArrowRight className="w-4 h-4 shrink-0" />}
                 </button>
               </div>
             ) : (
@@ -447,7 +529,7 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isVerifying || otpInput.length !== 6}
+                  disabled={isVerifying || isSkippingOtp || otpInput.length !== 6}
                   className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white hv-keep-white font-extrabold text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   {isVerifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
@@ -459,6 +541,18 @@ export const MobileOtpGateModal: React.FC<MobileOtpGateModalProps> = ({
                       : isHindi
                         ? 'सत्यापित करें और आगे बढ़ें'
                         : 'Verify & Continue'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isVerifying || isSkippingOtp}
+                  onClick={() => void handleContinueWithoutOtp()}
+                  className="w-full py-2.5 px-4 rounded-xl hv-elevated hover:bg-[var(--hover-surface)] border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <span>
+                    {isHindi
+                      ? 'OTP में देरी? सीधे 15-दिन फ्री ट्रायल में जाएँ →'
+                      : 'Continue to 15-Day Free Trial (Skip SMS OTP) →'}
                   </span>
                 </button>
               </div>

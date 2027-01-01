@@ -414,6 +414,17 @@ export async function requestMobileOtp(params: {
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 
 export function clearFirebaseRecaptchaVerifier(containerId = 'hv-otp-recaptcha-container'): void {
+  if (typeof window !== 'undefined') {
+    const win = window as unknown as { recaptchaVerifier?: RecaptchaVerifier | null };
+    if (win.recaptchaVerifier && win.recaptchaVerifier !== activeRecaptchaVerifier) {
+      try {
+        win.recaptchaVerifier.clear();
+      } catch {
+        // ignore window verifier cleanup errors
+      }
+    }
+    win.recaptchaVerifier = null;
+  }
   if (activeRecaptchaVerifier) {
     try {
       activeRecaptchaVerifier.clear();
@@ -553,8 +564,21 @@ export async function startFirebasePhoneOtp(params: {
 
   const formattedPhone = `+91${phone}`;
   clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
-  const verifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
+
+  const mountChildNode = (): HTMLElement => {
+    containerEl.innerHTML = '';
+    const freshEl = document.createElement('div');
+    freshEl.id = `${params.recaptchaContainerId}_node_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    containerEl.appendChild(freshEl);
+    return freshEl;
+  };
+
+  const primaryMountEl = mountChildNode();
+  const verifier = new RecaptchaVerifier(auth, primaryMountEl, { size: 'invisible' });
   activeRecaptchaVerifier = verifier;
+  if (typeof window !== 'undefined') {
+    (window as unknown as { recaptchaVerifier?: RecaptchaVerifier | null }).recaptchaVerifier = verifier;
+  }
 
   try {
     const currentUser = auth.currentUser;
@@ -570,8 +594,12 @@ export async function startFirebasePhoneOtp(params: {
         // User already has a phone provider linked: verify via PhoneAuthProvider + updatePhoneNumber
         // on the same shared `auth` instance without altering or signing out their primary session.
         clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
-        const freshVerifier = new RecaptchaVerifier(auth, containerEl, { size: 'invisible' });
+        const retryMountEl = mountChildNode();
+        const freshVerifier = new RecaptchaVerifier(auth, retryMountEl, { size: 'invisible' });
         activeRecaptchaVerifier = freshVerifier;
+        if (typeof window !== 'undefined') {
+          (window as unknown as { recaptchaVerifier?: RecaptchaVerifier | null }).recaptchaVerifier = freshVerifier;
+        }
         const provider = new PhoneAuthProvider(auth);
         const verificationId = await provider.verifyPhoneNumber(formattedPhone, freshVerifier);
         const confirmationResult: ConfirmationResult = {
@@ -596,6 +624,96 @@ export async function startFirebasePhoneOtp(params: {
   } catch (err) {
     clearFirebaseRecaptchaVerifier(params.recaptchaContainerId);
     throw err;
+  }
+}
+
+export async function completeTrialWithoutOtp(params: {
+  fullName: string;
+  businessName: string;
+  phone: string;
+  source?: string;
+  deviceType?: 'Mobile' | 'Desktop';
+  machineId?: string;
+}): Promise<VerifiedMobileLocalState> {
+  const fullName = params.fullName.trim().slice(0, 120);
+  const businessName = params.businessName.trim().slice(0, 160);
+  const phone = normalizeIndianMobile(params.phone);
+  const deviceType = params.deviceType || detectVerificationDeviceType();
+  const machineId = params.machineId || getActiveVerificationMachineId();
+  const sourceLabel = (params.source || '15-Day Free Trial (Direct Onboarding)').slice(0, 64);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const lead: VerifiedLeadRecord = {
+    id: `lead_trial_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+    fullName,
+    businessName,
+    name: fullName,
+    phone,
+    mobile: phone,
+    countryCode: '+91',
+    deviceType,
+    machineId,
+    provider: 'DEMO_OTP',
+    source: sourceLabel,
+    createdAt: nowIso,
+    verifiedAtMs: nowMs,
+    verifiedAtIso: nowIso,
+    ...(auth.currentUser?.uid ? { ownerUid: auth.currentUser.uid } : {}),
+  };
+
+  const saved = saveVerifiedMobileState(lead);
+
+  // Non-blocking background sync to user's Firestore profile & lead tracking
+  try {
+    const fbUser = auth.currentUser;
+    if (fbUser && !isFirestoreQuotaPaused()) {
+      void setDoc(
+        doc(db, 'users', fbUser.uid),
+        {
+          name: fullName,
+          businessName,
+          phone: `+91 ${phone}`,
+          mobile: phone,
+          mobileOtpVerified: true,
+          verifiedMobile: phone,
+          verifiedMobileAtIso: nowIso,
+        },
+        { merge: true }
+      ).catch(() => null);
+    }
+  } catch {
+    // non-fatal
+  }
+
+  void mirrorVerifiedLeadToFirestore(lead);
+  void saveWebsiteLeadToFirestore(lead, sourceLabel);
+  void fetch(resolveApiUrl('/api/leads/website'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: lead.id,
+      name: fullName,
+      fullName,
+      businessName,
+      mobile: phone,
+      phone,
+      email: fbSafeUserEmail(),
+      source: sourceLabel,
+      deviceType,
+      machineId,
+      createdAt: nowIso,
+    }),
+  }).catch(() => null);
+
+  return saved;
+}
+
+function fbSafeUserEmail(): string {
+  try {
+    return String(auth.currentUser?.email || '').trim().slice(0, 200);
+  } catch {
+    return '';
   }
 }
 
