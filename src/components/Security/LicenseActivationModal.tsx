@@ -92,6 +92,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
   const issuedList = data.license?.issuedLicenses || [];
   const integrityHash = computeDataIntegrityHash(data);
+  const DISPLAY_TRIAL_DAYS = 15;
+  const displayTrialTotalDays = Math.max(DISPLAY_TRIAL_DAYS, trialStatus.maxTrialDays || 0);
   const canStartFreeTrial =
     !trialStatus.isLicensed &&
     !trialStatus.trialActivated &&
@@ -175,15 +177,20 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
       const serverClockMs = await syncServerClockFromApi().catch(() => null);
       const effectiveNowMs = serverClockMs || Date.now();
       const result = startFreeTrialOnMachine({
-        businessName: trialBusinessName,
-        mobileNumber: trialMobile,
+        businessName: trialBusinessName.trim(),
+        mobileNumber: trialMobile.trim(),
         currentMachineId: machineId,
         existingLicense: data.license,
         nowMs: effectiveNowMs,
       });
 
       if (!result.success || !result.license) {
-        setTrialError(result.message);
+        setTrialError(
+          (result.message || 'Unable to start the 15-Day Free Trial. Please check your details.').replace(
+            /7-Day/gi,
+            '15-Day'
+          )
+        );
         return;
       }
 
@@ -194,6 +201,13 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
       if (onClose) {
         onClose();
       }
+    } catch (err: any) {
+      setTrialError(
+        err?.message ||
+          (isHindi
+            ? '15-दिन का फ्री ट्रायल शुरू करने में समस्या आई। कृपया पुनः प्रयास करें।'
+            : 'Could not start the 15-Day Free Trial. Please try again.')
+      );
     } finally {
       setIsStartingTrial(false);
     }
@@ -218,7 +232,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
 
     const planLabel =
       reqPlan === 'TRIAL'
-        ? '7-Day Trial'
+        ? '15-Day Trial'
         : reqPlan === 'PRO_PERPETUAL'
           ? 'Lifetime License (One-Time)'
           : 'Annual License (1 Year)';
@@ -381,8 +395,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               </h2>
               <p className="text-[11px] text-[var(--text-muted)] leading-snug break-words mt-0.5">
                 {isHindi 
-                  ? '7-दिवसीय नि:शुल्क ट्रायल प्रबंधन, हार्डवेयर मशीन बाइंडिंग और लाइसेंस सुरक्षा' 
-                  : '7-Day Free Trial, Strict Hardware Machine Binding & AES-256 Vault Security'}
+                  ? '15-दिवसीय नि:शुल्क ट्रायल प्रबंधन, हार्डवेयर मशीन बाइंडिंग और लाइसेंस सुरक्षा' 
+                  : '15-Day Free Trial, Strict Hardware Machine Binding & AES-256 Vault Security'}
               </p>
             </div>
           </div>
@@ -526,7 +540,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
               }`}
             >
               <PlayCircle className="w-4 h-4 shrink-0" />
-              <span>{isHindi ? '7-दिन का फ्री ट्रायल शुरू करें' : 'Start 7-Day Free Trial (No Key Required)'}</span>
+              <span>{isHindi ? '15-दिन का फ्री ट्रायल शुरू करें' : 'Start 15-Day Free Trial (No Key Required)'}</span>
             </button>
           )}
 
@@ -568,17 +582,17 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
                   <h3 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)]">
-                    {isHindi ? '7-दिवसीय नि:शुल्क ट्रायल (बिना किसी कुंजी के तुरंत शुरू करें)' : 'Start 7-Day Free Trial (No Key Required)'}
+                    {isHindi ? '15-दिवसीय नि:शुल्क ट्रायल (बिना किसी कुंजी के तुरंत शुरू करें)' : 'Start 15-Day Free Trial (No Key Required)'}
                   </h3>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">
                   {isHindi
-                    ? `पूर्ण GST बिलिंग, लेजर और बैकअप सुविधा 7 दिन (अधिकतम ${trialStatus.maxTrialVouchers} वाउचर) के लिए तुरंत शुरू करें। कोई लाइसेंस कुंजी या एक्टिवेशन कोड नहीं चाहिए।`
-                    : `Get instant full access for 7 days (up to ${trialStatus.maxTrialVouchers} vouchers) with zero license key or activation code required today.`}
+                    ? `पूर्ण GST बिलिंग, लेजर और बैकअप सुविधा 15 दिन (अधिकतम ${trialStatus.maxTrialVouchers} वाउचर) के लिए तुरंत शुरू करें। कोई लाइसेंस कुंजी या एक्टिवेशन कोड नहीं चाहिए।`
+                    : `Get instant full access for 15 days (up to ${trialStatus.maxTrialVouchers} vouchers) with zero license key or activation code required today.`}
                 </p>
               </div>
               <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg hv-pill-emerald border tabular-nums shrink-0">
-                7 Days · 50 Vouchers Free
+                15 Days · 50 Vouchers Free
               </span>
             </div>
 
@@ -636,8 +650,8 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 <PlayCircle className="w-4 h-4 shrink-0" />
                 <span>
                   {isStartingTrial
-                    ? (isHindi ? 'शुरू हो रहा है...' : 'Starting Free Trial...')
-                    : (isHindi ? 'अभी फ्री ट्रायल शुरू करें' : 'Start Free Trial Now')}
+                    ? (isHindi ? 'शुरू हो रहा है...' : 'Starting 15-Day Free Trial...')
+                    : (isHindi ? 'अभी 15-दिन का फ्री ट्रायल शुरू करें' : 'Start 15-Day Free Trial')}
                 </span>
               </button>
             </div>
@@ -673,7 +687,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                                   : trialStatus.lockReason === 'TRIAL_VOUCHERS_EXCEEDED'
                                     ? (isHindi ? `50 नि:शुल्क ट्रायल वाउचर सीमा पूर्ण (${trialStatus.vouchersUsed}/50)` : `50-Voucher Free Trial Limit Reached (${trialStatus.vouchersUsed}/50)`)
                                     : trialStatus.isTrialExpired 
-                                      ? (isHindi ? '7-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है' : '7-Day Free Trial Expired')
+                                      ? (isHindi ? '15-दिवसीय नि:शुल्क ट्रायल समाप्त हो गया है' : '15-Day Free Trial Expired')
                                       : (isHindi ? `ट्रायल चालू: ${trialStatus.daysRemaining} दिन और ${trialStatus.vouchersRemaining} वाउचर शेष` : `Trial Active: ${trialStatus.daysRemaining} Days & ${trialStatus.vouchersRemaining} Vouchers Left`)
                     }
                   </span>
@@ -682,7 +696,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg hv-surface border border-[var(--border-primary)] text-[var(--text-primary)] tabular-nums">
                   {trialStatus.isLicensed
                     ? (activeEditionBadge || `${data.license?.licenseType || 'PRO'} · ${trialStatus.daysRemaining >= 9000 ? 'Lifetime' : `${trialStatus.daysRemaining} Days Left`}`)
-                    : `Day ${Math.min(7, trialStatus.daysElapsed + 1)}/7 · ${trialStatus.vouchersUsed}/${trialStatus.maxTrialVouchers} Vouchers`}
+                    : `Day ${Math.min(displayTrialTotalDays, trialStatus.daysElapsed + 1)}/${displayTrialTotalDays} · ${trialStatus.vouchersUsed}/${trialStatus.maxTrialVouchers} Vouchers`}
                 </span>
               </div>
 
@@ -747,12 +761,12 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                     <div className="hv-surface border border-[var(--border-primary)] rounded-xl p-2.5">
                       <div className="flex justify-between text-[11px] font-semibold mb-1">
                         <span className="text-[var(--text-muted)]">{isHindi ? 'ट्रायल अवधि' : 'Trial Period'}</span>
-                        <span className="font-mono tabular-nums text-[var(--text-primary)]">{Math.min(trialStatus.daysElapsed, 7)} / {trialStatus.maxTrialDays} Days</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">{Math.min(trialStatus.daysElapsed, displayTrialTotalDays)} / {displayTrialTotalDays} Days</span>
                       </div>
                       <div className="h-1.5 hv-progress-track rounded-full overflow-hidden">
                         <div
-                          className={`h-full transition-all ${trialStatus.daysElapsed >= 7 ? 'bg-rose-500' : 'bg-amber-400'}`}
-                          style={{ width: `${Math.min(100, (trialStatus.daysElapsed / trialStatus.maxTrialDays) * 100)}%` }}
+                          className={`h-full transition-all ${trialStatus.daysElapsed >= displayTrialTotalDays ? 'bg-rose-500' : 'bg-amber-400'}`}
+                          style={{ width: `${Math.min(100, (trialStatus.daysElapsed / displayTrialTotalDays) * 100)}%` }}
                         />
                       </div>
                     </div>
@@ -790,11 +804,11 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                                 : 'Your license validity period has ended. Enter a renewal License Key for this Hardware Machine ID to continue.')
                             : trialStatus.isTrialExpired
                               ? (isHindi
-                                  ? 'आपका नि:शुल्क ट्रायल (7 दिन या 50 वाउचर) पूरा हो चुका है। सॉफ्टवेयर अनलॉक करने के लिए नीचे लाइसेंस कुंजी दर्ज करें।'
-                                  : 'Your Free Trial limit (7 days or 50 vouchers) has been reached. Enter a machine-bound License Key below to unlock.')
+                                  ? 'आपका नि:शुल्क ट्रायल (15 दिन या 50 वाउचर) पूरा हो चुका है। सॉफ्टवेयर अनलॉक करने के लिए नीचे लाइसेंस कुंजी दर्ज करें।'
+                                  : 'Your Free Trial limit (15 days or 50 vouchers) has been reached. Enter a machine-bound License Key below to unlock.')
                               : (isHindi
-                                  ? 'ट्रायल में 7 दिन और 50 बिल/वाउचर तक की पूर्ण सुविधा शामिल है। कुंजी डालते ही वैधता तुरंत शुरू होकर इसी PC से लॉक हो जाएगी।'
-                                  : 'Trial mode includes full access for up to 7 days and 50 vouchers. Activating a key locks it immediately to this Machine ID and starts the validity countdown.')
+                                  ? 'ट्रायल में 15 दिन और 50 बिल/वाउचर तक की पूर्ण सुविधा शामिल है। कुंजी डालते ही वैधता तुरंत शुरू होकर इसी PC से लॉक हो जाएगी।'
+                                  : 'Trial mode includes full access for up to 15 days and 50 vouchers. Activating a key locks it immediately to this Machine ID and starts the validity countdown.')
                     }
                   </p>
                 </>
@@ -1205,7 +1219,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                   onChange={(e) => setReqPlan(e.target.value as 'TRIAL' | 'STANDARD_ANNUAL' | 'PRO_PERPETUAL')}
                   className="w-full hv-input border rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:border-emerald-500 outline-none cursor-pointer"
                 >
-                  <option value="TRIAL">{isHindi ? '7-दिवसीय ट्रायल (7-Day Trial)' : '7-Day Trial'}</option>
+                  <option value="TRIAL">{isHindi ? '15-दिवसीय ट्रायल (15-Day Trial)' : '15-Day Trial'}</option>
                   <option value="STANDARD_ANNUAL">{isHindi ? 'वार्षिक लाइसेंस (Annual - 1 Year)' : 'Annual License (1 Year)'}</option>
                   <option value="PRO_PERPETUAL">{isHindi ? 'आजीवन लाइसेंस (Lifetime One-Time)' : 'Lifetime License (One-Time)'}</option>
                 </select>

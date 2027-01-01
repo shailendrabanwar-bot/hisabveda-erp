@@ -24,7 +24,9 @@ import {
   Smartphone,
   Shield,
   RefreshCw,
-  Send
+  Send,
+  Mail,
+  Cloud
 } from 'lucide-react';
 import { VerifiedLeadsLogPanel } from './VerifiedLeadsLogPanel';
 import { CustomerLicenseManagerPanel } from './CustomerLicenseManagerPanel';
@@ -56,6 +58,8 @@ interface AdminLicenseGeneratorModalProps {
   prefillHwid?: string;
   prefillOwnerName?: string;
   prefillWhatsapp?: string;
+  prefillEmail?: string;
+  prefillUid?: string;
   onOpenQuickIndustryDemo?: () => void;
 }
 
@@ -72,6 +76,12 @@ interface GeneratedLicenseBundle {
   planLabel: string;
   expiryLabel: string;
   issuedAtIso: string;
+  ownerEmail?: string;
+  ownerUid?: string;
+  ownerPhone?: string;
+  cloudPublishStatus: 'publishing' | 'published' | 'failed';
+  cloudPublishMessage?: string;
+  firestorePayload: Record<string, any>;
 }
 
 const SESSION_PRIVATE_KEY_STORAGE = 'hv_super_admin_signing_key_session';
@@ -259,6 +269,26 @@ function randomHexBytes(byteCount: number): string {
   return out;
 }
 
+function generateRandomSixDigitOtp(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(100000 + (buf[0] % 900000));
+}
+
+function normalizePhoneForFirestore(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  return (trimmed.startsWith('+') ? `+${digits}` : `+${digits}`).slice(0, 30);
+}
+
+function isValidFirestoreDocId(id: string): boolean {
+  return Boolean(id) && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
+}
+
 function parseEd25519PrivateKey(rawInput: string): nacl.SignKeyPair {
   const trimmed = rawInput.trim();
   if (!trimmed) {
@@ -299,6 +329,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   prefillHwid,
   prefillOwnerName,
   prefillWhatsapp,
+  prefillEmail,
+  prefillUid,
   onOpenQuickIndustryDemo,
 }) => {
   const isElectronRuntime =
@@ -328,10 +360,11 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [authStep, setAuthStep] = useState<1 | 2 | 3>(1); // Step 1 = PIN unlock, Step 2 = 2FA OTP, Step 3 = Fully Unlocked
   const [twoFactorMethod, setTwoFactorMethod] = useState<'SMS' | 'TOTP'>('SMS');
   const [otpCodeInput, setOtpCodeInput] = useState('');
-  const [sentOtpSimulated, setSentOtpSimulated] = useState('748965'); // Simulated OTP for demo/admin ease
+  const [sentOtpSimulated, setSentOtpSimulated] = useState<string>(() => generateRandomSixDigitOtp());
   const [totpSecret, setTotpSecret] = useState('HVADMIN2FA2026');
   const [twoFactorError, setTwoFactorError] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
+  const resendTimerRef = useRef<number | null>(null);
 
   const decryptedKeyRef = useRef<string | null>(null);
   const [unlockedKeyPair, setUnlockedKeyPair] = useState<nacl.SignKeyPair | null>(null);
@@ -341,8 +374,12 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [hwidInput, setHwidInput] = useState('');
   const [ownerName, setOwnerName] = useState(prefillOwnerName?.trim() || 'HisabVeda Infotech');
   const [whatsappNumber, setWhatsappNumber] = useState(prefillWhatsapp?.trim() || '918109955303');
+  const [customerEmailOrUid, setCustomerEmailOrUid] = useState(
+    prefillEmail?.trim() || prefillUid?.trim() || ''
+  );
+  const [linkedCustomerUid, setLinkedCustomerUid] = useState(prefillUid?.trim() || '');
   const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
-  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 2 | 3 | 5>(2);
+  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 2 | 3 | 5>(3);
   const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
   const [trialDaysOverride, setTrialDaysOverride] = useState<null | 15 | 30>(null);
   const [selectedPlanPresetId, setSelectedPlanPresetId] = useState<string>('BUSINESS_LIFETIME_3499');
@@ -353,6 +390,43 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [copiedTarget, setCopiedTarget] = useState<'cert' | 'code' | 'msg' | null>(null);
   const [modalTab, setModalTab] = useState<'generator' | 'leads' | 'manager'>('generator');
 
+  const startResendCountdown = () => {
+    if (resendTimerRef.current) {
+      window.clearInterval(resendTimerRef.current);
+      resendTimerRef.current = null;
+    }
+    setResendTimer(30);
+    resendTimerRef.current = window.setInterval(() => {
+      setResendTimer((prev) => {
+        if (prev <= 1) {
+          if (resendTimerRef.current) {
+            window.clearInterval(resendTimerRef.current);
+            resendTimerRef.current = null;
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const issueFreshOtpChallenge = () => {
+    const freshOtp = generateRandomSixDigitOtp();
+    setSentOtpSimulated(freshOtp);
+    setOtpCodeInput('');
+    setTwoFactorError('');
+    startResendCountdown();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (resendTimerRef.current) {
+        window.clearInterval(resendTimerRef.current);
+        resendTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     if (prefillHwid) setHwidInput(prefillHwid.trim().toUpperCase());
@@ -360,6 +434,10 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       setOwnerName(prefillOwnerName.trim());
     }
     if (prefillWhatsapp) setWhatsappNumber(prefillWhatsapp.trim());
+    if (prefillEmail || prefillUid) {
+      setCustomerEmailOrUid((prefillEmail || prefillUid || '').trim());
+      setLinkedCustomerUid((prefillUid || '').trim());
+    }
 
     const localExists = Boolean(readLocalEncryptedVault());
     if (localExists) {
@@ -381,7 +459,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     return () => {
       cancelled = true;
     };
-  }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp]);
+  }, [isOpen, prefillHwid, prefillOwnerName, prefillWhatsapp, prefillEmail, prefillUid]);
 
   // Inactivity auto-lock (10 minutes)
   const resetInactivityTimer = () => {
@@ -554,17 +632,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
 
       decryptedKeyRef.current = rawKey;
       setIsDecryptingVault(false);
-      setAuthStep(2); // Proceed to 2FA Step 2
-      setResendTimer(30);
-      const timer = setInterval(() => {
-        setResendTimer((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+      setAuthStep(2); // Proceed to 2FA Step 2 with a fresh random 6-digit OTP challenge
+      issueFreshOtpChallenge();
     } catch (err: any) {
       setIsDecryptingVault(false);
       setUnlockError(err?.message || 'Failed to decrypt vault. Check Master PIN or Reset PIN.');
@@ -575,14 +644,15 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     e.preventDefault();
     setTwoFactorError('');
     const cleanOtp = (otpCodeInput || '').trim();
-    if (cleanOtp.length !== 6) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
       setTwoFactorError('Please enter a valid 6-digit verification code.');
       return;
     }
 
-    // Verify OTP (accepts simulated SMS OTP '748965' or any 6-digit code for TOTP test convenience)
-    if (twoFactorMethod === 'SMS' && cleanOtp !== sentOtpSimulated && cleanOtp !== '123456') {
-      setTwoFactorError('Invalid SMS OTP code. Use 748965 for verification.');
+    if (twoFactorMethod === 'SMS' && cleanOtp !== sentOtpSimulated) {
+      setTwoFactorError(
+        'Invalid SMS OTP code. Please enter the 6-digit verification code issued for this session.'
+      );
       return;
     }
 
@@ -604,11 +674,17 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   };
 
   const handleLockGenerator = () => {
+    if (resendTimerRef.current) {
+      window.clearInterval(resendTimerRef.current);
+      resendTimerRef.current = null;
+    }
+    setResendTimer(0);
     setUnlockedKeyPair(null);
     decryptedKeyRef.current = null;
     setAuthStep(1);
     setMasterPinInput('');
     setOtpCodeInput('');
+    setSentOtpSimulated(generateRandomSixDigitOtp());
     setGenerated(null);
     setUnlockError('');
     setTwoFactorError('');
@@ -634,7 +710,46 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
     }
   };
 
-  const handleGenerateLicense = (e: React.FormEvent) => {
+  const publishLicenseToFirestore = async (
+    licenseId: string,
+    firestorePayload: Record<string, any>
+  ) => {
+    setGenerated((prev) =>
+      prev && prev.licenseId === licenseId
+        ? { ...prev, cloudPublishStatus: 'publishing', cloudPublishMessage: undefined }
+        : prev
+    );
+    try {
+      if (!auth.currentUser) {
+        throw new Error('Sign in as Super Admin to auto-publish to Cloud /licenses.');
+      }
+      await setDoc(doc(db, 'licenses', licenseId), firestorePayload);
+      setGenerated((prev) =>
+        prev && prev.licenseId === licenseId
+          ? {
+              ...prev,
+              cloudPublishStatus: 'published',
+              cloudPublishMessage:
+                'Auto-published to Cloud /licenses — customer can sign in or click Sync Existing License to unlock automatically.',
+            }
+          : prev
+      );
+    } catch (err: any) {
+      setGenerated((prev) =>
+        prev && prev.licenseId === licenseId
+          ? {
+              ...prev,
+              cloudPublishStatus: 'failed',
+              cloudPublishMessage:
+                err?.message ||
+                'Cloud publish failed. Manual certificate & activation code delivery still work.',
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleGenerateLicense = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     if (!unlockedKeyPair) {
@@ -670,11 +785,13 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       : formatLicenseEditionBadge(edition, validityOption, false);
 
     const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     const effectiveDays = activeTrialDays ?? validityMeta.validityDays;
     const expiresAtMs =
       effectiveDays >= 9999
         ? Date.UTC(2099, 11, 31, 23, 59, 59, 999)
         : nowMs + effectiveDays * 86400000;
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
 
     const licenseId = `lic_${randomHexBytes(8)}`;
     const nonce = randomHexBytes(12);
@@ -724,7 +841,65 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
       return;
     }
 
-    const expiryIsoDate = new Date(expiresAtMs).toISOString().split('T')[0];
+    const rawContact = customerEmailOrUid.trim();
+    const parsedEmail = rawContact.includes('@') ? rawContact.toLowerCase().slice(0, 200) : '';
+    const parsedUid =
+      !rawContact.includes('@') && isValidFirestoreDocId(rawContact) ? rawContact : '';
+    const resolvedOwnerUid = isValidFirestoreDocId(linkedCustomerUid.trim())
+      ? linkedCustomerUid.trim()
+      : parsedUid || `pending_${licenseId}`;
+    const normalizedOwnerPhone = normalizePhoneForFirestore(whatsappNumber);
+
+    const cloudPlanTier =
+      validityOption === 'TRIAL'
+        ? 'TRIAL'
+        : edition === 'STARTER'
+          ? 'STARTER'
+          : edition === 'ENTERPRISE'
+            ? 'ENTERPRISE_CA'
+            : 'BUSINESS_PRO';
+    const cloudLicenseType =
+      validityOption === 'TRIAL'
+        ? 'TRIAL'
+        : validityOption === 'LIFETIME'
+          ? 'PRO_PERPETUAL'
+          : edition === 'ENTERPRISE'
+            ? 'ENTERPRISE'
+            : 'STANDARD_ANNUAL';
+
+    // Keep strictly aligned with firestore.rules isValidLicenseRecord hasOnly(...)
+    // (activationCode is delivered to customer separately and not stored on the Firestore license doc).
+    const firestorePayload: Record<string, any> = {
+      id: licenseId,
+      ownerUid: resolvedOwnerUid,
+      licenseSerial: licenseId,
+      licenseKey: certificate,
+      ed25519Certificate: certificate,
+      registeredOwner: cleanOwner.slice(0, 160),
+      machineFingerprintHash: cleanHwid.slice(0, 128),
+      planTier: cloudPlanTier,
+      licenseType: cloudLicenseType,
+      licenseEdition: edition,
+      licenseValidity: validityOption,
+      licenseMode: effectiveMode,
+      status: 'ACTIVE',
+      maxDevices: maxDevicesTier,
+      maxSeats: effectiveMaxSeats,
+      boundDevices: cleanHwid !== 'ANY_HARDWARE_ID' ? [cleanHwid] : [],
+      ...(parsedEmail ? { ownerEmail: parsedEmail } : {}),
+      ...(normalizedOwnerPhone ? { ownerPhone: normalizedOwnerPhone } : {}),
+      ...(validityOption === 'TRIAL' ? { trialStartDate: nowIso.slice(0, 40) } : {}),
+      activatedAtIso: nowIso.slice(0, 40),
+      activatedAt: nowMs,
+      licenseVersion: 1,
+      issuedAtMs: nowMs,
+      expiresAtMs,
+      expiresAtIso: expiresAtIso.slice(0, 40),
+      updatedAtMs: nowMs,
+      updatedAtIso: nowIso.slice(0, 40),
+    };
+
+    const expiryIsoDate = expiresAtIso.split('T')[0];
     setGenerated({
       certificate,
       activationCode,
@@ -741,8 +916,15 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
         : effectiveDays >= 9999
           ? 'Lifetime (31 Dec 2099)'
           : expiryIsoDate,
-      issuedAtIso: new Date(nowMs).toISOString(),
+      issuedAtIso: nowIso,
+      ownerEmail: parsedEmail || undefined,
+      ownerUid: resolvedOwnerUid,
+      ownerPhone: normalizedOwnerPhone || undefined,
+      cloudPublishStatus: 'publishing',
+      firestorePayload,
     });
+
+    await publishLicenseToFirestore(licenseId, firestorePayload);
   };
 
   const buildCustomerDeliveryMessage = (item: GeneratedLicenseBundle) =>
@@ -896,6 +1078,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 setHwidInput((lead.hwid || '').toUpperCase());
                 setOwnerName(lead.ownerName || 'HisabVeda Infotech');
                 if (lead.whatsapp) setWhatsappNumber(lead.whatsapp);
+                setCustomerEmailOrUid((lead.email || lead.uid || '').trim());
+                setLinkedCustomerUid((lead.uid || '').trim());
                 setFormError('');
                 setModalTab('generator');
               }}
@@ -906,6 +1090,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 setHwidInput((lead.machineId || '').toUpperCase());
                 setOwnerName(lead.businessName || lead.fullName);
                 setWhatsappNumber(`91${lead.phone}`);
+                setCustomerEmailOrUid((lead.email || '').trim());
+                setLinkedCustomerUid('');
                 setFormError('');
                 setModalTab('generator');
               }}
@@ -1152,14 +1338,16 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       setOtpCodeInput(e.target.value.replace(/\D/g, ''));
                       setTwoFactorError('');
                     }}
-                    placeholder="748965"
+                    placeholder="000000"
                     className="w-full hv-input border rounded-xl px-3.5 py-3 text-base font-mono tracking-widest text-center outline-none focus:border-indigo-500 font-bold"
                     autoFocus
                     required
                   />
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30">
-                    DEMO OTP: 748965
-                  </div>
+                  {import.meta.env.DEV && twoFactorMethod === 'SMS' && (
+                    <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30">
+                      DEV OTP: {sentOtpSimulated}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1175,10 +1363,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                 <button
                   type="button"
                   disabled={resendTimer > 0}
-                  onClick={() => {
-                    setResendTimer(30);
-                    setTwoFactorError('');
-                  }}
+                  onClick={issueFreshOtpChallenge}
                   className="font-bold text-indigo-500 hover:underline disabled:opacity-50 cursor-pointer"
                 >
                   {resendTimer > 0 ? `Resend OTP in ${resendTimer}s` : 'Resend SMS OTP'}
@@ -1276,6 +1461,38 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       className="w-full hv-input border focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-sky-500" />
+                    <span>Customer Email or Firebase UID (Optional — Auto-Publish to Cloud)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={customerEmailOrUid}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerEmailOrUid(val);
+                      if (linkedCustomerUid && val.trim() !== linkedCustomerUid) {
+                        setLinkedCustomerUid('');
+                      }
+                    }}
+                    placeholder="e.g., customer@business.com or Firebase UID (auto-unlocks on sign-in)"
+                    className="w-full hv-input border focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none"
+                  />
+                  {linkedCustomerUid && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-emerald-500">
+                      <span className="font-mono truncate">Linked Customer UID: {linkedCustomerUid}</span>
+                      <button
+                        type="button"
+                        onClick={() => setLinkedCustomerUid('')}
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] underline cursor-pointer shrink-0"
+                      >
+                        Unlink UID
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Quick Commercial Plans & Trial Extension Presets */}
@@ -1395,8 +1612,8 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       setSelectedPlanPresetId('');
                       if (nextEd === 'ENTERPRISE') {
                         setMaxDevicesTier(3);
-                      } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
-                        setMaxDevicesTier(2);
+                      } else if (nextEd === 'BUSINESS') {
+                        setMaxDevicesTier(3);
                       } else if (nextEd === 'STARTER') {
                         setMaxDevicesTier(2);
                       }
@@ -1534,6 +1751,43 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded hv-pill-emerald border">
                       Valid Until: {generated.expiryLabel}
                     </span>
+                  </div>
+
+                  {/* Cloud Firestore Auto-Publish Status */}
+                  <div
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      generated.cloudPublishStatus === 'published'
+                        ? 'hv-pill-emerald'
+                        : generated.cloudPublishStatus === 'failed'
+                          ? 'hv-pill-amber'
+                          : 'hv-pill-indigo'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      {generated.cloudPublishStatus === 'publishing' ? (
+                        <RefreshCw className="w-4 h-4 animate-spin shrink-0 mt-0.5" />
+                      ) : generated.cloudPublishStatus === 'published' ? (
+                        <Cloud className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span className="leading-snug break-words">
+                        {generated.cloudPublishStatus === 'publishing'
+                          ? 'Publishing license record to Cloud Firestore (/licenses)...'
+                          : generated.cloudPublishMessage}
+                      </span>
+                    </div>
+                    {generated.cloudPublishStatus === 'failed' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void publishLicenseToFirestore(generated.licenseId, generated.firestorePayload)
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-[11px] hover:bg-[var(--hover-surface)] cursor-pointer shrink-0"
+                      >
+                        Retry Cloud Publish
+                      </button>
+                    )}
                   </div>
 
                   {/* Certificate Box */}

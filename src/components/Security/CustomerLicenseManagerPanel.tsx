@@ -123,7 +123,13 @@ function parseSessionEd25519Key(rawInput: string): nacl.SignKeyPair | null {
 
 interface CustomerLicenseManagerPanelProps {
   isHindi?: boolean;
-  onIssueLicenseForLead?: (prefill: { hwid?: string; ownerName?: string; whatsapp?: string }) => void;
+  onIssueLicenseForLead?: (prefill: {
+    hwid?: string;
+    ownerName?: string;
+    whatsapp?: string;
+    email?: string;
+    uid?: string;
+  }) => void;
   onAlertsCountChange?: (unreadCount: number) => void;
 }
 
@@ -836,6 +842,8 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
                               whatsapp: customer.phone
                                 ? `91${customer.phone.replace(/\D/g, '').slice(-10)}`
                                 : undefined,
+                              email: customer.email || undefined,
+                              uid: customer.id || undefined,
                             })
                           }
                           className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
@@ -1034,6 +1042,8 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
                               whatsapp: lic.ownerPhone
                                 ? `91${lic.ownerPhone.replace(/\D/g, '').slice(-10)}`
                                 : undefined,
+                              email: lic.ownerEmail || undefined,
+                              uid: lic.ownerUid && !lic.ownerUid.startsWith('pending_') ? lic.ownerUid : undefined,
                             })
                           }
                           className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs flex items-center gap-1 cursor-pointer"
