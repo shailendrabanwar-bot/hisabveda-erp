@@ -36,7 +36,7 @@ export function normalizeLicenseMobile(raw?: string | null): string {
 }
 
 export interface DeviceLimitTierOption {
-  id: 1 | 3 | 5;
+  id: 1 | 2 | 3 | 5;
   label: string;
   labelHi: string;
   description: string;
@@ -50,6 +50,13 @@ export const DEVICE_LIMIT_TIERS: DeviceLimitTierOption[] = [
     labelHi: '1 डिवाइस',
     description: 'Single PC or Mobile Device',
     descriptionHi: 'केवल 1 कंप्यूटर या मोबाइल डिवाइस',
+  },
+  {
+    id: 2,
+    label: '2 Devices (PC + Web)',
+    labelHi: '2 डिवाइस (PC + वेब)',
+    description: '1 Desktop PC (.exe) + 1 Web / Mobile browser',
+    descriptionHi: '1 डेस्कटॉप PC (.exe) + 1 वेब / मोबाइल ब्राउज़र',
   },
   {
     id: 3,
@@ -1259,6 +1266,7 @@ export interface SignedLicensePayloadV3 {
   mode: 'SINGLE_USER' | 'MULTI_USER';
   maxSeats: number;
   maxDevices?: number;
+  ownerEmail?: string;
   issuedAtMs: number;
   expiresAtMs: number;
   serverTimeMs?: number;
@@ -2010,7 +2018,7 @@ export function getTrialStatus(
   license?: LicenseInfo,
   usageData?: Partial<Pick<AppData, 'vouchers' | 'invoices' | 'purchaseInvoices'>>,
   nowMs: number = Date.now(),
-  options?: { publicKeyB64?: string; isSuperAdmin?: boolean; activeMobile?: string }
+  options?: { publicKeyB64?: string; isSuperAdmin?: boolean; activeMobile?: string; activeEmail?: string }
 ): TrialStatus {
   const currentMachineId = getOrGenerateMachineId().trim().toUpperCase();
   const isMobileContext = isMobileMachineId(currentMachineId) || getBrowserDeviceType() === 'Mobile';
@@ -2302,9 +2310,15 @@ export function getTrialStatus(
     const signedHwid = signedPayload.hwid.trim().toUpperCase();
     const recordHwid = (license.machineId || '').trim().toUpperCase();
     const maxDevices = resolveLicenseMaxDevices(license, signedPayload);
-    const mergedDevices = mergeRegisteredDevices(license, signedPayload);
-    const currentDeviceIndex = mergedDevices.findIndex((d) => d.machineId === currentMachineId);
-    const currentInRegistered = currentDeviceIndex >= 0;
+    let mergedDevices = mergeRegisteredDevices(license, signedPayload);
+    let currentDeviceIndex = mergedDevices.findIndex((d) => d.machineId === currentMachineId);
+    let currentInRegistered = currentDeviceIndex >= 0;
+
+    const activeEmailNorm = String(options?.activeEmail || '').trim().toLowerCase();
+    const licenseOwnerEmailNorm = String((license as { ownerEmail?: string }).ownerEmail || signedPayload.ownerEmail || '').trim().toLowerCase();
+    const ownerEmailMatchesUser = Boolean(
+      activeEmailNorm && licenseOwnerEmailNorm && activeEmailNorm === licenseOwnerEmailNorm
+    );
 
     // Revocation check against tracked issuedLicenses registry OR Super Admin device reset list/kill switch
     const revokedMatch = (license.issuedLicenses || []).find(
@@ -2372,9 +2386,23 @@ export function getTrialStatus(
       };
     }
 
-    // Multi-device check (supports 1, 3, and 5 device tiers)
-    const activeDeviceCount = mergedDevices.length || (signedHwid !== 'ANY_HARDWARE_ID' ? 1 : 0);
+    // Multi-device check (supports 1, 2, 3, and 5 device tiers)
+    let activeDeviceCount = mergedDevices.length || (signedHwid !== 'ANY_HARDWARE_ID' ? 1 : 0);
     const isMultiDeviceKey = maxDevices > 1 || signedHwid === 'ANY_HARDWARE_ID';
+
+    // Seamless auto-binding for matching signed-in ownerEmail when within maxDevices quota
+    // (prevents HV-WIN .exe vs HV-WEB browser Machine ID mismatch blocks)
+    if (!currentInRegistered && ownerEmailMatchesUser && activeDeviceCount < maxDevices) {
+      const autoBound = registerDeviceOnLicense(license, currentMachineId, undefined, clockIntegrity.effectiveNowMs, {
+        activeMobile: options?.activeMobile,
+      });
+      if (!autoBound.exceeded && !autoBound.revoked && !autoBound.mobileMismatch) {
+        mergedDevices = autoBound.license.registeredDevices || mergedDevices;
+        currentDeviceIndex = mergedDevices.findIndex((d) => d.machineId === currentMachineId);
+        currentInRegistered = currentDeviceIndex >= 0;
+        activeDeviceCount = mergedDevices.length || activeDeviceCount;
+      }
+    }
 
     if (currentInRegistered && currentDeviceIndex >= maxDevices) {
       return {
@@ -2584,6 +2612,8 @@ export function validateLicenseKey(
     publicKeyB64?: string;
     activationCode?: string;
     requireActivationCode?: boolean;
+    ownerEmail?: string;
+    activeEmail?: string;
   }
 ): {
   isValid: boolean;
@@ -2618,11 +2648,14 @@ export function validateLicenseKey(
   );
 
   let isMultiDeviceTransfer = false;
+  const activeEmailNorm = String(options?.activeEmail || '').trim().toLowerCase();
+  const ownerEmailNorm = String(options?.ownerEmail || verified.payload?.ownerEmail || '').trim().toLowerCase();
+  const ownerEmailMatches = Boolean(activeEmailNorm && ownerEmailNorm && activeEmailNorm === ownerEmailNorm);
   if (
     !verified.isValid &&
     verified.reason === 'MACHINE_MISMATCH' &&
     verified.payload &&
-    resolveLicenseMaxDevices(undefined, verified.payload) > 1
+    (resolveLicenseMaxDevices(undefined, verified.payload) > 1 || ownerEmailMatches)
   ) {
     const maxDev = resolveLicenseMaxDevices(undefined, verified.payload);
     const existingDevices = mergeRegisteredDevices(undefined, verified.payload);
@@ -2717,12 +2750,13 @@ export function getEditionEntitlements(
   license?: LicenseInfo,
   usageData?: Partial<Pick<AppData, 'vouchers' | 'invoices' | 'purchaseInvoices'>>,
   nowMs: number = Date.now(),
-  options?: { publicKeyB64?: string; isHindi?: boolean; isSuperAdmin?: boolean; activeMobile?: string }
+  options?: { publicKeyB64?: string; isHindi?: boolean; isSuperAdmin?: boolean; activeMobile?: string; activeEmail?: string }
 ): EditionEntitlements {
   const status = getTrialStatus(license, usageData, nowMs, {
     publicKeyB64: options?.publicKeyB64,
     isSuperAdmin: options?.isSuperAdmin,
     activeMobile: options?.activeMobile,
+    activeEmail: options?.activeEmail,
   });
   const isHindi = Boolean(options?.isHindi);
 
@@ -3505,7 +3539,8 @@ export function readPersistedLicenseMultiLayer(
 function isLicenseAuthorizedForMachine(
   license: LicenseInfo | null | undefined,
   liveHwid: string,
-  publicKeyB64?: string
+  publicKeyB64?: string,
+  activeEmail?: string
 ): boolean {
   if (!license?.isLicensed || !license.licenseKey) return false;
   if (isLicenseKilledForMachine(license, liveHwid)) return false;
@@ -3520,7 +3555,10 @@ function isLicenseAuthorizedForMachine(
   const devices = mergeRegisteredDevices(license, check.payload);
   const idx = devices.findIndex((d) => d.machineId === liveHwid);
   if (idx >= 0) return idx < maxDevices;
-  return maxDevices > 1 && devices.length < maxDevices;
+  const activeEmailNorm = String(activeEmail || '').trim().toLowerCase();
+  const ownerEmailNorm = String((license as { ownerEmail?: string }).ownerEmail || check.payload.ownerEmail || '').trim().toLowerCase();
+  const ownerEmailMatches = Boolean(activeEmailNorm && ownerEmailNorm && activeEmailNorm === ownerEmailNorm);
+  return (maxDevices > 1 || ownerEmailMatches) && devices.length < maxDevices;
 }
 
 export async function syncLicenseAcrossAllLayers(
@@ -3528,6 +3566,7 @@ export async function syncLicenseAcrossAllLayers(
   options?: {
     publicKeyB64?: string;
     activeMobile?: string;
+    activeEmail?: string;
     fetchCloudLicense?: () => Promise<LicenseInfo | null>;
     onSyncDeviceToCloud?: (license: LicenseInfo) => Promise<void>;
     forceCloudCheck?: boolean;
@@ -3612,10 +3651,14 @@ export async function syncLicenseAcrossAllLayers(
       if (cloudCheck.isValid && cloudCheck.payload) {
         const cloudSignedHwid = cloudCheck.payload.hwid.trim().toUpperCase();
         const resolvedMaxDevices = resolveLicenseMaxDevices(cloudLic, cloudCheck.payload);
+        const activeEmailNorm = String(options?.activeEmail || '').trim().toLowerCase();
+        const cloudOwnerEmailNorm = String((cloudLic as { ownerEmail?: string }).ownerEmail || cloudCheck.payload.ownerEmail || '').trim().toLowerCase();
+        const ownerEmailMatchesCloud = Boolean(activeEmailNorm && cloudOwnerEmailNorm && activeEmailNorm === cloudOwnerEmailNorm);
         const canBindCloudDevice =
           cloudSignedHwid === 'ANY_HARDWARE_ID' ||
           cloudSignedHwid === liveHwid ||
-          resolvedMaxDevices > 1;
+          resolvedMaxDevices > 1 ||
+          ownerEmailMatchesCloud;
         if (canBindCloudDevice) {
           const baseChosen: LicenseInfo = {
             ...cloudLic,

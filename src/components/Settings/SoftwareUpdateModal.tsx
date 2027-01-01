@@ -47,6 +47,8 @@ interface SoftwareUpdateModalProps {
   onApplyUpdate?: () => void;
   desktopUpdateState?: DesktopUpdateState;
   onSyncUpdateState?: (next: Partial<DesktopUpdateState>) => void;
+  currentUserEmail?: string | null;
+  isSuperAdmin?: boolean;
 }
 
 function formatBytes(bytes?: number): string {
@@ -69,9 +71,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   onApplyUpdate,
   desktopUpdateState,
   onSyncUpdateState,
+  currentUserEmail,
+  isSuperAdmin,
 }) => {
   const isDesktop = Boolean(window.hisabvedaDesktop?.isDesktopApp);
   const currentVersion = getDisplayAppVersion();
+  const canViewGitHubLinks = Boolean(
+    isSuperAdmin ||
+    String(currentUserEmail || '').trim().toLowerCase() === 'shailendrabanwar@gmail.com'
+  );
+  const isGitHubUrl = (url?: string | null): boolean =>
+    Boolean(url && /(?:^|\/\/|\.)github(?:usercontent)?\.com(?:\/|$)/i.test(url));
+  const PUBLIC_DOWNLOAD_URL = 'https://hisabveda.com';
 
   const ownerName = data.license?.registeredOwner || data.company.name;
   const licenseKey = data.license?.licenseKey || 'HV-PRO-2026-SUBSCRIPTION-ACTIVE';
@@ -114,73 +125,75 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     downloadUrl: string | null;
     assetName: string | null;
   }> => {
-    try {
-      const res = await fetch(GITHUB_RELEASES_API_URL, {
-        cache: 'no-store',
-        headers: { Accept: 'application/vnd.github.v3+json' },
-      });
-      if (res.ok) {
-        const release = await res.json();
-        const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
-        const formattedDate = formatBrandedReleaseDate(release?.published_at);
-        if (formattedDate) setReleaseDate(formattedDate);
-        const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
-        if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
-        const assets = Array.isArray(release?.assets) ? release.assets : [];
-        const exeAsset =
-          assets.find(
-            (a: any) =>
-              a &&
-              typeof a.name === 'string' &&
-              a.name.toLowerCase().endsWith('.zip') &&
-              a.name.toLowerCase().includes('windows-setup') &&
-              a.browser_download_url
-          ) ||
-          assets.find(
-            (a: any) =>
-              a &&
-              typeof a.name === 'string' &&
-              a.name.toLowerCase().endsWith('.exe') &&
-              a.name.toLowerCase().includes('setup') &&
-              /\d+\.\d+\.\d+/.test(a.name) &&
-              a.browser_download_url
-          ) ||
-          assets.find(
-            (a: any) =>
-              a &&
-              typeof a.name === 'string' &&
-              a.name.toLowerCase().endsWith('.exe') &&
-              a.name.toLowerCase().includes('setup') &&
-              a.browser_download_url
-          ) ||
-          assets.find(
-            (a: any) =>
-              a &&
-              typeof a.name === 'string' &&
-              a.name.toLowerCase().endsWith('.exe') &&
-              a.browser_download_url
-          );
-        const browserUrl = exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : WINDOWS_SETUP_ZIP_DOWNLOAD_URL;
-        const assetName = exeAsset?.name ? String(exeAsset.name) : WINDOWS_SETUP_ZIP_NAME;
-        if (browserUrl) {
-          setResolvedExeUrl(browserUrl);
-          setResolvedExeName(assetName);
+    if (canViewGitHubLinks) {
+      try {
+        const res = await fetch(GITHUB_RELEASES_API_URL, {
+          cache: 'no-store',
+          headers: { Accept: 'application/vnd.github.v3+json' },
+        });
+        if (res.ok) {
+          const release = await res.json();
+          const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
+          const formattedDate = formatBrandedReleaseDate(release?.published_at);
+          if (formattedDate) setReleaseDate(formattedDate);
+          const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
+          if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
+          const assets = Array.isArray(release?.assets) ? release.assets : [];
+          const exeAsset =
+            assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.zip') &&
+                a.name.toLowerCase().includes('windows-setup') &&
+                a.browser_download_url
+            ) ||
+            assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.name.toLowerCase().includes('setup') &&
+                /\d+\.\d+\.\d+/.test(a.name) &&
+                a.browser_download_url
+            ) ||
+            assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.name.toLowerCase().includes('setup') &&
+                a.browser_download_url
+            ) ||
+            assets.find(
+              (a: any) =>
+                a &&
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.exe') &&
+                a.browser_download_url
+            );
+          const browserUrl = exeAsset?.browser_download_url ? String(exeAsset.browser_download_url) : WINDOWS_SETUP_ZIP_DOWNLOAD_URL;
+          const assetName = exeAsset?.name ? String(exeAsset.name) : WINDOWS_SETUP_ZIP_NAME;
+          if (browserUrl) {
+            setResolvedExeUrl(browserUrl);
+            setResolvedExeName(assetName);
+          }
+          return { version: latestTag, downloadUrl: browserUrl, assetName };
         }
-        return { version: latestTag, downloadUrl: browserUrl, assetName };
+      } catch {
+        // ignore update endpoint error and try desktop bridge fallback
       }
-    } catch {
-      // ignore update endpoint error and try desktop bridge fallback
     }
     if (isDesktop && window.hisabvedaDesktop?.getLatestReleaseInfo) {
       try {
         const info = await window.hisabvedaDesktop.getLatestReleaseInfo();
-        if (info?.downloadUrl) {
+        if (info?.downloadUrl && (canViewGitHubLinks || !isGitHubUrl(info.downloadUrl))) {
           setResolvedExeUrl(info.downloadUrl);
           setResolvedExeName(info.assetName || null);
         }
         return {
           version: info?.version ? normalizeVersionTag(info.version) : null,
-          downloadUrl: info?.downloadUrl || null,
+          downloadUrl: info?.downloadUrl && (canViewGitHubLinks || !isGitHubUrl(info.downloadUrl)) ? info.downloadUrl : null,
           assetName: info?.assetName || null,
         };
       } catch {
@@ -377,6 +390,15 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
 
   const handleOpenManualUpdateDownload = async () => {
+    if (!canViewGitHubLinks) {
+      const safeUrl = resolvedExeUrl && !isGitHubUrl(resolvedExeUrl) ? resolvedExeUrl : PUBLIC_DOWNLOAD_URL;
+      if (isDesktop && window.hisabvedaDesktop?.openExternalUrl) {
+        await window.hisabvedaDesktop.openExternalUrl(safeUrl);
+      } else {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
     let targetUrl = resolvedExeUrl;
     if (!targetUrl) {
       const latest = await resolveLatestDesktopInstallerAsset();
@@ -444,6 +466,16 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
             isHindi
               ? `नया अपडेट (HisabVeda ${webCheck.latestVersion}) उपलब्ध है! नवीनतम फीचर्स लोड करने के लिए 'अभी अपडेट करें' पर क्लिक करें।`
               : `New Update Available (HisabVeda ${webCheck.latestVersion})! Click 'Update Now' to load the latest features and fixes.`
+          );
+          return;
+        }
+
+        if (!canViewGitHubLinks) {
+          setIsUpToDate(true);
+          setStatusMessage(
+            isHindi
+              ? `वेब कार्यक्षेत्र HisabVeda ${currentVersion} पर सक्रिय और अद्यतन है।`
+              : `Web workspace is live and up to date on HisabVeda ${currentVersion}.`
           );
           return;
         }
@@ -821,7 +853,9 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>
-                    {isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser'}
+                    {canViewGitHubLinks
+                      ? (isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser')
+                      : (isHindi ? 'hisabveda.com से डाउनलोड करें' : 'Download from hisabveda.com')}
                   </span>
                 </button>
                 <button

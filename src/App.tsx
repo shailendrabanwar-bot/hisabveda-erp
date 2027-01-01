@@ -2700,12 +2700,13 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const activeUserEmail = (firebaseUser?.email || sessionUser?.email || '').trim().toLowerCase() || undefined;
   const trialStatus = useMemo(
-    () => getTrialStatus(data.license, data, Date.now(), { isSuperAdmin }),
-    [data.license, data, isSuperAdmin]
+    () => getTrialStatus(data.license, data, Date.now(), { isSuperAdmin, activeEmail: activeUserEmail }),
+    [data.license, data, isSuperAdmin, activeUserEmail]
   );
   const editionEntitlements = useMemo(() => {
-    const base = getEditionEntitlements(data.license, data, Date.now(), { isHindi, isSuperAdmin });
+    const base = getEditionEntitlements(data.license, data, Date.now(), { isHindi, isSuperAdmin, activeEmail: activeUserEmail });
     if (isCaAuditorMode) {
       return {
         ...base,
@@ -2720,7 +2721,7 @@ export default function App() {
       };
     }
     return base;
-  }, [isCaAuditorMode, isSuperAdmin, data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]);
+  }, [isCaAuditorMode, isSuperAdmin, activeUserEmail, data.license, data.vouchers?.length, data.invoices?.length, data.purchaseInvoices?.length, isHindi]);
   const isLicenseHardLocked = isCaAuditorMode
     ? false
     : Boolean(
@@ -8831,7 +8832,7 @@ export default function App() {
         </div>
       )}
 
-      {/* GitHub Releases Auto-Update Notification Banner */}
+      {/* Auto-Update Notification Banner */}
       {desktopUpdateState.available && !dismissedUpdateBanner && (
         <div className="hv-pill-indigo px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-3 z-40 border-b shrink-0 shadow-sm">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -10427,6 +10428,8 @@ export default function App() {
         <SoftwareUpdateModal
           data={data}
           isHindi={isHindi}
+          currentUserEmail={firebaseUser?.email || sessionUser?.email || null}
+          isSuperAdmin={isSuperAdmin}
           desktopUpdateState={desktopUpdateState}
           onSyncUpdateState={(next) =>
             setDesktopUpdateState((prev) => ({ ...prev, ...next }))

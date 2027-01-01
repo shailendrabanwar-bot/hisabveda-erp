@@ -67,7 +67,7 @@ interface GeneratedLicenseBundle {
   hwid: string;
   edition: LicenseEdition;
   validity: LicenseValidity;
-  maxDevices: 1 | 3 | 5;
+  maxDevices: 1 | 2 | 3 | 5;
   editionBadge: string;
   planLabel: string;
   expiryLabel: string;
@@ -342,7 +342,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
   const [ownerName, setOwnerName] = useState(prefillOwnerName?.trim() || 'HisabVeda Infotech');
   const [whatsappNumber, setWhatsappNumber] = useState(prefillWhatsapp?.trim() || '918109955303');
   const [edition, setEdition] = useState<LicenseEdition>('BUSINESS');
-  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 3 | 5>(3);
+  const [maxDevicesTier, setMaxDevicesTier] = useState<1 | 2 | 3 | 5>(2);
   const [validityOption, setValidityOption] = useState<LicenseValidity>('LIFETIME');
   const [trialDaysOverride, setTrialDaysOverride] = useState<null | 15 | 30>(null);
   const [selectedPlanPresetId, setSelectedPlanPresetId] = useState<string>('BUSINESS_LIFETIME_3499');
@@ -1298,7 +1298,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                           edition: 'BUSINESS' as LicenseEdition,
                           validity: 'TRIAL' as LicenseValidity,
                           trialDays: 15 as const,
-                          devices: 1 as const,
+                          devices: 2 as const,
                           tone: 'amber',
                         },
                         {
@@ -1308,17 +1308,17 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                           edition: 'BUSINESS' as LicenseEdition,
                           validity: 'TRIAL' as LicenseValidity,
                           trialDays: 30 as const,
-                          devices: 1 as const,
+                          devices: 2 as const,
                           tone: 'amber',
                         },
                         {
                           id: 'STARTER_ANNUAL_999',
                           title: 'Starter · ₹999/Yr',
-                          sub: '1 PC + Owner Mobile View',
+                          sub: '1 Desktop PC + 1 Web/Mobile',
                           edition: 'STARTER' as LicenseEdition,
                           validity: 'ANNUAL' as LicenseValidity,
                           trialDays: null,
-                          devices: 1 as const,
+                          devices: 2 as const,
                           tone: 'indigo',
                         },
                         {
@@ -1396,15 +1396,15 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                       if (nextEd === 'ENTERPRISE') {
                         setMaxDevicesTier(3);
                       } else if (nextEd === 'BUSINESS' && maxDevicesTier === 1) {
-                        setMaxDevicesTier(1);
+                        setMaxDevicesTier(2);
                       } else if (nextEd === 'STARTER') {
-                        setMaxDevicesTier(1);
+                        setMaxDevicesTier(2);
                       }
                     }}
                     className="w-full hv-input border focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none cursor-pointer"
                   >
                     <option value="STARTER">
-                      Starter Edition — ₹999/Yr (1 PC, 1 Owner Mobile View 1 Yr Free, 5-Time Daily Sync)
+                      Starter Edition — ₹999/Yr (1 Desktop PC + 1 Web/Mobile, 5-Time Daily Sync)
                     </option>
                     <option value="BUSINESS">
                       Business Pro Edition — ₹3,499 Lifetime (All 7 Industry Presets, AI Scanner, Owner + 2 Staff Views)
@@ -1470,7 +1470,7 @@ export const AdminLicenseGeneratorModal: React.FC<AdminLicenseGeneratorModalProp
                     <Cpu className="w-3.5 h-3.5 text-emerald-500" />
                     <span>{isHindi ? 'मल्टी-डिवाइस सीमा (Device Tier Limit)' : 'Multi-Device License Tier'}</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     {DEVICE_LIMIT_TIERS.map((tier) => {
                       const selected = maxDevicesTier === tier.id;
                       return (
