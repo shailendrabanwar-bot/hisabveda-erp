@@ -46,6 +46,7 @@ const LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY = 'hv_admin_customer_trial_extensions_v
 
 interface StoredTrialExtensionEntry {
   uid: string;
+  ownerEmail?: string;
   ownerName: string;
   trialEndsAt: string;
   trialEndsAtMs: number;
@@ -462,6 +463,7 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
       // 5. Persist locally and update live React state
       const entry: StoredTrialExtensionEntry = {
         uid: customer.id,
+        ...(normEmail ? { ownerEmail: normEmail } : {}),
         ownerName: displayLabel,
         trialEndsAt: extendedUntilIso,
         trialEndsAtMs: extendedUntilMs,
@@ -1004,7 +1006,9 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
                           {lic.registeredOwner}
                         </span>
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold hv-pill-indigo border uppercase">
-                          {lic.edition} · {lic.validity}
+                          {String(lic.validity || '').toUpperCase() === 'TRIAL'
+                            ? 'FREE TRIAL EXTENSION'
+                            : `${lic.edition} · ${lic.validity}`}
                         </span>
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold hv-pill-emerald border">
                           v{lic.licenseVersion}

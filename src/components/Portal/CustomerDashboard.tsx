@@ -76,14 +76,17 @@ import {
   fetchUserPortalLicenses,
   fetchUserPortalProfile,
   fetchUserSupportTickets,
+  filterOwnedPortalLicenses,
   formatInrAmount,
   formatReceiptDate,
+  isSuperAdminPortalEmail,
   listAllDeviceTransferRequestsForAdmin,
   listAllOrdersForAdmin,
   listAllSupportTicketsForAdmin,
   loadCachedPaymentConfig,
   normalizePortalEntityName,
   OFFICIAL_RECEIPT_ISSUER,
+  OwnedPortalLicenseItem,
   PORTAL_PLAN_CATALOG,
   replySupportTicketAsAdmin,
   resolveOwnSupportTicket,
@@ -225,7 +228,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [emailVerified, setEmailVerified] = useState<boolean>(firebaseUser.emailVerified);
   const [resendingVerify, setResendingVerify] = useState(false);
 
-  const [licenses, setLicenses] = useState<PortalLicenseItem[]>([]);
+  const [licenses, setLicenses] = useState<OwnedPortalLicenseItem[]>([]);
   const [transfers, setTransfers] = useState<DeviceTransferRequest[]>([]);
   const [cloudOrders, setCloudOrders] = useState<PortalOrder[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -334,12 +337,24 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
   };
 
+  const currentUserEmail = (firebaseUser.email || sessionUser.email || '').trim().toLowerCase();
+  const isStrictSuperAdmin = isSuperAdminPortalEmail(currentUserEmail);
+
   const loadAllPortalData = async () => {
     setIsLoadingPortal(true);
     setPortalError('');
     try {
+      const remoteProfile = await fetchUserPortalProfile(firebaseUser.uid).catch(() => null);
+      const resolvedFullName =
+        sanitizeAdminDisplayName(remoteProfile?.name) ||
+        fullName ||
+        sessionUser.name;
+      const resolvedBusinessName =
+        normalizePortalEntityName(remoteProfile?.businessName) ||
+        businessName ||
+        normalizePortalEntityName(companyDetails.name);
+
       const [
-        remoteProfile,
         licList,
         transferList,
         orderList,
@@ -347,8 +362,13 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         releaseList,
         adminAlertsList,
       ] = await Promise.all([
-        fetchUserPortalProfile(firebaseUser.uid).catch(() => null),
-        fetchUserPortalLicenses(firebaseUser.uid, activeLicense, trialStatus),
+        fetchUserPortalLicenses(firebaseUser.uid, activeLicense, trialStatus, {
+          ownerEmail: currentUserEmail,
+          isSuperAdmin: isStrictSuperAdmin,
+          customerName: resolvedFullName,
+          businessName: resolvedBusinessName,
+          userProfile: remoteProfile as (Partial<UserProfile> & Record<string, any>) | null,
+        }),
         fetchUserDeviceTransferRequests(firebaseUser.uid).catch(() => []),
         fetchUserOrders(firebaseUser.uid).catch(() => []),
         fetchUserSupportTickets(firebaseUser.uid).catch(() => []),
@@ -365,9 +385,16 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         setAddress((prev) => remoteProfile.address || prev);
         setGstin((prev) => remoteProfile.gstin || prev);
       }
-      setLicenses(licList);
-      if (licList.length > 0 && !transferLicenseId) {
-        setTransferLicenseId(licList[0].licenseSerial || licList[0].id);
+      const strictlyOwnedLicenses = filterOwnedPortalLicenses(licList, {
+        uid: firebaseUser.uid,
+        email: currentUserEmail,
+      });
+      setLicenses(strictlyOwnedLicenses);
+      const firstPaid = strictlyOwnedLicenses.find(
+        (l) => l.isLicensed && l.validity !== 'TRIAL' && l.isPaidCommercial !== false
+      );
+      if (firstPaid && !transferLicenseId) {
+        setTransferLicenseId(firstPaid.licenseSerial || firstPaid.id);
       }
       setTransfers(transferList);
       setCloudOrders(orderList);
@@ -418,14 +445,50 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
   }, [isSuperAdmin, activeTab]);
 
-  const primaryLicense = useMemo(
-    () => licenses.find((l) => l.isLicensed) || licenses[0] || null,
-    [licenses]
+  const ownedLicenses = useMemo(
+    () =>
+      filterOwnedPortalLicenses(licenses, {
+        uid: firebaseUser.uid,
+        email: currentUserEmail,
+      }),
+    [licenses, firebaseUser.uid, currentUserEmail]
   );
+
+  const paidLicenses = useMemo(
+    () =>
+      ownedLicenses.filter(
+        (l) =>
+          l.isLicensed &&
+          l.validity !== 'TRIAL' &&
+          l.isPaidCommercial !== false &&
+          (isStrictSuperAdmin || !l.isDemoOrPlaceholder)
+      ),
+    [ownedLicenses, isStrictSuperAdmin]
+  );
+
+  const activeTrialLicense = useMemo(
+    () => ownedLicenses.find((l) => l.validity === 'TRIAL' || l.source === 'TRIAL') || null,
+    [ownedLicenses]
+  );
+
+  const hasOnlyTrial = paidLicenses.length === 0;
+
+  const primaryLicense = useMemo(
+    () => paidLicenses[0] || activeTrialLicense || ownedLicenses[0] || null,
+    [paidLicenses, activeTrialLicense, ownedLicenses]
+  );
+
+  const trialDaysLabel =
+    activeTrialLicense?.trialDaysTotal ||
+    (trialStatus?.daysRemaining && trialStatus.daysRemaining > 7
+      ? trialStatus.daysRemaining >= 25
+        ? 30
+        : 15
+      : trialStatus?.maxTrialDays || 7);
 
   const mergedOrders = useMemo(
     () =>
-      buildMergedOrdersList(cloudOrders, licenses, {
+      buildMergedOrdersList(cloudOrders, paidLicenses, {
         ownerUid: firebaseUser.uid,
         ownerEmail: firebaseUser.email || sessionUser.email || '',
         customerName: fullName,
@@ -434,7 +497,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         address,
         customerGstin: gstin,
       }),
-    [cloudOrders, licenses, firebaseUser.uid, firebaseUser.email, sessionUser.email, fullName, businessName, phone, address, gstin]
+    [cloudOrders, paidLicenses, firebaseUser.uid, firebaseUser.email, sessionUser.email, fullName, businessName, phone, address, gstin]
   );
 
   const transferQuota = useMemo(
@@ -488,7 +551,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
   };
 
-  const handleDownloadLicenseFile = (lic: PortalLicenseItem) => {
+  const handleDownloadLicenseFile = (lic: OwnedPortalLicenseItem) => {
+    if (
+      !lic.certificate ||
+      !lic.isLicensed ||
+      lic.validity === 'TRIAL' ||
+      lic.isPaidCommercial === false
+    ) {
+      return;
+    }
     const content = [
       'HISABVEDA ERP — SIGNED COMMERCIAL LICENSE CERTIFICATE',
       '======================================================',
@@ -526,9 +597,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       return;
     }
     const targetLic =
-      licenses.find((l) => (l.licenseSerial || l.id) === transferLicenseId) || primaryLicense;
+      paidLicenses.find((l) => (l.licenseSerial || l.id) === transferLicenseId) || paidLicenses[0];
     if (!targetLic) {
-      setPortalError('No license record found to transfer.');
+      setPortalError('No commercial license record found to transfer.');
       return;
     }
     const finalNewHwid = pendingRebindCheck
@@ -719,17 +790,21 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const activeNavTitle =
     navItems.find((item) => item.id === activeTab)?.label || 'Overview';
 
-  const activeDevicesLabel = primaryLicense
-    ? `1/${primaryLicense.maxSeats === 999 ? 'Unlimited' : primaryLicense.maxSeats} Active`
-    : '0/1 Active';
+  const activeDevicesLabel = hasOnlyTrial
+    ? '1/1 Trial Device'
+    : primaryLicense
+      ? `1/${primaryLicense.maxSeats === 999 ? 'Unlimited' : primaryLicense.maxSeats} Active`
+      : '0/1 Active';
 
-  const activeValidityLabel = primaryLicense
-    ? primaryLicense.validity === 'LIFETIME'
-      ? 'Lifetime — Never Expires'
-      : primaryLicense.validity === 'TRIAL'
-        ? `${primaryLicense.daysRemaining} Days Remaining (Trial)`
+  const activeValidityLabel = hasOnlyTrial
+    ? activeTrialLicense?.status === 'EXPIRED'
+      ? `${trialDaysLabel}-Day Free Trial — Expired`
+      : `${trialDaysLabel}-Day Free Trial — ${activeTrialLicense?.daysRemaining ?? trialStatus.daysRemaining} Days Remaining`
+    : primaryLicense
+      ? primaryLicense.validity === 'LIFETIME'
+        ? 'Lifetime — Never Expires'
         : `${primaryLicense.daysRemaining} Days Remaining`
-    : '7-Day Free Trial';
+      : `${trialDaysLabel}-Day Free Trial`;
 
   const whatsappDirectHref = `https://wa.me/${OFFICIAL_RECEIPT_ISSUER.whatsappNumber}?text=${encodeURIComponent(
     `Hello HisabVeda Support,\nAccount Email: ${firebaseUser.email || sessionUser.email}\nBusiness: ${businessName || fullName}\nHWID: ${primaryLicense?.hwid || getOrGenerateMachineId()}\nI need assistance with:`
@@ -1086,13 +1161,17 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         <ShieldCheck className="w-4 h-4 text-indigo-600" />
                       </div>
                       <div className="text-base font-extrabold text-slate-900">
-                        {primaryLicense
-                          ? PORTAL_PLAN_CATALOG[primaryLicense.edition]?.title
-                          : 'Starter / Free Trial'}
+                        {hasOnlyTrial
+                          ? `${trialDaysLabel}-Day Free Trial — ${
+                              activeTrialLicense?.status === 'EXPIRED' ? 'Expired' : 'Active'
+                            }`
+                          : primaryLicense
+                            ? PORTAL_PLAN_CATALOG[primaryLicense.edition]?.title
+                            : `${trialDaysLabel}-Day Free Trial`}
                       </div>
                       <div
                         className={`text-xs font-bold tabular-nums ${
-                          primaryLicense?.validity === 'LIFETIME'
+                          !hasOnlyTrial && primaryLicense?.validity === 'LIFETIME'
                             ? 'text-emerald-700'
                             : primaryLicense?.status === 'EXPIRED'
                               ? 'text-rose-600'
@@ -1169,7 +1248,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (primaryLicense?.certificate) {
+                          if (
+                            !hasOnlyTrial &&
+                            primaryLicense?.isLicensed &&
+                            primaryLicense.validity !== 'TRIAL' &&
+                            primaryLicense.certificate
+                          ) {
                             void copyText(primaryLicense.certificate, 'quick-cert');
                             showSuccessToast('HV-LIC-V3 Certificate copied to clipboard.');
                           } else {
@@ -1182,20 +1266,31 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           <div className="text-xs font-bold text-slate-900">
                             {copiedId === 'quick-cert'
                               ? 'Certificate Copied!'
-                              : primaryLicense?.certificate
+                              : !hasOnlyTrial &&
+                                  primaryLicense?.isLicensed &&
+                                  primaryLicense.validity !== 'TRIAL' &&
+                                  primaryLicense.certificate
                                 ? 'Copy License Key'
-                                : 'View License Status'}
+                                : 'View Trial & License Status'}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
-                            {primaryLicense?.certificate
+                            {!hasOnlyTrial &&
+                            primaryLicense?.isLicensed &&
+                            primaryLicense.validity !== 'TRIAL' &&
+                            primaryLicense.certificate
                               ? '1-click copy HV-LIC-V3 certificate'
                               : 'Open My Licenses & Devices'}
                           </div>
                         </div>
                         {copiedId === 'quick-cert' ? (
                           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                        ) : (
+                        ) : !hasOnlyTrial &&
+                          primaryLicense?.isLicensed &&
+                          primaryLicense.validity !== 'TRIAL' &&
+                          primaryLicense.certificate ? (
                           <Copy className="w-4 h-4 text-indigo-600 shrink-0" />
+                        ) : (
+                          <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
                         )}
                       </button>
 
@@ -1239,14 +1334,14 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-extrabold text-slate-900">
-                          Active License Summary
+                          {hasOnlyTrial ? 'Active Trial Summary' : 'Active License Summary'}
                         </h3>
                         <button
                           type="button"
                           onClick={() => setActiveTab('licenses')}
                           className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
                         >
-                          Manage Devices →
+                          {hasOnlyTrial ? 'View Trial Details →' : 'Manage Devices →'}
                         </button>
                       </div>
                       {primaryLicense ? (
@@ -1256,12 +1351,21 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                             <span className="font-bold text-slate-900">
                               {normalizePortalEntityName(primaryLicense.registeredOwner) ||
                                 normalizePortalEntityName(businessName) ||
-                                OFFICIAL_RECEIPT_ISSUER.issuerName}
+                                fullName ||
+                                currentUserEmail}
                             </span>
                           </div>
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
-                            <span className="text-slate-500">Edition</span>
-                            <span className="font-bold text-slate-900">{primaryLicense.editionBadge}</span>
+                            <span className="text-slate-500">
+                              {hasOnlyTrial ? 'Trial Status' : 'Edition'}
+                            </span>
+                            <span className="font-bold text-slate-900">
+                              {hasOnlyTrial
+                                ? `${trialDaysLabel}-Day Free Trial — ${
+                                    primaryLicense.status === 'EXPIRED' ? 'Expired' : 'Active'
+                                  }`
+                                : primaryLicense.editionBadge}
+                            </span>
                           </div>
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
                             <span className="text-slate-500">Bound HWID</span>
@@ -1270,9 +1374,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                             </span>
                           </div>
                           <div className="flex justify-between py-1.5">
-                            <span className="text-slate-500">Activated On</span>
+                            <span className="text-slate-500">
+                              {hasOnlyTrial ? 'Trial Expiry Date' : 'Activated On'}
+                            </span>
                             <span className="font-mono tabular-nums text-slate-800">
-                              {primaryLicense.activatedDate}
+                              {hasOnlyTrial ? primaryLicense.expiryDate : primaryLicense.activatedDate}
                             </span>
                           </div>
                         </div>
@@ -1281,7 +1387,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
                             <span className="text-slate-500">Registered Owner</span>
                             <span className="font-bold text-slate-900">
-                              {normalizePortalEntityName(businessName) || OFFICIAL_RECEIPT_ISSUER.issuerName}
+                              {normalizePortalEntityName(businessName) || fullName || currentUserEmail}
                             </span>
                           </div>
                           <div className="flex justify-between py-1.5 border-b border-slate-100">
@@ -1365,336 +1471,430 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         My Licenses &amp; Devices
                       </h1>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Copy your signed HV-LIC-V3 certificates, download license backup files, or transfer your HWID to a new PC.
+                        {hasOnlyTrial
+                          ? 'View your active free trial status, expiry date, and bound Hardware ID.'
+                          : 'Copy your signed HV-LIC-V3 certificates, download license backup files, or transfer your HWID to a new PC.'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowUpgradeModal(true)}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 self-start cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Upgrade Edition / Switch to Lifetime</span>
-                    </button>
-                  </div>
-
-                  {/* Linked License Cards */}
-                  <div className="space-y-4">
-                    {licenses.map((lic) => (
-                      <div
-                        key={lic.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h2 className="text-base font-extrabold text-slate-900">
-                                {PORTAL_PLAN_CATALOG[lic.edition]?.title || lic.edition}
-                              </h2>
-                              <span
-                                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                                  lic.status === 'ACTIVE'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : lic.status === 'TRIAL'
-                                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                                      : 'bg-rose-50 text-rose-800 border-rose-200'
-                                }`}
-                              >
-                                {lic.status === 'ACTIVE'
-                                  ? 'Active'
-                                  : lic.status === 'TRIAL'
-                                    ? 'Trial'
-                                    : lic.status}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500 mt-1">
-                              Owner:{' '}
-                              <span className="font-semibold text-slate-800">
-                                {normalizePortalEntityName(lic.registeredOwner) ||
-                                  OFFICIAL_RECEIPT_ISSUER.issuerName}
-                              </span>{' '}
-                              · {lic.editionBadge}
-                            </p>
-                          </div>
-
-                          <div className="text-xs sm:text-right font-mono tabular-nums space-y-0.5">
-                            <div className="text-slate-500">
-                              Activated: <span className="text-slate-800 font-semibold">{lic.activatedDate}</span>
-                            </div>
-                            <div className="text-slate-500">
-                              Valid Until: <span className="text-emerald-700 font-bold">{lic.expiryDate}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                              Bound Hardware ID (HWID)
-                            </div>
-                            <div className="font-mono text-slate-900 break-all select-all">
-                              {lic.hwid}
-                            </div>
-                          </div>
-
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                              License Serial &amp; Seats
-                            </div>
-                            <div className="font-mono text-slate-900">
-                              {lic.licenseSerial} · {lic.maxSeats === 999 ? 'Unlimited Devices' : `${lic.maxSeats} Device Seat(s)`}
-                            </div>
-                          </div>
-                        </div>
-
-                        {lic.certificate ? (
-                          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void copyText(lic.certificate, `cert_${lic.id}`);
-                                showSuccessToast('HV-LIC-V3 Certificate copied!');
-                              }}
-                              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {copiedId === `cert_${lic.id}` ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {copiedId === `cert_${lic.id}`
-                                  ? 'Certificate Copied'
-                                  : 'Copy HV-LIC-V3 Certificate'}
-                              </span>
-                            </button>
-
-                            {lic.activationCode && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void copyText(lic.activationCode!, `code_${lic.id}`);
-                                  showSuccessToast('Activation code copied!');
-                                }}
-                                className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer"
-                              >
-                                {copiedId === `code_${lic.id}` ? (
-                                  <Check className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                <span>{lic.activationCode}</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadLicenseFile(lic)}
-                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <FileDown className="w-3.5 h-3.5 text-slate-500" />
-                              <span>Download License File</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                            Currently on 7-Day Evaluation Trial. Upgrade to a Commercial Edition to receive your permanent offline HV-LIC-V3 Certificate.
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Transfer / Reset Device (HWID) Form */}
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                      <div>
-                        <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                          <ArrowLeftRight className="w-4 h-4 text-indigo-600" />
-                          <span>Transfer / Reset Device (HWID)</span>
-                        </h2>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Move your license when formatting Windows or changing PCs. Up to 2 self-service resets/year included; extra transfers route for Admin approval.
-                        </p>
-                      </div>
-                      <div
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold tabular-nums ${
-                          transferQuota.requiresAdminApproval
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        }`}
-                      >
-                        {transferQuota.remaining} / {transferQuota.limit} Self-Service Resets Left ({transferQuota.yearKey})
-                      </div>
-                    </div>
-
-                    <form onSubmit={handleSubmitDeviceTransfer} className="space-y-4 text-xs">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block font-bold text-slate-700 mb-1">
-                            Select License
-                          </label>
-                          <select
-                            value={transferLicenseId}
-                            onChange={(e) => setTransferLicenseId(e.target.value)}
-                            className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 font-semibold focus:outline-none focus:border-indigo-500"
-                          >
-                            {licenses.map((l) => (
-                              <option key={l.id} value={l.licenseSerial || l.id}>
-                                {PORTAL_PLAN_CATALOG[l.edition]?.title} ({l.licenseSerial})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block font-bold text-slate-700 mb-1">
-                            Reason for Device Reset / Transfer
-                          </label>
-                          <select
-                            value={transferReasonPreset}
-                            onChange={(e) => setTransferReasonPreset(e.target.value)}
-                            className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 font-semibold focus:outline-none focus:border-indigo-500"
-                          >
-                            <option value="Windows Format / OS Reinstall">Windows Format / OS Reinstall</option>
-                            <option value="Switched to New PC / Laptop">Switched to New PC / Laptop</option>
-                            <option value="Motherboard or SSD Replacement">Motherboard or SSD Replacement</option>
-                            <option value="Custom Reason">Custom Reason</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="block font-bold text-slate-700">
-                          New PC Hardware ID (from Desktop App -&gt; Licensing Center)
-                        </label>
-                        <input
-                          type="text"
-                          value={newHwidInput}
-                          onChange={(e) => setNewHwidInput(e.target.value.toUpperCase())}
-                          disabled={pendingRebindCheck}
-                          placeholder="HV-HWID-... or HV-MOB-..."
-                          className="w-full bg-white disabled:bg-slate-100 border border-slate-300 rounded-xl px-3.5 py-2.5 font-mono text-slate-900 focus:outline-none focus:border-indigo-500"
-                        />
-                        <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={pendingRebindCheck}
-                            onChange={(e) => setPendingRebindCheck(e.target.checked)}
-                            className="rounded border-slate-300 text-indigo-600"
-                          />
-                          <span>
-                            I haven&apos;t reinstalled Windows yet — mark as <span className="font-semibold">Pending Rebind After Format</span>
-                          </span>
-                        </label>
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          Additional Details {transferReasonPreset === 'Custom Reason' ? '*' : '(Optional)'}
-                        </label>
-                        <input
-                          type="text"
-                          value={transferReasonCustom}
-                          onChange={(e) => setTransferReasonCustom(e.target.value)}
-                          placeholder="e.g., Upgraded office billing counter SSD on Dec 2"
-                          className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-
+                    {!hasOnlyTrial && (
                       <button
-                        type="submit"
-                        disabled={submittingTransfer}
-                        className={`px-5 py-2.5 rounded-xl text-white font-bold flex items-center gap-2 cursor-pointer ${
-                          transferQuota.requiresAdminApproval
-                            ? 'bg-amber-600 hover:bg-amber-700'
-                            : 'bg-indigo-600 hover:bg-indigo-700'
-                        }`}
+                        type="button"
+                        onClick={() => setShowUpgradeModal(true)}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 self-start cursor-pointer"
                       >
-                        {submittingTransfer ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ArrowLeftRight className="w-4 h-4" />
-                        )}
-                        <span>
-                          {transferQuota.requiresAdminApproval
-                            ? 'Submit Admin Approval Request (2/2 Used)'
-                            : 'Execute Self-Service Device Reset'}
-                        </span>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Upgrade Edition / Switch to Lifetime</span>
                       </button>
-                    </form>
-
-                    {/* Transfer History Table */}
-                    {transfers.length > 0 && (
-                      <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                          Device Transfer History
-                        </h3>
-                        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                              <tr>
-                                <th className="py-2.5 px-3.5">Date</th>
-                                <th className="py-2.5 px-3.5">Reason</th>
-                                <th className="py-2.5 px-3.5">New HWID</th>
-                                <th className="py-2.5 px-3.5">Status</th>
-                                <th className="py-2.5 px-3.5 text-right">Replacement Key</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200">
-                              {transfers.map((tr) => (
-                                <tr key={tr.id}>
-                                  <td className="py-2.5 px-3.5 font-mono tabular-nums text-slate-600">
-                                    {formatReceiptDate(tr.createdAtMs)}
-                                  </td>
-                                  <td className="py-2.5 px-3.5 text-slate-800">{tr.reason}</td>
-                                  <td className="py-2.5 px-3.5 font-mono text-slate-700 truncate max-w-[170px]">
-                                    {tr.newHwid}
-                                  </td>
-                                  <td className="py-2.5 px-3.5">
-                                    <span
-                                      className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                                        tr.status === 'COMPLETED_SELF_SERVICE' || tr.status === 'APPROVED'
-                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                          : tr.status === 'PENDING_ADMIN'
-                                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                            : 'bg-rose-50 text-rose-800 border-rose-200'
-                                      }`}
-                                    >
-                                      {tr.status === 'COMPLETED_SELF_SERVICE'
-                                        ? 'Completed (Self-Service)'
-                                        : tr.status === 'PENDING_ADMIN'
-                                          ? 'Pending Admin'
-                                          : tr.status}
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3.5 text-right">
-                                    {tr.replacementCertificate ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          void copyText(
-                                            `${tr.replacementCertificate}\n${tr.replacementActivationCode || ''}`,
-                                            `rep_${tr.id}`
-                                          );
-                                          showSuccessToast('Replacement license & code copied!');
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
-                                      >
-                                        Copy Key
-                                      </button>
-                                    ) : (
-                                      <span className="text-slate-400">—</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
                     )}
                   </div>
+
+                  {hasOnlyTrial ? (
+                    /* Single Clean Active Trial Card — hides all unpurchased packages, certificates & download keys */
+                    <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                              {trialDaysLabel}-Day Free Trial —{' '}
+                              {activeTrialLicense?.status === 'EXPIRED' ? 'Expired' : 'Active'}
+                            </h2>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                                activeTrialLicense?.status === 'EXPIRED'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {activeTrialLicense?.status === 'EXPIRED' ? 'Expired' : 'Active'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">
+                            Owner:{' '}
+                            <span className="font-semibold text-slate-800">
+                              {normalizePortalEntityName(activeTrialLicense?.registeredOwner) ||
+                                normalizePortalEntityName(businessName) ||
+                                fullName ||
+                                currentUserEmail}
+                            </span>
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowUpgradeModal(true)}
+                          className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Upgrade Edition / Switch to Lifetime</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Trial Expiry Date
+                          </div>
+                          <div className="font-bold text-slate-900 font-mono tabular-nums text-sm">
+                            {activeTrialLicense?.expiryDate ||
+                              `${trialStatus.daysRemaining} day(s) remaining`}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {activeTrialLicense?.status === 'EXPIRED'
+                              ? 'Your evaluation period has ended. Upgrade to continue.'
+                              : `${
+                                  activeTrialLicense?.daysRemaining ?? trialStatus.daysRemaining
+                                } day(s) remaining in your ${trialDaysLabel}-day free trial`}
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Bound Hardware ID (HWID)
+                          </div>
+                          <div className="font-mono font-bold text-slate-900 break-all select-all text-sm">
+                            {activeTrialLicense?.hwid || getOrGenerateMachineId()}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Share this Hardware ID if purchasing a commercial license
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Linked Paid Commercial License Cards (strictly owned by current user) */}
+                      <div className="space-y-4">
+                        {paidLicenses.map((lic) => {
+                          const canAccessLicenseArtifacts = Boolean(
+                            lic.certificate &&
+                              lic.isLicensed &&
+                              lic.validity !== 'TRIAL' &&
+                              lic.status === 'ACTIVE' &&
+                              lic.isPaidCommercial !== false &&
+                              (isStrictSuperAdmin || !lic.isDemoOrPlaceholder) &&
+                              ((lic.ownerEmail && lic.ownerEmail.toLowerCase() === currentUserEmail) ||
+                                (lic.ownerUid && lic.ownerUid === firebaseUser.uid))
+                          );
+
+                          return (
+                            <div
+                              key={lic.id}
+                              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="text-base font-extrabold text-slate-900">
+                                      {PORTAL_PLAN_CATALOG[lic.edition]?.title || lic.edition}
+                                    </h2>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                                        lic.status === 'ACTIVE'
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-rose-50 text-rose-800 border-rose-200'
+                                      }`}
+                                    >
+                                      {lic.status === 'ACTIVE' ? 'Active' : lic.status}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-500 mt-1">
+                                    Owner:{' '}
+                                    <span className="font-semibold text-slate-800">
+                                      {normalizePortalEntityName(lic.registeredOwner) ||
+                                        normalizePortalEntityName(businessName) ||
+                                        fullName ||
+                                        currentUserEmail}
+                                    </span>{' '}
+                                    · {lic.editionBadge}
+                                  </p>
+                                </div>
+
+                                <div className="text-xs sm:text-right font-mono tabular-nums space-y-0.5">
+                                  <div className="text-slate-500">
+                                    Activated:{' '}
+                                    <span className="text-slate-800 font-semibold">
+                                      {lic.activatedDate}
+                                    </span>
+                                  </div>
+                                  <div className="text-slate-500">
+                                    Valid Until:{' '}
+                                    <span className="text-emerald-700 font-bold">
+                                      {lic.expiryDate}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
+                                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    Bound Hardware ID (HWID)
+                                  </div>
+                                  <div className="font-mono text-slate-900 break-all select-all">
+                                    {lic.hwid}
+                                  </div>
+                                </div>
+
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
+                                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    License Serial &amp; Seats
+                                  </div>
+                                  <div className="font-mono text-slate-900">
+                                    {lic.licenseSerial} ·{' '}
+                                    {lic.maxSeats === 999
+                                      ? 'Unlimited Devices'
+                                      : `${lic.maxSeats} Device Seat(s)`}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {canAccessLicenseArtifacts && (
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void copyText(lic.certificate, `cert_${lic.id}`);
+                                      showSuccessToast('HV-LIC-V3 Certificate copied!');
+                                    }}
+                                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    {copiedId === `cert_${lic.id}` ? (
+                                      <Check className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {copiedId === `cert_${lic.id}`
+                                        ? 'Certificate Copied'
+                                        : 'Copy HV-LIC-V3 Certificate'}
+                                    </span>
+                                  </button>
+
+                                  {lic.activationCode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void copyText(lic.activationCode!, `code_${lic.id}`);
+                                        showSuccessToast('Activation code copied!');
+                                      }}
+                                      className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold font-mono flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      {copiedId === `code_${lic.id}` ? (
+                                        <Check className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>{lic.activationCode}</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadLicenseFile(lic)}
+                                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <FileDown className="w-3.5 h-3.5 text-slate-500" />
+                                    <span>Download License File</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Transfer / Reset Device (HWID) Form */}
+                      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                          <div>
+                            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                              <ArrowLeftRight className="w-4 h-4 text-indigo-600" />
+                              <span>Transfer / Reset Device (HWID)</span>
+                            </h2>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Move your license when formatting Windows or changing PCs. Up to 2 self-service resets/year included; extra transfers route for Admin approval.
+                            </p>
+                          </div>
+                          <div
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold tabular-nums ${
+                              transferQuota.requiresAdminApproval
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            {transferQuota.remaining} / {transferQuota.limit} Self-Service Resets Left ({transferQuota.yearKey})
+                          </div>
+                        </div>
+
+                        <form onSubmit={handleSubmitDeviceTransfer} className="space-y-4 text-xs">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                Select License
+                              </label>
+                              <select
+                                value={transferLicenseId}
+                                onChange={(e) => setTransferLicenseId(e.target.value)}
+                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 font-semibold focus:outline-none focus:border-indigo-500"
+                              >
+                                {paidLicenses.map((l) => (
+                                  <option key={l.id} value={l.licenseSerial || l.id}>
+                                    {PORTAL_PLAN_CATALOG[l.edition]?.title} ({l.licenseSerial})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                Reason for Device Reset / Transfer
+                              </label>
+                              <select
+                                value={transferReasonPreset}
+                                onChange={(e) => setTransferReasonPreset(e.target.value)}
+                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 font-semibold focus:outline-none focus:border-indigo-500"
+                              >
+                                <option value="Windows Format / OS Reinstall">Windows Format / OS Reinstall</option>
+                                <option value="Switched to New PC / Laptop">Switched to New PC / Laptop</option>
+                                <option value="Motherboard or SSD Replacement">Motherboard or SSD Replacement</option>
+                                <option value="Custom Reason">Custom Reason</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="block font-bold text-slate-700">
+                              New PC Hardware ID (from Desktop App -&gt; Licensing Center)
+                            </label>
+                            <input
+                              type="text"
+                              value={newHwidInput}
+                              onChange={(e) => setNewHwidInput(e.target.value.toUpperCase())}
+                              disabled={pendingRebindCheck}
+                              placeholder="HV-HWID-... or HV-MOB-..."
+                              className="w-full bg-white disabled:bg-slate-100 border border-slate-300 rounded-xl px-3.5 py-2.5 font-mono text-slate-900 focus:outline-none focus:border-indigo-500"
+                            />
+                            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={pendingRebindCheck}
+                                onChange={(e) => setPendingRebindCheck(e.target.checked)}
+                                className="rounded border-slate-300 text-indigo-600"
+                              />
+                              <span>
+                                I haven&apos;t reinstalled Windows yet — mark as <span className="font-semibold">Pending Rebind After Format</span>
+                              </span>
+                            </label>
+                          </div>
+
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              Additional Details {transferReasonPreset === 'Custom Reason' ? '*' : '(Optional)'}
+                            </label>
+                            <input
+                              type="text"
+                              value={transferReasonCustom}
+                              onChange={(e) => setTransferReasonCustom(e.target.value)}
+                              placeholder="e.g., Upgraded office billing counter SSD on Dec 2"
+                              className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={submittingTransfer}
+                            className={`px-5 py-2.5 rounded-xl text-white font-bold flex items-center gap-2 cursor-pointer ${
+                              transferQuota.requiresAdminApproval
+                                ? 'bg-amber-600 hover:bg-amber-700'
+                                : 'bg-indigo-600 hover:bg-indigo-700'
+                            }`}
+                          >
+                            {submittingTransfer ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ArrowLeftRight className="w-4 h-4" />
+                            )}
+                            <span>
+                              {transferQuota.requiresAdminApproval
+                                ? 'Submit Admin Approval Request (2/2 Used)'
+                                : 'Execute Self-Service Device Reset'}
+                            </span>
+                          </button>
+                        </form>
+
+                        {/* Transfer History Table */}
+                        {transfers.length > 0 && (
+                          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                              Device Transfer History
+                            </h3>
+                            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                  <tr>
+                                    <th className="py-2.5 px-3.5">Date</th>
+                                    <th className="py-2.5 px-3.5">Reason</th>
+                                    <th className="py-2.5 px-3.5">New HWID</th>
+                                    <th className="py-2.5 px-3.5">Status</th>
+                                    <th className="py-2.5 px-3.5 text-right">Replacement Key</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-200">
+                                  {transfers.map((tr) => (
+                                    <tr key={tr.id}>
+                                      <td className="py-2.5 px-3.5 font-mono tabular-nums text-slate-600">
+                                        {formatReceiptDate(tr.createdAtMs)}
+                                      </td>
+                                      <td className="py-2.5 px-3.5 text-slate-800">{tr.reason}</td>
+                                      <td className="py-2.5 px-3.5 font-mono text-slate-700 truncate max-w-[170px]">
+                                        {tr.newHwid}
+                                      </td>
+                                      <td className="py-2.5 px-3.5">
+                                        <span
+                                          className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                                            tr.status === 'COMPLETED_SELF_SERVICE' || tr.status === 'APPROVED'
+                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                              : tr.status === 'PENDING_ADMIN'
+                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                : 'bg-rose-50 text-rose-800 border-rose-200'
+                                          }`}
+                                        >
+                                          {tr.status === 'COMPLETED_SELF_SERVICE'
+                                            ? 'Completed (Self-Service)'
+                                            : tr.status === 'PENDING_ADMIN'
+                                              ? 'Pending Admin'
+                                              : tr.status}
+                                        </span>
+                                      </td>
+                                      <td className="py-2.5 px-3.5 text-right">
+                                        {tr.replacementCertificate ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              void copyText(
+                                                `${tr.replacementCertificate}\n${tr.replacementActivationCode || ''}`,
+                                                `rep_${tr.id}`
+                                              );
+                                              showSuccessToast('Replacement license & code copied!');
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                                          >
+                                            Copy Key
+                                          </button>
+                                        ) : (
+                                          <span className="text-slate-400">—</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1882,7 +2082,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         <CreditCard className="w-8 h-8 text-slate-400 mx-auto" />
                         <div className="text-sm font-bold text-slate-900">No Purchase History Yet</div>
                         <p className="text-xs text-slate-500 max-w-md mx-auto">
-                          Upgrade from your 7-Day Trial to unlock permanent commercial receipts and HV-LIC-V3 certificates.
+                          Upgrade from your {trialDaysLabel}-Day Free Trial to unlock permanent commercial receipts and HV-LIC-V3 certificates.
                         </p>
                         <button
                           type="button"

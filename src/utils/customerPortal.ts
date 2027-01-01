@@ -479,14 +479,213 @@ export async function saveUserPortalProfile(
   }
 }
 
+export const PORTAL_SUPER_ADMIN_EMAIL = 'shailendrabanwar@gmail.com';
+const LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY = 'hv_admin_customer_trial_extensions_v1';
+
+export interface OwnedPortalLicenseItem extends PortalLicenseItem {
+  ownerUid?: string;
+  ownerEmail?: string;
+  isDemoOrPlaceholder?: boolean;
+  isPaidCommercial?: boolean;
+  trialDaysTotal?: number;
+}
+
+export function isSuperAdminPortalEmail(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === PORTAL_SUPER_ADMIN_EMAIL;
+}
+
+export function isDemoCatalogOrPlaceholderLicense(item: {
+  id?: string | null;
+  licenseSerial?: string | null;
+  registeredOwner?: string | null;
+  clientName?: string | null;
+  plan?: string | null;
+  planTier?: string | null;
+  isDemo?: boolean;
+  isCatalog?: boolean;
+  isPlaceholder?: boolean;
+  isSample?: boolean;
+  isDemoCompany?: boolean;
+}): boolean {
+  if (
+    item.isDemo ||
+    item.isCatalog ||
+    item.isPlaceholder ||
+    item.isSample ||
+    item.isDemoCompany
+  ) {
+    return true;
+  }
+  const idText = `${item.id || ''} ${item.licenseSerial || ''}`.trim();
+  if (/\b(demo|catalog|placeholder|sample|sandbox|template)\b/i.test(idText)) {
+    return true;
+  }
+  if (/^(demo|catalog|placeholder|sample|sandbox)_/i.test(String(item.id || '').trim())) {
+    return true;
+  }
+  if (/^(demo|catalog|placeholder|sample|sandbox)_/i.test(String(item.licenseSerial || '').trim())) {
+    return true;
+  }
+  const ownerRaw = `${item.registeredOwner || ''} ${item.clientName || ''}`.trim();
+  if (!ownerRaw) return false;
+  if (ownerRaw.toLowerCase() === LEGACY_PLACEHOLDER_COMPANY_NAME.toLowerCase()) {
+    return true;
+  }
+  if (
+    ownerRaw.toLowerCase().includes('[demo]') ||
+    /\b(demo|catalog|placeholder|sample|sandbox)\b/i.test(ownerRaw)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isTrialLicenseRecord(item: {
+  id?: string | null;
+  licenseSerial?: string | null;
+  validity?: string | null;
+  licenseValidity?: string | null;
+  licenseType?: string | null;
+  plan?: string | null;
+  status?: string | null;
+}): boolean {
+  const validity = String(item.validity || item.licenseValidity || '').trim().toUpperCase();
+  const plan = String(item.licenseType || item.plan || '').trim().toUpperCase();
+  const status = String(item.status || '').trim().toUpperCase();
+  const id = String(item.id || '').trim();
+  const serial = String(item.licenseSerial || '').trim();
+  return (
+    validity === 'TRIAL' ||
+    plan === 'TRIAL' ||
+    status === 'TRIAL' ||
+    id === 'trial_active' ||
+    serial === 'TRIAL-EVALUATION' ||
+    id.startsWith('lic_trial') ||
+    serial.startsWith('lic_trial')
+  );
+}
+
+export function filterOwnedPortalLicenses<T extends OwnedPortalLicenseItem>(
+  items: T[],
+  currentUser: { uid?: string | null; email?: string | null }
+): T[] {
+  const uid = String(currentUser.uid || '').trim();
+  const email = String(currentUser.email || '').trim().toLowerCase();
+  const isAdmin = isSuperAdminPortalEmail(email);
+
+  return items.filter((item) => {
+    const itemUid = String(item.ownerUid || '').trim();
+    const itemEmail = String(item.ownerEmail || '').trim().toLowerCase();
+    const ownerMatches = Boolean(
+      (uid && itemUid && itemUid === uid) ||
+        (email && itemEmail && itemEmail === email)
+    );
+    if (!ownerMatches) return false;
+
+    if (!isAdmin && (item.isDemoOrPlaceholder || isDemoCatalogOrPlaceholderLicense(item))) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
+function readMatchingLocalTrialExtension(
+  uid: string,
+  email: string
+): {
+  uid: string;
+  ownerEmail?: string;
+  ownerName?: string;
+  trialEndsAtMs?: number;
+  expiresAtMs?: number;
+  extendedAtIso?: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const entries = Object.values(parsed) as Array<Record<string, any>>;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const entryUid = String(entry.uid || '').trim();
+      const entryEmail = String(entry.ownerEmail || '').trim().toLowerCase();
+      if ((uid && entryUid === uid) || (email && entryEmail && entryEmail === email)) {
+        return {
+          uid: entryUid,
+          ownerEmail: entryEmail || undefined,
+          ownerName: typeof entry.ownerName === 'string' ? entry.ownerName : undefined,
+          trialEndsAtMs: Number(entry.trialEndsAtMs) || undefined,
+          expiresAtMs: Number(entry.expiresAtMs) || undefined,
+          extendedAtIso: typeof entry.extendedAtIso === 'string' ? entry.extendedAtIso : undefined,
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTrialDaysCount(startMs: number, expiresAtMs: number, fallbackDays = 7): number {
+  if (Number.isFinite(startMs) && Number.isFinite(expiresAtMs) && expiresAtMs > startMs) {
+    const diffDays = Math.round((expiresAtMs - startMs) / 86400000);
+    if (diffDays >= 25) return 30;
+    if (diffDays >= 10) return 15;
+    if (diffDays >= 1) return Math.max(diffDays, fallbackDays);
+  }
+  if (fallbackDays >= 25) return 30;
+  if (fallbackDays >= 10) return 15;
+  return fallbackDays > 0 ? fallbackDays : 7;
+}
+
 export async function fetchUserPortalLicenses(
   uid: string,
   activeLocalLicense?: LicenseInfo | null,
-  trialStatus?: TrialStatus
-): Promise<PortalLicenseItem[]> {
-  const results: PortalLicenseItem[] = [];
+  trialStatus?: TrialStatus,
+  options?: {
+    ownerEmail?: string | null;
+    isSuperAdmin?: boolean;
+    customerName?: string | null;
+    businessName?: string | null;
+    userProfile?: (Partial<UserProfile> & Record<string, any>) | null;
+  }
+): Promise<OwnedPortalLicenseItem[]> {
+  const results: OwnedPortalLicenseItem[] = [];
   const seenKeys = new Set<string>();
   const liveHwid = getOrGenerateMachineId().trim().toUpperCase();
+  const currentUid = (uid || auth.currentUser?.uid || '').trim();
+  const currentEmail = (options?.ownerEmail || auth.currentUser?.email || '').trim().toLowerCase();
+  const isAdminUser = isSuperAdminPortalEmail(currentEmail);
+
+  const fallbackOwnerLabel =
+    normalizePortalEntityName(options?.businessName) ||
+    normalizePortalEntityName(options?.customerName) ||
+    currentEmail ||
+    (isAdminUser ? OFFICIAL_RECEIPT_ISSUER.issuerName : 'Customer');
+
+  let cloudTrialCandidate: {
+    issuedAtMs: number;
+    expiresAtMs: number;
+    hwid: string;
+    registeredOwner: string;
+    trialStartDate: string;
+  } | null = null;
+
+  const captureTrialCandidate = (candidate: {
+    issuedAtMs: number;
+    expiresAtMs: number;
+    hwid: string;
+    registeredOwner: string;
+    trialStartDate: string;
+  }) => {
+    if (!Number.isFinite(candidate.expiresAtMs) || candidate.expiresAtMs <= 0) return;
+    if (!cloudTrialCandidate || candidate.expiresAtMs > cloudTrialCandidate.expiresAtMs) {
+      cloudTrialCandidate = candidate;
+    }
+  };
 
   const canQueryCloudLicenses = Boolean(
     auth.currentUser &&
@@ -495,17 +694,44 @@ export async function fetchUserPortalLicenses(
         auth.currentUser.providerData?.some((p) => p.providerId === 'phone'))
   );
 
-  if (uid && !isFirestoreQuotaPaused() && canQueryCloudLicenses) {
+  if (currentUid && !isFirestoreQuotaPaused() && canQueryCloudLicenses) {
     try {
-      const q = query(collection(db, 'licenses'), where('ownerUid', '==', uid));
-      const snap = await getDocs(q);
-      for (const docSnap of snap.docs) {
-        const rec = docSnap.data() || {};
+      const mergedDocs = new Map<string, Record<string, any>>();
+      const uidSnap = await getDocs(
+        query(collection(db, 'licenses'), where('ownerUid', '==', currentUid))
+      );
+      uidSnap.docs.forEach((docSnap) => mergedDocs.set(docSnap.id, docSnap.data() || {}));
+
+      if (currentEmail && (auth.currentUser?.emailVerified || isAdminUser)) {
+        try {
+          const emailSnap = await getDocs(
+            query(collection(db, 'licenses'), where('ownerEmail', '==', currentEmail))
+          );
+          emailSnap.docs.forEach((docSnap) => {
+            if (!mergedDocs.has(docSnap.id)) {
+              mergedDocs.set(docSnap.id, docSnap.data() || {});
+            }
+          });
+        } catch {
+          // secondary ownerEmail query optional
+        }
+      }
+
+      for (const [docId, rec] of mergedDocs.entries()) {
+        const docOwnerUid = String(rec.ownerUid || '').trim();
+        const docOwnerEmail = String(rec.ownerEmail || '').trim().toLowerCase();
+        const matchesOwner = Boolean(
+          (currentUid && docOwnerUid && docOwnerUid === currentUid) ||
+            (currentEmail && docOwnerEmail && docOwnerEmail === currentEmail)
+        );
+        if (!matchesOwner) continue;
+
         const cert = String(
           rec.licenseKey ||
             rec.certificate ||
             rec.key ||
             rec.signedCertificate ||
+            rec.ed25519Certificate ||
             rec.license?.licenseKey ||
             ''
         ).trim();
@@ -518,28 +744,73 @@ export async function fetchUserPortalLicenses(
         if (!parsed.isValid || !parsed.payload) continue;
 
         const p = parsed.payload;
-        const serial = p.licenseId || docSnap.id;
-        seenKeys.add(cert);
-        seenKeys.add(serial);
+        const serial = p.licenseId || docId;
+        const isDemoItem = isDemoCatalogOrPlaceholderLicense({
+          id: docId,
+          licenseSerial: serial,
+          registeredOwner: String(rec.registeredOwner || ''),
+          clientName: p.clientName,
+          plan: p.plan,
+          planTier: String(rec.planTier || ''),
+          isDemo: Boolean(rec.isDemo),
+          isCatalog: Boolean(rec.isCatalog),
+          isPlaceholder: Boolean(rec.isPlaceholder),
+          isSample: Boolean(rec.isSample),
+        });
+        if (!isAdminUser && isDemoItem) continue;
 
         const edition = resolveEditionFromPayload(p);
         const validity = resolveValidityFromPayload(p);
-        const hwid = (p.hwid || liveHwid).trim().toUpperCase();
+        const hwid = (p.hwid && p.hwid !== 'ANY_HARDWARE_ID' ? p.hwid : liveHwid)
+          .trim()
+          .toUpperCase();
         const isRevoked = String(rec.status || '').toUpperCase() === 'REVOKED';
         const isExpired = p.expiresAtMs <= Date.now();
+
+        if (
+          isTrialLicenseRecord({
+            id: docId,
+            licenseSerial: serial,
+            validity,
+            licenseValidity: String(rec.licenseValidity || ''),
+            licenseType: String(rec.licenseType || ''),
+            plan: p.plan,
+          })
+        ) {
+          if (!isRevoked) {
+            captureTrialCandidate({
+              issuedAtMs: p.issuedAtMs || Number(rec.issuedAtMs || Date.now()),
+              expiresAtMs: p.expiresAtMs || Number(rec.expiresAtMs || 0),
+              hwid,
+              registeredOwner:
+                normalizePortalEntityName(
+                  p.clientName || String(rec.registeredOwner || rec.clientName || '')
+                ) || fallbackOwnerLabel,
+              trialStartDate:
+                String(rec.trialStartDate || '') ||
+                new Date(p.issuedAtMs || Date.now()).toISOString(),
+            });
+          }
+          continue;
+        }
+
+        seenKeys.add(cert);
+        seenKeys.add(serial);
+
         const daysRemaining =
           validity === 'LIFETIME'
             ? 9999
             : Math.max(0, Math.ceil((p.expiresAtMs - Date.now()) / 86400000));
 
         results.push({
-          id: docSnap.id,
+          id: docId,
           licenseSerial: serial,
-          certificate: cert,
-          activationCode: deriveActivationCode(cert, hwid),
+          certificate: !isRevoked ? cert : '',
+          activationCode: !isRevoked ? deriveActivationCode(cert, hwid) : undefined,
           registeredOwner:
-            normalizePortalEntityName(p.clientName || String(rec.registeredOwner || rec.clientName || '')) ||
-            OFFICIAL_RECEIPT_ISSUER.issuerName,
+            normalizePortalEntityName(
+              p.clientName || String(rec.registeredOwner || rec.clientName || '')
+            ) || fallbackOwnerLabel,
           edition,
           validity,
           editionBadge: formatLicenseEditionBadge(edition, validity, false),
@@ -551,6 +822,10 @@ export async function fetchUserPortalLicenses(
               : new Date(p.expiresAtMs).toISOString().split('T')[0],
           status: isRevoked ? 'REVOKED' : isExpired ? 'EXPIRED' : 'ACTIVE',
           isLicensed: !isRevoked && !isExpired,
+          isPaidCommercial: !isRevoked,
+          isDemoOrPlaceholder: isDemoItem,
+          ownerUid: docOwnerUid || currentUid,
+          ownerEmail: docOwnerEmail || currentEmail,
           daysRemaining,
           maxSeats: p.maxSeats || LICENSE_EDITION_METADATA[edition].maxSeats,
           source: 'CLOUD',
@@ -565,7 +840,7 @@ export async function fetchUserPortalLicenses(
     }
   }
 
-  // Merge active local / session commercial license if not already listed from cloud
+  // Merge active local commercial license ONLY if owned by currentUser and NOT a trial or demo/placeholder
   if (activeLocalLicense?.isLicensed && activeLocalLicense.licenseKey) {
     const cert = activeLocalLicense.licenseKey.trim();
     const parsed = parseAndVerifySignedLicense(cert, liveHwid, Date.now(), {
@@ -573,21 +848,69 @@ export async function fetchUserPortalLicenses(
       skipExpiryCheck: true,
     });
     const serial = parsed.payload?.licenseId || activeLocalLicense.licenseSerial || 'local_active';
-    if (!seenKeys.has(cert) && !seenKeys.has(serial)) {
-      const edition: LicenseEdition = parsed.payload
-        ? resolveEditionFromPayload(parsed.payload)
-        : activeLocalLicense.licenseEdition || 'BUSINESS';
-      const validity: LicenseValidity = parsed.payload
-        ? resolveValidityFromPayload(parsed.payload)
-        : activeLocalLicense.licenseValidity || 'LIFETIME';
+    const localOwnerUid = String((activeLocalLicense as any).ownerUid || '').trim();
+    const localOwnerEmail = String((activeLocalLicense as any).ownerEmail || '').trim().toLowerCase();
+    const isDemoLocal = isDemoCatalogOrPlaceholderLicense({
+      id: serial,
+      licenseSerial: serial,
+      registeredOwner: activeLocalLicense.registeredOwner,
+      clientName: parsed.payload?.clientName,
+      plan: parsed.payload?.plan,
+      planTier: activeLocalLicense.planTier,
+    });
+    const isLocalTrial = isTrialLicenseRecord({
+      id: serial,
+      licenseSerial: serial,
+      validity: parsed.payload ? resolveValidityFromPayload(parsed.payload) : activeLocalLicense.licenseValidity,
+      licenseValidity: activeLocalLicense.licenseValidity,
+      licenseType: activeLocalLicense.licenseType,
+      plan: parsed.payload?.plan,
+    });
+
+    const localOwnerMatches = isAdminUser
+      ? (!localOwnerUid || localOwnerUid === currentUid) &&
+        (!localOwnerEmail || localOwnerEmail === currentEmail)
+      : Boolean(
+          (currentUid && localOwnerUid && localOwnerUid === currentUid) ||
+            (currentEmail && localOwnerEmail && localOwnerEmail === currentEmail)
+        );
+
+    if (isLocalTrial && parsed.payload) {
+      const p = parsed.payload;
+      const hwid = (p.hwid && p.hwid !== 'ANY_HARDWARE_ID' ? p.hwid : activeLocalLicense.machineId || liveHwid)
+        .trim()
+        .toUpperCase();
+      captureTrialCandidate({
+        issuedAtMs: p.issuedAtMs || Date.now(),
+        expiresAtMs: p.expiresAtMs || Date.parse(activeLocalLicense.expiresAtIso || '') || 0,
+        hwid,
+        registeredOwner:
+          normalizePortalEntityName(p.clientName || activeLocalLicense.registeredOwner) ||
+          fallbackOwnerLabel,
+        trialStartDate:
+          activeLocalLicense.trialStartDate || new Date(p.issuedAtMs || Date.now()).toISOString(),
+      });
+    } else if (
+      !seenKeys.has(cert) &&
+      !seenKeys.has(serial) &&
+      parsed.isValid &&
+      parsed.payload &&
+      localOwnerMatches &&
+      (isAdminUser || !isDemoLocal)
+    ) {
+      const edition: LicenseEdition = resolveEditionFromPayload(parsed.payload);
+      const validity: LicenseValidity = resolveValidityFromPayload(parsed.payload);
       const hwid = (
-        parsed.payload?.hwid ||
-        activeLocalLicense.machineId ||
-        liveHwid
+        parsed.payload.hwid && parsed.payload.hwid !== 'ANY_HARDWARE_ID'
+          ? parsed.payload.hwid
+          : activeLocalLicense.machineId || liveHwid
       )
         .trim()
         .toUpperCase();
-      const expiresAtMs = parsed.payload?.expiresAtMs || Date.parse(activeLocalLicense.expiresAtIso || '') || Date.UTC(2099, 11, 31);
+      const expiresAtMs =
+        parsed.payload.expiresAtMs ||
+        Date.parse(activeLocalLicense.expiresAtIso || '') ||
+        Date.UTC(2099, 11, 31);
       const isExpired = expiresAtMs <= Date.now();
       const daysRemaining =
         validity === 'LIFETIME'
@@ -600,24 +923,28 @@ export async function fetchUserPortalLicenses(
         certificate: cert,
         activationCode: deriveActivationCode(cert, hwid),
         registeredOwner:
-          normalizePortalEntityName(parsed.payload?.clientName || activeLocalLicense.registeredOwner) ||
-          OFFICIAL_RECEIPT_ISSUER.issuerName,
+          normalizePortalEntityName(parsed.payload.clientName || activeLocalLicense.registeredOwner) ||
+          fallbackOwnerLabel,
         edition,
         validity,
         editionBadge: formatLicenseEditionBadge(edition, validity, false),
         hwid,
         activatedDate:
           activeLocalLicense.activatedDate ||
-          new Date(parsed.payload?.issuedAtMs || Date.now()).toISOString().split('T')[0],
+          new Date(parsed.payload.issuedAtMs || Date.now()).toISOString().split('T')[0],
         expiryDate:
           validity === 'LIFETIME'
             ? 'Never Expires'
             : new Date(expiresAtMs).toISOString().split('T')[0],
         status: isExpired ? 'EXPIRED' : 'ACTIVE',
         isLicensed: !isExpired,
+        isPaidCommercial: true,
+        isDemoOrPlaceholder: isDemoLocal,
+        ownerUid: localOwnerUid || currentUid,
+        ownerEmail: localOwnerEmail || currentEmail,
         daysRemaining,
         maxSeats:
-          parsed.payload?.maxSeats ||
+          parsed.payload.maxSeats ||
           activeLocalLicense.maxSeats ||
           LICENSE_EDITION_METADATA[edition].maxSeats,
         source: 'LOCAL',
@@ -625,31 +952,99 @@ export async function fetchUserPortalLicenses(
     }
   }
 
-  // If no commercial license yet and trial is active, surface clear trial card metadata
-  if (results.length === 0 && trialStatus) {
-    const startIso = activeLocalLicense?.trialStartDate || new Date().toISOString();
-    results.push({
+  const ownedPaidResults = filterOwnedPortalLicenses(results, {
+    uid: currentUid,
+    email: currentEmail,
+  });
+
+  // If zero issued paid licenses, surface a single clean Active Trial Card using authoritative trial expiry
+  if (ownedPaidResults.length === 0) {
+    const profileObj = options?.userProfile;
+    const profileExpiresMs =
+      Number(profileObj?.trialEndsAtMs || profileObj?.expiresAtMs || 0) ||
+      Date.parse(String(profileObj?.trialEndsAt || profileObj?.expiresAt || '')) ||
+      0;
+    const localExt = readMatchingLocalTrialExtension(currentUid, currentEmail);
+    const localExtExpiresMs = Number(localExt?.trialEndsAtMs || localExt?.expiresAtMs || 0) || 0;
+    const statusExpiresMs =
+      trialStatus?.expiresAt instanceof Date ? trialStatus.expiresAt.getTime() : 0;
+
+    const startIso =
+      cloudTrialCandidate?.trialStartDate ||
+      activeLocalLicense?.trialStartDate ||
+      (trialStatus?.trialStartDate instanceof Date
+        ? trialStatus.trialStartDate.toISOString()
+        : new Date().toISOString());
+    const startMs = Date.parse(startIso) || Date.now();
+
+    const candidateExpiries = [
+      cloudTrialCandidate?.expiresAtMs || 0,
+      profileExpiresMs,
+      localExtExpiresMs,
+      statusExpiresMs,
+    ].filter((ms) => Number.isFinite(ms) && ms > 0);
+
+    const bestExpiresAtMs =
+      candidateExpiries.length > 0
+        ? Math.max(...candidateExpiries)
+        : startMs + (trialStatus?.maxTrialDays || 7) * 86400000;
+
+    const isExtendedFromExtension =
+      (cloudTrialCandidate?.expiresAtMs || 0) === bestExpiresAtMs ||
+      profileExpiresMs === bestExpiresAtMs ||
+      localExtExpiresMs === bestExpiresAtMs;
+    const extensionAnchorMs = cloudTrialCandidate?.issuedAtMs
+      ? cloudTrialCandidate.issuedAtMs
+      : localExt?.extendedAtIso && localExtExpiresMs === bestExpiresAtMs
+        ? Date.parse(localExt.extendedAtIso) || startMs
+        : startMs;
+
+    const trialDaysTotal = resolveTrialDaysCount(
+      isExtendedFromExtension ? extensionAnchorMs : startMs,
+      bestExpiresAtMs,
+      Math.max(
+        trialStatus?.maxTrialDays || 7,
+        trialStatus?.daysRemaining || 0
+      )
+    );
+    const daysRemaining = Math.max(0, Math.ceil((bestExpiresAtMs - Date.now()) / 86400000));
+    const isExpired = bestExpiresAtMs <= Date.now();
+    const cleanExpiryDate = formatReceiptDate(bestExpiresAtMs);
+
+    ownedPaidResults.push({
       id: 'trial_active',
       licenseSerial: 'TRIAL-EVALUATION',
       certificate: '',
+      activationCode: undefined,
       registeredOwner:
-        normalizePortalEntityName(activeLocalLicense?.registeredOwner) ||
-        OFFICIAL_RECEIPT_ISSUER.issuerName,
+        cloudTrialCandidate?.registeredOwner ||
+        normalizePortalEntityName(localExt?.ownerName) ||
+        fallbackOwnerLabel,
       edition: 'BUSINESS',
       validity: 'TRIAL',
-      editionBadge: '7-Day Free Trial (Evaluation)',
-      hwid: liveHwid,
+      trialDaysTotal,
+      editionBadge: `${trialDaysTotal}-Day Free Trial — ${isExpired ? 'Expired' : 'Active'}`,
+      hwid: cloudTrialCandidate?.hwid || trialStatus?.boundMachineId || liveHwid,
       activatedDate: startIso.split('T')[0],
-      expiryDate: trialStatus.isTrialExpired ? 'Expired' : `${trialStatus.daysRemaining} day(s) left`,
-      status: trialStatus.isTrialExpired ? 'EXPIRED' : 'TRIAL',
+      expiryDate:
+        cleanExpiryDate && cleanExpiryDate !== '—'
+          ? cleanExpiryDate
+          : isExpired
+            ? 'Expired'
+            : `${daysRemaining} day(s) left`,
+      status: isExpired ? 'EXPIRED' : 'TRIAL',
       isLicensed: false,
-      daysRemaining: trialStatus.daysRemaining,
+      isPaidCommercial: false,
+      isDemoOrPlaceholder: false,
+      ownerUid: currentUid,
+      ownerEmail: currentEmail,
+      daysRemaining,
       maxSeats: 1,
       source: 'TRIAL',
     });
   }
 
-  return results;
+  return ownedPaidResults;
 }
 
 export async function fetchUserDeviceTransferRequests(uid: string): Promise<DeviceTransferRequest[]> {
@@ -754,7 +1149,7 @@ export async function fetchUserOrders(uid: string): Promise<PortalOrder[]> {
 
 export function buildMergedOrdersList(
   cloudOrders: PortalOrder[],
-  licenses: PortalLicenseItem[],
+  licenses: OwnedPortalLicenseItem[],
   profile: {
     ownerUid: string;
     ownerEmail: string;
@@ -771,7 +1166,7 @@ export function buildMergedOrdersList(
   );
 
   for (const lic of licenses) {
-    if (!lic.isLicensed || lic.validity === 'TRIAL') continue;
+    if (!lic.isLicensed || lic.validity === 'TRIAL' || lic.isPaidCommercial === false) continue;
     if (coveredLicenseIds.has(lic.licenseSerial) || coveredLicenseIds.has(lic.id)) continue;
 
     const createdMs = Date.parse(lic.activatedDate) || Date.now();
