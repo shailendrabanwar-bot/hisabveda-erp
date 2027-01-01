@@ -1123,6 +1123,19 @@ export interface RecordSocietyReceiptParams {
   isDemoData?: boolean;
 }
 
+function getNextReceiptSequence(existingVouchers: Voucher[], prefix: string): number {
+  let maxSeq = 0;
+  for (const v of existingVouchers || []) {
+    const vNo = String(v?.voucherNumber || '').trim();
+    if (!vNo.startsWith(prefix)) continue;
+    const parsed = parseInt(vNo.slice(prefix.length), 10);
+    if (Number.isFinite(parsed) && parsed > maxSeq) {
+      maxSeq = parsed;
+    }
+  }
+  return maxSeq + 1;
+}
+
 export function recordSocietyMaintenanceReceipt(
   data: AppData,
   params: RecordSocietyReceiptParams
@@ -1162,8 +1175,9 @@ export function recordSocietyMaintenanceReceipt(
   let linkedLateFeeVoucherId: string | undefined;
 
   if (principalAmount > 0) {
-    const vchId = `${params.isDemoData ? 'demo_' : ''}vch_soc_${Date.now()}_${existingVouchers.length + 1}`;
-    const vchNum = `RCP/SOC/${String(existingVouchers.filter((v) => v.type === 'RECEIPT').length + 1).padStart(4, '0')}`;
+    const vchSeq = getNextReceiptSequence(existingVouchers, 'RCP/SOC/');
+    const vchId = `${params.isDemoData ? 'demo_' : ''}vch_soc_${Date.now()}_${vchSeq}`;
+    const vchNum = `RCP/SOC/${String(vchSeq).padStart(4, '0')}`;
     const voucherPaymentMode: Voucher['paymentMode'] =
       params.paymentMode === 'CASH'
         ? 'CASH'
@@ -1215,11 +1229,12 @@ export function recordSocietyMaintenanceReceipt(
   }
 
   if (lateFeeAmount > 0) {
-    const lfVchId = `${params.isDemoData ? 'demo_' : ''}vch_soc_lf_${Date.now()}_${existingVouchers.length + 2}`;
+    const lfSeq = getNextReceiptSequence(existingVouchers, 'RCP/LF/');
+    const lfVchId = `${params.isDemoData ? 'demo_' : ''}vch_soc_lf_${Date.now()}_${lfSeq}`;
     const lfAcc = accountsWithSociety.find((a) => a.id === SOCIETY_ACCOUNT_IDS.LATE_FEE_INCOME);
     const lfVoucher: Voucher = {
       id: lfVchId,
-      voucherNumber: `RCP/LF/${String(existingVouchers.filter((v) => v.type === 'RECEIPT').length + 2).padStart(4, '0')}`,
+      voucherNumber: `RCP/LF/${String(lfSeq).padStart(4, '0')}`,
       type: 'RECEIPT',
       date: params.date,
       paymentMode:

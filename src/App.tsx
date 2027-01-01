@@ -2054,7 +2054,7 @@ export default function App() {
     try {
       await current.reload();
       await current.getIdToken(true);
-      const verifiedNow = Boolean(auth.currentUser?.emailVerified);
+      const verifiedNow = isCloudAuthVerifiedUser(auth.currentUser);
       setFirebaseUser(auth.currentUser);
       setIsEmailVerified(verifiedNow);
       if (verifiedNow && sessionUser && !isFirestoreQuotaPaused()) {
@@ -2654,7 +2654,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
 
@@ -2693,7 +2692,6 @@ export default function App() {
 
     setData(updatedData);
     setRegisteredUsers(updatedUsers);
-    saveAppData(updatedData);
 
     const msg = isHindi 
       ? '✅ मास्टर पिन और सुरक्षा सेटिंग्स सफलतापूर्वक सहेजी गईं!' 
@@ -3197,7 +3195,6 @@ export default function App() {
     setRegisteredUsers(updatedUsers);
     const updatedData = { ...data, userProfiles: updatedUsers };
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
   };
 
   const handleUpdateUserRole = async (userId: string, newRole: UserRole) => {
@@ -3230,9 +3227,8 @@ export default function App() {
       `Role updated to ${newRole} for ${targetUser?.name || userId} by ${activeUser.name} (${effectiveRole})`
     );
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
 
-    if (storageMode !== 'local' && firebaseUser && firebaseUser.emailVerified && !isFirestoreQuotaPaused()) {
+    if (storageMode !== 'local' && firebaseUser && isEmailVerified && !isFirestoreQuotaPaused()) {
       try {
         const companyId = `cmp_${firebaseUser.uid}`;
         const now = Date.now();
@@ -3289,7 +3285,6 @@ export default function App() {
       `Password reset successfully for ${targetEmail}`
     );
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
   };
 
   // Handler: Save License
@@ -3444,11 +3439,19 @@ export default function App() {
       showErrorToast(isHindi ? 'इनवॉइस नंबर आवश्यक है।' : 'Invoice Number is required.');
       return;
     }
+    const targetFyStart = getFinancialYearStartForDate(inv.date);
     const duplicateInv = data.invoices.some(
-      i => i.id !== inv.id && i.invoiceNumber.trim().toLowerCase() === inv.invoiceNumber.trim().toLowerCase()
+      i =>
+        i.id !== inv.id &&
+        i.invoiceNumber.trim().toLowerCase() === inv.invoiceNumber.trim().toLowerCase() &&
+        getFinancialYearStartForDate(i.date) === targetFyStart
     );
     if (duplicateInv) {
-      showErrorToast(isHindi ? `इनवॉइस नंबर "${inv.invoiceNumber}" पहले से मौजूद है।` : `Duplicate Invoice Number "${inv.invoiceNumber}" already exists.`);
+      showErrorToast(
+        isHindi
+          ? `इनवॉइस नंबर "${inv.invoiceNumber}" इस वित्तीय वर्ष में पहले से मौजूद है।`
+          : `Duplicate Invoice Number "${inv.invoiceNumber}" already exists in this financial year.`
+      );
       return;
     }
     if (!isDateInFinancialYear(inv.date, selectedFYStart)) {
@@ -3544,7 +3547,6 @@ export default function App() {
     );
 
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
     if (!options?.fromPos) {
       setShowInvoiceModal(false);
       setInvoiceModalDefaultType(undefined);
@@ -3616,7 +3618,6 @@ export default function App() {
     );
 
     setData(updatedData);
-    saveAppData(updatedData);
     setToastMessage(
       isHindi
         ? `✅ चालान ${challan.invoiceNumber} को टैक्स इनवॉइस ${safeTaxInvoice.invoiceNumber} में बदला गया।`
@@ -3837,7 +3838,6 @@ export default function App() {
           : undefined
       );
 
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
 
@@ -4717,9 +4717,6 @@ export default function App() {
         cleanUser.name
       );
       setData(updatedData);
-      if (sessionUser?.id) {
-        saveAppData(updatedData, sessionUser.id);
-      }
     } catch (err) {
       console.warn('Operator switch persistence notice:', err);
       setData((prev) => ({ ...prev, activeUser: cleanUser }));
@@ -4808,7 +4805,6 @@ export default function App() {
       normalizedNote.type === 'CREDIT_NOTE' ? (isExistingNote ? 'Credit Note Updated' : 'Credit Note Created') : (isExistingNote ? 'Debit Note Updated' : 'Debit Note Created'),
       `${isExistingNote ? 'Updated' : 'Created'} ${normalizedNote.type} #${normalizedNote.noteNumber} for ${normalizedNote.partyName} (₹${(normalizedNote.grandTotal || 0).toLocaleString('en-IN')})`
     );
-    saveAppData(updatedData, sessionUser?.id);
     setData(updatedData);
   };
 
@@ -4884,7 +4880,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -4976,7 +4971,6 @@ export default function App() {
           );
         }
       }
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5060,7 +5054,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5106,7 +5099,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5155,7 +5147,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updated, sessionUser?.id);
       return updated;
     });
     setShowJournalModal(false);
@@ -5267,7 +5258,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5313,7 +5303,6 @@ export default function App() {
           );
         }
       }
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5365,7 +5354,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5440,7 +5428,6 @@ export default function App() {
           );
         }
       }
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5718,7 +5705,6 @@ export default function App() {
       };
 
       if (alreadyPresent) {
-        saveAppData(nextState, sessionUser?.id);
         return nextState;
       }
 
@@ -5763,7 +5749,6 @@ export default function App() {
         }
       );
 
-      saveAppData(finalState, sessionUser?.id);
       return finalState;
     });
 
@@ -5796,7 +5781,6 @@ export default function App() {
         'Debit/Credit Note Deleted',
         `Deleted note ${note?.noteNumber || noteId}`
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5821,7 +5805,6 @@ export default function App() {
         'Debit/Credit Notes Deleted',
         `Deleted ${noteIds.length} debit/credit notes in bulk`
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5853,7 +5836,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5936,7 +5918,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -5974,7 +5955,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6300,7 +6280,6 @@ export default function App() {
       `${opts.postVoucher ? 'Posted' : 'Saved'} monthly payroll for ${processedPayrolls.length} employees (${postedVoucherCount} double-entry vouchers created; Settlement: ${opts.settlementMode})`
     );
     setData(updatedData);
-    saveAppData(updatedData, sessionUser?.id);
   };
 
   // Handler: Add Account
@@ -6442,7 +6421,6 @@ export default function App() {
         'Item Created',
         `Added item master ${item.name} (HSN: ${item.hsnSacCode})`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6481,7 +6459,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6524,7 +6501,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6599,7 +6575,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6678,7 +6653,6 @@ export default function App() {
         'Batch Stock Adjustment',
         `Adjusted ${newRecords.length} stock item(s): ${sampleSummary}${newRecords.length > 3 ? ` +${newRecords.length - 3} more` : ''}`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6692,7 +6666,6 @@ export default function App() {
         'Manufacturing Production Batch Executed',
         `Batch ${payload.batchRecord.batchNumber}: Produced ${payload.producedQuantity} ${payload.batchRecord.unit} of ${payload.batchRecord.finishedItemName} (Effective Unit Cost: ${payload.effectiveUnitCost})`
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6707,7 +6680,6 @@ export default function App() {
         'Godowns Updated',
         `Updated warehouse/counter locations (${normalized.length} godowns)`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6727,7 +6699,6 @@ export default function App() {
         existing ? 'Item Batch Updated' : 'Item Batch Registered',
         `Saved batch ${batch.batchNumber} for ${batch.itemName} (Qty: ${batch.availableQty})`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6742,7 +6713,6 @@ export default function App() {
         'Item Batch Deleted',
         `Deleted batch ${target?.batchNumber || batchId}`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6772,7 +6742,6 @@ export default function App() {
         'Expired Batch Written Off',
         `Wrote off expired batch (${res.adjustmentRecord?.notes || batchId})`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
   };
@@ -6802,7 +6771,6 @@ export default function App() {
         'Inter-Godown Stock Transfer',
         `Transferred ${res.transfer.totalQuantity} units from ${res.transfer.fromGodownName} to ${res.transfer.toGodownName} (#${res.transfer.transferNumber})`
       );
-      saveAppData(updatedData);
       return updatedData;
     });
     return { ok: true };
@@ -6823,7 +6791,6 @@ export default function App() {
         'Party Master Created',
         `Created party ${party.name} (${party.type} - GSTIN: ${party.gstin})`
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -6852,7 +6819,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
     setToastMessage(
@@ -6901,7 +6867,6 @@ export default function App() {
             }
           : undefined
       );
-      saveAppData(updatedData, sessionUser?.id);
       return updatedData;
     });
   };
@@ -7010,7 +6975,6 @@ export default function App() {
       `Updated settings for ${configuredComp.name}`
     );
     setData(updatedData);
-    saveAppData(updatedData);
   };
 
   // Handler: Bulk Import Items & Parties
@@ -7221,7 +7185,6 @@ export default function App() {
         'ERP XML Data Imported',
         `Imported ERP XML (${batchRecord.fileName}): ${cleanPayload.parties.length} Parties, ${cleanPayload.accounts.length} Ledgers, ${cleanPayload.items.length} Items, ${cleanPayload.invoices.length} Sales Bills, ${cleanPayload.purchaseInvoices.length} Purchase Bills, ${cleanPayload.vouchers.length} Vouchers, ${cleanPayload.debitCreditNotes.length} Debit/Credit Notes.${skippedPriorCount > 0 ? ` Excluded ${skippedPriorCount} prior-period entries before cut-off (${cutoffDateIso}).` : ''}${prunedEmptyCount > 0 ? ` Cleaned ${prunedEmptyCount} empty ₹0 default template ledgers.` : ''}`
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7276,7 +7239,6 @@ export default function App() {
       `Rolled back workspace to pre-import snapshot before "${snap.label}" (${snap.software}).`
     );
     setData(audited);
-    saveAppData(audited, sessionUser?.id);
     clearPreImportSnapshot(sessionUser?.id);
     setPreImportSnapshot(null);
 
@@ -7338,7 +7300,6 @@ export default function App() {
         'ERP XML Import Reverted',
         `Removed records imported from XML batch "${lastTallyImportBatch.fileName}".`
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7377,7 +7338,6 @@ export default function App() {
         'All XML Imported Records Removed',
         'Removed all XML imported ledgers, parties, items, invoices, and vouchers from current company.'
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7421,7 +7381,6 @@ export default function App() {
       `Merged ${res.mergedAccountsCount} duplicate accounts & ${res.mergedPartiesCount} duplicate parties; relinked ${res.relinkedEntriesCount} ledger/voucher references.`
     );
     setData(audited);
-    saveAppData(audited, sessionUser?.id);
 
     setToastMessage(
       isHindi
@@ -7451,7 +7410,6 @@ export default function App() {
       `Removed ${res.removedCount} zero-balance unused default template ledger(s): ${res.removedNames.slice(0, 8).join(', ')}${res.removedNames.length > 8 ? '...' : ''}.`
     );
     setData(audited);
-    saveAppData(audited, sessionUser?.id);
     setToastMessage(
       isHindi
         ? `🧹 ${res.removedCount} खाली डिफ़ॉल्ट सिस्टम लेज़र सुरक्षित रूप से हटाए गए!`
@@ -7550,7 +7508,6 @@ export default function App() {
         'External Software Data Imported',
         `Imported ${cleanPayload.software} (${cleanPayload.entityType}) from "${batchRecord.fileName}": ${cleanPayload.parties.length} Parties, ${cleanPayload.items.length} Items, ${cleanPayload.accounts.length} Accounts, ${cleanPayload.invoices.length} Sales, ${cleanPayload.purchaseInvoices.length} Purchases, ${cleanPayload.vouchers.length} Vouchers.`
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7600,7 +7557,6 @@ export default function App() {
         'External Import Reverted',
         `Removed records imported from "${lastExternalImportBatch.fileName}".`
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7636,7 +7592,6 @@ export default function App() {
         'All External Imported Records Removed',
         'Removed all Excel/CSV/other-software imported records from current company.'
       );
-      saveAppData(audited, sessionUser?.id);
       return audited;
     });
 
@@ -7748,9 +7703,7 @@ export default function App() {
       'User loaded sample demo invoices, vouchers, parties, and stock items from Settings for practice.'
     );
     setData(updated);
-    if (sessionUser?.id) {
-      saveAppData(updated, sessionUser.id);
-    } else {
+    if (!sessionUser?.id) {
       saveAppData(updated);
     }
     setToastMessage(
@@ -8372,7 +8325,6 @@ export default function App() {
                     gstin: updatedProfile.gstin !== undefined ? updatedProfile.gstin : prev.company.gstin,
                   },
                 };
-                saveAppData(nextData, sessionUserRef.current?.id);
                 return nextData;
               });
             }}
@@ -9592,7 +9544,6 @@ export default function App() {
                     );
                   }
 
-                  saveAppData(audited, sessionUser?.id);
                   return audited;
                 });
               }}
@@ -9764,7 +9715,6 @@ export default function App() {
               initialSearchQuery={searchQuery}
               onUpdateAppData={(next) => {
                 setData(next);
-                saveAppData(next, sessionUser?.id);
               }}
             />
           )}
@@ -9809,7 +9759,6 @@ export default function App() {
                 if (!requirePermission(rbac.canEditCompanySettings, 'मीडिया / उपयोगिता डेटा सहेजना', 'update workspace utilities data')) return;
                 const updated = updater(data);
                 setData(updated);
-                saveAppData(updated);
               }}
               isCustomerView={isCustomerView}
             />
@@ -10114,7 +10063,6 @@ export default function App() {
           onUpdateData={(newData) => {
             if (!requirePermission(rbac.canUseAdminBackup, 'सुरक्षा डेटा सहेजना', 'update security data')) return;
             setData(newData);
-            saveAppData(newData);
           }}
           onRestoreData={handleRestoreData}
           onClose={() => setShowSecurityModal(false)}
@@ -10361,7 +10309,7 @@ export default function App() {
                     <div className="flex-1 flex items-center justify-between gap-2 rounded-full bg-slate-100 border border-slate-200 px-3 py-1.5 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
-                        <span className="text-[11px] font-mono text-slate-700 truncate">hisabveda.in</span>
+                        <span className="text-[11px] font-mono text-slate-700 truncate">hisabveda.com</span>
                       </div>
                       <span
                         className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-600 text-white shadow ring-4 ring-emerald-200 animate-pulse shrink-0"
@@ -10565,7 +10513,6 @@ export default function App() {
                   companiesList: nextCompaniesList,
                 };
                 setData(nextData);
-                saveAppData(nextData, sessionUser?.id);
               }
             }
           }}

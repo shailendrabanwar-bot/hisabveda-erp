@@ -1583,7 +1583,7 @@ async function pushSubCompanyStoreToCloud(
 export async function deleteCompanyStoreFromCloud(targetCompanyId: string): Promise<boolean> {
   if (!targetCompanyId || isFirestoreQuotaPaused()) return false;
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) return false;
+  if (!currentUser || !isCloudAuthVerifiedUser(currentUser)) return false;
   const tenantCompanyId = `cmp_${currentUser.uid}`;
   const cleanTargetId = String(targetCompanyId).trim();
   if (!cleanTargetId || cleanTargetId === tenantCompanyId) return false;
@@ -1627,8 +1627,8 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
   const currentUser = auth.currentUser;
   if (!currentUser) return false;
 
-  // Firestore security rules strictly require verified email for all cloud writes
-  if (!currentUser.emailVerified) {
+  // Firestore security rules allow verified email or Firebase Phone Auth users
+  if (!isCloudAuthVerifiedUser(currentUser)) {
     return false;
   }
 
@@ -1744,7 +1744,7 @@ export async function pushAppDataToCloud(data: AppData): Promise<boolean> {
 
     const pendingOps: PendingWriteOp[] = [];
     const keysToPush: readonly ShardedCollectionKey[] = isPrimaryCompanyActive
-      ? SHARDED_COLLECTION_KEYS
+      ? SHARDED_COLLECTION_KEYS.filter((k) => k !== 'companiesStores')
       : (['companiesList', 'companiesStores'] as const);
 
     for (const collectionKey of keysToPush) {
@@ -2007,7 +2007,7 @@ export function subscribeToCloudSync(
     return () => {};
   }
 
-  if (getStorageMode(currentUser.uid) === 'local' || !currentUser.emailVerified) {
+  if (getStorageMode(currentUser.uid) === 'local' || !isCloudAuthVerifiedUser(currentUser)) {
     onStatusChange('local');
     return () => {};
   }
@@ -2126,7 +2126,7 @@ export async function pullLatestFromCloud(
 ): Promise<AppData | null> {
   if (isFirestoreQuotaPaused()) return null;
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) return null;
+  if (!currentUser || !isCloudAuthVerifiedUser(currentUser)) return null;
 
   const tenantCompanyId = `cmp_${currentUser.uid}`;
   const docPath = `companies/${tenantCompanyId}`;
@@ -2312,7 +2312,7 @@ export async function pullCompanyStoreFromCloud(
     return { store: null, hasCloudData: false };
   }
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) {
+  if (!currentUser || !isCloudAuthVerifiedUser(currentUser)) {
     return { store: null, hasCloudData: false };
   }
 

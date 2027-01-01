@@ -95,6 +95,7 @@ export function isServiceInventoryItem(
 ): boolean {
   if (!item) return false;
   if (item.itemType === 'SERVICE') return true;
+  if (item.itemType === 'GOODS') return false;
   const sac = String(item.hsnSacCode || '').trim();
   if (sac.startsWith('99')) return true;
   const label = String(item.name || item.itemName || '').trim();
@@ -174,21 +175,34 @@ function computeItemFIFOFromEntries(
     return { rate: positiveRate, valuation: currentStock * positiveRate };
   }
 
-  const batches: Array<{ date: string; qty: number; rate: number }> = entries.map(e => ({
+  const batches: Array<{ uid: number; date: string; qty: number; rate: number }> = entries.map(e => ({
+    uid: e.uid,
     date: e.date,
     qty: e.qty,
     rate: e.rate,
   }));
 
-  if ((item.openingStock || 0) !== 0) {
+  const openQty = Number(item.openingStock || 0);
+  if (openQty !== 0) {
+    const hasExplicitOpenVal =
+      item.openingStockValue !== undefined &&
+      Number.isFinite(Number(item.openingStockValue)) &&
+      Math.abs(Number(item.openingStockValue)) > 0.001;
+    const openRate = hasExplicitOpenVal
+      ? Math.abs(Number(item.openingStockValue) / openQty)
+      : Number(item.purchasePrice || item.importedPurchasePrice || 0);
     batches.unshift({
+      uid: -1,
       date: '1970-01-01',
-      qty: Number(item.openingStock),
-      rate: Number(item.purchasePrice || 0),
+      qty: openQty,
+      rate: openRate,
     });
   }
 
-  batches.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  batches.sort((a, b) => {
+    const timeDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
+    return timeDiff !== 0 ? timeDiff : b.uid - a.uid;
+  });
 
   let remainingNeeded = currentStock;
   let totalValuation = 0;
