@@ -72,7 +72,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   desktopUpdateState,
   onSyncUpdateState,
   currentUserEmail,
-  isSuperAdmin,
+  isSuperAdmin = false,
 }) => {
   const isDesktop = Boolean(window.hisabvedaDesktop?.isDesktopApp);
   const currentVersion = getDisplayAppVersion();
@@ -396,12 +396,11 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   }, [isDesktop, isHindi, currentVersion, newVersion, onSyncUpdateState]);
 
   const handleOpenManualUpdateDownload = async () => {
-    if (!canViewGitHubLinks) {
-      const safeUrl = resolvedExeUrl && !isGitHubUrl(resolvedExeUrl) ? resolvedExeUrl : PUBLIC_DOWNLOAD_URL;
+    if (!isSuperAdmin) {
       if (isDesktop && window.hisabvedaDesktop?.openExternalUrl) {
-        await window.hisabvedaDesktop.openExternalUrl(safeUrl);
+        await window.hisabvedaDesktop.openExternalUrl('https://hisabveda.com');
       } else {
-        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+        window.open('https://hisabveda.com', '_blank', 'noopener,noreferrer');
       }
       return;
     }
@@ -852,18 +851,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                       : 'Update HisabVeda ERP Now'}
                   </span>
                 </button>
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenManualUpdateDownload()}
-                    className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>
-                      {isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser'}
-                    </span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenManualUpdateDownload()}
+                  className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>
+                    {isSuperAdmin
+                      ? (isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser')
+                      : (isHindi ? 'आधिकारिक वेबसाइट से अपडेट प्राप्त करें' : 'Get Latest Setup from HisabVeda.com')}
+                  </span>
+                </button>
                 {isSuperAdmin && (
                   <button
                     type="button"
